@@ -20,6 +20,8 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
 class CombatUnit(Entity):
     _AGGRO_CACHE_TTL = 60
+    # Grid entries can be smaller than the sprite (server-side players store their hitbox).
+    _AGGRO_BOX_MARGIN = 32
     # "move" is the walk cycle; "idle" and "attack" stay time-based.
     WALK_STATUSES = frozenset({"move"})
 
@@ -531,24 +533,42 @@ class CombatUnit(Entity):
             return False
         return True
 
-    def _pick_best_hostile(self, resolver, candidates, prefer_team, notice_radius, restrict_prefer_team):
-        best_target = None
-        best_distance = math.inf
-        for candidate in candidates:
-            if not self._is_valid_aggro_target(candidate):
-                continue
-            if restrict_prefer_team and prefer_team is not None:
-                if getattr(candidate, "team_id", None) != prefer_team:
+    def _nearest_hostile(self, resolver, entity_quad_tree, entity_id_map, notice_radius, only_team, start_radius):
+        """The nearest hostile within notice_radius (of only_team, if given), or None.
+
+        Asks the entity grid for a box reaching r past this fighter's rect, from start_radius,
+        doubling r up to notice_radius. Anything the grid does not return has its centre more
+        than r away, so a hit at distance <= r is the nearest. The start only changes how fast
+        the answer comes, never the answer. Each candidate is checked once per search.
+        """
+        cx, cy = self.rect.center
+        r = min(start_radius, notice_radius)
+        best, best_d2 = None, notice_radius * notice_radius
+        seen = set()
+        while True:
+            reach = math.ceil(r) + CombatUnit._AGGRO_BOX_MARGIN
+            box = HashableRect(self.rect.inflate(reach * 2, reach * 2), self.id)
+            for item in entity_quad_tree.hit(box):
+                if item._id in seen:
                     continue
-            if not resolver.can_aggro(self, candidate):
-                continue
-            distance, _ = self.get_target_distance_direction(candidate)
-            if distance > notice_radius:
-                continue
-            if distance < best_distance:
-                best_distance = distance
-                best_target = candidate
-        return best_target
+                seen.add(item._id)
+                candidate = entity_id_map.get(item._id)
+                if candidate is None:
+                    continue
+                ox, oy = candidate.rect.center
+                d2 = (ox - cx) ** 2 + (oy - cy) ** 2
+                if d2 > best_d2:
+                    continue
+                if not self._is_valid_aggro_target(candidate):
+                    continue
+                if only_team is not None and getattr(candidate, "team_id", None) != only_team:
+                    continue
+                if not resolver.can_aggro(self, candidate):
+                    continue
+                best, best_d2 = candidate, d2
+            if (best is not None and best_d2 <= r * r) or r >= notice_radius:
+                return best
+            r = min(r * 2, notice_radius)
 
     def select_hostile_target(self, frame_number=0, entity_id_map=None, entity_quad_tree=None):
         level = self.combat_context.get("level") if isinstance(self.combat_context, dict) else None
@@ -561,31 +581,25 @@ class CombatUnit(Entity):
             return None if self._aggro_target_cache is False else self._aggro_target_cache
 
         prefer_team = self._current_prefer_team(now)
-        notice_radius = self._notice_radius()
-        use_spatial = (
-            entity_quad_tree is not None
-            and entity_id_map is not None
-            and notice_radius != math.inf
-        )
-        if use_spatial:
-            r = int(notice_radius)
-            query_rect = self.rect.inflate(r * 2, r * 2)
-            hits = entity_quad_tree.hit(HashableRect(query_rect, self.id))
-            candidates = [
-                entity_id_map[h._id]
-                for h in hits
-                if h._id in entity_id_map
-            ]
+        # A missing notice_radius is infinite: cap it at the map so the box stops growing.
+        notice_radius = min(self._notice_radius(), math.hypot(*entity_quad_tree.world_rect.size))
+        old = self._aggro_target_cache
+        if old is False:
+            start = notice_radius  # nothing was in sight last time: one box, as today
+        elif old is not None and self._is_valid_aggro_target(old):
+            ox, oy = old.rect.center
+            start = max(entity_quad_tree.grid_cell_size,
+                        math.hypot(ox - self.rect.centerx, oy - self.rect.centery))
         else:
-            visible = getattr(level.layout_manager, "visible_sprites", None) if level else None
-            candidates = visible.sprites() if visible is not None else []
-
-        best_target = self._pick_best_hostile(
-            resolver, candidates, prefer_team, notice_radius, restrict_prefer_team=True
-        )
-        if best_target is None and prefer_team is not None:
-            best_target = self._pick_best_hostile(
-                resolver, candidates, prefer_team, notice_radius, restrict_prefer_team=False
+            start = entity_quad_tree.grid_cell_size
+        best_target = None
+        if prefer_team is not None:
+            best_target = self._nearest_hostile(
+                resolver, entity_quad_tree, entity_id_map, notice_radius, prefer_team, start
+            )
+        if best_target is None:
+            best_target = self._nearest_hostile(
+                resolver, entity_quad_tree, entity_id_map, notice_radius, None, start
             )
 
         self._aggro_target_cache = best_target if best_target is not None else False

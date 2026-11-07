@@ -86,18 +86,6 @@ class JobDriver:
         unit.direction = pygame.math.Vector2(0, 0)
 
 
-class CombatDriver:
-    def steer(self, unit, dt, ctx):
-        if getattr(unit, "frozen", False):
-            return
-        target = unit.select_hostile_target()
-        if target is None:
-            unit.status = "idle"
-            unit.direction = pygame.math.Vector2(0, 0)
-            return
-        unit.actions(target, ctx.entity_quad_tree)
-
-
 class RoamDriver:
     def steer(self, unit, dt, ctx):
         if getattr(unit, "interacting", False):
@@ -133,7 +121,6 @@ class RoamDriver:
 
 _DRIVERS = {
     "job": JobDriver(),
-    "combat": CombatDriver(),
     "roam": RoamDriver(),
 }
 
