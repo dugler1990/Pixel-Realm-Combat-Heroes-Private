@@ -589,7 +589,9 @@ class CombatUnit(Entity):
             )
 
         self._aggro_target_cache = best_target if best_target is not None else False
-        self._aggro_cache_frame = frame_number - (self.id % CombatUnit._AGGRO_CACHE_TTL)
+        # Expire on this fighter's own beat, the frames where (frame + id) % TTL == 0:
+        # fighters stay spread across frames and never wait longer than TTL.
+        self._aggro_cache_frame = frame_number - ((frame_number + self.id) % CombatUnit._AGGRO_CACHE_TTL)
         self._aggro_cache_prefer_team = prefer_team
         return best_target
 
