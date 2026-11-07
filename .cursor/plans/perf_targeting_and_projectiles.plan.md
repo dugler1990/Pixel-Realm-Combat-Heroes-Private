@@ -1,4 +1,4 @@
-﻿---
+---
 name: perf targeting and projectiles
 overview: "Four speed-ups. Parry returns at once when the projectile-parry chance is 0. The aggro timer expires on each fighter's own beat, so it lasts the full 60 frames. The target search grows a box until the nearest hostile is certain, instead of reading the whole sight range. Projectile and swing hits match bodies by rect with one C call each (Rect.collidelistall), after a viability check. Measured before and after on the ice-200 benchmark, now with three hostile teams and the grid that play uses, and logged in Code/NOTES_performance.md. Branch perf/targeting in its own worktree."
 todos:
@@ -45,13 +45,13 @@ Two profiles, both in `C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Private\logs\p
 
 **Targeting.** In play, 2.7 ms of it is the grid lookups of the 3.7 full searches a frame, 2.9 ms is `_pick_best_hostile`, and 0.38 ms is rechecking saved targets. The table in `dumb_fighters_share_target.plan.md` labels that 3.3 ms of lookups as rechecks; that is wrong.
 
-- **Too many searches.** The cache stores `frame - (id % 60)` on every write, so a target lasts `60 - (id % 60)` frames, not 60. Fighter #59 searches every frame. Timer searches came to 2.9 a frame; the formula `39 Ã— H(60) / 60` predicts 3.0.
+- **Too many searches.** The cache stores `frame - (id % 60)` on every write, so a target lasts `60 - (id % 60)` frames, not 60. Fighter #59 searches every frame. Timer searches came to 2.9 a frame; the formula `39 × H(60) / 60` predicts 3.0.
 - **Each search reads the whole sight range.** The box is 2000 px wide for sight 1000 and 20000 px for the ice mage (sight 10000). In play that box held about 125 things.
 - **The benchmark is the wrong scene for it.** All 200 benchmark enemies spawn on team `enemy` (`Spawner._team_id_for_spawn_config`), so they are allies, and the player is the only hostile. Each search checked faction on about 370 allies (8,474 `can_aggro` a frame over 23 searches). In play the map spawns `enemy_1/2/3`, `ally_4` and the neutral teams, which fight each other. Step 0 gives the benchmark teams.
 
-**Parry.** It asks the broadphase for projectiles every frame for every fighter off cooldown. In the ice mix only `ice_mage` has a projectile-parry chance above 0 (0.5), so for everyone else the result can never be used. At 200 on the quadtree, 101 ms of the 108 is that lookup: 0.47 ms each. On the play grid a lookup that size was about 43 Âµs, so the gain there is likely much smaller. Step 0 measures it.
+**Parry.** It asks the broadphase for projectiles every frame for every fighter off cooldown. In the ice mix only `ice_mage` has a projectile-parry chance above 0 (0.5), so for everyone else the result can never be used. At 200 on the quadtree, 101 ms of the 108 is that lookup: 0.47 ms each. On the play grid a lookup that size was about 43 µs, so the gain there is likely much smaller. Step 0 measures it.
 
-**Hit tests.** `_strike_with_attack_sprites` passes the whole `attackable_sprites` group to `find_hits` once per attack sprite. In play that is about 42 sprites Ã— 80 bodies, each a Python `getattr` and `colliderect`: 3.7 million rect tests in the session, about 90% of the 3.1 ms. The pixel tests on the overlapping bodies are about 0.25 ms. The grid would not fix this at today's size, because a lookup costs about the same as the scan.
+**Hit tests.** `_strike_with_attack_sprites` passes the whole `attackable_sprites` group to `find_hits` once per attack sprite. In play that is about 42 sprites × 80 bodies, each a Python `getattr` and `colliderect`: 3.7 million rect tests in the session, about 90% of the 3.1 ms. The pixel tests on the overlapping bodies are about 0.25 ms. The grid would not fix this at today's size, because a lookup costs about the same as the scan.
 
 **The benchmark has been measuring the quadtree.** Play uses `ENTITY_BROADPHASE_BACKEND = "grid"` with 450 px cells (`Settings.py`). Benchmark mode uses `BENCHMARK_BROADPHASE_BACKEND = "quadtree"`, and every logged `perf_ice200.csv` row says `quadtree`. The quadtree lookups alone are 306 ms of the 1,144. Step 0 runs one baseline on each so the gap is on record. From then on everything is measured on the grid.
 
@@ -66,7 +66,7 @@ Two profiles, both in `C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Private\logs\p
 - Find functions by name, not line number. Re-read a file right before editing it.
 - Before each commit, `git status` in the worktree must show only the step's files.
 - One commit per step. Each step adds its row to the log table in `Code/NOTES_performance.md` and commits it with the step's files. Step 5 adds the rules and dangers.
-- Do not merge to `main` until Douglas says so (`docs/WORKTREES.md` steps 5â€“6).
+- Do not merge to `main` until Douglas says so (`docs/WORKTREES.md` steps 5–6).
 
 ## Do not
 
@@ -101,7 +101,7 @@ $env:PRCH_BENCHMARK_RUN_LABEL = "$label-prof"
 Get-ChildItem Env:PRCH_BENCHMARK_* | Remove-Item
 ```
 
-The three teams are mutually hostile in `Code/config/faction_policy.json`: `enemy_1`â†”`enemy_3`, and `ally_4` against both. All of them are `hostile_only`.
+The three teams are mutually hostile in `Code/config/faction_policy.json`: `enemy_1`↔`enemy_3`, and `ally_4` against both. All of them are `hostile_only`.
 
 Then print the per-frame numbers from the profile:
 
@@ -207,7 +207,7 @@ Measure with `$label = "tgt-timer"`. **Judge it on searches per fighter.** Timer
 
 The grid answers only "what is inside this rectangle".
 
-- **How it finds the nearest.** Ask for a box that reaches `r` past this fighter's rect. Anything the grid does not return has its centre outside that box, so it is further than `r` away. A hostile found at distance `â‰¤ r` is therefore the nearest, and the search stops there. Otherwise `r` doubles, up to the sight range.
+- **How it finds the nearest.** Ask for a box that reaches `r` past this fighter's rect. Anything the grid does not return has its centre outside that box, so it is further than `r` away. A hostile found at distance `≤ r` is therefore the nearest, and the search stops there. Otherwise `r` doubles, up to the sight range.
 - **Where it starts.** This only changes the cost, never the answer.
   - If the saved target is still alive, start at its distance: the nearest can be no further, so one box usually settles it.
   - If the last search found nothing, start at the full sight range, the same single box as today.
@@ -307,7 +307,7 @@ The `use_spatial` test and the `visible_sprites` fallback go. Pass 1 keeps only 
   - Set `unit.retaliate_until_ms` to `10**12`, not 5000, so it can't run out while tests run.
 - Add `test_nearest_hostile_matches_brute_force`:
   - Same unit setup: retaliating against `enemy_1`, the real `InteractionResolver`, `notice_radius` 2000.
-  - 60 layouts from a seeded `random.Random`. Each has 80 enemies at random centres in Â±2500, each randomly `enemy_1` or `neutral_passive`, inserted in a real grid as above.
+  - 60 layouts from a seeded `random.Random`. Each has 80 enemies at random centres in ±2500, each randomly `enemy_1` or `neutral_passive`, inserted in a real grid as above.
   - Rotate the saved target across layouts: `None`; `False`; a random `enemy_1` (start at its distance); and a random `enemy_1` beyond 2000 px. Set `unit._aggro_cache_frame = 0` and pass `frame_number=1000`, so the timer has expired and a search runs.
   - Expected: the brute-force nearest `enemy_1` within 2000 px, or None. Assert the result is None exactly when the expected answer is, and otherwise that its distance equals the expected distance.
   - This covers the doubling, the three start radii and the once-only check.
@@ -375,8 +375,8 @@ print("GO" if ok else "NO-GO")
 ```
 
 **Go** needs both of these:
-- The same bodies in the same order for every shot. This includes zero-size shots: `colliderect` never hits a 0Ã—0 rect, so both lists should be empty for those.
-- At least 3Ã— faster at both 80 and 300 bodies.
+- The same bodies in the same order for every shot. This includes zero-size shots: `colliderect` never hits a 0×0 rect, so both lists should be empty for those.
+- At least 3× faster at both 80 and 300 bodies.
 
 On NO-GO, stop and report the printed lines, and do not build 4b. Write the two speed lines into the log either way.
 
@@ -421,7 +421,7 @@ Measure with `$label = "tgt-cscan"`. **Expect** `_strike_with_attack_sprites` ms
 - **Rule 4**, add: "Many shapes against the same bodies: gather the bodies' rects once per pass, then one `Rect.collidelistall` per shape. Python never loops over every body per shape. See `_strike_with_attack_sprites`."
 - **New rule:** "A nearest-X search grows its box from the best guess it has (the old target's distance, or one grid cell) and doubles until the best hit lies within the reach. Each candidate is checked once. Never ask for the whole sight range up front unless the last search found nothing. See `CombatUnit._nearest_hostile`."
 - **Dangers**, add:
-  - "A per-unit offset re-applied on every timer refresh shortens the timer for everyone. The aggro stagger made fighters search 4.7Ã— more often than designed."
+  - "A per-unit offset re-applied on every timer refresh shortens the timer for everyone. The aggro stagger made fighters search 4.7× more often than designed."
   - "Per-frame work for an effect whose chance is 0, such as a parry lookup when nobody can parry."
   - "A benchmark whose fighters are all one team measures the swarm-chases-the-player case, not fights between factions."
 - **How to measure**, add:
