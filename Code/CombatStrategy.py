@@ -34,6 +34,8 @@ class CombatStrategy:
         raise NotImplementedError
 
     def parry(self, enemy, player, quadtree):
+        if self.parry_effects['projectile_parry_chance'] <= 0:
+            return
         current_time = pygame.time.get_ticks()
         if current_time - enemy.last_parry_time < self.parry_effects['parry_cooldown']:
             return
