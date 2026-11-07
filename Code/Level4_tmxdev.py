@@ -854,9 +854,13 @@ class Level4:
 
         mix_types = self.benchmark_runtime.expanded_enemy_type_list(target_count)
         classic_count = int(os.environ.get("PRCH_BENCHMARK_CLASSIC_COUNT", "0"))
+        # Teams handed out in turn, so neighbours fight as the map's own spawns do in play.
+        teams = [t.strip() for t in os.environ.get("PRCH_BENCHMARK_TEAMS", "").split(",") if t.strip()]
         for i, pos in enumerate(positions[:target_count]):
             et = mix_types[i] if mix_types else self.benchmark_runtime.enemy_type
             cfg = {"type": et, "pos": pos}
+            if teams:
+                cfg["spawn_team_id"] = teams[i % len(teams)]
             if i < classic_count:
                 cfg["mesh"] = False
             enemy = self.spawner.spawn_enemy(cfg)
@@ -1614,6 +1618,10 @@ class Level4:
         # Server: XP rides the enemy_died event (each client awards it, co-op =
         # both full) -- the parked sentinel never accrues it.
         if self.is_server:
+            return
+        # Benchmark: every death credits the player, and a level-up opens the attributes
+        # screen, which pauses the fight being measured.
+        if self.benchmark_runtime.enabled:
             return
         self.player.exp += amount
         self.check_level_up()
