@@ -1,6 +1,6 @@
 # Speed work: where we are
 
-Updated 2026-11-02.
+Updated 2026-11-07.
 
 **Goal:** the ice map runs smoothly at 200+ entities.
 
@@ -11,26 +11,36 @@ before and after on a fixed scene, and is logged in `Code/NOTES_performance.md`.
 
 - HUD fills batch with the sprites: `36f7ba4`, test fix `28b04dd`. `fill` + `draw_rect`
   went from 6.4 to 0.7 ms per frame (profiled, ice map play).
+- `perf_hits_and_atlas.plan.md`, merged in `e719e2b`: draw calls counted in `_flush_batch`,
+  `find_hits` filters by rect first, the atlas packs an ImageCache surface on first draw, RTS
+  sprites load through `ImageCache`. Its play check (`_resident_texture` and `_flush_batch` per
+  frame past 200 entities, against 133 and 336 on 2026-11-02) was never run.
+- Belt text and clock stop reuploading every frame: `8169739`.
+- Smoke solver stops once the cloud has faded: `e7c63bf`.
 
-## In progress: `perf_hits_and_atlas.plan.md`, branch `perf/hits-and-atlas`
+## In progress: `perf_targeting_and_projectiles.plan.md`, branch `perf/targeting` (worktree `..\Pixel-Realm-targeting`)
 
-1. Done. Draw calls are counted in `_flush_batch`. Baseline (ice map, 200, benchmark): avg 835.6 ms, p95 1247 ms, 648.5 draw calls/frame. Profiled per `custom_draw` (30, includes warmup): 613 sprites, 843 `_flush_batch`, 344 `_resident_texture`, `find_hits` 218 ms.
-2. Done in code. `find_hits` filters by rect first. Unprofiled ice-200 row: avg 1020.7 ms, p95 1737 ms, 599.9 draw calls/frame. The profiled half was closed.
-3. Done in code. The atlas packs an ImageCache surface the first time it is drawn. `build_atlas` is gone. GPU test passed: two cached sprites and a fill are one draw call. No further 200-sprite game run.
-4. Done in code. RTS sprites load through `ImageCache`. No further 200-sprite game run. `tests/rts`: one failure, `test_gather_paths_around_wall`, which also fails on the commit before this change.
+Ice-200 benchmark, three hostile teams, play grid, profiled, ms per frame:
 
-**Play check still open:** ice map past 200 entities, profiler on, compare `_resident_texture` and `_flush_batch` per frame with the 2026-11-02 profile (133 and 336). The 200-sprite benchmark runs were stopped.
+| Step | Commit | Change |
+|---|---|---|
+| 0 | `03affe7` | Benchmark teams; no player XP in benchmark mode. Baseline: level run 567, targeting 227, parry 17, hit tests 63. The quadtree ran the same fight at 2× the grid's frame time |
+| 1 | `19ae692` | Parry 16.9 → 0.3 |
+| 2 | `971374a` | Aggro timer on each fighter's beat: searches 0.247 → 0.231 per fighter. Most brawl searches come from hits and deaths |
+| 3 | `0b6788a` | Growing-box search: 6.56 → 1.79 ms per search, targeting 185 → 43 |
+| 4 | `7469fa8` | Hit tests in C (`collidelistall`, 7–8× on the scan): 61.1 → 10.8 |
+| 5 | | Notes |
 
-## Next: `perf_targeting_and_projectiles.plan.md`, branch `perf/targeting` (worktree `..\Pixel-Realm-targeting`)
+End to end: level run 567 → 262 ms profiled; unprofiled avg 232 → 106 ms, though fewer fighters
+were alive by the end (draw calls 798 → 591), so not all of that is the changes.
 
-Written 2026-11-07, not started. Parry skips its lookup when the chance is 0, aggro timer on
-each fighter's own beat, nearest search that grows its box, hit tests matched by rect in C
-(`collidelistall`, after a viability check). Also gives the benchmark three hostile teams and
-the play grid (it has been measuring one team on the quadtree).
+**Still open:** a play check on the ice map (player swings and shots, enemy shots, a parried ice-mage
+shot all still hit), then the merge to `main` when Douglas says so.
 
 ## Later
 
-Belt HUD text (~4 ms), enemy targeting (~6 ms), sprite updates (~14 ms).
+Sprite updates (~14 ms in play). Every hit clears the target cache (`receive_interaction`), so in a
+brawl most target searches come from hits, not the timer.
 
 Small tweak to consider after the targeting timer and search fixes (2026-11-07):
 
@@ -47,3 +57,6 @@ Small tweak to consider after the targeting timer and search fixes (2026-11-07):
 
 Ice map play, 2026-11-02, profiler on, ms per frame: sprite drawing 18.8, sprite updates
 14.2, HUD ~12 (now ~6), targeting 6, `find_hits` 5.1, `check_effects` 3.1, smoke 2.6.
+
+Ice-200 benchmark brawl (teams, grid), 2026-11-07, profiler on, ms per frame, before → after
+`perf/targeting`: level run 567 → 262, targeting 227 → 36, parry 17 → 0.2, hit tests 63 → 11.

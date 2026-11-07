@@ -17,9 +17,15 @@ what each change measured.
    A blend `flags=` value forces two flushes: use it only for full-screen overlays.
 4. **"What does this touch" filters by rect first**: one `Rect.colliderect` per candidate in a
    list comprehension, before any other per-candidate work. Masks only for the survivors.
-   See `hit_core.find_hits`.
+   See `hit_core.find_hits`. Many shapes against the same bodies: gather the bodies' rects once
+   per pass, then one `Rect.collidelistall` per shape (7–8× faster than the comprehension).
+   Python never loops over every body per shape. See `_strike_with_attack_sprites`.
 5. **Direct GL draws flush first**: anything that draws outside the batch (grass, smoke,
    lights, mesh) calls `_flush_batch()` before it draws.
+6. **A nearest-X search grows its box**: ask the grid for the best guess's reach (the old
+   target's distance, or one grid cell) and double until the best hit lies within the reach.
+   Check each candidate once, distance before anything else. Ask for the whole sight range up
+   front only when the last search found nothing. See `CombatUnit._nearest_hostile`.
 
 ## Dangers
 
@@ -31,6 +37,12 @@ what each change measured.
 - **A Python loop over all entities, once per attack or once per entity, every frame.**
   At 200 entities that is tens of thousands of iterations per frame.
 - **Loading from disk during play**: ~8 ms per PNG (profiled), a visible stall.
+- **A per-unit offset re-applied on every timer refresh** shortens the timer for everyone. The
+  aggro stagger made fighters search 4.7× more often than designed.
+- **Per-frame work for an effect whose chance is 0**, such as a parry lookup when nobody can parry.
+- **A benchmark whose fighters are all one team** measures the swarm chasing the player, not
+  factions fighting each other. And in benchmark mode every death levelled the player up, whose
+  attributes screen paused the fight: the player now gains no XP there.
 
 ## How to measure
 
@@ -39,6 +51,12 @@ spawns them, warms up 10 s, measures 30 s, writes one row to `logs/perf_ice200.c
 Counts (draw calls per frame, calls per frame) don't drift with the machine; times do, so take
 a phase's before and after runs back to back. The map's own spawners keep adding enemies during
 a run, so compare draw calls per sprite drawn as well as per frame.
+
+Set `PRCH_BENCHMARK_TEAMS=enemy_1,enemy_3,ally_4` (mutually hostile), and
+`PRCH_BENCHMARK_BROADPHASE_BACKEND=grid` with `PRCH_BENCHMARK_GRID_CELL_SIZE=450`, the grid that
+play uses. Rows before 2026-11-07 are one team on the quadtree and not comparable; the quadtree
+ran the same fight at twice the grid's frame time. With teams, fighters die during a run, so read
+counts per fighter (profiled `enemy_update` calls per frame) and treat times as rough.
 
 ## Log
 
