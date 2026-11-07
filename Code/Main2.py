@@ -251,6 +251,7 @@ class Game:
             player_position = None
 
         if player_info_dir is not None:
+            self._release_level()
             self.level = Level4(
                 self.input_manager,
                 player_info_dir,
@@ -270,6 +271,13 @@ class Game:
                 )
             self.current_level_number = level_number
             self.set_state("level")
+
+    def _release_level(self):
+        """Free the minimap's GPU textures before the level is dropped."""
+        level = self.level
+        minimap = getattr(level, "minimap", None) if level is not None else None
+        if minimap is not None:
+            minimap.release()
 
     def set_state(self, new_state):
         """Central game state transitions (enter hooks)."""
@@ -344,6 +352,7 @@ class Game:
             if self.current_level_number is not None:
                 self.start_level(self.current_level_number)
         elif action == "main_menu":
+            self._release_level()
             self.level = None
             self.in_start_menu = True
             self.in_player_selection = False

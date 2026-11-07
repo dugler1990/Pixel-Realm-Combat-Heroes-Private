@@ -1,4 +1,3 @@
-import hashlib
 import os
 import random
 import pygame
@@ -22,6 +21,7 @@ from AnimatedEnvironmentSprite import AnimatedEnvironmentSprite
 from Torch import Torch
 from Building import VIEW_DOOR, VIEW_IN, VIEW_OUT
 from benchmark_runtime import BENCHMARK_RUNTIME
+from faction_colors import faction_outline_color
 from game_logging import get_debug_logger
 
 _grass_log = get_debug_logger("grass")
@@ -43,25 +43,6 @@ def _feet_row(image):
         entry = (size, row)
         _FEET_ROW_CACHE[key] = entry
     return entry[1]
-
-_KNOWN_FACTION_OUTLINE_COLORS = {
-    "player": (72, 220, 120),
-    "enemy": (255, 72, 72),
-    "friendly": (90, 170, 255),
-    "neutral": (220, 200, 90),
-}
-
-
-def _faction_outline_color(team_id):
-    if team_id is None:
-        return (160, 160, 160)
-    sid = str(team_id)
-    if sid in _KNOWN_FACTION_OUTLINE_COLORS:
-        return _KNOWN_FACTION_OUTLINE_COLORS[sid]
-    digest = hashlib.md5(sid.encode("utf-8")).digest()
-    r, g, b = digest[0], digest[1], digest[2]
-    return (max(72, r), max(72, g), max(72, b))
-
 
 class YSortCameraGroup(pygame.sprite.Group):
     def __init__(self, ground_sprites, grass_manager, overhead_areas, backend=None,
@@ -581,7 +562,7 @@ class YSortCameraGroup(pygame.sprite.Group):
                     hb.height,
                 )
                 team_id = getattr(sprite, "team_id", None)
-                self.backend.draw_rect(_faction_outline_color(team_id), rect_screen, 2)
+                self.backend.draw_rect(faction_outline_color(team_id), rect_screen, 2)
 
     #@profile
     
