@@ -1507,14 +1507,24 @@ class Level4:
         damage, tags and repeat rule (hits, rehit_ms; see InteractionResolver.strike). A
         sprite never hits its owner or itself; one without an owner (a parried projectile)
         is its own source. A sprite with `stops` set (arrows, stones) stops at the first
-        body it lands on.
+        body it lands on. Bodies are matched by rect with one `Rect.collidelistall` per
+        sprite over rects gathered once per call; only those reach `find_hits`.
         """
+        if not group:
+            return
+        # Gathered once per call: nothing in a strike moves a body, and a body killed
+        # mid-call is turned away by its own can_receive_interaction.
+        bodies = [body for body in self.attackable_sprites if getattr(body, "rect", None) is not None]
+        rects = [body.rect for body in bodies]
         # A copy: stop() kills the sprite, which takes it out of the group.
         for attack_sprite in list(group):
+            shape = hit_core.shape_of(attack_sprite)
+            if shape is None:
+                continue
             owner = attack_sprite.owner
             targets = hit_core.find_hits(
-                hit_core.shape_of(attack_sprite),
-                self.attackable_sprites,
+                shape,
+                [bodies[i] for i in shape.rect.collidelistall(rects)],
                 exclude=(owner, attack_sprite) + tuple(also_exclude),
             )
             if not targets:
