@@ -1249,14 +1249,15 @@ class GPUBackend(RenderBackend):
 
     def draw_mesh_boss(self, pack, frame_index, screen_pos, facing_deg, scale,
                        elevation_deg, light_dir, ambient, tint=(1.0, 1.0, 1.0, 1.0),
-                       pivot=None, clear_depth=True, clear_pad=0.0):
+                       pivot=None, clear_depth=True, clear_pad=0.0, bone_override=None):
         """`pivot`: draw about another pack's pivot (a worn piece about its wearer's: the packs share model
         space, each has its own pivot). `clear_depth=False`: keep the depth already drawn (the wearer's), so
         body and pieces hide each other; the wearer clears once with `clear_pad`."""
         if getattr(pack, "skinned", False):
             return self._draw_skinned_boss(
                 pack, frame_index, screen_pos, facing_deg, scale,
-                elevation_deg, light_dir, ambient, tint, pivot, clear_depth, clear_pad)
+                elevation_deg, light_dir, ambient, tint, pivot, clear_depth, clear_pad,
+                bone_override)
         if getattr(self, "_mesh_shader", None) is None:
             self._init_mesh_pipeline()
         st = self._mesh_pack_state(pack)
@@ -1306,8 +1307,32 @@ class GPUBackend(RenderBackend):
             BENCHMARK_RUNTIME.metrics.record_gpu_draw_call()
         return True
 
+    def _wound_bone_texture(self, bone_override):
+        """One scratch bone texture per bone count. One frame, laid out like `_skin_pack_state`."""
+        mats = np.asarray(bone_override, dtype=np.float32)
+        bones = int(mats.shape[0])
+        texs = getattr(self, "_wound_bone_tex", None)
+        if texs is None:
+            texs = self._wound_bone_tex = {}
+        tex = texs.get(bones)
+        if tex is None:
+            tex = glGenTextures(1)
+            glBindTexture(GL_TEXTURE_2D, tex)
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, bones * 4, 1, 0, GL_RGBA, GL_FLOAT, None)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+            texs[bones] = tex
+        cols = np.transpose(mats, (0, 2, 1))
+        image = np.ascontiguousarray(cols.reshape(1, bones * 4, 4))
+        glBindTexture(GL_TEXTURE_2D, tex)
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, bones * 4, 1, GL_RGBA, GL_FLOAT, image)
+        return tex
+
     def _draw_skinned_boss(self, pack, frame_index, screen_pos, facing_deg, scale,
-                           elevation_deg, light_dir, ambient, tint, pivot=None, clear_depth=True, clear_pad=0.0):
+                           elevation_deg, light_dir, ambient, tint, pivot=None, clear_depth=True,
+                           clear_pad=0.0, bone_override=None):
         if self._mesh_skin_shader is None:
             self._init_skin_pipeline()
         st = self._skin_pack_state(pack)
@@ -1323,12 +1348,16 @@ class GPUBackend(RenderBackend):
         glUniform3f(self._u_skin["light_dir"], *[float(v) for v in light_dir])
         glUniform1f(self._u_skin["ambient"], float(ambient))
         glUniform4f(self._u_skin["tint"], *[float(v) for v in tint])
-        glUniform1i(self._u_skin["frame"], int(frame_index))
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, st["tex"])
         glUniform1i(self._u_skin["tex"], 0)
         glActiveTexture(GL_TEXTURE1)
-        glBindTexture(GL_TEXTURE_2D, st["bones"])
+        if bone_override is None:
+            glUniform1i(self._u_skin["frame"], int(frame_index))
+            glBindTexture(GL_TEXTURE_2D, st["bones"])
+        else:
+            glUniform1i(self._u_skin["frame"], 0)
+            glBindTexture(GL_TEXTURE_2D, self._wound_bone_texture(bone_override))
         glUniform1i(self._u_skin["bones"], 1)
         glActiveTexture(GL_TEXTURE0)
         glEnable(GL_DEPTH_TEST)

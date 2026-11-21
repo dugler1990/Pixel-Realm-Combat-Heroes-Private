@@ -84,6 +84,9 @@ class PlayerMesh:
         attacking = bool(getattr(player, "attacking", False))
         moved = float(getattr(player, "distance_moved", 0.0) or 0.0)
         direction = player.direction
+        from wounds import LIMBS
+        wounds = getattr(player, "wounds", None)
+        self.broken = () if wounds is None else tuple(l for l in LIMBS if wounds.is_broken(l))
         self.facing_deg = next_facing(self.facing_deg, direction.x, direction.y, attacking, player.status)
         skin = self.skin
         clip = choose_clip(attacking, moved > 0.0)
@@ -149,12 +152,24 @@ class PlayerMesh:
         yaw = self.yaw_deg()
         scale = self.height_px / max(body.height_units, 1e-6)
         frame = self.skin.frame_index
-        if not self.pieces:
-            return self.skin.draw(backend, feet, yaw, self.height_px, tint=body_tint)
+        broken = getattr(self, "broken", ())
+        if not broken:
+            if not self.pieces:
+                return self.skin.draw(backend, feet, yaw, self.height_px, tint=body_tint)
+            if not draw(body, frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
+                        tint=body_tint, clear_pad=self.PIECE_CLEAR_PAD):
+                return False
+            for name, piece, piece_frame in self.piece_frames():
+                draw(piece.pack, piece_frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
+                     tint=piece_tint(wearer, name), pivot=body.pivot, clear_depth=False)
+            return True
+        from wound_pose import patched_mats
         if not draw(body, frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
-                    tint=body_tint, clear_pad=self.PIECE_CLEAR_PAD):
+                    tint=body_tint, clear_pad=self.PIECE_CLEAR_PAD,
+                    bone_override=patched_mats(body, frame, broken)):
             return False
         for name, piece, piece_frame in self.piece_frames():
             draw(piece.pack, piece_frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
-                 tint=piece_tint(wearer, name), pivot=body.pivot, clear_depth=False)
+                 tint=piece_tint(wearer, name), pivot=body.pivot, clear_depth=False,
+                 bone_override=patched_mats(piece.pack, piece_frame, broken))
         return True

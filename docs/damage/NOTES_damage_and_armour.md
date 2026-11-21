@@ -408,12 +408,14 @@ its scenario rows, a perf line in `Code/NOTES_performance.md` if it touches the 
    `hit_core.touch_point` / `find_contacts` / `entry_point` / `EntryPoints`, `Shape.solid`,
    `InteractionContext.contact`, `strike(contacts=)`; sprites, enemy swings, dashes carry it; blasts
    None. `DEBUG_DRAW_CONTACTS` dots (`contact_debug.py`). → 4, 11
+   stub: mesh wounds foundation (contact = rect overlap centre, barb limb map)
 4. **Bodies and layers.** Done: `.cursor/plans/defence_layers.plan.md`, branch
    `refactor/defence-layers`. `bodies.json` + `kinds.json` (natural layer, kind; mass stays in
    `monster_data`), `defence_profile.py` (layers per region slot, worn weight), hero rebuilt on equip,
    enemies share one per body; `body_regions.py` + `regions.json` (contact → region on the mesh hero).
    Needs `main`'s item card merged. Falls short of "what you see is what you hit": hero hit on his
    sprite, armour per whole region. → 4b
+   stub: mesh wounds foundation (contact = rect overlap centre, barb limb map)
 4b. **Visual hits.** Done: `.cursor/plans/visual_hits.plan.md`, branch `refactor/visual-hits`. Mesh
    hero hit on his mesh's points (capsules kept as the other choice); worn pieces in his outline;
    `hit_layers` says plate or skin as drawn (96% / 98% of arrows within 1 px, all within 2). → 5, 11

@@ -24,6 +24,7 @@ from conditions import speed_of
 import defence_profile
 from abilities.registry import build_action_controller, load_evasion_loadout
 from stamina import max_stamina, recover
+from wounds import LIMB_HP, WoundState
 
 class BasePlayer(Entity):
     # Bare direction names are the walk cycles; every other status ("_idle", "_attack",
@@ -165,6 +166,8 @@ class BasePlayer(Entity):
         self.speed_multiplier = 1 
         
         self.hit_time = None  # when the last hit landed (ms), stamped by take_damage
+        self.wounds = WoundState()
+        self._bleed_ms = pygame.time.get_ticks()
 
         # Import Sound
         self.weapon_attack_sound = sounds.get("../Audio/Sword.wav", 0.2)
@@ -204,6 +207,65 @@ class BasePlayer(Entity):
             attack_type,
             self.health,
         )
+
+    def receive_interaction(self, ctx: InteractionContext):
+        """Damage still goes through Entity.take_damage. A mesh player's lost health can break a limb.
+
+        Contact is the context's world pixel when the hit carried one, otherwise the centre of the
+        source rect's overlap with the hitbox. Environment and temperature never wound.
+        """
+        contact = ctx.contact
+        if contact is None:
+            src_rect = getattr(ctx.source, "rect", None)
+            hitbox = getattr(self, "hitbox", None)
+            if src_rect is not None and hitbox is not None:
+                clip = src_rect.clip(hitbox)
+                contact = clip.center if clip.w and clip.h else src_rect.center
+        health_before = self.health
+        super().receive_interaction(ctx)
+        if ctx.kind != "damage" or ctx.source_kind in ("environment", "temperature", "stamina"):
+            return
+        mesh = getattr(self, "mesh_skin", None)
+        wounds = getattr(self, "wounds", None)
+        if mesh is None or wounds is None or self.health >= health_before or contact is None:
+            return
+        from wound_pose import pick_limb
+        pack = mesh.skin.pack
+        scale = mesh.height_px / max(pack.height_units, 1e-6)
+        limb = pick_limb(
+            pack, mesh.skin.frame_index, mesh.yaw_deg(), scale, mesh_feet_world(self), contact
+        )
+        broke = False
+        limb_hp = float("nan")
+        if limb is not None:
+            broke = wounds.hit(limb, health_before - self.health, pygame.time.get_ticks())
+            limb_hp = wounds.limb_hp[limb]
+        _combat_log.debug(
+            "wound_hit limb=%s broke=%s limb_hp=%.1f source=%s contact=%s",
+            limb, broke, limb_hp, type(ctx.source).__name__ if ctx.source is not None else None, contact,
+        )
+
+    def _wound_debug_keys(self):
+        """F9-F12 break a limb, F13 heals. Only with PRCH_WOUND_DEBUG=1, and only on a mesh player.
+
+        F6-F8 are the benchmark toggles in Level4 when that runtime is on, so these sit above them.
+        """
+        if os.environ.get("PRCH_WOUND_DEBUG") != "1":
+            return
+        if getattr(self, "mesh_skin", None) is None or not hasattr(self, "wounds"):
+            return
+        keys = (
+            (pygame.K_F9, "arm_r"),
+            (pygame.K_F10, "arm_l"),
+            (pygame.K_F11, "leg_r"),
+            (pygame.K_F12, "leg_l"),
+        )
+        now = pygame.time.get_ticks()
+        for key, limb in keys:
+            if self.input_manager.is_key_just_pressed(key):
+                self.wounds.hit(limb, LIMB_HP, now)
+        if self.input_manager.is_key_just_pressed(pygame.K_F13):
+            self.wounds.heal_all()
 
     def scale_animation(self):
         if hasattr(self, "TILESIZE"):
@@ -440,6 +502,7 @@ class BasePlayer(Entity):
             self.direction.x = 0
 
     def input(self):
+        self._wound_debug_keys()
         dialogue = getattr(getattr(self, "level", None), "dialogue", None)
         if dialogue is not None and dialogue.blocks_gameplay():
             dialogue.handle_input(self.input_manager)
@@ -633,7 +696,15 @@ class BasePlayer(Entity):
         self.animate()
         self.action_controller.tick(self, dt, QuadTree, entity_quad_tree)
         if not self.action_controller.suppresses_locomotion(self):
-            self.move(speed_of(self), QuadTree, entity_quad_tree)
+            self.move(speed_of(self) * self.wounds.speed_factor(), QuadTree, entity_quad_tree)
+        now = pygame.time.get_ticks()
+        lost = self.wounds.bleed(now, self._bleed_ms)
+        self._bleed_ms = now
+        if lost:
+            self.health -= lost
+            if self.health <= 0:
+                self.die()
+                return
         if self.mesh_skin is not None:
             self.mesh_skin.update(self, dt)
         self.energy_recovery()

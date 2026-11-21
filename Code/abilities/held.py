@@ -16,6 +16,9 @@ class HeldWeaponAbility(PlayerAbility):
     def try_start(self, entity, context, **kwargs) -> bool:
         import pygame
 
+        w = getattr(entity, "wounds", None)
+        if w is not None and not w.can_swing():
+            return False
         entity.attacking = True
         entity.attack_time = pygame.time.get_ticks()
         self.create_attack()
