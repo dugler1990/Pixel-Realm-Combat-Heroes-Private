@@ -13,7 +13,7 @@ from tools.entity_pipeline.figures import (
     box_deltas,
     cut_sheet,
     cut_sprite,
-    find_light_figures,
+    find_figures,
 )
 from tools.entity_pipeline.frames import fit_actions, foot_and_height, load_action, pack_monster
 from tools.entity_pipeline.wire import (
@@ -180,33 +180,55 @@ def test_video_matte_drops_the_border_and_keeps_the_figure():
     assert fitted["idle"][0].size[1] < 80
 
 
-def test_battle_scale_uses_the_men_and_applies_to_a_machine():
-    from tools.entity_pipeline.frames import battle_scale, sheet_man_height
+def test_size_one_is_the_hero_as_the_game_draws_him(tmp_path):
+    from tools.entity_pipeline.frames import hero_height
 
-    scene = Image.new("RGB", (400, 400), (210, 170, 100))
-    draw = ImageDraw.Draw(scene)
-    for x in range(20, 300, 36):
-        draw.rectangle([x, 250, x + 14, 290], fill=(30, 20, 15))
-    draw.rectangle([300, 320, 370, 344], fill=(30, 20, 15))
-    men = []
-    for _i in range(3):
-        man = Image.new("RGBA", (60, 210), (0, 0, 0, 0))
-        ImageDraw.Draw(man).rectangle([16, 8, 44, 204], fill=(40, 40, 50, 255))
-        men.append(man)
-    machine = Image.new("RGBA", (180, 90), (0, 0, 0, 0))
-    ImageDraw.Draw(machine).rectangle([4, 20, 170, 70], fill=(80, 50, 30, 255))
-    assert sheet_man_height(men + [machine]) == foot_and_height(men[0])[2]
-    scale = battle_scale(scene, men + [machine])
-    assert abs(scale - 40 / foot_and_height(men[0])[2]) < 0.05
-    machine_target = round(foot_and_height(machine)[2] * scale)
-    assert machine_target < foot_and_height(machine)[2]
-    middle = Image.new("RGB", (400, 400), (210, 170, 100))
-    draw = ImageDraw.Draw(middle)
-    for x in range(100, 300, 24):
-        draw.rectangle([x, 120, x + 14, 160], fill=(30, 20, 15))
-    assert battle_scale(middle, men, "center") > 0
-    with pytest.raises(RuntimeError):
-        battle_scale(middle, men, "near")
+    hero = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    ImageDraw.Draw(hero).rectangle([20, 6, 40, 61], fill=(90, 60, 40, 255))
+    hero.save(tmp_path / "hero.png")
+    assert hero_height(tmp_path / "hero.png") == 56
+
+
+def _parchment_sheet():
+    """Three men and a two-man clump on darkening parchment, a grid touching them, captions."""
+    w, h = 900, 600
+    yy, xx = np.mgrid[0:h, 0:w]
+    shade = 40 * (np.hypot(xx - w / 2, yy - h / 2) / np.hypot(w / 2, h / 2)) ** 2
+    rgb = np.dstack([240 - shade, 225 - shade, 190 - shade]).clip(0, 255).astype(np.uint8)
+    sheet = Image.fromarray(rgb, "RGB")
+    draw = ImageDraw.Draw(sheet)
+    for x in (300, 600):
+        draw.line([(x, 20), (x, h - 20)], fill=(150, 120, 90), width=2)
+    draw.line([(20, 300), (w - 20, 300)], fill=(150, 120, 90), width=2)
+    draw.rectangle([120, 60, 180, 260], fill=(60, 40, 30))            # man 1
+    draw.line([(198, 30), (186, 275)], fill=(90, 70, 50), width=3)    # his spear, held beside him
+    draw.rectangle([178, 150, 194, 160], fill=(60, 40, 30))           # his hand on it
+    draw.rectangle([400, 60, 460, 299], fill=(40, 60, 90))            # man 2, his feet on the grid line
+    draw.rectangle([700, 60, 760, 250], fill=(80, 30, 30))            # man 3
+    for x in range(705, 755, 9):
+        draw.rectangle([x, 262, x + 5, 270], fill=(30, 30, 30))       # his caption
+    draw.rectangle([80, 350, 140, 560], fill=(60, 40, 30))            # the clump: two men
+    draw.rectangle([140, 470, 170, 474], fill=(60, 40, 30))           # touching by a thin arm
+    draw.rectangle([170, 350, 230, 560], fill=(60, 40, 30))
+    return sheet
+
+
+def test_cut_takes_out_grid_lines_captions_and_splits_a_clump(tmp_path):
+    from scipy import ndimage
+
+    figures = cut_sheet(_parchment_sheet(), tmp_path, prefix="t")
+    assert len(figures) == 5
+    layout = json.loads((tmp_path / "layout.json").read_text(encoding="utf-8"))
+    split = [name for name, why in layout.get("flags", {}).items() if "split from a wider blob" in why]
+    assert len(split) == 2
+    for fig in figures:
+        sprite = np.asarray(Image.open(tmp_path / "cells" / f"{fig.name}.png").convert("RGBA"))
+        opaque = sprite[:, :, 3] > 16
+        _labels, count = ndimage.label(opaque, structure=np.ones((3, 3)))
+        assert count == 1, f"{fig.name}: {count} pieces (a grid line or a caption left in)"
+        assert sprite.shape[0] < 300, f"{fig.name} runs along a grid line"
+    first = np.asarray(Image.open(tmp_path / "cells" / f"{figures[0].name}.png"))
+    assert first.shape[0] >= 240, "the spear held beside the first man was cut off"
 
 
 def test_a_score_sets_the_height_and_a_missing_one_keeps_the_drawing():
@@ -329,13 +351,14 @@ def test_install_monster_entries_adds_missing_names_once(tmp_path, monkeypatch):
 @pytest.mark.skipif(not NECRON_SHEET.exists() or not HAND_LAYOUT.exists(), reason="Necron fixture is local")
 def test_necron_cut_matches_the_hand_boxes_and_drops_the_parchment(tmp_path: Path):
     sheet = Image.open(NECRON_SHEET)
-    figures = find_light_figures(sheet)
+    figures = find_figures(sheet)
     hand = json.loads(HAND_LAYOUT.read_text(encoding="utf-8"))["named_boxes"]
     hand_boxes = [(name, tuple(box)) for name, box in hand]
     deltas = box_deltas([fig.box for fig in figures], hand_boxes)
     assert len(figures) == 15
     for name, delta in deltas:
-        assert max(delta) <= BOX_TOLERANCE_PX, f"{name} off by {delta}"
+        # The hand boxes also took the caption's ornamental underline; the cut leaves that out.
+        assert max(delta[:3]) <= BOX_TOLERANCE_PX and delta[3] <= 16, f"{name} off by {delta}"
 
     cut_sheet(sheet, tmp_path, prefix="t")
     cells = list((tmp_path / "cells").glob("*.png"))

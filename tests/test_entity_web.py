@@ -113,7 +113,7 @@ def test_every_command_parses(tmp_path, monkeypatch):
         if step == "anim":
             assert parsed.action == "move" and parsed.why == "slow" and parsed.force
         if step == "frames":
-            assert parsed.band == "center" and parsed.name == "s_a"
+            assert parsed.name == "s_a"
         if step == "scene":
             assert parsed.why == "too dark" and parsed.force and Path(parsed.attach).name == "ref.png"
 

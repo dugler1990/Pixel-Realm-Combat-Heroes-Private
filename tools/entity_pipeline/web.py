@@ -296,6 +296,7 @@ def session_detail(name: str) -> dict:
     clean = {key: row for key, row in scores.items() if isinstance(row, dict)}
     counts = roster_counts(clean) if clean else {}
     warriors = []
+    flags = _read_json(w / "layout.json").get("flags") or {}
     for n in _cells(w):
         cell = w / "cells" / f"{n}.png"
         anim = {}
@@ -316,11 +317,11 @@ def session_detail(name: str) -> dict:
             },
             "score": clean.get(n),
             "copies": counts.get(n),
+            "flags": flags.get(n) or [],
         })
     return {
         "name": name,
         "map_image": data.get("map_image"),
-        "band": data.get("band") or "near",
         "start": _start(data),
         "prompts": data.get("prompts") if isinstance(data.get("prompts"), dict) else {},
         "clip_cost": _clip_cost(data),
@@ -452,12 +453,7 @@ def build_argv(body: dict) -> tuple[str, list[str], set[str]]:
         args = ["anim-all", "--session", session, "--yes"]
     elif step == "frames":
         name = _cell(folder, body.get("name"))
-        band = body.get("band")
-        if band and band not in ("near", "center"):
-            raise ValueError("bad band")
         args = ["frames", "--session", session, "--name", name, "--yes"]
-        if band:
-            args += ["--band", band]
     elif step == "brawl":
         each = _number(body, "each", 1, "each")
         hold = _number(body, "hold", 60, "hold")

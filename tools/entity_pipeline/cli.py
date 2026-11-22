@@ -33,10 +33,10 @@ if str(_ROOT) not in sys.path:
 from tools.entity_pipeline.figures import cut_sheet  # noqa: E402
 from tools.entity_pipeline.frames import (  # noqa: E402
     ACTIONS,
-    battle_scale,
     fit_actions,
     foot_and_height,
     height_times_man,
+    hero_height,
     load_action,
     pack_monster,
     sheet_man_height,
@@ -91,8 +91,9 @@ SCENE_PROMPT = (
 )
 SHEET_PROMPT = (
     "An idle sprite sheet of every distinct warrior in this battle. "
-    "One warrior per cell, facing right, at a similar scale, with a clear gap between cells. "
-    "No text labels."
+    "One warrior per cell, facing right, at a similar scale, standing, whole body shown. "
+    "All on one plain flat light background: no paper texture, no grid lines, no frames, no ground. "
+    "A clear empty gap around every warrior; nothing touches another. No text labels."
 )
 ANIM_ACTIONS = {
     "idle": "A game idle animation. Clean and simple, don't add anything",
@@ -378,7 +379,7 @@ def cmd_cut(args: argparse.Namespace) -> int:
         figures = cut_sheet(image, work, prefix=args.session)
     print(f"cut: {len(figures)} sprites -> {work / 'cells'}")
     for fig in figures:
-        print(f"  {fig.name} {list(fig.box)}")
+        print(f"  {fig.name} {list(fig.box)}" + (f"  CHECK: {', '.join(fig.flags)}" if fig.flags else ""))
     contact = work / "contact.png"
     print(f"  contact: {contact}")
     if not args.yes and contact.exists():
@@ -534,18 +535,6 @@ def cmd_anim_all(args: argparse.Namespace) -> int:
     return 0
 
 
-def _band(args: argparse.Namespace) -> str:
-    """The scene band frames sizes against. A --band given is kept in session.json, so the
-    next frames run (or the web page) uses it without being told."""
-    data = load_session(args.session)
-    if args.band:
-        if data.get("band") != args.band:
-            data["band"] = args.band
-            save_session(args.session, data)
-        return args.band
-    return data.get("band") or "near"
-
-
 def _default_action_path(work: Path, action: str) -> Path:
     video = work / f"{action}.mp4"
     if video.exists():
@@ -576,25 +565,17 @@ def cmd_frames(args: argparse.Namespace) -> int:
 
         with Image.open(cell) as sprite:
             figure = foot_and_height(sprite.convert("RGBA"))[2]
-        scale = 1.0
-        man = figure
-        scene_path = work_root / "scene.png"
-        cell_paths = sorted((work_root / "cells").glob("*.png"))
-        if scene_path.exists() and cell_paths:
-            cell_images = [Image.open(path).convert("RGBA") for path in cell_paths]
-            try:
-                man = sheet_man_height(cell_images)
-                with Image.open(scene_path) as scene:
-                    scale = battle_scale(scene.convert("RGB"), cell_images, _band(args))
-            except RuntimeError as exc:
-                print(f"  scale: {exc}; using the cut cell")
-            finally:
-                for image in cell_images:
-                    image.close()
+        cell_images = [Image.open(path).convert("RGBA") for path in sorted((work_root / "cells").glob("*.png"))]
+        try:
+            man = sheet_man_height(cell_images)
+        finally:
+            for image in cell_images:
+                image.close()
         scored = load_scores(work_root).get(args.name) or {}
         times = height_times_man(scored.get("size"), figure, man)
-        target = max(1, round(man * scale * times))
-        print(f"  scale: {scale:.2f}, {times:.2f} men, figure {figure}px -> {target}px")
+        hero = hero_height()
+        target = max(1, round(hero * times))
+        print(f"  size: {times:.2f} x hero {hero}px -> {target}px")
     fitted = fit_actions(loaded, target)
     monster = pack_monster(args.name, fitted)
     sizes = {action: fitted[action][0].size for action in ACTIONS}
@@ -895,8 +876,6 @@ def build_parser() -> argparse.ArgumentParser:
     anim_all.add_argument("--width", type=int, default=None)
     anim_all.add_argument("--height", type=int, default=None)
     anim_all.add_argument("--audio", action="store_true")
-    anim_all.add_argument("--band", choices=("near", "center"), default=None,
-                          help="near is the bottom half. center is the middle 60 percent. Default: the band in session.json, else near")
     anim_all.add_argument("--overwrite", action="store_true",
                           help="pack over a warrior folder already committed in Graphics/Monsters")
     anim_all.set_defaults(func=cmd_anim_all, name=None, sprite=None, idle=None, move=None, attack=None, action=None, why=None, attach=None)
@@ -907,8 +886,6 @@ def build_parser() -> argparse.ArgumentParser:
     frames.add_argument("--idle", default=None)
     frames.add_argument("--move", default=None)
     frames.add_argument("--attack", default=None)
-    frames.add_argument("--band", choices=("near", "center"), default=None,
-                        help="near is the bottom half. center is the middle 60 percent. Default: the band in session.json, else near")
     frames.add_argument("--overwrite", action="store_true",
                         help="pack over a warrior folder already committed in Graphics/Monsters")
     frames.set_defaults(func=cmd_frames)
@@ -952,8 +929,6 @@ def build_parser() -> argparse.ArgumentParser:
     everything.add_argument("--width", type=int, default=None)
     everything.add_argument("--height", type=int, default=None)
     everything.add_argument("--audio", action="store_true")
-    everything.add_argument("--band", choices=("near", "center"), default=None,
-                            help="near is the bottom half. center is the middle 60 percent. Default: the band in session.json, else near")
     everything.add_argument("--overwrite", action="store_true",
                             help="pack over a warrior folder already committed in Graphics/Monsters")
     everything.set_defaults(func=cmd_all, name=None, sprite=None, idle=None, move=None, attack=None, action=None, why=None, attach=None)

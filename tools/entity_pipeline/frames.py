@@ -12,6 +12,8 @@ from tools.sprite_assets.pack_sequence import pack_sequence
 from tools.sprite_assets.remove_bg import matte_black_bg
 
 ACTIONS = ("idle", "move", "attack")
+# Size 1.0 is the barb as the game draws him.
+HERO_SPRITE = Path("Graphics/barb/down_idle/0.png")
 
 
 def _load_sheet_frames(path: Path) -> list[Image.Image]:
@@ -215,52 +217,6 @@ def sheet_man_height(cells: list[Image.Image]) -> int:
     return int(round(median(heights)))
 
 
-def scene_fighter_height(image: Image.Image, band: str = "near") -> int:
-    """Median height of the standing fighters in one band of the battle.
-
-    ``near`` is the bottom half. ``center`` is the middle 60 percent of the
-    picture. The short specks and the merged clumps are the tails of the
-    sizes. A ballista is wider than it is tall, so it is not in this sample.
-    """
-    from scipy import ndimage
-
-    rgb = np.asarray(image.convert("RGB"), dtype=np.float32)
-    height, width = rgb.shape[:2]
-    red, green, blue = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
-    warm = (red > 140) & (green > 110) & (red > blue + 15)
-    if int(warm.sum()) < 64:
-        sand = np.median(rgb.reshape(-1, 3), axis=0)
-    else:
-        sand = np.median(rgb[warm], axis=0)
-    mark = np.abs(rgb - sand).max(axis=2) > 36
-    if band == "center":
-        y0, y1 = int(height * 0.20), int(height * 0.80)
-        x0, x1 = int(width * 0.20), int(width * 0.80)
-        kept = np.zeros_like(mark)
-        kept[y0:y1, x0:x1] = mark[y0:y1, x0:x1]
-        mark = kept
-    else:
-        mark[: height // 2, :] = False
-    labels, _count = ndimage.label(mark)
-    found = []
-    for idx, sl in enumerate(ndimage.find_objects(labels), start=1):
-        if sl is None:
-            continue
-        area = int((labels[sl] == idx).sum())
-        box_h = sl[0].stop - sl[0].start
-        box_w = sl[1].stop - sl[1].start
-        if area < 80 or box_h < box_w or box_h > height * 0.15 or box_w > width * 0.12:
-            continue
-        found.append(box_h)
-    if len(found) < 4:
-        raise RuntimeError("no standing fighters in the chosen part of the battle")
-    found.sort()
-    start = int(len(found) * 0.40)
-    stop = max(start + 1, int(len(found) * 0.85))
-    core = found[start:stop]
-    return int(core[len(core) // 2])
-
-
 def height_times_man(size, figure: int, man_height: int) -> float:
     """How many standing men tall this figure should be.
 
@@ -273,13 +229,17 @@ def height_times_man(size, figure: int, man_height: int) -> float:
     return figure / man_height
 
 
-def battle_scale(scene: Image.Image, cells: list[Image.Image], band: str = "near") -> float:
-    """How much smaller a man is in the battle than on the sheet.
+def hero_height(sprite: Path = HERO_SPRITE) -> int:
+    """The barb's figure height in the game, in px: what size 1.0 means.
 
-    The same fraction applies to every cell. A ballista that is not in the
-    battle keeps the size it had next to the men on the sheet.
+    The game draws a monster's frames at their own pixel size, and the hero at his
+    sprite's height (Player.py, figure_px), so this is the one ruler for every monster.
     """
-    return scene_fighter_height(scene, band) / sheet_man_height(cells)
+    with Image.open(sprite) as image:
+        box = image.convert("RGBA").getchannel("A").point(lambda a: 255 if a > 16 else 0).getbbox()
+    if not box:
+        raise RuntimeError(f"no figure in {sprite}")
+    return box[3] - box[1]
 
 
 def _scale_to_height(image: Image.Image, target: int) -> Image.Image:

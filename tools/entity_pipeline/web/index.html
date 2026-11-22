@@ -71,6 +71,7 @@
   .start { position:relative; } .start button.x { position:absolute; top:2px; right:2px; background:#000a; }
   textarea.prompt { width:100%; min-height:70px; font:12px/1.35 Consolas, monospace; }
   #newsess textarea.prompt { min-height:130px; }
+  .flag { color:#e0a040; font-size:12px; }
   .chip.skipped { background:#2a2e36; color:#6b717c; text-decoration:line-through; }
 </style>
 </head>
@@ -337,7 +338,7 @@ function animateEvery() {
   if (n && !confirm(`Animate every warrior in ${S.sel}: ${n} missing clip(s) across ${todo} of ${ws.length} warriors, then pack their frames.\nPays for ${n} clip(s), ${costGuess(n)}. Clips already drawn are kept.${notNamed()}`)) return;
   go({ step:"anim-all", session:S.sel });
 }
-function pack(name) { go({ step:"frames", session:S.sel, name, band:field("band", S.detail.band || "near") }); }
+function pack(name) { go({ step:"frames", session:S.sel, name }); }
 function fight() {
   const each = Number(field("each", "1")), hold = Number(field("hold", "60"));
   go({ step:"brawl", session:S.sel, each, hold });
@@ -361,7 +362,6 @@ function pictureStep(step, path, prompt) {
 function drawMain() {
   const d = S.detail; if (!d) return;
   const b = busy();
-  const band = field("band", d.band || "near");
   const each = field("each", "1"), hold = field("hold", "60");
   let h = `<h2>${esc(d.name)}</h2>`;
   if (d.start && d.start.image) h += `<p class="dim">From ${esc(d.start.image)} (${d.start.kind === "sheet" ? "sprite sheet" : "map"})</p>`;
@@ -372,7 +372,7 @@ function drawMain() {
     <div class="row"><button class="main" ${b || (sheet !== "done" && sheet !== "stale") ? "disabled" : ""} onclick="go({step:'cut', session:S.sel})">Cut</button></div>
     ${d.contact ? img(d.contact) : `<p class="dim">No contact sheet yet.</p>`}
     <div class="grid">${d.warriors.map(w => `<div>${img(w.cell)}<div class="dim">${esc(w.name)}
-      <button class="x" ${dis()} title="remove" onclick="removeIt('cell', '${w.name}')">✕</button></div></div>`).join("")}</div></div>`;
+      <button class="x" ${dis()} title="remove" onclick="removeIt('cell', '${w.name}')">✕</button></div>${w.flags.map(f => `<div class="flag">check: ${esc(f)}</div>`).join("")}</div>`).join("")}</div></div>`;
   const stats = d.steps.stats;
   const scoreLabel = stats === "missing" ? "Score" : "Ask again";
   h += `<div class="attempt" id="panel-stats"><h3>${chip("stats", stats)} ${stale(stats)}</h3>
@@ -392,7 +392,6 @@ function drawMain() {
         <input type="text" id="why-${a}" size="40" placeholder="what was wrong" value="${esc(field("why-" + a, ""))}">
         <button ${dis()} onclick="criticClip('${a}')">Redraw with this</button></div>`).join("") : ""}</div>`;
   h += `<div class="attempt" id="panel-frames"><h3>${chip("frames", d.steps.frames)} ${stale(d.steps.frames)}</h3>
-    <div class="row"><label>band <select id="band"><option value="near" ${band === "near" ? "selected" : ""}>near</option><option value="center" ${band === "center" ? "selected" : ""}>center</option></select></label></div>
     ${d.warriors.map(x => `<div class="row"><b>${esc(x.name)}</b> ${chip(x.frames.status, x.frames.status)} ${stale(x.frames.status)}
       <button ${dis()} onclick="pack('${x.name}')">Pack</button>
       ${x.frames.contact ? `<button class="x" ${dis()} onclick="removeIt('frames', '${x.name}')">✕ remove from game</button>` : ""}</div>
