@@ -51,13 +51,13 @@
 <body>
 <header>
   <b>Level studio</b>
-  <button class="on" data-step="world">1 World</button>
-  <button data-step="compose">2 Compose</button>
-  <button data-step="grid">3 Grid</button>
-  <button data-step="cells">4 Cells</button>
-  <button data-step="build">5 Build</button>
+  <button class="on" data-step="world" title="Pick a world run and one of its world-map areas (chunks); split a chunk into levels.">1 World</button>
+  <button data-step="compose" title="Pick one level of the split and repaint it in its style (one image-model call per attempt); accept the attempt you want.">2 Compose</button>
+  <button data-step="grid" title="Enlarge the accepted compose to game size, trace its land, cut it into cells, set up the cell jobs.">3 Grid</button>
+  <button data-step="cells" title="Open the review page to generate each cell sharp at full size, one at a time.">4 Cells</button>
+  <button data-step="build" title="Stitch the accepted cells into one map and add it to the game menu.">5 Build</button>
   <span id="key" class="muted"></span>
-  <button id="keybtn" title="copy the key first">key from clipboard</button>
+  <button id="keybtn" title="Copy your OpenAI key (sk-...), then press: the server uses it until it stops. The key is never shown.">key from clipboard</button>
   <span id="busy" class="muted"></span>
   <span id="bar"><span></span></span>
   <span style="margin-left:auto">
@@ -73,32 +73,32 @@
     <section id="world" class="panel on">
       <h2>1 World: pick a chunk, split it into levels</h2>
       <p class="muted">The world run is the world map cut into its chunks (the 25-area plan). Pick a chunk on the left. A chunk needs accepted art before it can be split. Split cuts that art into levels and prepares them as their own run.</p>
-      <label>World run <select id="worldsel"></select></label>
+      <label title="The run made from the world map and its 25-area plan; its chunks are listed on the left.">World run <select id="worldsel"></select></label>
       <div class="pair">
         <figure><img id="worldimg" alt=""><figcaption>World map with its chunks</figcaption></figure>
         <figure><img id="chunkimg" alt=""><figcaption id="chunkcap">Chunk art</figcaption></figure>
       </div>
       <div class="row">
-        <label>Split with <select id="provider"><option value="openai">image model (openai)</option><option value="grid">grid (offline)</option></select></label>
-        <button id="splitbtn">Split chunk</button>
+        <label title="Image model: the AI proposes where to divide the chunk into levels (the proven way, one call). Grid: a plain offline split.">Split with <select id="provider"><option value="openai">image model (openai)</option><option value="grid">grid (offline)</option></select></label>
+        <button id="splitbtn" title="Divide the picked chunk into levels. Needs the chunk's accepted art; refused if it is already split.">Split chunk</button>
         <span id="splitmsg" class="muted"></span>
       </div>
     </section>
     <section id="compose" class="panel">
       <h2>2 Compose: add style to one level of the split</h2>
       <p class="muted">Pick a level of this chunk's split on the left. Compose works on its accepted art: a level without it is generated first on the review page (Generate level). One gpt-image-2 pass over the whole level, same size. The prompt keeps the outline and says what may be added. Plain ASCII.</p>
-      <div class="row"><button id="genlevel">Generate level (review page on the split)</button></div>
+      <div class="row"><button id="genlevel" title="This level has no art yet: opens the level review page on the split to generate it.">Generate level (review page on the split)</button></div>
       <label>Style prompt</label>
       <textarea id="prompt" spellcheck="false"></textarea>
       <div class="row">
-        <label>Quality <select id="quality"><option>low</option><option selected>medium</option><option>high</option></select></label>
-        <label>Model <select id="model"><option>gpt-image-2</option></select></label>
-        <label>Player px <input id="player" type="number" min="1" max="64" value="8"></label>
+        <label title="Image-model quality for this call: low is cheap for trying prompts, high for the one you keep.">Quality <select id="quality"><option>low</option><option selected>medium</option><option>high</option></select></label>
+        <label title="The image model used. Only gpt-image-2 is supported.">Model <select id="model"><option>gpt-image-2</option></select></label>
+        <label title="Draws small magenta player figures this many pixels tall on the image sent, so the model sizes things to the player. 0 = none.">Player px <input id="player" type="number" min="0" max="64" value="8"></label>
       </div>
       <div class="row">
-        <button id="go">Compose</button>
-        <label>Attempt <select id="attempt"></select></label>
-        <button id="accept">Accept</button>
+        <button id="go" title="One image-model call: repaint the level with the prompt above. Makes a new attempt; nothing is overwritten.">Compose</button>
+        <label title="Which attempt the pictures below show, with its shape score (IoU).">Attempt <select id="attempt"></select></label>
+        <button id="accept" title="Use the shown attempt for this level: copies it to composed.png and moves on to tab 3.">Accept</button>
       </div>
       <div id="shapecheck" class="muted"></div>
       <h3>Retry this attempt (API call)</h3>
@@ -109,8 +109,8 @@
       <label>What the image shows</label>
       <input id="rnote" type="text">
       <div class="row">
-        <label><input id="r1" type="checkbox" checked> attach this attempt's shape overlay (r1)</label>
-        <button id="retry">Retry</button>
+        <label title="Also send the picture of where the last attempt's shape was wrong (magenta = missing, cyan = outside)."><input id="r1" type="checkbox" checked> attach this attempt's shape overlay (r1)</label>
+        <button id="retry" title="One image-model call: redo starting from the newest attempt, sending the reason, the shape picture (r1) and any attached image.">Retry</button>
       </div>
       <div class="pair">
         <figure><img id="before" alt=""><figcaption>The level's accepted art</figcaption></figure>
@@ -122,40 +122,40 @@
     <section id="grid" class="panel">
       <h2>3 Grid: scale the composed level and cut it into cells</h2>
       <p class="muted">Takes this level's accepted compose. Snap is the slow step, a few minutes on a full-size map. Nothing is prepared until Prepare.</p>
-      <label>Cell folder <input id="name" type="text" readonly></label>
+      <label title="Where this level's enlarged map, grid and cells are written: world_chunk_level.">Cell folder <input id="name" type="text" readonly></label>
       <h3>Scale</h3>
       <div class="row">
         <label title="How many game pixels one pixel of the world map becomes. The same number for every level keeps the world's proportions: a level twice as big on the world map is twice as big in game. 82.6 is Sunspine's: its 272 world-map px wide area became 22473 px. Bigger = more detail and a bigger map, so more cells.">World scale <span class="info">(?)</span> <input id="wscale" type="number" min="1" max="500" step="0.1" value="82.6"></label>
-        <button id="scale">Scale</button>
+        <button id="scale" title="Enlarge the accepted compose to the map size shown below (world scale x its size on the world map). A few seconds to a minute; no picture shown.">Scale</button>
       </div>
       <p id="scaleplan" class="muted"></p>
       <h3>Snap</h3>
-      <button id="snap">Snap landmass</button>
+      <button id="snap" title="Trace the outline of the land on the enlarged map (a polygon the grid is cut from). A few minutes; no picture shown.">Snap landmass</button>
       <h3>Grid</h3>
       <div class="row">
         <label title="Filled in from the world scale: the fewest cells where each cell plus its overlap fits one image-model call (at most 3840 px a side, 8.3 million px). Change them if you want; Lay grid refuses a grid whose cells do not fit.">Cols <span class="info">(?)</span> <input id="cols" type="number" value="7"></label>
-        <label>Rows <input id="rows" type="number" value="6"></label>
-        <label>Region <input id="region" type="text"></label>
-        <label>Name prefix <input id="prefix" type="text" value="Cell"></label>
-        <button id="gridbtn">Lay grid</button>
+        <label title="Filled in with Cols from the world scale (see Cols).">Rows <input id="rows" type="number" value="6"></label>
+        <label title="Optional name written into each cell's record (plan.csv region column), e.g. Bitter Floe.">Region <input id="region" type="text"></label>
+        <label title="Cells are named prefix + number, e.g. Cell 01.">Name prefix <input id="prefix" type="text" value="Cell"></label>
+        <button id="gridbtn" title="Cut the traced map into Cols x Rows cells with their overlap and draw the grid picture. Under a second plus about a minute for the picture. Refused if a cell would not fit one model call.">Lay grid</button>
       </div>
       <p id="canvas" class="muted"></p>
       <figure><img id="overlay" alt=""><figcaption>Grid overlay</figcaption></figure>
       <h3>Prepare</h3>
       <label>Cell pass: sharpen, don't invent. This is not the style prompt (that is tab 2).</label>
       <textarea id="style" spellcheck="false" readonly></textarea>
-      <div class="row"><button id="editstyle">Edit</button><button id="prepare">Prepare cells</button></div>
+      <div class="row"><button id="editstyle" title="Edit unlocks the style text; Lock makes it read-only again. Nothing is saved until Prepare cells.">Edit</button><button id="prepare" title="Write the cell run (settings + this style text) and cut each cell's picture and masks, ready to generate. No model call.">Prepare cells</button></div>
     </section>
     <section id="cells" class="panel">
       <h2>4 Cells: generate each cell at high res</h2>
       <p class="muted">The review page on this level's cell folder: Generate, Re-place, Accept, Next, one cell at a time. Use the page or the console review, not both, on the same run.</p>
-      <button id="open">Open cell review</button>
+      <button id="open" title="Open the review page on this level's cells: Generate, look, Accept, Next, one cell at a time.">Open cell review</button>
       <p id="reviewmsg" class="muted"></p>
     </section>
     <section id="build" class="panel">
       <h2>5 Build: stitch the cells, put the level in the game</h2>
       <p class="muted">On the review page of the cell folder: Build map stitches every accepted cell into assembled_world.png; Add to menu builds the playable map and gives it a slot.</p>
-      <button id="openbuild">Open cell review</button>
+      <button id="openbuild" title="Open the review page on this level's cells; Build map and Add to menu are there.">Open cell review</button>
       <p id="buildmsg" class="muted"></p>
     </section>
     <h3>Log</h3>
