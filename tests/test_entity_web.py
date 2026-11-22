@@ -240,3 +240,65 @@ def test_unknown_session_is_404_and_creates_nothing(server):
     code, raw, _headers = fetch(server["base"] + "/api/session?name=nope")
     assert code == 404
     assert not (server["work"] / "nope").exists()
+
+
+def test_a_leonardo_402_reads_as_out_of_credits():
+    text = ('Leonardo rejected the request (HttpException): An error occurred processing your request. | body: '
+            '[{"extensions": {"statusCode": 402}, "message": "Insufficient tokens"}]')
+    assert "out of credits" in cli.plain_error(text)
+    assert cli.plain_error("Leonardo API POST x failed: timed out") is None
+
+
+def test_anim_all_pays_nothing_when_a_cell_shares_a_committed_monster_name(tmp_path, monkeypatch, capsys):
+    cells = tmp_path / "s" / "cells"
+    cells.mkdir(parents=True)
+    for name in ("warrior_00", "s_warrior_01"):
+        (cells / f"{name}.png").write_bytes(b"")
+    monkeypatch.setattr(cli, "session_dir", lambda _s: tmp_path / "s")
+    monkeypatch.setattr(cli, "committed_monster", lambda name: name == "warrior_00")
+    paid = []
+    monkeypatch.setattr(cli, "cmd_anim", lambda a: paid.append(a.name) or 0)
+    monkeypatch.setattr(cli, "cmd_frames", lambda a: 0)
+    args = cli.build_parser().parse_args(["anim-all", "--session", "s", "--yes"])
+    assert cli.cmd_anim_all(args) == 1
+    assert paid == []
+    assert "warrior_00" in capsys.readouterr().err
+    args = cli.build_parser().parse_args(["anim-all", "--session", "s", "--yes", "--overwrite"])
+    assert cli.cmd_anim_all(args) == 0
+    assert paid == ["s_warrior_01", "warrior_00"]
+
+
+def test_anim_all_prints_which_warrior_of_how_many(tmp_path, monkeypatch, capsys):
+    cells = tmp_path / "s" / "cells"
+    cells.mkdir(parents=True)
+    for name in ("s_a", "s_b"):
+        (cells / f"{name}.png").write_bytes(b"")
+    monkeypatch.setattr(cli, "session_dir", lambda _s: tmp_path / "s")
+    monkeypatch.setattr(cli, "committed_monster", lambda name: False)
+    monkeypatch.setattr(cli, "cmd_anim", lambda a: 0)
+    monkeypatch.setattr(cli, "cmd_frames", lambda a: 0)
+    cli.cmd_anim_all(cli.build_parser().parse_args(["anim-all", "--session", "s", "--yes"]))
+    out = capsys.readouterr().out
+    assert "anim-all: 1/2 s_a" in out and "anim-all: 2/2 s_b" in out
+
+
+def test_frames_refuses_a_committed_monster_folder(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "committed_monster", lambda name: True)
+    args = cli.build_parser().parse_args(["frames", "--session", "s", "--name", "warrior_00", "--yes"])
+    assert cli.cmd_frames(args) == 1
+    assert "committed warrior" in capsys.readouterr().err
+
+
+def test_committed_monster_asks_git():
+    assert cli.committed_monster("warrior_00") is True
+    assert cli.committed_monster("no_such_warrior_zz") is False
+
+
+def test_detail_carries_the_last_clip_cost(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    (work / "s").mkdir()
+    (work / "s" / "session.json").write_text(json.dumps({"calls": [
+        {"step": "anim:a:idle", "cost_usd": 0.1794}, {"step": "stats", "cost_usd": None}]}), encoding="utf-8")
+    assert web.session_detail("s")["clip_cost"] == 0.1794
+    (work / "s" / "session.json").write_text("{}", encoding="utf-8")
+    assert web.session_detail("s")["clip_cost"] is None

@@ -50,6 +50,15 @@
   img.zoom { cursor:zoom-in; }
   #toast { position:fixed; right:16px; bottom:16px; background:var(--bad); color:#fff; padding:10px 14px;
            border-radius:6px; display:none; max-width:520px; white-space:pre-wrap; z-index:10; }
+  #status { position:sticky; top:0; z-index:5; }
+  #status:empty { display:none; }
+  .bar { padding:8px 14px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .bar.run { background:#17283a; } .bar.fail { background:#3a1c1f; } .bar.ok { background:#1a2f23; }
+  .bar .what { font-weight:600; } .bar a { color:var(--run); cursor:pointer; }
+  .bar .x { margin-left:auto; cursor:pointer; color:var(--dim); }
+  .bar pre { flex-basis:100%; margin:0; max-height:120px; border-color:#5a2a2e; color:#f0b4b4; }
+  .prog { flex-basis:100%; height:6px; background:#0f1115; border-radius:3px; overflow:hidden; }
+  .prog div { height:100%; background:var(--run); transition:width .5s; }
   #newsess { margin-top:12px; padding-top:10px; border-top:1px solid var(--line); }
   #newsess input { width:100%; margin:4px 0; }
 </style>
@@ -58,6 +67,7 @@
 <header>
   <span><b>Keys</b><span id="keys"></span></span>
 </header>
+<div id="status"></div>
 <main>
   <nav>
     <div id="sessions"></div>
@@ -73,7 +83,7 @@
 <div class="lightbox" id="lb" onclick="this.style.display='none'"><img id="lbimg"></div>
 <div id="toast" onclick="this.style.display='none'"></div>
 <script>
-const S = { state:null, sel:null, detail:null, warrior:null, sig:null, seenRun:undefined, seenDone:undefined };
+const S = { state:null, sel:null, detail:null, warrior:null, sig:null, seenRun:undefined, seenDone:undefined, log:null };
 const STEPS = ["scene", "sheet", "cut", "stats", "anim", "frames", "brawl"];
 
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
@@ -131,12 +141,14 @@ function drawHeader() {
 function drawNav() {
   document.getElementById("sessions").innerHTML = S.state.sessions.map(s => {
     const job = S.state.jobs.running.find(j => j.key === s.name);
+    const last = S.state.jobs.done.find(j => j.key === s.name);
+    const failed = !job && last && last.rc !== 0 && !dismissed(last) ? ` <span class="chip missing">failed</span>` : "";
     const chips = STEPS.map(step => {
       const on = job && (job.args[0] === step || (job.args[0] === "anim-all" && step === "anim"));
       return `<span class="chip ${on ? "running" : s.steps[step]}" onclick="event.stopPropagation(); jump('${s.name}','${step}')">${step}</span>`;
     }).join("");
     return `<div class="outfit ${s.name === S.sel ? "sel" : ""}" onclick="select('${s.name}')">
-      <div class="name">${esc(s.name)}</div><div class="kind">${costText(s)}</div>
+      <div class="name">${esc(s.name)}${failed}</div><div class="kind">${costText(s)}</div>
       <div class="chips">${chips}</div></div>`;
   }).join("") || `<p class="dim">No sessions yet.</p>`;
 }
@@ -204,8 +216,28 @@ async function criticClip(action) {
   if (!S.warrior) return toast("no warrior");
   await go({ step:"anim", session:S.sel, name:S.warrior, action, why });
 }
-function animateMissing() {
-  if (!confirm("Animate all missing clips? This pays for every missing clip.")) return;
+const ACTS = ["idle", "move", "attack"];
+function missingClips(ws) { return ws.reduce((n, w) => n + ACTS.filter(a => w.anim[a].status === "missing").length, 0); }
+function costGuess(n) {
+  const c = S.detail.clip_cost;
+  return c ? `about $${(Math.round(n * c * 100) / 100).toFixed(2)} at $${c} a clip` : "cost per clip not known yet";
+}
+function notNamed() {
+  return S.detail.steps.stats === "missing"
+    ? "\n\nThe warriors are not named yet (Stats: Score). Their game folders will be Graphics/Monsters/<cell name>." : "";
+}
+function animateOne() {
+  const w = S.detail.warriors.find(x => x.name === S.warrior); if (!w) return toast("no warrior");
+  const n = missingClips([w]);
+  if (!n) return toast(`${w.name} has all three clips. Use Redraw on a clip to draw it again.`);
+  if (!confirm(`Animate ${w.name}: ${n} missing clip(s) of idle, move, attack.\nPays for ${n} clip(s), ${costGuess(n)}.`)) return;
+  go({ step:"anim", session:S.sel, name:w.name });
+}
+function animateEvery() {
+  const ws = S.detail.warriors, n = missingClips(ws);
+  const todo = ws.filter(w => missingClips([w])).length;
+  if (!n && !confirm("Every clip is drawn. Pack frames for every warrior again?")) return;
+  if (n && !confirm(`Animate every warrior in ${S.sel}: ${n} missing clip(s) across ${todo} of ${ws.length} warriors, then pack their frames.\nPays for ${n} clip(s), ${costGuess(n)}. Clips already drawn are kept.${notNamed()}`)) return;
   go({ step:"anim-all", session:S.sel });
 }
 function pack(name) { go({ step:"frames", session:S.sel, name, band:field("band", S.detail.band || "near") }); }
@@ -247,7 +279,8 @@ function drawMain() {
   const w = d.warriors.find(x => x.name === S.warrior);
   h += `<div class="attempt" id="panel-anim"><h3>${chip("anim", d.steps.anim)} ${stale(d.steps.anim)}</h3>
     ${d.warriors.length ? `<div class="row"><select id="warrior" onchange="S.warrior=this.value; S.sig=null; drawMain()">${d.warriors.map(x => `<option ${x.name === S.warrior ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
-      <button class="main" ${dis()} onclick="animateMissing()">Animate all missing</button></div>` : `<p class="dim">No warriors yet.</p>`}
+      <button ${dis()} onclick="animateOne()">Animate ${esc(S.warrior)} (idle, move, attack)</button>
+      <button class="main" ${dis()} onclick="animateEvery()">Animate every warrior (${missingClips(d.warriors)} missing clips)</button></div>` : `<p class="dim">No warriors yet.</p>`}
     ${w ? ["idle", "move", "attack"].map(a => `<h3>${a} <span class="chip ${w.anim[a].status}">${w.anim[a].status}</span> ${stale(w.anim[a].status)}</h3>
       ${w.anim[a].path ? `<video class="clip" controls loop src="/media?path=${encodeURIComponent(w.anim[a].path)}&t=${S.detailAt}"></video>` : `<p class="dim">No clip yet.</p>`}
       <div class="row"><button ${dis()} onclick="go({step:'anim', session:S.sel, name:S.warrior, action:'${a}', force:true})">Redraw</button>
@@ -263,7 +296,7 @@ function drawMain() {
       <label>seconds <input id="hold" type="number" min="0.1" step="1" value="${esc(hold)}"></label>
       <button class="main" ${dis()} onclick="fight()">Fight</button></div>
     <p class="dim">It opens the game window and adds the warriors to Code/Settings.py monster_data.</p></div>`;
-  h += `<h3>Log</h3><pre id="log"></pre>`;
+  h += `<h3 id="logbox">Log</h3><pre id="log"></pre>`;
   document.getElementById("main").innerHTML = h;
   drawLog();
 }
@@ -271,6 +304,7 @@ async function drawLog() {
   const el = document.getElementById("log"); if (!el || !S.sel) return;
   let job;
   try { job = await api("/api/log?name=" + encodeURIComponent(S.sel)); } catch (e) { return; }
+  S.log = job; drawStatus();
   const lines = job.lines || [];
   let text = lines.join("\n");
   if (job.rc !== undefined && job.rc !== null) text += (text ? "\n" : "") + "exit " + job.rc;
@@ -278,6 +312,68 @@ async function drawLog() {
   el.textContent = text || "(no log yet)";
   if (atEnd) el.scrollTop = el.scrollHeight;
 }
+function jobKey(j) { return `${j.key}:${j.id}:${j.started}`; }
+function dismissed(j) { try { return JSON.parse(localStorage.entityDismissed || "[]").includes(jobKey(j)); } catch (e) { return false; } }
+function dismiss() {
+  if (!S.log) return;
+  let list = []; try { list = JSON.parse(localStorage.entityDismissed || "[]"); } catch (e) {}
+  list.push(jobKey(S.log)); localStorage.entityDismissed = JSON.stringify(list.slice(-200));
+  drawStatus(); drawNav();
+}
+function toLog() { const el = document.getElementById("logbox"); if (el) el.scrollIntoView({block:"start"}); }
+function took(sec) { sec = Math.max(0, Math.round(sec)); const m = Math.floor(sec / 60); return (m ? m + "m " : "") + (sec % 60) + "s"; }
+function lastMatch(lines, re) { for (let i = lines.length - 1; i >= 0; i--) { const m = lines[i].match(re); if (m) return m; } return null; }
+function progress(job) {
+  const lines = job.lines || [];
+  const w = lastMatch(lines, /^anim-all: (\d+)\/(\d+) (\S+)/);
+  const c = lastMatch(lines, /^anim: (\S+) (\w+) \((\d+)\/(\d+)\)/);
+  const spent = lines.reduce((t, l) => { const m = l.match(/cost_usd=([\d.]+)/); return t + (m ? Number(m[1]) : 0); }, 0);
+  const parts = []; let frac = null;
+  const clipOf = c && (!w || c[1] === w[3]) ? c : null;
+  if (w) {
+    parts.push(`warrior ${w[1]}/${w[2]} <b>${esc(w[3])}</b>`);
+    const inner = clipOf ? (Number(clipOf[3]) - 1) / Number(clipOf[4]) : 0;
+    frac = (Number(w[1]) - 1 + inner) / Number(w[2]);
+  }
+  if (clipOf) {
+    parts.push(`${esc(clipOf[2])} clip ${clipOf[3]}/${clipOf[4]}`);
+    if (!w) frac = (Number(clipOf[3]) - 1) / Number(clipOf[4]);
+  }
+  if (lastMatch(lines.slice(-3), /^frames: /)) parts.push("packing frames");
+  if (spent) parts.push(`$${Math.round(spent * 10000) / 10000} this run`);
+  return { parts, frac };
+}
+function errorLines(job) {
+  const lines = (job.lines || []).filter(l => /failed|error|traceback|refused|rejected|not found|nothing paid|busy|could not/i.test(l));
+  const plain = lines.filter(l => /out of credits|was refused|nothing paid/i.test(l));
+  return (plain.length ? plain : lines).slice(-3).map(l => l.length > 400 ? l.slice(0, 400) + "…" : l);
+}
+function drawStatus() {
+  const el = document.getElementById("status");
+  const job = S.log;
+  if (!S.sel || !job || !job.id) { el.innerHTML = ""; return; }
+  const log = `<a onclick="toLog()">log</a>`;
+  if (job.rc === null || job.rc === undefined) {
+    const p = progress(job);
+    el.innerHTML = `<div class="bar run"><span class="what">Running: ${esc(job.label)}</span>
+      ${p.parts.map(x => `<span>${x}</span>`).join("")}<span class="dim">${took(Date.now() / 1000 - job.started)}</span> ${log}
+      ${p.frac !== null ? `<div class="prog"><div style="width:${Math.round(p.frac * 100)}%"></div></div>` : ""}</div>`;
+    return;
+  }
+  if (dismissed(job)) { el.innerHTML = ""; return; }
+  const dur = took((job.ended || job.started) - job.started);
+  if (job.rc !== 0) {
+    const errs = errorLines(job);
+    el.innerHTML = `<div class="bar fail"><span class="what err">Failed: ${esc(job.label)}</span>
+      <span>exit ${job.rc} after ${dur}</span> ${log} <span class="x" title="hide" onclick="dismiss()">✕</span>
+      <pre>${esc(errs.length ? errs.join("\n") : (job.lines || []).slice(-3).join("\n") || "(no output)")}</pre></div>`;
+    return;
+  }
+  el.innerHTML = `<div class="bar ok"><span class="what okc">Done: ${esc(job.label)}</span><span>in ${dur}</span> ${log}
+    <span class="x" title="hide" onclick="dismiss()">✕</span></div>`;
+}
+const startAt = new URLSearchParams(location.search).get("session");
+if (startAt) S.sel = startAt;
 refresh();
 </script>
 </body>
