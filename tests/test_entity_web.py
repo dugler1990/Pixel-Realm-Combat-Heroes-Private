@@ -386,3 +386,78 @@ def test_new_sheet_starts_at_cut_and_skips_the_scene(tmp_path, monkeypatch):
     assert (work / "sheet.png").is_file() and cut == ["pyr_v1"]
     steps = web.step_status(work)
     assert steps["scene"] == "skipped" and steps["sheet"] == "done"
+
+
+# ---- remove: set aside, never delete ----
+
+def _cut_session(tmp_path, names=("s_a", "s_b", "s_c")) -> Path:
+    from PIL import Image
+    w = tmp_path / "generated" / "entity_pipeline" / "s"
+    (w / "cells").mkdir(parents=True)
+    for i, name in enumerate(names):
+        Image.new("RGBA", (4, 4)).save(w / "cells" / f"{name}.png")
+        (w / "anim" / name).mkdir(parents=True)
+        (w / "anim" / name / "idle.mp4").write_bytes(b"x")
+    boxes = [[name, [i * 10, 0, i * 10 + 5, 5]] for i, name in enumerate(names)]
+    (w / "layout.json").write_text(json.dumps({"named_boxes": boxes}), encoding="utf-8")
+    return w
+
+
+def test_a_removed_cell_leaves_the_cut_and_its_clips_go_with_it(tmp_path, monkeypatch):
+    from tools.entity_pipeline.stats import adopt_names, sheet_cells
+    monkeypatch.chdir(tmp_path)
+    w = _cut_session(tmp_path)
+    assert cli.main(["remove", "--what", "cell", "--session", "s", "--name", "s_b"]) == 0
+    assert [n for n, _box in sheet_cells(w)] == ["s_a", "s_c"]
+    assert not (w / "anim" / "s_b").exists()
+    assert list((w / "cells" / "old").glob("*/s_b.png")) and list((w / "cells" / "old").glob("*/s_b/idle.mp4"))
+    scores = {"s_a": {"name": "s_spear"}, "s_c": {"name": "s_c"}}
+    adopt_names(w, sheet_cells(w), scores, monsters=tmp_path / "monsters")
+    layout = json.loads((w / "layout.json").read_text(encoding="utf-8"))
+    assert [n for n, _box in layout["named_boxes"]] == ["s_spear", "s_b", "s_c"]
+    assert [n for n, _box in sheet_cells(w)] == ["s_spear", "s_c"]
+
+
+def test_remove_a_clip_a_start_and_a_session(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    w = _cut_session(tmp_path)
+    assert cli.main(["remove", "--what", "clip", "--session", "s", "--name", "s_a", "--action", "idle"]) == 0
+    assert not (w / "anim" / "s_a" / "idle.mp4").exists()
+    starts = w.parent / "_starts"
+    starts.mkdir()
+    (starts / "map.png").write_bytes(b"x")
+    assert cli.main(["remove", "--what", "start", "--name", "map.png"]) == 0
+    assert not (starts / "map.png").exists() and list((starts / "old").glob("*/map.png"))
+    assert cli.main(["remove", "--what", "session", "--session", "s"]) == 0
+    assert not w.exists() and list((w.parent / "_old").glob("*/s/layout.json"))
+    assert cli.main(["remove", "--what", "session", "--session", "s"]) == 1
+
+
+def test_remove_frames_never_touches_a_committed_warrior(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    _cut_session(tmp_path)
+    monkeypatch.setattr(cli, "committed_monster", lambda name: True)
+    assert cli.main(["remove", "--what", "frames", "--session", "s", "--name", "s_a"]) == 1
+    assert "committed" in capsys.readouterr().err
+
+
+def test_the_page_can_only_remove_what_the_session_has(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    (work / "s" / "cells").mkdir(parents=True)
+    (work / "s" / "cells" / "s_a.png").write_bytes(b"")
+    _key, args, locks = web.build_argv({"step": "remove", "what": "clip", "session": "s", "name": "s_a", "action": "move"})
+    assert args == ["remove", "--what", "clip", "--session", "s", "--name", "s_a", "--action", "move"]
+    assert locks == {"session:s"}
+    _key, args, _locks = web.build_argv({"step": "remove", "what": "session", "session": "s"})
+    assert args == ["remove", "--what", "session", "--session", "s"]
+    for bad in ({"what": "cell", "name": "s_zz"}, {"what": "clip", "name": "s_a", "action": "dance"},
+                {"what": "everything", "name": "s_a"}):
+        with pytest.raises(ValueError):
+            web.build_argv({"step": "remove", "session": "s", **bad})
+    with pytest.raises(ValueError):
+        web.build_argv({"step": "remove", "what": "start", "name": "../s/cells/s_a.png"})
+    web.save_start("m.png", _png_data_url())
+    key, args, locks = web.build_argv({"step": "remove", "what": "start", "name": "m.png"})
+    assert (key, args, locks) == ("starts", ["remove", "--what", "start", "--name", "m.png"], {"starts"})
+    (work / "old").mkdir()
+    assert [x["name"] for x in web.sessions()] == ["s"]

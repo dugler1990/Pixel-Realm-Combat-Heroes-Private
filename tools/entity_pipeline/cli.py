@@ -41,7 +41,14 @@ from tools.entity_pipeline.frames import (  # noqa: E402
     pack_monster,
     sheet_man_height,
 )
-from tools.entity_pipeline.session import load_session, record_call, save_session, session_dir  # noqa: E402
+from tools.entity_pipeline.session import (  # noqa: E402
+    STARTS,
+    WORK_ROOT,
+    load_session,
+    record_call,
+    save_session,
+    session_dir,
+)
 from tools.entity_pipeline.stats import (  # noqa: E402
     DEFAULT_STATS_CONFIG,
     StatsClientError,
@@ -171,13 +178,13 @@ def _clash_message(names: list[str]) -> str:
             "their own names, or pass --overwrite if that warrior is this one.")
 
 
-def _set_aside(paths: list[Path]) -> None:
-    """Move whichever of `paths` exist into old/<date_time>/ beside them. files or folders.
-    A draw is paid for, so it is moved, not deleted."""
+def _set_aside(paths: list[Path], into: Path | None = None) -> None:
+    """Move whichever of `paths` exist into old/<date_time>/ beside them (or under `into`).
+    Files or folders. A draw is paid for, so it is moved, not deleted."""
     found = [path for path in paths if path.exists()]
     if not found:
         return
-    stamp = found[0].parent / "old" / datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    stamp = (into or found[0].parent / "old") / datetime.now().strftime("%Y-%m-%d_%H%M%S")
     folder, n = stamp, 1
     while folder.exists():
         folder, n = stamp.with_name(f"{stamp.name}_{n}"), n + 1
@@ -265,6 +272,28 @@ def _image_draw(args, step: str):
         record_call(args.session, step, result)
         print(f"{step}: {dest}  cost_usd={result.get('cost_usd')}")
     return draw
+
+
+def cmd_remove(args: argparse.Namespace) -> int:
+    """Set one thing aside: nothing is deleted, and later steps stop seeing it.
+    cell: its cell and clips. clip: one clip. frames: its game folder (not a committed one).
+    start: a start image. session: the whole session, into _old/."""
+    w, name = WORK_ROOT / (args.session or ""), args.name or ""
+    if args.what == "frames" and committed_monster(name):
+        print(f"remove: Graphics/Monsters/{name} is committed to git; not removing it", file=sys.stderr)
+        return 1
+    paths, into = {
+        "cell": ([w / "cells" / f"{name}.png", w / "anim" / name], None),
+        "clip": ([w / "anim" / name / f"{args.action}.mp4", w / "anim" / name / f"{args.action}_prompt.txt"], None),
+        "frames": ([Path("Graphics/Monsters") / name], w / "old"),
+        "start": ([WORK_ROOT / STARTS / name], None),
+        "session": ([w], WORK_ROOT / "_old"),
+    }[args.what]
+    if not paths[0].exists():
+        print(f"remove: nothing at {paths[0]}", file=sys.stderr)
+        return 1
+    _set_aside(paths, into)
+    return 0
 
 
 def cmd_new(args: argparse.Namespace) -> int:
@@ -793,6 +822,13 @@ def _add_why(parser: argparse.ArgumentParser, attach: bool) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m tools.entity_pipeline.cli")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    remove = sub.add_parser("remove", help="set a cell, clip, frames, start image or session aside (old/)")
+    remove.add_argument("--what", choices=("cell", "clip", "frames", "start", "session"), required=True)
+    remove.add_argument("--session", default=None)
+    remove.add_argument("--name", default=None, help="the cell, warrior or start image; not for session")
+    remove.add_argument("--action", choices=ACTIONS, default=None, help="the clip, with --what clip")
+    remove.set_defaults(func=cmd_remove)
 
     new = sub.add_parser("new", help="start image -> a new session folder, then scene (map) or cut (sheet)")
     new.add_argument("--session", required=True)

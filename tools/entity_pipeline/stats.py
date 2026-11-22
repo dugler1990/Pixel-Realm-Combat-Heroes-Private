@@ -23,7 +23,17 @@ class StatsClientError(RuntimeError):
 
 
 def sheet_cells(work):
-    path = work / "layout.json"
+    """The cut cells still in cells/. A removed cell (set aside) is left out."""
+    cells = _layout_cells(work)
+    folder = Path(work) / "cells"
+    if folder.is_dir():
+        kept = {path.stem for path in folder.glob("*.png")}
+        cells = [cell for cell in cells if cell[0] in kept]
+    return cells
+
+
+def _layout_cells(work):
+    path = Path(work) / "layout.json"
     if not path.exists():
         raise SystemExit(f"no {path}; run cut first")
     layout = json.loads(path.read_text(encoding="utf-8"))
@@ -223,22 +233,21 @@ def adopt_names(work, cells, scores, monsters=None):
     for tmp, dest in parked:
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp.rename(dest)
-    _write_layout_names(work, [name for name, _box in new_cells])
+    _write_layout_names(work, dict(renamed))
     return new_cells, new_scores, renamed
 
 
-def _write_layout_names(work, names):
+def _write_layout_names(work, renamed):
+    """Rename cells in layout.json by name. A removed cell keeps its line, so the cut stays as it was."""
     path = Path(work) / "layout.json"
     if not path.exists():
         return
+    names = [renamed.get(name, name) for name, _box in _layout_cells(work)]
     layout = json.loads(path.read_text(encoding="utf-8"))
     if "named_boxes" in layout:
-        boxes = layout["named_boxes"]
-        if len(boxes) != len(names):
-            raise StatsClientError("layout.json cell count does not match the scores")
-        layout["named_boxes"] = [[names[i], boxes[i][1]] for i in range(len(names))]
+        layout["named_boxes"] = [[name, box] for name, (_old, box) in zip(names, layout["named_boxes"])]
     else:
-        layout["names"] = list(names)
+        layout["names"] = names
     path.write_text(json.dumps(layout, indent=2) + "\n", encoding="utf-8")
 
 

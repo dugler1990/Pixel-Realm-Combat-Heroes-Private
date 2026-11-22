@@ -66,6 +66,9 @@
            color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .start img { width:100%; height:56px; object-fit:cover; display:block; border-radius:3px; background:#000; }
   .start.sel { border-color:var(--run); color:var(--text); }
+  button.x { padding:0 6px; font-size:11px; color:var(--dim); background:transparent; border-color:transparent; }
+  button.x:hover { color:var(--bad); border-color:var(--bad); }
+  .start { position:relative; } .start button.x { position:absolute; top:2px; right:2px; background:#000a; }
   .chip.skipped { background:#2a2e36; color:#6b717c; text-decoration:line-through; }
 </style>
 </head>
@@ -159,7 +162,7 @@ function drawNav() {
       return `<span class="chip ${on ? "running" : s.steps[step]}" onclick="event.stopPropagation(); jump('${s.name}','${step}')">${step}</span>`;
     }).join("");
     return `<div class="outfit ${s.name === S.sel ? "sel" : ""}" onclick="select('${s.name}')">
-      <div class="name">${esc(s.name)}${failed}</div><div class="kind">${costText(s)}</div>
+      <div class="name">${esc(s.name)}${failed} <button class="x" title="remove session" onclick="event.stopPropagation(); removeIt('session', null, null, '${s.name}')">✕</button></div><div class="kind">${costText(s)}</div>
       <div class="chips">${chips}</div></div>`;
   }).join("") || `<p class="dim">No sessions yet.</p>`;
 }
@@ -192,6 +195,23 @@ async function loadDetail() {
   drawMain();
 }
 async function setKey(n) { try { await api("/api/key", { name:n }); } catch (e) { toast(e.message); } refresh(); }
+const SAY = {
+  cell: n => `Remove ${n}? Its cell and clips go to old/. It is not scored, animated or packed.`,
+  clip: (n, a) => `Remove the ${a} clip of ${n}? It goes to old/ and shows as missing.`,
+  frames: n => `Remove ${n} from Graphics/Monsters? The folder goes to the session's old/.`,
+  session: n => `Remove session ${n}? It goes to generated/entity_pipeline/_old/.`,
+  start: n => `Remove start image ${n}? It goes to _starts/old/.`,
+};
+function removeIt(what, name, action, session) {
+  session = session || S.sel;
+  if (!confirm(SAY[what](what === "session" ? session : name, action))) return;
+  if (what === "start" && S.start === name) S.start = null;
+  if (what === "session" && S.sel === session) {
+    S.sel = null; S.detail = null; S.log = null;
+    document.getElementById("main").innerHTML = `<p class="dim">Pick a session on the left.</p>`;
+  }
+  go({ step:"remove", what, session, name, action });
+}
 function nextName(file) {
   const stem = file.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]/g, "_").replace(/^_+/, "") || "start";
   const taken = new Set((S.state ? S.state.sessions : []).map(x => x.name));
@@ -210,7 +230,8 @@ function drawStarts() {
   S.startsSig = sig;
   document.getElementById("starts").innerHTML = list.map((x, i) =>
     `<div class="start ${x.name === S.start ? "sel" : ""}" title="${esc(x.name)}" onclick="pickStart(S.state.starts[${i}].name)">
-      <img src="/media?path=${encodeURIComponent(x.path)}" loading="lazy">${esc(x.name)}</div>`).join("")
+      <img src="/media?path=${encodeURIComponent(x.path)}" loading="lazy">${esc(x.name)}
+      <button class="x" title="remove" onclick="event.stopPropagation(); removeIt('start', S.state.starts[${i}].name)">✕</button></div>`).join("")
     || `<p class="dim">No start images yet. Choose file adds one.</p>`;
 }
 async function chooseFile(input) {
@@ -315,7 +336,8 @@ function drawMain() {
   h += `<div class="attempt" id="panel-cut"><h3>${chip("cut", cut)} ${stale(cut)}</h3>
     <div class="row"><button class="main" ${b || (sheet !== "done" && sheet !== "stale") ? "disabled" : ""} onclick="go({step:'cut', session:S.sel})">Cut</button></div>
     ${d.contact ? img(d.contact) : `<p class="dim">No contact sheet yet.</p>`}
-    <div class="grid">${d.warriors.map(w => `<div>${img(w.cell)}<div class="dim">${esc(w.name)}</div></div>`).join("")}</div></div>`;
+    <div class="grid">${d.warriors.map(w => `<div>${img(w.cell)}<div class="dim">${esc(w.name)}
+      <button class="x" ${dis()} title="remove" onclick="removeIt('cell', '${w.name}')">✕</button></div></div>`).join("")}</div></div>`;
   const stats = d.steps.stats;
   const scoreLabel = stats === "missing" ? "Score" : "Ask again";
   h += `<div class="attempt" id="panel-stats"><h3>${chip("stats", stats)} ${stale(stats)}</h3>
@@ -331,12 +353,14 @@ function drawMain() {
     ${w ? ["idle", "move", "attack"].map(a => `<h3>${a} <span class="chip ${w.anim[a].status}">${w.anim[a].status}</span> ${stale(w.anim[a].status)}</h3>
       ${w.anim[a].path ? `<video class="clip" controls loop src="/media?path=${encodeURIComponent(w.anim[a].path)}&t=${S.detailAt}"></video>` : `<p class="dim">No clip yet.</p>`}
       <div class="row"><button ${dis()} onclick="go({step:'anim', session:S.sel, name:S.warrior, action:'${a}', force:true})">Redraw</button>
+        ${w.anim[a].path ? `<button class="x" ${dis()} onclick="removeIt('clip', S.warrior, '${a}')">✕ remove clip</button>` : ""}
         <input type="text" id="why-${a}" size="40" placeholder="what was wrong" value="${esc(field("why-" + a, ""))}">
         <button ${dis()} onclick="criticClip('${a}')">Redraw with this</button></div>`).join("") : ""}</div>`;
   h += `<div class="attempt" id="panel-frames"><h3>${chip("frames", d.steps.frames)} ${stale(d.steps.frames)}</h3>
     <div class="row"><label>band <select id="band"><option value="near" ${band === "near" ? "selected" : ""}>near</option><option value="center" ${band === "center" ? "selected" : ""}>center</option></select></label></div>
     ${d.warriors.map(x => `<div class="row"><b>${esc(x.name)}</b> ${chip(x.frames.status, x.frames.status)} ${stale(x.frames.status)}
-      <button ${dis()} onclick="pack('${x.name}')">Pack</button></div>
+      <button ${dis()} onclick="pack('${x.name}')">Pack</button>
+      ${x.frames.contact ? `<button class="x" ${dis()} onclick="removeIt('frames', '${x.name}')">✕ remove from game</button>` : ""}</div>
       ${x.frames.contact ? img(x.frames.contact) : ""}`).join("")}</div>`;
   h += `<div class="attempt" id="panel-brawl"><h3>${chip("brawl", d.steps.brawl)} ${stale(d.steps.brawl)}</h3>
     <div class="row"><label>copies <input id="each" type="number" min="1" value="${esc(each)}"></label>

@@ -206,7 +206,7 @@ def step_status(w: Path) -> dict:
         "scene": "skipped" if from_sheet else status(w / "scene.png", [_map_input(data)]),
         "sheet": status(w / "sheet.png", [_start_file(w) if from_sheet else w / "scene.png"]),
         "cut": status(w / "layout.json", [w / "sheet.png"]),
-        "stats": status(w / "stats.json", [w / "layout.json"]),
+        "stats": status(w / "stats.json", [w / "layout.json", w / "cells"]),
         "anim": _fold(anim),
         "frames": _fold(frames),
         "brawl": status(w / "brawl.json", _brawl_inputs(w, names)),
@@ -217,7 +217,8 @@ def sessions() -> list[dict]:
     if not WORK.is_dir():
         return []
     found = []
-    for folder in sorted(path for path in WORK.iterdir() if path.is_dir() and not path.name.startswith("_")):
+    for folder in sorted(path for path in WORK.iterdir() if path.is_dir() and not path.name.startswith("_")
+                         and path.name != "old"):
         data = _read_json(folder / "session.json")
         cost, unknown = _costs(data)
         found.append({
@@ -331,6 +332,11 @@ def _number(body: dict, key: str, default, kind: str):
 def build_argv(body: dict) -> tuple[str, list[str], set[str]]:
     """The CLI args for one button. Flags are added only when the body has them."""
     step = body.get("step")
+    if step == "remove" and body.get("what") == "start":
+        start = starts_dir() / str(body.get("name") or "")
+        if not body.get("name") or not start.is_file() or start.parent.resolve() != starts_dir().resolve():
+            raise ValueError("no such start image")
+        return "starts", ["remove", "--what", "start", "--name", start.name], {"starts"}
     session = body.get("session") or ""
     if not isinstance(session, str) or not NAME.match(session) or session.startswith("_"):
         raise ValueError("bad session")
@@ -339,7 +345,20 @@ def build_argv(body: dict) -> tuple[str, list[str], set[str]]:
     force = bool(body.get("force"))
     why = _why(body) if step in ("scene", "sheet", "anim") else None
 
-    if step == "new":
+    if step == "remove":
+        what = body.get("what")
+        if what not in ("cell", "clip", "frames", "session"):
+            raise ValueError("bad remove")
+        if not folder.is_dir():
+            raise ValueError("no such session")
+        args = ["remove", "--what", what, "--session", session]
+        if what != "session":
+            args += ["--name", _cell(folder, body.get("name"))]
+        if what == "clip":
+            if body.get("action") not in ACTIONS:
+                raise ValueError("bad action")
+            args += ["--action", body["action"]]
+    elif step == "new":
         kind = body.get("kind")
         if kind not in ("map", "sheet"):
             raise ValueError("kind must be map or sheet")
