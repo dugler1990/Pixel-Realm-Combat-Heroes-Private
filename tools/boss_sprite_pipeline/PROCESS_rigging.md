@@ -318,6 +318,24 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   Renders: rest pose at first (Blender 4.5 glTF actions need `action_slot` set, not only `action`).
 - 2026-11-23: user grade 6.2, icewiz, 4 clips: `body` (mapped) IS better than `ik` 0.7, but still some
   of the same imperfections (hands into the face in the shield clip). Kept: `body`. Open: the face.
+- 2026-11-23: face, built and compared (user: "get all the way there, then assess the options"):
+  - order 7 part sizes, source weights (`pose_io.part_sizes`, at bake time, not yet a rig step): per
+    role a capsule along the bone, radius = 80th percentile of its vertices' distance. icewiz: head
+    r 6.0 cm (13.4 long), chest 9.8, root 10.5, forearm 2.4-2.6, hand 2.5-3.0, thigh 5.2.
+  - `anchors: nearest` (chest + head, head scaled by head size 0.83): little change. The stick's hands
+    are about as close to its chest as to its head, so the chest anchor wins.
+  - keep-out (`body_parts: weights`): first the wrist only (palm stayed on the face), then the whole
+    hand (palm centre and fingertip). Shield: 0 cm into his head or torso (was 3.1 head, 8.4 hips),
+    0 pops; walk 0. Left: his two hands overlap each other 4.8 cm (hands-touching rule, not built).
+  - measured cause of the face: the stick holds its hands 1.7-2.5 of its head lengths in front of its
+    face at chin height; body puts his 0.6-1.1 of his in front at mid-face. His arms are short and his
+    head big (against the stick: arm 0.48, head 0.83 in metres), so the stick's elbow bend on his arm
+    cannot also keep the stick's hand-to-face distance. ik keeps the distance (hands further out) by
+    straightening the elbows; body keeps the bend and the hand hugs the face (keep-out: just clear).
+  - renders (front + side, Blender, of the clip files; scratchpad script): ik hands in front, arms
+    near straight; body chest palm on the face; keep-out hands just clear of the face.
+  Snapshots on icewiz: before, ik_07, body_chest, body_nearest, body_chest_keep; live: body nearest +
+  keep-out. Not built: SAM part source (needs the SAM server and the user's label check), hands touching.
 
 ## Tried and dropped
 

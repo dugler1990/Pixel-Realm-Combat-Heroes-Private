@@ -14,7 +14,7 @@ no hidden defaults.
 |---|---|---|
 | 1-5 | library, rig versions, character files, map split, proportions, rig steps roles_walk / reweight / rehome_orphans / manual / move_pivot / add_bone joint, Rig section, stale flags | done; 29 tests pass. Gaps: `stretch`, `owner_map`, `pose_sheet` checks not built (order 10) |
 | 6 | fit motion to the body (`mode: body`), 6.0-6.3 | 6.0 done (best `ik` = 0.7); 6.1 built; 6.2 `body` built 2026-11-23 (anchors chest, hand_rotation, soft reach; hands pair and foot lock not built), 4 clips baked for the grade |
-| 7 | body thickness + keep-out | only if limbs still hit the body after 6.2 |
+| 7 | body thickness + keep-out | started 2026-11-23 (limbs hit the face after 6.2): part sizes from skin weights at bake time, keep-out of the whole hand; SAM source not built; open: the hand-to-face trade-off (PROCESS_rigging.md Log) |
 | 8 | rollout | after 6.3 |
 | 9 | add_bone geometry + sam | not built |
 | 10 | transfer_weights, blur_weights, reparent, copy_skeleton; checks stretch, owner_map, pose_sheet | not started |
