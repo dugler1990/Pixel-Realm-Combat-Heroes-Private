@@ -103,3 +103,56 @@ def test_compose_requires_accepted_image(tmp_path: Path):
         assert False, "expected ValueError for missing accepted image"
     except ValueError as exc:
         assert "accepted image" in str(exc)
+
+
+def _shaped_root(tmp_path: Path) -> Path:
+    """An accepted level that is land on the left half, black on the right."""
+    root = _run_root(tmp_path)
+    art = np.zeros((32, 48, 3), dtype=np.uint8)
+    art[:, :24] = (90, 90, 90)
+    Image.fromarray(art, "RGB").save(root / "levels" / "01" / "accepted" / "image.png")
+    return root
+
+
+def test_compose_checks_shape_and_r1_retry_sends_overlay(monkeypatch, tmp_path: Path):
+    root = _shaped_root(tmp_path)
+    prompt_file = tmp_path / "prompt.txt"
+    prompt_file.write_text("Restyle it.\n", encoding="utf-8")
+    calls: list = []
+
+    def fake_edit_image(*, prompt, input_images, mask, output_path, width, height, config):
+        calls.append((prompt, [Path(p).name for p in input_images]))
+        art = np.zeros((height, width, 3), dtype=np.uint8)
+        art[:, : width * 3 // 4] = (90, 90, 90)  # spills a quarter past the shape
+        Image.fromarray(art, "RGB").save(output_path)
+        return {}
+
+    monkeypatch.setattr(compose_mod, "edit_image", fake_edit_image)
+
+    first = compose_level(root, "01", prompt_file)
+    check = first["check"]
+    assert check["iou"] == 0.6667 and not check["passed"]
+    assert check["missing_px"] == 0 and check["spilled_px"] == 32 * 12
+    attempt_dir = root / "levels" / "01" / "composed" / "attempt_001"
+    assert (attempt_dir / "footprint_overlay.png").is_file()
+    assert json.loads((attempt_dir / "check.json").read_text(encoding="utf-8"))["iou"] == 0.6667
+
+    second = compose_level(root, "01", prompt_file, retry=True, r1=True, retry_reason="too wide")
+    assert second["attempt"] == 2
+    prompt, names = calls[-1]
+    assert names == ["image.png", "previous_attempt.png", "shape_error.png"]
+    assert "Image 2 is your previous attempt. It was rejected because:\ntoo wide" in prompt
+    assert "Image 3: your previous attempt with its shape error marked" in prompt
+    assert (attempt_dir / "rejection.txt").read_text(encoding="utf-8").strip() == "too wide"
+
+
+def test_compose_retry_needs_an_attempt(tmp_path: Path):
+    root = _shaped_root(tmp_path)
+    prompt_file = tmp_path / "prompt.txt"
+    prompt_file.write_text("Restyle it.\n", encoding="utf-8")
+    try:
+        compose_level(root, "01", prompt_file, retry=True, r1=True)
+    except ValueError as error:
+        assert "no attempt to retry" in str(error)
+    else:
+        raise AssertionError("retry with no attempt was accepted")

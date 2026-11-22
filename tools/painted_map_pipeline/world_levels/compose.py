@@ -26,7 +26,15 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from ..openai_api import edit_image
-from .state_store import read_json
+from .checks import FOOTPRINT_OVERLAY_DIRECTIVE, FOOTPRINT_OVERLAY_NOTE, footprint, footprint_overlay
+from .footprint import painted
+from .retry import shape_retry
+from .state_store import atomic_write_json, read_json
+
+# Same floor the level pass uses when the run does not set ``execution.rescale_below_iou``.
+_DEFAULT_MIN_IOU = 0.9
+# Attachments show a large-scale error, not detail (job_builder.ATTACHMENT_THUMBNAIL).
+_ATTACHMENT_PX = 1536
 
 _DEFAULT_PLAYER_SPRITE = Path("image_assets/barbwalk/0.png")
 _REVIEW_PLAYER_PX = 8  # "the appropriate size we decided" for the review overlay, for now
@@ -105,6 +113,93 @@ def _composite_players(
     art.convert("RGB").save(dest)
 
 
+def shape_mask(accepted: Path) -> Image.Image:
+    """The level's shape: every painted pixel of its accepted art (dark enclosed by paint counts,
+    ``footprint.painted``). What a compose must cover exactly."""
+    with Image.open(accepted) as img:
+        inside = painted(img.convert("RGB"))
+    return Image.fromarray((inside * 255).astype(np.uint8))
+
+
+def check_composition(root: Path, level_id: str, attempt: int) -> dict[str, Any]:
+    """Footprint IoU of one attempt against the accepted art's shape, plus the shape-error
+    overlay (``footprint_overlay.png``, the image `r1` sends). Same check and threshold as the
+    level pass. Written to ``check.json`` beside the attempt."""
+    root = Path(root)
+    level_dir = root / "levels" / level_id
+    attempt_dir = level_dir / "composed" / f"attempt_{int(attempt):03d}"
+    mask = shape_mask(level_dir / "accepted" / "image.png")
+    with Image.open(attempt_dir / "composed.png") as opened:
+        image = opened.convert("RGB")
+    if image.size != mask.size:
+        image = image.resize(mask.size, Image.Resampling.LANCZOS)
+    resolved = root / "config.resolved.json"
+    execution = read_json(resolved).get("execution", {}) if resolved.is_file() else {}
+    minimum = float(execution.get("rescale_below_iou") or _DEFAULT_MIN_IOU)
+    overlay = attempt_dir / "footprint_overlay.png"
+    footprint_overlay(image, mask, enclosed_is_art=True).save(overlay)
+    report = {
+        **footprint(image, mask, minimum=minimum, enclosed_is_art=True),
+        "attempt": int(attempt),
+        "overlay_path": str(overlay),
+    }
+    atomic_write_json(attempt_dir / "check.json", report)
+    return report
+
+
+def _thumb(source: Path, dest: Path) -> Path:
+    with Image.open(source) as opened:
+        image = opened.convert("RGB")
+    image.thumbnail((_ATTACHMENT_PX, _ATTACHMENT_PX))
+    image.save(dest)
+    return dest
+
+
+def _retry_parts(
+    attempt_dir: Path,
+    previous_dir: Path,
+    reason: str,
+    r1: bool,
+    image: Path | None,
+    note: str,
+) -> tuple[list[Path], list[str]]:
+    """Images and prompt lines for a retry: the level pass's construction
+    (``job_builder._with_retry_context``) on a compose attempt. Image 1 stays the input."""
+    images: list[Path] = []
+    lines: list[str] = []
+    previous = attempt_dir / "previous_attempt.png"
+    shutil.copy2(previous_dir / "composed.png", previous)
+    images.append(previous)
+    reason = reason.strip()
+    if reason:
+        (previous_dir / "rejection.txt").write_text(reason + "\n", encoding="utf-8")
+    lines.append(f"Image {len(images) + 1} is your previous attempt. It was rejected"
+                 + (" because:" if reason else "."))
+    if reason:
+        lines.append(reason)
+    if r1:
+        overlay = previous_dir / "footprint_overlay.png"
+        if not overlay.is_file():
+            raise FileNotFoundError(f"no shape overlay for {previous_dir.name}: check it first")
+        _, _, text = shape_retry("r1", overlay, FOOTPRINT_OVERLAY_NOTE, FOOTPRINT_OVERLAY_DIRECTIVE)
+        images.append(_thumb(overlay, attempt_dir / "shape_error.png"))
+        lines.append(f"Image {len(images) + 1}: {text}")
+    if image is not None:
+        image = Path(image)
+        if not image.is_file():
+            raise FileNotFoundError(f"no such image: {image}")
+        images.append(_thumb(image, attempt_dir / f"attached_{image.stem}.png"))
+        lines.append(f"Image {len(images) + 1}: {note.strip()}" if note.strip()
+                     else f"Image {len(images) + 1} is attached for this retry.")
+    lines += [
+        "",
+        "Try again from the same inputs, using your most recent attempt as the starting",
+        "point, and fix everything named above. Everything else about it was right; change",
+        "nothing else.",
+    ]
+    return images, [line.encode("ascii", "ignore").decode("ascii") for line in lines]
+
+
 def compose_level(
     root: Path,
     level_id: str,
@@ -114,6 +209,11 @@ def compose_level(
     player_sprite: Path | None = None,
     player_count: int = 6,
     generation: dict[str, Any] | None = None,
+    retry: bool = False,
+    retry_reason: str = "",
+    r1: bool = False,
+    retry_image: Path | None = None,
+    retry_note: str = "",
 ) -> dict[str, Any]:
     """Re-compose ``levels/<id>/accepted/image.png`` per the prompt file and write a new
     ``composed/attempt_NNN/{composed.png, prompt.txt, composed_with_player.png}``. Generates at
@@ -136,6 +236,9 @@ def compose_level(
 
     composed_dir = root / "levels" / level_id / "composed"
     attempt = _next_attempt(composed_dir)
+    previous_dir = composed_dir / f"attempt_{attempt - 1:03d}"
+    if retry and not (previous_dir / "composed.png").is_file():
+        raise ValueError(f"level {level_id} has no attempt to retry from")
     attempt_dir = composed_dir / f"attempt_{attempt:03d}"
     attempt_dir.mkdir(parents=True, exist_ok=True)
 
@@ -148,12 +251,18 @@ def compose_level(
         )
         prompt = f"{prompt}\n\n{_SCALE_REFERENCE_NOTE.replace('8', str(player_px))}"
 
+    extra: list[Path] = []
+    if retry:
+        extra, lines = _retry_parts(attempt_dir, previous_dir, retry_reason, r1,
+                                    retry_image, retry_note)
+        prompt = "\n".join([prompt.rstrip(), "", *lines])
+
     output_path = attempt_dir / "composed.png"
     (attempt_dir / "prompt.txt").write_text(prompt + "\n", encoding="utf-8")
 
     edit_image(
         prompt=prompt,
-        input_images=[input_image],
+        input_images=[input_image, *extra],
         mask=None,
         output_path=output_path,
         width=width,
@@ -162,9 +271,11 @@ def compose_level(
     )
 
     review_path = write_player_overlay(output_path, sprite, player_px or _REVIEW_PLAYER_PX)
+    check = check_composition(root, level_id, attempt)
     return {
         "level_id": level_id,
         "attempt": attempt,
+        "check": check,
         "prompt_path": str(prompt_path),
         "input_path": str(input_image),
         "composed_path": str(output_path),

@@ -35,7 +35,8 @@ from PIL import Image
 
 from ...review_web import check_key, read_clipboard
 from ..bootstrap_from_png import bootstrap_level
-from .compose import accept_composition, compose_level
+from .compose import accept_composition, check_composition, compose_level
+from .state_store import read_json
 from .config import load_config
 from .make_grid_plan import DEFAULT_CROP_MARGIN, DEFAULT_OVERLAP_BUFFER, write_plan
 from .package_builder import prepare_run
@@ -225,9 +226,10 @@ class Studio:
             path = level_dir / "locator.png"
         elif kind == "locked":
             path = level_dir / "composed" / "composed.png"
-        elif kind in {"composed", "player"}:
+        elif kind in {"composed", "player", "shape"}:
             folder = level_dir / "composed" / f"attempt_{int(attempt):03d}"
-            path = folder / ("composed_with_player.png" if kind == "player" else "composed.png")
+            path = folder / {"player": "composed_with_player.png", "shape": "footprint_overlay.png"}.get(
+                kind, "composed.png")
         else:
             raise ValueError("unknown image")
         return self.resolve_image(str(path))
@@ -475,8 +477,16 @@ class Studio:
         for path in sorted(level_dir.glob("composed/attempt_*/composed.png")):
             number = int(path.parent.name.split("_")[-1])
             prompt_file = path.parent / "prompt.txt"
+            check_file = path.parent / "check.json"
+            try:
+                # Attempts made before the check existed get it on first view.
+                check = (read_json(check_file) if check_file.is_file()
+                         else check_composition(level_dir.parents[1], level_dir.name, number))
+            except Exception as error:  # a broken attempt still lists
+                check = {"error": str(error)}
             attempts.append({
                 "attempt": number,
+                "check": check,
                 "player": (path.parent / "composed_with_player.png").is_file(),
                 "prompt": prompt_file.read_text(encoding="utf-8") if prompt_file.is_file() else "",
             })
@@ -576,8 +586,19 @@ class Studio:
         quality: str = "medium",
         model: str = _MODEL,
         player_px: int | None = 8,
+        retry: bool = False,
+        reason: str = "",
+        r1: bool = False,
+        image: str = "",
+        note: str = "",
     ) -> dict[str, Any]:
         prompt = str(prompt or "").strip()
+        reason = str(reason or "").strip()
+        image = str(image or "").strip().strip('"')
+        if retry and not (reason or r1 or image):
+            raise ValueError("a retry needs a reason, r1 or an image")
+        if image and not Path(image).is_file():
+            raise ValueError(f"no such image: {image}")
         if not prompt:
             raise ValueError("the prompt is empty")
         if not prompt.isascii():
@@ -608,8 +629,16 @@ class Studio:
                 player_px=player_px,
                 player_sprite=sprite,
                 generation={"model": _MODEL, "quality": quality},
+                retry=retry,
+                retry_reason=reason,
+                r1=r1,
+                retry_image=Path(image) if image else None,
+                retry_note=str(note or ""),
             )
-            return f"attempt {result['attempt']}"
+            check = result["check"]
+            verdict = "pass" if check["passed"] else "FAIL"
+            return (f"attempt {result['attempt']}: shape IoU {check['iou']} (min {check['minimum']}) "
+                    f"{verdict}, missing {check['missing_px']} px, spilled {check['spilled_px']} px")
 
         return self.start(f"compose {run} {level}", work)
 
@@ -844,6 +873,11 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
             quality=str(body.get("quality") or "medium"),
             model=str(body.get("model") or _MODEL),
             player_px=None if player in (None, "", 0) else int(player),
+            retry=bool(body.get("retry")),
+            reason=str(body.get("reason") or ""),
+            r1=bool(body.get("r1")),
+            image=str(body.get("image") or ""),
+            note=str(body.get("note") or ""),
         )
     if action == "accept":
         return studio.accept(str(body.get("run") or ""), str(body.get("level") or ""), int(body["attempt"]))

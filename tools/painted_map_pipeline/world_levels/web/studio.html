@@ -99,9 +99,22 @@
         <label>Attempt <select id="attempt"></select></label>
         <button id="accept">Accept</button>
       </div>
+      <div id="shapecheck" class="muted"></div>
+      <h3>Retry this attempt (API call)</h3>
+      <label>Why it was wrong (sent with the retry)</label>
+      <input id="reason" type="text">
+      <label>Attach image (path)</label>
+      <input id="rimage" type="text" placeholder="C:\...\something.png">
+      <label>What the image shows</label>
+      <input id="rnote" type="text">
+      <div class="row">
+        <label><input id="r1" type="checkbox" checked> attach this attempt's shape overlay (r1)</label>
+        <button id="retry">Retry</button>
+      </div>
       <div class="pair">
         <figure><img id="before" alt=""><figcaption>The level's accepted art</figcaption></figure>
         <figure><img id="after" alt=""><figcaption>This attempt</figcaption></figure>
+        <figure><img id="shapeimg" alt=""><figcaption>Shape error: magenta = should be painted, cyan = should be black</figcaption></figure>
         <figure><img id="playerimg" alt=""><figcaption>With the player, for scale</figcaption></figure>
       </div>
     </section>
@@ -279,13 +292,21 @@ async function setCellName() {
 }
 
 function showPair() {
-  if (!level()) { $("before").src = $("after").src = $("playerimg").src = ""; return; }
+  if (!level()) { $("before").src = $("after").src = $("shapeimg").src = $("playerimg").src = ""; $("shapecheck").textContent = ""; return; }
   const base = `/api/studio/img?run=${q(splitRun())}&level=${state.level}`;
   $("before").src = level().accepted ? img(base + "&kind=accepted") : "";
   const attempt = $("attempt").value;
   $("after").src = attempt ? img(base + `&kind=composed&attempt=${attempt}`) : "";
+  $("shapeimg").src = attempt ? img(base + `&kind=shape&attempt=${attempt}`) : "";
   $("playerimg").src = attempt ? img(base + `&kind=player&attempt=${attempt}`) : "";
+  const item = composeAttempts.find((a) => String(a.attempt) === String(attempt));
+  const c = item && item.check;
+  $("shapecheck").textContent = !c ? "" : c.error ? `Shape check failed: ${c.error}`
+    : `Shape IoU ${c.iou} (min ${c.minimum}) ${c.passed ? "pass" : "FAIL"}, missing ${c.missing_px} px, spilled ${c.spilled_px} px`;
+  $("shapecheck").className = c && !c.error && c.passed ? "muted" : "err";
+  $("retry").disabled = !attempt;
 }
+let composeAttempts = [];
 
 async function loadCompose() {
   $("attempt").innerHTML = "";
@@ -295,10 +316,12 @@ async function loadCompose() {
   if (!ready) { $("msg").textContent = `Level ${state.level} has no accepted art yet: Generate level first.`; $("msg").className = "muted"; showPair(); return; }
   const data = await api(`/api/studio/compose?run=${q(splitRun())}&level=${state.level}`);
   if (data.prompt && !$("prompt").value) $("prompt").value = data.prompt;
+  composeAttempts = data.attempts;
   data.attempts.forEach((item) => {
     const option = document.createElement("option");
     option.value = item.attempt;
-    option.textContent = item.attempt + (item.attempt === data.accepted_attempt ? " accepted" : "");
+    const iou = item.check && item.check.iou !== undefined ? ` IoU ${item.check.iou}` : "";
+    option.textContent = item.attempt + iou + (item.attempt === data.accepted_attempt ? " accepted" : "");
     $("attempt").appendChild(option);
   });
   if (data.attempts.length) $("attempt").value = data.attempts[data.attempts.length - 1].attempt;
@@ -359,6 +382,16 @@ $("go").onclick = () => post("/api/studio/compose", {
   run: splitRun(), level: state.level, prompt: $("prompt").value,
   quality: $("quality").value, model: $("model").value, player_px: Number($("player").value),
 });
+$("retry").onclick = () => {
+  const latest = composeAttempts.length ? composeAttempts[composeAttempts.length - 1].attempt : null;
+  if (String($("attempt").value) !== String(latest)) { fail(new Error(`a retry builds on the newest attempt (${latest}); pick it first`)); return; }
+  if (!confirm(`Retry level ${state.level} from attempt ${latest}? This is an API call.`)) return;
+  post("/api/studio/compose", {
+    run: splitRun(), level: state.level, prompt: $("prompt").value,
+    quality: $("quality").value, model: $("model").value, player_px: Number($("player").value),
+    retry: true, r1: $("r1").checked, reason: $("reason").value, image: $("rimage").value, note: $("rnote").value,
+  });
+};
 $("accept").onclick = async () => {
   try {
     await api("/api/studio/accept", { run: splitRun(), level: state.level, attempt: Number($("attempt").value) });
