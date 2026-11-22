@@ -223,7 +223,8 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
 - Kimodo BVH rest lies along +X: never measure proportions or axes at rest; use the reference pose.
 - UniRig head bone is short: icewiz `bone_5` 4.7 cm (= his neck bone; 0.38 of his forearm), the stick's
   Head -> HeadEnd 16.2 cm (0.60 of its forearm). Its tail is not the top of the head, so "head point =
-  halfway to the head's end" sits at his skull base and his gaps in head lengths read ~2x. Open (plan 6.1).
+  halfway to the head's end" sits at his skull base and his gaps in head lengths read ~2x. Head end now
+  from skin weights (mesh top); on icewiz that includes the hat (Log 2026-11-22).
 - Stick hand end: `LeftHandMiddle1` is the knuckle (3.3 cm); the fingertip `LeftHandMiddleEnd` (19.1 cm,
   0.71 of the forearm) matches a UniRig hand bone's tail (icewiz 0.71). ENDS use the fingertip.
 
@@ -260,9 +261,12 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
 - 2026-11-22: "before" copies (`characters/icewiz/before/`): only `wz_cast_shield_01` is his last
   settings (rot, joint bind, all bound). `walk_v1_00`, `roll_back_00`, `cast_overhead_v1_00` are the
   02:xx map-all bakes with the barb defaults (ik 0.35, bone_y, root + neck off). Not rebaked; user to say.
-- 2026-11-22: head size for the head point, open, user to choose: A (recommended) the top of the mesh
-  the head bone owns (skin weights, the order-7 method, head only; a hat counts if skinned to the head),
-  or B a standard human head (the stick's 0.60 of the forearm), marked assumed.
+- 2026-11-22: head size by skin weights (plan order 7 method, head only): his head end = highest rest
+  vertex whose strongest weight is the head bone (`pose_io.owned_top`), carried by the head bone;
+  `body_check.head_end` says "mesh top" or "bone tail". icewiz: z 0.501 = the top of his whole mesh,
+  13.1 cm above the head joint, 1.09 of his forearm (stick 0.60; a standard head at his 0.84 m skeleton
+  ~8.5 cm). The hat is skinned to the head bone, so the measure includes the hat. Separating face from
+  hat needs part labels: SAM (order 7, labels checked in the SAM suite).
 - 2026-11-22: page server was running from `main` (Private checkout); restarted from the anim-suite
   worktree (same code until 9fd74e18). icewiz left at `ik` 1.0.
 

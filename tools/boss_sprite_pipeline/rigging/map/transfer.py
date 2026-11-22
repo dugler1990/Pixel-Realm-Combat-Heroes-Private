@@ -15,7 +15,8 @@ Inputs (built by blender/pose_io.py, or by a test fixture):
          "frame_time": seconds (optional; body check skipped without it),
          "ends": {"head_end" | "hand_end.L" | "hand_end.R": joint} (optional, the source's ENDS)}
   rig = {"tw": 4x4, "rest_arm": {bone: 4x4}, "parent": {bone: parent}, "length": {bone: float},
-         "height": float, "order": [bones parent-first]}
+         "height": float, "order": [bones parent-first],
+         "head_top": [x, y, z] world rest, top of the mesh the head bone owns (optional, body check)}
   roles: the rig version's {role: bone}
   use: [(role, source joint, target bone)] parent-first
   s: resolved setting values (mode, ik_body, root_loc, reference_pose, arm_cap, clavicle_damp,
@@ -147,6 +148,12 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
     tgt_ends = {f"{r}_end{x}": t_of[r + x] for r, x in (("head", ""), ("hand", ".L"), ("hand", ".R"))
                 if r + x in t_of}
     tgt_ends = {k: t for k, t in tgt_ends.items() if k in src_ends}
+    # his head end: the top of the mesh the head bone owns (rig["head_top"], world rest), carried by
+    # the head bone; the bone's tail when that is not given (a UniRig head bone stops short)
+    head_top_local = None
+    if rig.get("head_top") is not None and "head_end" in tgt_ends:
+        hb = tgt_ends["head_end"]
+        head_top_local = np.linalg.inv(rest_world[hb]) @ np.array([*rig["head_top"], 1.0])
     his_pos = {r: [] for r, _, _ in use}
     his_pos.update({k: [] for k in tgt_ends})
     stick_pos = {r: [] for r, _, _ in use}
@@ -234,7 +241,10 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
             his_pos[r].append(posed[t][:3, 3].copy())
             stick_pos[r].append(Wf[sj][:3, 3].copy())
         for k, t in tgt_ends.items():
-            his_pos[k].append(posed[t][:3, 3] + posed[t][:3, 1] * float(rig["length"][t]) * scale_x)
+            if k == "head_end" and head_top_local is not None:
+                his_pos[k].append((posed[t] @ head_top_local)[:3])
+            else:
+                his_pos[k].append(posed[t][:3, 3] + posed[t][:3, 1] * float(rig["length"][t]) * scale_x)
             stick_pos[k].append(Wf[src_ends[k]][:3, 3].copy())
 
         if PC.sample(frame, f0, f1):
@@ -258,7 +268,8 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
         "pose_check": PC.report(worst, use),
         "segments": len(segs),
         "proportions": proportions.measure(src_ref, tgt_ref),
-        "body_check": (body_check.measure(his_pos, stick_pos, frames, float(src["frame_time"]))
+        "body_check": (dict(body_check.measure(his_pos, stick_pos, frames, float(src["frame_time"])),
+                            head_end="mesh top" if head_top_local is not None else "bone tail")
                        if src.get("frame_time") else {"skipped": "clip has no frame time"}),
         "info": info + [f"travel {travel:.4f}", f"driving {len(use)} bones"],
     }

@@ -108,7 +108,7 @@ def _load(name):
            "frame_time": meta.get("frame_time"), "ends": meta.get("ends")}
     rig = {"tw": z["tw"], "rest_arm": {b: z["rest_arm"][i] for i, b in enumerate(meta["rig_order"])},
            "parent": meta["rig_parent"], "length": meta["rig_length"], "height": meta["rig_height"],
-           "order": meta["rig_order"]}
+           "order": meta["rig_order"], "head_top": meta.get("rig_head_top")}
     return src, rig, meta["roles"]
 
 
@@ -131,6 +131,7 @@ def test_icewiz_fixtures_carry_frame_time_and_ends_and_every_check_reports():
     for name in ("icewiz_shield", "icewiz_walk"):
         bc = _bake(name, ICEWIZ_ROT)["body_check"]
         assert abs(bc["frame_time"] - 1 / 30) < 1e-6
+        assert bc["head_end"] == "mesh top"
         assert {"hand.L", "hand.R", "forearm.L", "arms"} <= set(bc["gap"])
         assert "skipped" not in bc["left_right"] and "skipped" not in bc["foot_slide"]
         assert {"hand.L", "hand_end.L", "head_end", "ankle.R"} <= set(bc["pops"]["by_joint"])

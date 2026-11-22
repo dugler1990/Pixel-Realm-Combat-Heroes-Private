@@ -101,7 +101,8 @@ def main(argv):
         idle_rots = {k: np.array(v)[:3, :3] for k, v in data["rots"].items()}
 
     tgt, mesh, rig = pose_io.load_target(rig_glb)
-    log(f"rig {os.path.basename(rig_glb)} height {rig['height']:.3f}, source {source}")
+    rig["head_top"] = pose_io.owned_top(mesh, roles["head"]) if roles.get("head") else None
+    log(f"rig {os.path.basename(rig_glb)} height {rig['height']:.3f}, source {source}, head top {rig['head_top']}")
 
     results = {}
     pairs_report = None

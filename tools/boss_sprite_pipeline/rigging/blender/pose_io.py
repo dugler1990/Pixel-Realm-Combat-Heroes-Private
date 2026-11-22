@@ -50,6 +50,26 @@ def load_target(glb: str):
     return tgt, mesh, rig
 
 
+def owned_top(mesh, bone: str):
+    """Highest rest point (world) of the mesh vertices whose strongest skin weight is `bone`.
+
+    The head's end for the body check: a UniRig head bone stops short of the top of the head
+    (icewiz 4.7 cm). A hat skinned to the head counts. None when no vertex belongs to the bone."""
+    names = {g.index: g.name for g in mesh.vertex_groups}
+    mw = mesh.matrix_world
+    best = None
+    for v in mesh.data.vertices:
+        if not v.groups:
+            continue
+        g = max(v.groups, key=lambda x: x.weight)
+        if names.get(g.group) != bone:
+            continue
+        p = mw @ v.co
+        if best is None or p.z > best[2]:
+            best = (float(p.x), float(p.y), float(p.z))
+    return list(best) if best else None
+
+
 def read_clip(bvh_path: str) -> dict:
     """Import one BVH (cm -> m), read every joint's world matrix on every frame, then remove it."""
     before = set(bpy.data.objects)
