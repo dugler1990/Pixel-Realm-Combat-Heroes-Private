@@ -338,6 +338,18 @@ function animateEvery() {
   if (n && !confirm(`Animate every warrior in ${S.sel}: ${n} missing clip(s) across ${todo} of ${ws.length} warriors, then pack their frames.\nPays for ${n} clip(s), ${costGuess(n)}. Clips already drawn are kept.${notNamed()}`)) return;
   go({ step:"anim-all", session:S.sel });
 }
+function redrawOne() {
+  const w = S.detail.warriors.find(x => x.name === S.warrior); if (!w) return toast("no warrior");
+  if (!confirm(`Redraw all 3 clips of ${w.name} (idle, move, attack).
+Pays for 3 clips, ${costGuess(3)}. The old clips go to anim/${w.name}/old/.`)) return;
+  go({ step:"anim", session:S.sel, name:w.name, force:true });
+}
+function redrawEvery() {
+  const ws = S.detail.warriors, n = 3 * ws.length;
+  if (!confirm(`Redraw every clip of every warrior in ${S.sel}: ${ws.length} warriors, then pack their frames.
+Pays for ${n} clips, ${costGuess(n)}. The old clips go to old/ folders.${notNamed()}`)) return;
+  go({ step:"anim-all", session:S.sel, force:true });
+}
 function pack(name) { go({ step:"frames", session:S.sel, name }); }
 function fight() {
   const each = Number(field("each", "1")), hold = Number(field("hold", "60"));
@@ -384,7 +396,9 @@ function drawMain() {
   h += `<div class="attempt" id="panel-anim"><h3>${chip("anim", d.steps.anim)} ${stale(d.steps.anim)}</h3>
     ${d.warriors.length ? `<div class="row"><select id="warrior" onchange="S.warrior=this.value; S.sig=null; drawMain()">${d.warriors.map(x => `<option ${x.name === S.warrior ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
       <button ${dis()} onclick="animateOne()">Animate ${esc(S.warrior)} (idle, move, attack)</button>
-      <button class="main" ${dis()} onclick="animateEvery()">Animate every warrior (${missingClips(d.warriors)} missing clips)</button></div>` : `<p class="dim">No warriors yet.</p>`}
+      <button class="main" ${dis()} onclick="animateEvery()">Animate every warrior (${missingClips(d.warriors)} missing clips)</button></div>
+      <div class="row"><button ${dis()} onclick="redrawOne()">Redraw all 3 of ${esc(S.warrior)}</button>
+      <button ${dis()} onclick="redrawEvery()">Redraw every warrior (${3 * d.warriors.length} clips)</button></div>` : `<p class="dim">No warriors yet.</p>`}
     ${w ? ["idle", "move", "attack"].map(a => `<h3>${a} <span class="chip ${w.anim[a].status}">${w.anim[a].status}</span> ${stale(w.anim[a].status)}</h3>
       ${w.anim[a].path ? `<video class="clip" controls loop src="/media?path=${encodeURIComponent(w.anim[a].path)}&t=${S.detailAt}"></video>` : `<p class="dim">No clip yet.</p>`}
       <div class="row"><button ${dis()} onclick="go({step:'anim', session:S.sel, name:S.warrior, action:'${a}', force:true})">Redraw</button>

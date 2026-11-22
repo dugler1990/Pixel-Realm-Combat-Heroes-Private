@@ -462,7 +462,7 @@ def build_argv(body: dict) -> tuple[str, list[str], set[str]]:
     else:
         raise ValueError(f"unknown step {step!r}")
 
-    if force and step in ("scene", "sheet", "stats", "anim"):
+    if force and step in ("scene", "sheet", "stats", "anim", "anim-all"):
         args.append("--force")
     if why:
         args += ["--why", why]

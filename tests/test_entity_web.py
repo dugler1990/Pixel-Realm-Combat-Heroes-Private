@@ -86,6 +86,18 @@ def _session(work, maps):
     return folder, image, attach
 
 
+def test_redraw_all_forces_one_warrior_or_every_warrior(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    (work / "s" / "cells").mkdir(parents=True)
+    (work / "s" / "cells" / "s_a.png").write_bytes(b"")
+    _key, args, _locks = web.build_argv({"step": "anim", "session": "s", "name": "s_a", "force": True})
+    parsed = cli.build_parser().parse_args(args)
+    assert parsed.force and parsed.action is None and parsed.func is cli.cmd_anim
+    _key, args, _locks = web.build_argv({"step": "anim-all", "session": "s", "force": True})
+    parsed = cli.build_parser().parse_args(args)
+    assert parsed.force and parsed.func is cli.cmd_anim_all
+
+
 def test_every_command_parses(tmp_path, monkeypatch):
     work, _monsters, maps = patch_roots(monkeypatch, tmp_path)
     _folder, image, attach = _session(work, maps)
