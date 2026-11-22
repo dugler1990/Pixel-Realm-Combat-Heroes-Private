@@ -102,6 +102,7 @@ def main(argv):
 
     tgt, mesh, rig = pose_io.load_target(rig_glb)
     rig["head_top"] = pose_io.owned_top(mesh, roles["head"]) if roles.get("head") else None
+    rig["parts"] = pose_io.part_sizes(tgt, mesh, roles, rig["head_top"])
     log(f"rig {os.path.basename(rig_glb)} height {rig['height']:.3f}, source {source}, head top {rig['head_top']}")
 
     results = {}

@@ -20,8 +20,9 @@ from tools.boss_sprite_pipeline.rigging.map.match import match  # noqa: E402
 
 rig_glb, roles_path, bvh, out = sys.argv[1:5]
 roles = json.load(open(roles_path))
-_, mesh, rig = pose_io.load_target(rig_glb)
+_tgt, mesh, rig = pose_io.load_target(rig_glb)
 head_top = pose_io.owned_top(mesh, roles["head"]) if roles.get("head") else None
+parts = pose_io.part_sizes(_tgt, mesh, roles, head_top)
 clip = pose_io.read_clip(bvh)
 m = match(sources.label(clip["names"], "soma"), roles, rig["order"], static=sources.get("soma").STATIC)
 ends = {k: j for k, j in getattr(sources.get("soma"), "ENDS", {}).items() if j in clip["names"]}
@@ -41,6 +42,7 @@ meta = {
     "rig_length": rig["length"],
     "rig_height": rig["height"],
     "rig_head_top": head_top,
+    "rig_parts": parts,
     "roles": roles,
 }
 np.savez_compressed(out, world=world, rest=rest, tw=rig["tw"],

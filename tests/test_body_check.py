@@ -108,7 +108,7 @@ def _load(name):
            "frame_time": meta.get("frame_time"), "ends": meta.get("ends")}
     rig = {"tw": z["tw"], "rest_arm": {b: z["rest_arm"][i] for i, b in enumerate(meta["rig_order"])},
            "parent": meta["rig_parent"], "length": meta["rig_length"], "height": meta["rig_height"],
-           "order": meta["rig_order"], "head_top": meta.get("rig_head_top")}
+           "order": meta["rig_order"], "head_top": meta.get("rig_head_top"), "parts": meta.get("rig_parts")}
     return src, rig, meta["roles"]
 
 

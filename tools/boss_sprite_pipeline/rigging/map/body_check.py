@@ -30,6 +30,10 @@ Every number is relative to its own body (head lengths, heights, leg lengths), s
   placement    (ik / body) where each hand / ankle landed against where it was sent; limb lengths
   joint bend   elbow, wrist, knee: bend angle (map/limits.py), his worst against the stick's; degrees
                past the limit
+  inside       (his mesh measured: parts = capsules from skin weights, order 7) how deep each arm
+               part goes into his head or torso, and his two forearms / hands into each other;
+               cm and % of height, 0 = not inside. The upper arm only against the head (it is
+               attached to the chest).
   loop seam    when the stick's first and last frames match (within LOOP_NEAR of height, root travel
                taken out: a walk loop moves forward), how far his do not; % of his height
 """
@@ -299,13 +303,58 @@ def loop_seam(his, stick):
     return {"loop": True, "stick": round(gap_s * 100.0, 2), "worst": round(gaps[k], 2), "joint": k}
 
 
-def measure(his: dict, stick: dict, frames: list, frame_time: float, targets: dict | None = None) -> dict:
+INSIDE_BODY = ("root", "spine", "spine2", "chest", "neck", "head")
+INSIDE_ARM = {"upper_arm": ("head",), "forearm": INSIDE_BODY, "hand": INSIDE_BODY}
+
+
+def inside(parts, his, frames):
+    """parts: {role: {"seg": [(a, b) per frame], "r": radius}}."""
+    if not parts:
+        return {"skipped": "no part sizes"}
+    unit = _height(his) / 100.0
+    seg = {r: (np.array([a for a, _ in p["seg"]]), np.array([b for _, b in p["seg"]]), p["r"]) for r, p in parts.items()}
+    out = {}
+
+    def depth(x, y):
+        a0, a1, ra = seg[x]
+        b0, b1, rb = seg[y]
+        return (ra + rb) - _seg_seg(a0, a1, b0, b1)
+
+    for part, against in INSIDE_ARM.items():
+        for side in SIDES:
+            x = part + side
+            if x not in seg:
+                continue
+            best, frame, what = 0.0, None, None
+            for y in against:
+                if y not in seg:
+                    continue
+                dd = depth(x, y)
+                i = int(np.argmax(dd))
+                if dd[i] > best:
+                    best, frame, what = float(dd[i]), frames[i], y
+            out[x] = {"cm": round(best * 100.0, 1), "pct": round(best / unit, 2), "frame": frame, "into": what}
+    best, frame, what = 0.0, None, None
+    for p1 in ("forearm.L", "hand.L"):
+        for p2 in ("forearm.R", "hand.R"):
+            if p1 in seg and p2 in seg:
+                dd = depth(p1, p2)
+                i = int(np.argmax(dd))
+                if dd[i] > best:
+                    best, frame, what = float(dd[i]), frames[i], f"{p1} / {p2}"
+    out["arms"] = {"cm": round(best * 100.0, 1), "pct": round(best / unit, 2), "frame": frame, "into": what}
+    return out
+
+
+def measure(his: dict, stick: dict, frames: list, frame_time: float, targets: dict | None = None,
+            parts: dict | None = None) -> dict:
     his = {k: np.asarray(v, float) for k, v in his.items()}
     stick = {k: np.asarray(v, float) for k, v in stick.items()}
     return {
         "placement": placement(his, targets or {}, frames) if targets else {"skipped": "no targets (rot)"},
         "joint_bend": joint_bend(his, stick, frames),
         "loop_seam": loop_seam(his, stick),
+        "inside": inside(parts or {}, his, frames),
         "frame_time": frame_time,
         "height": {"his": round(_height(his), 4), "stick": round(_height(stick), 4)},
         "gap": gap(his, stick, frames),

@@ -41,7 +41,9 @@ from .linalg import (Y, Z, aim_dir, axis_angle, mat_to_quat, ncols, quat_axis_an
 
 REQUIRED = ("mode", "ik_body", "root_loc", "reference_pose", "arm_cap", "clavicle_damp",
             "jaw_closed", "bind_axis", "flags")
-BODY_REQUIRED = ("anchors", "contact_near", "contact_far", "elbow_straight", "hand_rotation", "reach_soft")
+BODY_REQUIRED = ("anchors", "contact_near", "contact_far", "elbow_straight", "hand_rotation", "reach_soft",
+                 "anchor_falloff", "body_parts", "keep_out_margin")
+TORSO_PARTS = ("root", "spine", "spine2", "chest", "neck", "head")   # his body, for keep-out
 BODY_ROLES = ("root", "spine", "chest", "neck", "upper_arm.L", "upper_arm.R", "thigh.L", "thigh.R")
 
 
@@ -92,26 +94,33 @@ def two_bone_ik(a, target, pole, l1, l2, soft=0.0):
     return a + l1 * (math.cos(ang) * n + math.sin(ang) * u)
 
 
-def _body_target(chain, a, P, Q, Wf, s, L_s, L_h, leg_ratio, lift, rest_root, ref_root, s_head_end, lens):
-    """Target and pole point of one limb in body mode (plan order 6 items 2-5)."""
+def _body_target(chain, a, P, Q, Wf, s, bx, lens):
+    """Target and pole point of one limb in body mode (plan order 6 items 2-5, order 7 keep-out).
+    bx: the bake's body context (lengths, leg ratio, floor lift, reference root, head points, parts)."""
     up_r, mid_r, end_r = chain
-    side = up_r[-2:]
+    L_s, L_h = bx["L_s"], bx["L_h"]
     if up_r.startswith("upper_arm"):
         F_s = placement.frame(Q("neck") - Q("chest"), Q("upper_arm.L") - Q("upper_arm.R"))
         F_h = placement.frame(P("neck") - P("chest"), P("upper_arm.L") - P("upper_arm.R"))
         s_mid = (Q("upper_arm.L") + Q("upper_arm.R")) * 0.5
         h_mid = (P("upper_arm.L") + P("upper_arm.R")) * 0.5
-        hp = None
-        if s_head_end and s_head_end in Wf:
-            hp = (Q("head") + Wf[s_head_end][:3, 3]) * 0.5
-        d = placement.body_distance(Q(end_r), Q("root"), Q("neck"), hp)
+        s_hp = (Q("head") + Wf[bx["s_head_end"]][:3, 3]) * 0.5 if bx["s_head_end"] in Wf else None
+        d = placement.body_distance(Q(end_r), Q("root"), Q("neck"), s_hp)
+        head = None
+        if s["anchors"] == "nearest" and s_hp is not None and bx["h_hp"] is not None:
+            head = {"s_hp": s_hp, "h_hp": bx["h_hp"](), "ratio": bx["head_ratio"], "falloff": s["anchor_falloff"],
+                    "d_chest": placement.body_distance(Q(end_r), Q("root"), Q("neck")),
+                    "d_head": float(np.linalg.norm(Q(end_r) - s_hp))}
         target, _ = placement.hand(Q(end_r), Q(up_r), s_mid, d, a, h_mid, F_s, F_h, L_s, L_h,
-                                   s["contact_near"], s["contact_far"])
+                                   s["contact_near"], s["contact_far"], head)
+        if s["body_parts"] != "off" and bx["caps"] is not None:
+            target = placement.keep_out(target, bx["hand_r"][end_r], bx["caps"](), s["keep_out_margin"],
+                                        F_h[:, 2])
         fallback, limb_s = placement.ELBOW_FALLBACK, L_s["arm"]
     else:
         F_s = placement.frame(Q("spine") - Q("root"), Q("thigh.L") - Q("thigh.R"))
         F_h = placement.frame(P("spine") - P("root"), P("thigh.L") - P("thigh.R"))
-        target = rest_root + lift + (Q(end_r) - ref_root) * leg_ratio
+        target = bx["rest_root"] + bx["lift"] + (Q(end_r) - bx["ref_root"]) * bx["leg_ratio"]
         fallback, limb_s = placement.KNEE_FALLBACK, L_s["leg"]
     d = placement.pole(Q(up_r), Q(mid_r), Q(end_r), F_s, F_h, fallback, s["elbow_straight"], limb_s)
     return target, a + d * lens[0]
@@ -198,6 +207,9 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
             lift[2] = (min(rest_world[t_of[a]][2, 3] for a in ankles)
                        - (rest_head[root_t][2] + (min(W[f0][s_of[a]][2, 3] for a in ankles) - ref_root[2]) * leg_ratio))
         s_head_end = (src.get("ends") or {}).get("head_end") if "head" in s_of else None
+        bx = {"L_s": L_s, "L_h": L_h, "leg_ratio": leg_ratio, "lift": lift, "rest_root": rest_head[root_t],
+              "ref_root": ref_root, "s_head_end": s_head_end, "h_hp": None, "head_ratio": None,
+              "caps": None, "hand_r": {}}
         lengths = {"stick": {k: round(v, 4) for k, v in L_s.items()}, "his": {k: round(v, 4) for k, v in L_h.items()},
                    "leg_ratio": round(leg_ratio, 4), "floor_lift": round(float(lift[2]), 4)}
         info.append(f"body: leg ratio {leg_ratio:.4f}, floor lift {lift[2]:.4f}")
@@ -219,6 +231,21 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
     if rig.get("head_top") is not None and "head_end" in tgt_ends:
         hb = tgt_ends["head_end"]
         head_top_local = np.linalg.inv(rest_world[hb]) @ np.array([*rig["head_top"], 1.0])
+    # parts (order 7): capsules from skin weights, carried by their bones; body (torso + head) for
+    # keep-out and the inside check, limbs for the inside check
+    parts_local = {}
+    for r, cap in (rig.get("parts") or {}).items():
+        if r in t_of:
+            inv = np.linalg.inv(rest_world[t_of[r]])
+            parts_local[r] = (inv @ np.array([*cap["a"], 1.0]), inv @ np.array([*cap["b"], 1.0]), float(cap["r"]))
+    body_roles = [r for r in TORSO_PARTS if r in parts_local]
+    if body and head_top_local is not None and s_head_end:
+        hb = tgt_ends["head_end"]
+        his_head = float(np.linalg.norm(np.asarray(rig["head_top"], float) - rest_world[hb][:3, 3]))
+        s_head = float(np.linalg.norm(W[f0][src_ends["head_end"]][:3, 3] - W[f0][s_of["head"]][:3, 3]))
+        bx["head_ratio"] = his_head / max(s_head, 1e-9)
+        lengths["head"] = {"his": round(his_head, 4), "stick": round(s_head, 4), "ratio": round(bx["head_ratio"], 4)}
+    caps_per_frame = {r: [] for r in parts_local}
     his_pos = {r: [] for r, _, _ in use}
     his_pos.update({k: [] for k in tgt_ends})
     stick_pos = {r: [] for r, _, _ in use}
@@ -239,6 +266,19 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
         ride, aim_at, hand_fix = {}, {}, {}
         P = lambda r: fk(t_of[r])[:3, 3]        # his joint this frame (parents already posed)
         Q = lambda r: Wf[s_of[r]][:3, 3]        # the stick's
+
+        def cap_now(r):
+            m = fk(t_of[r])
+            a_l, b_l, rad = parts_local[r]
+            return (m @ a_l)[:3], (m @ b_l)[:3], rad
+
+        if body:
+            if head_top_local is not None:
+                hb = tgt_ends["head_end"]
+                bx["h_hp"] = lambda hb=hb: (fk(hb)[:3, 3] + (fk(hb) @ head_top_local)[:3]) * 0.5
+            if body_roles:
+                bx["caps"] = lambda: [cap_now(r) for r in body_roles]
+                bx["hand_r"] = {h: parts_local[h][2] for h in ("hand.L", "hand.R") if h in parts_local}
         for role, sj, t in use:
             m = Wf[sj]
             delta = ncols(m[:3, :3]) @ ref_inv[sj]
@@ -249,8 +289,7 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
             if placed and t in chains:
                 lo, sroot, smid, send = chains[t]
                 if body:
-                    target, pole = _body_target(chain_role[t], a, P, Q, Wf, s, L_s, L_h, leg_ratio, lift,
-                                                rest_head[root_t], ref_root, s_head_end, chain_len[t])
+                    target, pole = _body_target(chain_role[t], a, P, Q, Wf, s, bx, chain_len[t])
                 else:
                     hips = fk(root_t)[:3, 3] if root_t else a
                     sh = Wf[root_src][:3, 3] if root_src else np.zeros(3)
@@ -316,6 +355,9 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
             if t == root_t:
                 loc[t].append(basis[:3, 3].copy())
 
+        for r in parts_local:
+            a_w, b_w, _ = cap_now(r)
+            caps_per_frame[r].append((a_w, b_w))
         for r, sj, t in use:
             his_pos[r].append(posed[t][:3, 3].copy())
             stick_pos[r].append(Wf[sj][:3, 3].copy())
@@ -348,7 +390,9 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
         "segments": len(segs),
         "proportions": proportions.measure(src_ref, tgt_ref),
         "body_check": (dict(body_check.measure(his_pos, stick_pos, frames, float(src["frame_time"]),
-                                               targets={k: v for k, v in targets.items() if len(v) == len(frames)}),
+                                               targets={k: v for k, v in targets.items() if len(v) == len(frames)},
+                                               parts={r: {"seg": caps_per_frame[r], "r": parts_local[r][2]}
+                                                      for r in parts_local}),
                             head_end="mesh top" if head_top_local is not None else "bone tail")
                        if src.get("frame_time") else {"skipped": "clip has no frame time"}),
         "lengths": lengths,
