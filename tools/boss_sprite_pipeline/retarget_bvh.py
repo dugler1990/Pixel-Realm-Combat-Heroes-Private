@@ -126,7 +126,8 @@ def main(argv):
                 % (clip["name"], "FAIL" if pc["fail"] else "ok", w["bone"], w["deg"], w["frame"],
                    res["segments"], (" over %d: %s" % (pc["limit"], ", ".join(pc["fail"]))) if pc["fail"] else ""))
         results[clip["name"]] = {"frames": len(res["frames"]), "pose_check": pc,
-                                 "proportions": res["proportions"], "body_check": res["body_check"]}
+                                 "proportions": res["proportions"], "body_check": res["body_check"],
+                                 "lengths": res.get("lengths")}
         pairs_report = {"paired": [list(u) for u in use], "missing": m["missing"],
                         "missing_required": m["missing_required"], "static": m["static"]}
         log("retargeted", clip["name"], len(res["frames"]), "frames")
@@ -147,6 +148,7 @@ def main(argv):
         "pairs": pairs_report,
         "bones_driven": len(pairs_report["paired"]) if pairs_report else 0,
         "clips": results,
+        "points": {"head_bone": roles.get("head"), "head_top": rig.get("head_top")},
     }
     with open(os.path.join(out_dir, "run.json"), "w") as f:
         json.dump(run, f, indent=1)

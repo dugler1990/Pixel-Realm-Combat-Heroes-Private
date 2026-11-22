@@ -49,7 +49,7 @@ def test_frame_time_is_read_from_the_motion_block():
 
 def test_the_same_body_scores_zero():
     r = BC.measure(body(), body(), frames(), DT)
-    assert all(abs(d["worst"]) < 1e-9 for d in r["gap"].values())
+    assert all(abs(d["diff"]) < 1e-9 for d in r["gap"].values())
     assert r["left_right"]["frames"] == N and r["left_right"]["worst"] < 1e-6
     assert all(d["worst"] == d["stick_worst"] == 0.0 for d in r["foot_slide"].values())
     assert r["pops"]["flagged"] == []
@@ -57,7 +57,7 @@ def test_the_same_body_scores_zero():
 
 def test_a_scaled_copy_scores_zero_since_every_number_is_relative_to_its_own_body():
     r = BC.measure(body(0.6), body(), frames(), DT)
-    assert all(abs(d["worst"]) < 1e-6 for d in r["gap"].values())
+    assert all(abs(d["diff"]) < 1e-6 for d in r["gap"].values())
     assert r["left_right"]["worst"] < 1e-6
     assert all(abs(d["ratio"] - 1.0) < 1e-6 or d["acc"][1] < BC.ACC_FLOOR for d in r["pops"]["by_joint"].values())
     assert r["pops"]["flagged"] == []
@@ -68,8 +68,8 @@ def test_a_hand_in_the_face_is_a_negative_gap_at_that_frame():
     hp = (his["head"][20] + his["head_end"][20]) / 2
     his["hand.L"][20] = hp
     r = BC.measure(his, body(), frames(), DT)
-    assert r["gap"]["hand.L"]["frame"] == 21 and r["gap"]["hand.L"]["his"] == 0.0
-    assert r["gap"]["hand.L"]["worst"] < -1.0
+    assert r["gap"]["hand.L"]["frame"] == 21 and r["gap"]["hand.L"]["closest"] == 0.0
+    assert r["gap"]["hand.L"]["diff"] < -10.0        # % of height
 
 
 def test_hands_out_of_mirror_are_measured_only_on_frames_where_the_stick_mirrors():
@@ -148,3 +148,78 @@ def test_a_fixture_without_frame_time_skips_the_body_check():
     vals = {k: v["value"] for k, v in s.items()}
     vals["flags"] = C.bind_flags(s, [u[0] for u in use])
     assert transfer(src, rig, roles, use, vals)["body_check"] == {"skipped": "clip has no frame time"}
+
+
+# ---- body mode (plan 6.2) -------------------------------------------------------------------------
+
+from tools.boss_sprite_pipeline.rigging.map import placement as PL
+from tools.boss_sprite_pipeline.rigging.map import proportions
+from tools.boss_sprite_pipeline.rigging.map.transfer import soft_reach
+
+ICEWIZ_BODY = dict(ICEWIZ_ROT, mode="body")
+
+
+def test_a_scaled_copy_of_the_body_places_the_hand_at_the_scaled_place_near_and_far():
+    w = {k: np.array(v, float) for k, v in REST.items()}
+    small = {k: v * 0.6 for k, v in w.items()}
+    L_s, L_h = proportions.lengths(w), proportions.lengths(small)
+    F = PL.frame(w["neck"] - w["root"], w["upper_arm.L"] - w["upper_arm.R"])
+    mid_s = (w["upper_arm.L"] + w["upper_arm.R"]) / 2
+    for hand in (np.array([0.1, -0.15, 1.4]), np.array([0.7, -0.4, 1.6])):        # near the chest, reaching out
+        for d in (0.0, 1.0):
+            t, _ = PL.hand(hand, w["upper_arm.L"], mid_s, d * L_s["arm"], small["upper_arm.L"], mid_s * 0.6,
+                           F, F, L_s, L_h, 0.25, 0.6)
+            assert np.allclose(t, hand * 0.6, atol=1e-9)
+
+
+def test_elbow_direction_follows_a_bent_stick_and_falls_back_when_straight():
+    F = np.eye(3)
+    s, e, h = np.zeros(3), np.array([0.25, 0.0, -0.1]), np.array([0.5, 0.0, 0.0])
+    assert np.allclose(PL.pole(s, e, h, F, F, PL.ELBOW_FALLBACK, 0.1, 0.5), [0, 0, -1])
+    e_up = np.array([0.25, 0.0, 0.1])
+    assert np.allclose(PL.pole(s, e_up, h, F, F, PL.ELBOW_FALLBACK, 0.1, 0.5), [0, 0, 1])     # bent the other way
+    straight = PL.pole(s, np.array([0.25, 0.0, 0.0]), h, F, F, PL.ELBOW_FALLBACK, 0.1, 0.5)
+    assert np.allclose(straight, F @ np.array(PL.ELBOW_FALLBACK))
+
+
+def test_soft_reach_is_smooth_and_never_past_full_reach():
+    ds = np.linspace(0.5, 2.0, 400)
+    out = np.array([soft_reach(d, 1.0, 0.05) for d in ds])
+    assert np.all(np.diff(out) >= 0) and out.max() < 1.0
+    assert np.allclose(out[ds <= 0.95], ds[ds <= 0.95])
+    slope = np.diff(out) / np.diff(ds)
+    step = ds[1] - ds[0]
+    assert np.max(np.abs(np.diff(slope))) <= step / 0.05 * 1.01       # slope continuous: curvature only, no kink
+    assert soft_reach(1.5, 1.0, 0.0) == 1.5                          # 0 = hard stop, as ik
+
+
+def test_body_mode_on_icewiz_keeps_the_stick_wrist_bend_and_pops_nothing():
+    for name in ("icewiz_shield", "icewiz_walk"):
+        r = _bake(name, ICEWIZ_BODY)
+        bc = r["body_check"]
+        assert bc["pops"]["flagged"] == [], (name, bc["pops"]["flagged"])
+        for side in (".L", ".R"):
+            jb = bc["joint_bend"]["wrist" + side]
+            assert abs(jb["his"] - jb["stick"]) < 7.0, (name, side, jb)
+        assert r["lengths"]["leg_ratio"] > 0
+
+
+def test_hand_rotation_zero_in_body_mode_is_the_world_kept_palm_and_bends_the_wrist_more():
+    one = _bake("icewiz_shield", ICEWIZ_BODY)["body_check"]["joint_bend"]
+    zero = _bake("icewiz_shield", dict(ICEWIZ_BODY, hand_rotation=0.0))["body_check"]["joint_bend"]
+    assert zero["wrist.L"]["his"] != one["wrist.L"]["his"]
+
+
+def test_body_mode_without_the_torso_roles_says_so():
+    import pytest
+    src, rig, roles = _load("icewiz_walk")
+    roles = {k: v for k, v in roles.items() if k != "spine"}
+    with pytest.raises(ValueError, match="body mode needs roles"):
+        from tools.boss_sprite_pipeline.rigging.map.match import match as _m
+        m = _m(sources.label(list(src["world"][src["frames"][0]]), "soma"), roles, rig["order"],
+               static=sources.soma.STATIC)
+        use = [(p["role"], p["source"], p["target"]) for p in m["paired"]]
+        s = C.resolve({"id": "icewiz", "map": ICEWIZ_BODY}, "soma")
+        vals = {k: v["value"] for k, v in s.items()}
+        vals["flags"] = C.bind_flags(s, [u[0] for u in use])
+        transfer(src, rig, roles, use, vals)

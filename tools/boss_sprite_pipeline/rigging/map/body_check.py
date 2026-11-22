@@ -11,9 +11,12 @@ Every number is relative to its own body (head lengths, heights, leg lengths), s
                a hat would count)
   head point   middle of the head: halfway from the head joint to the head's end
   torso line   root joint to neck joint
-  gap          per limb part, closest distance to the head point or the torso line, his minus the
-               stick's, in head lengths; negative = his part is closer to his body than the stick's
-               is to its own. Parts attached to the torso (upper arm, thigh) are measured against
+  gap          per limb part, closest distance to the head point or the torso line, in % of height:
+               his closest approach over the clip ("closest", 0 = touching the line / point), the
+               stick's gap on that frame, and his minus the stick's ("diff"). Ranked by his closest:
+               his minus the stick's alone mostly measures proportions (his hanging hands are nearer
+               his body for his height than the stick's: shoulders 0.83, arms 0.77). Not head lengths (the plan's first unit): a UniRig head bone stops short
+               and the mesh above it can be a hat (icewiz), so neither is a head size. Parts attached to the torso (upper arm, thigh) are measured against
                the head only, or not at all. "arms": left forearm + hand against right forearm +
                hand (wrists through each other).
   left / right on frames where the stick's hands mirror each other across its body midline (within
@@ -24,16 +27,24 @@ Every number is relative to its own body (head lengths, heights, leg lengths), s
                beside it (Kimodo foot skate).
   pops         per joint, peak speed and acceleration over height, his against the stick's; flagged
                when his acceleration peak is over POP_RATIO times the stick's
+  placement    (ik / body) where each hand / ankle landed against where it was sent; limb lengths
+  joint bend   elbow, wrist, knee: bend angle (map/limits.py), his worst against the stick's; degrees
+               past the limit
+  loop seam    when the stick's first and last frames match (within LOOP_NEAR of height, root travel
+               taken out: a walk loop moves forward), how far his do not; % of his height
 """
 from __future__ import annotations
 
 import numpy as np
+
+from . import limits
 
 MIRROR_NEAR = 0.05      # of height: the stick's hands count as mirrored within this
 PLANT_SPEED = 0.3       # leg lengths per second
 PLANT_HEIGHT = 0.1      # leg lengths above the clip's lowest ankle
 POP_RATIO = 2.0         # his acceleration peak over the stick's
 ACC_FLOOR = 2.0         # heights / s^2: a stick peak below this counts as this (no divide by ~0)
+LOOP_NEAR = 0.03        # of height: the stick's first and last frames count as matching within this
 
 SIDES = (".L", ".R")
 # part: (from, to, what it is measured against)
@@ -99,12 +110,10 @@ def _leg(pos):
 
 
 def _gaps(pos):
-    """Per part name -> (n,) gap in head lengths; None when the head is not tracked."""
+    """Per part name -> (n,) gap in % of height; None when the head is not tracked."""
     if not all(k in pos for k in ("head", "head_end", "root", "neck")):
         return None
-    head_len = float(np.linalg.norm(pos["head_end"][0] - pos["head"][0]))
-    if head_len < 1e-6:
-        return None
+    unit = _height(pos) / 100.0
     hp = (pos["head"] + pos["head_end"]) * 0.5
     out = {}
     for part, (a, b, against) in PARTS.items():
@@ -117,12 +126,12 @@ def _gaps(pos):
                 d.append(_point_seg(hp, pos[na], pos[nb]))
             if "torso" in against:
                 d.append(_seg_seg(pos[na], pos[nb], pos["root"], pos["neck"]))
-            out[part + s] = np.min(d, axis=0) / head_len
+            out[part + s] = np.min(d, axis=0) / unit
     segs = {s: [(pos[p + s], pos[q + s]) for p, q, _ in (PARTS[k] for k in ARMS)
                 if p + s in pos and q + s in pos] for s in SIDES}
     if segs[".L"] and segs[".R"]:
         out["arms"] = np.min([_seg_seg(a0, a1, b0, b1) for a0, a1 in segs[".L"] for b0, b1 in segs[".R"]],
-                             axis=0) / head_len
+                             axis=0) / unit
     return out
 
 
@@ -134,10 +143,9 @@ def gap(his, stick, frames):
     for k in g_h:
         if k not in g_s:
             continue
-        diff = g_h[k] - g_s[k]
-        i = int(np.argmin(diff))
-        out[k] = {"worst": round(float(diff[i]), 3), "frame": frames[i],
-                  "his": round(float(g_h[k][i]), 3), "stick": round(float(g_s[k][i]), 3)}
+        i = int(np.argmin(g_h[k]))
+        out[k] = {"closest": round(float(g_h[k][i]), 2), "frame": frames[i],
+                  "stick": round(float(g_s[k][i]), 2), "diff": round(float(g_h[k][i] - g_s[k][i]), 2)}
     return out
 
 
@@ -239,10 +247,65 @@ def pops(his, stick, frames, dt):
     return {"flagged": flagged, "by_joint": by}
 
 
-def measure(his: dict, stick: dict, frames: list, frame_time: float) -> dict:
+LIMB = {"hand": ("upper_arm", "forearm", "hand"), "ankle": ("thigh", "shin", "ankle")}
+
+
+def placement(his, targets, frames):
+    out = {}
+    for end, tg in sorted(targets.items()):
+        kind, side = end[:-2], end[-2:]
+        chain = [n + side for n in LIMB.get(kind, ())]
+        if end not in his or not chain or not all(n in his for n in chain):
+            continue
+        length = sum(float(np.linalg.norm(his[chain[i + 1]][0] - his[chain[i]][0])) for i in range(2))
+        err = np.linalg.norm(his[end] - np.asarray(tg, float), axis=1) / max(length, 1e-9)
+        i = int(np.argmax(err))
+        out[end] = {"worst": round(float(err[i]), 3), "frame": frames[i], "mean": round(float(err.mean()), 3)}
+    return out
+
+
+def _bend(pos, a, b, c):
+    u, v = pos[b] - pos[a], pos[c] - pos[b]
+    cos = np.einsum("ij,ij->i", u, v) / np.maximum(np.linalg.norm(u, axis=1) * np.linalg.norm(v, axis=1), 1e-12)
+    return np.degrees(np.arccos(np.clip(cos, -1.0, 1.0)))
+
+
+def joint_bend(his, stick, frames):
+    out = {}
+    for joint, (a, b, c) in limits.JOINTS.items():
+        for side in SIDES:
+            names = (a + side, b + side, c + side)
+            if not all(n in his and n in stick for n in names):
+                continue
+            bh, bs = _bend(his, *names), _bend(stick, *names)
+            i = int(np.argmax(bh))
+            out[joint + side] = {"his": round(float(bh[i]), 1), "frame": frames[i], "stick": round(float(bs.max()), 1),
+                                 "limit": limits.BEND[joint],
+                                 "past": round(max(0.0, float(bh[i]) - limits.BEND[joint]), 1)}
+    return out
+
+
+def loop_seam(his, stick):
+    names = sorted(set(his) & set(stick))
+    if not names or "root" not in names:
+        return {"skipped": "nothing tracked"}
+    rel = lambda pos, k, i: pos[k][i] - pos["root"][i] if k != "root" else np.array([0.0, 0.0, pos["root"][i][2]])
+    seam = lambda pos, k: float(np.linalg.norm(rel(pos, k, -1) - rel(pos, k, 0)))
+    gap_s = max(seam(stick, k) for k in names) / _height(stick)
+    if gap_s > LOOP_NEAR:
+        return {"loop": False, "stick": round(gap_s * 100.0, 2)}
+    gaps = {k: seam(his, k) / _height(his) * 100.0 for k in names}
+    k = max(gaps, key=gaps.get)
+    return {"loop": True, "stick": round(gap_s * 100.0, 2), "worst": round(gaps[k], 2), "joint": k}
+
+
+def measure(his: dict, stick: dict, frames: list, frame_time: float, targets: dict | None = None) -> dict:
     his = {k: np.asarray(v, float) for k, v in his.items()}
     stick = {k: np.asarray(v, float) for k, v in stick.items()}
     return {
+        "placement": placement(his, targets or {}, frames) if targets else {"skipped": "no targets (rot)"},
+        "joint_bend": joint_bend(his, stick, frames),
+        "loop_seam": loop_seam(his, stick),
         "frame_time": frame_time,
         "height": {"his": round(_height(his), 4), "stick": round(_height(stick), 4)},
         "gap": gap(his, stick, frames),

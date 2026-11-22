@@ -127,26 +127,29 @@ def test_bake_report_flags_a_stale_bake(server, tmp_path):
         "pose_check": {"worst": None}, "proportions": {}}}}), encoding="utf-8")
     r = json.loads(get(base + "/api/bake?clip=walk_v1_00&character=barb")[1])
     assert r["baked"] and r["stale"] and not r["older_rig"]
-    assert r["before"] is None and r["body_check"] is None
+    assert r["snapshots"] == [] and r["body_check"] is None
 
 
-def test_bake_report_names_the_before_copy_and_its_settings(server):
+def test_a_snapshot_keeps_the_bake_and_the_report_lists_it_with_its_settings(server):
     base, _ = server
     run = aw.bake_dir("barb", "walk_v1_00") / "run.json"
     run.parent.mkdir(parents=True)
-    run.write_text(json.dumps({"rig": {"version": 1}, "clips": {"walk_v1_00": {
-        "pose_check": {}, "body_check": {"gap": {}}}}}), encoding="utf-8")
-    keep = aw.paths.character_dir("barb") / "before" / "walk_v1_00"
-    (keep / "bake").mkdir(parents=True)
-    (keep / "walk_v1_00.glb").write_bytes(b"glb")
-    (keep / "bake" / "run.json").write_text(json.dumps({"when": "t", "settings": {
-        "mode": {"value": "rot", "from": "character"}, "bind_axis": {"value": "joint", "from": "character"}}}),
-        encoding="utf-8")
+    run.write_text(json.dumps({"rig": {"version": 1}, "when": "t", "settings": {
+        "mode": {"value": "rot", "from": "character"}, "bind_axis": {"value": "joint", "from": "character"}},
+        "pairs": {"paired": [["root", "Hips", "bone_0"]]}, "points": {"head_bone": "bone_5", "head_top": [0, 0, 1]},
+        "clips": {"walk_v1_00": {"pose_check": {}, "body_check": {"gap": {}}}}}), encoding="utf-8")
+    clips = aw.paths.character_dir("barb") / "view" / "v1" / "clips"
+    clips.mkdir(parents=True)
+    (clips / "walk_v1_00.glb").write_bytes(b"glb")
+    assert aw.snapshot("barb", "rot_before", ["walk_v1_00"]) == ["walk_v1_00"]
+    with pytest.raises(FileExistsError):
+        aw.snapshot("barb", "rot_before", ["walk_v1_00"])
     r = json.loads(get(base + "/api/bake?clip=walk_v1_00&character=barb")[1])
-    assert r["body_check"] == {"gap": {}}
-    assert r["before"]["glb"].endswith("characters/barb/before/walk_v1_00/walk_v1_00.glb")
-    assert r["before"]["settings"] == {"mode": "rot", "bind_axis": "joint"}
-    assert get(base + "/glb?path=" + r["before"]["glb"])[0] == 200
+    assert r["body_check"] == {"gap": {}} and r["bones"] == ["bone_0"] and r["points"]["head_bone"] == "bone_5"
+    snap = r["snapshots"][0]
+    assert snap["name"] == "rot_before" and snap["settings"] == {"mode": "rot", "bind_axis": "joint"}
+    assert snap["glb"].endswith("characters/barb/snapshots/rot_before/walk_v1_00/walk_v1_00.glb")
+    assert get(base + "/glb?path=" + snap["glb"])[0] == 200
 
 
 def test_prompt_needs_a_pod_and_a_finished_cell_joins_the_list(server, monkeypatch):

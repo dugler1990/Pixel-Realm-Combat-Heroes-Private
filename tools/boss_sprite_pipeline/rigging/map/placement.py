@@ -3,10 +3,88 @@
   ik    the target blended between limb-anchored (the stick's limb offset scaled by limb length,
         from his limb root) and hip-anchored (the stick's offset from its hips scaled by height,
         from his hips) by ik_body. Moved from transfer.py unchanged (2026-11-22); the locks hold.
+  body  hands placed on his body (anchors: chest), poles from the current frame only; feet are
+        placed by transfer.py (the stick's ankle scaled about the reference root by leg length).
+
+Body directions ("the chest's own directions") are built from joint positions the same way on both
+bodies, so a direction on the stick means the same direction on him whatever the bone axes:
+  chest  origin mid shoulders (upper-arm heads); up chest -> neck; across right -> left shoulder
+  hips   origin root; up root -> spine; across right -> left thigh
+  columns (across, up, forward), forward = across x up.
 """
 from __future__ import annotations
 
 import numpy as np
+
+
+def _unit(v):
+    n = float(np.linalg.norm(v))
+    return v / n if n > 1e-12 else v * 0.0
+
+
+def frame(up, across):
+    """3x3, columns across, up, forward: up kept, across made square to it."""
+    u = _unit(np.asarray(up, float))
+    a = np.asarray(across, float)
+    a = _unit(a - u * float(a @ u))
+    return np.column_stack([a, u, np.cross(a, u)])
+
+
+def _smooth(x):
+    x = min(1.0, max(0.0, x))
+    return x * x * (3.0 - 2.0 * x)
+
+
+def _point_seg(p, a, b):
+    ab = b - a
+    t = min(1.0, max(0.0, float((p - a) @ ab) / max(float(ab @ ab), 1e-12)))
+    return float(np.linalg.norm(p - (a + ab * t)))
+
+
+def hand(s_hand, s_shoulder, s_mid, s_body, h_shoulder, h_mid, F_s, F_h, L_s, L_h, near, far):
+    """One hand's target in `body` mode, anchors chest.
+
+    Near the body the hand keeps its offset from the chest, in the chest's directions, scaled across /
+    up / forward by half shoulder width / torso / arm (keeps contact). Away from it the hand keeps its
+    offset from its own shoulder scaled by arm length (keeps the reach direction, = ik at ik_body 0).
+    Blend by the stick hand's distance from its body (s_body: distance already measured, metres), in
+    arm lengths: 1 at `near` or closer, 0 at `far` or beyond, smooth between.
+
+    s_mid / h_mid: mid shoulders (the chest frame's origin) on the stick / on him."""
+    c = F_s.T @ (s_hand - s_mid)
+    c = c * np.array([L_h["half_shoulder"] / L_s["half_shoulder"], L_h["torso"] / L_s["torso"],
+                      L_h["arm"] / L_s["arm"]])
+    near_t = h_mid + F_h @ c
+    far_t = h_shoulder + F_h @ (F_s.T @ (s_hand - s_shoulder)) * (L_h["arm"] / L_s["arm"])
+    d = s_body / L_s["arm"]
+    w = 1.0 if far <= near else _smooth((far - d) / (far - near))
+    return far_t + (near_t - far_t) * w, w
+
+
+def body_distance(p, root, neck, head_point=None):
+    """Distance from a stick point to its body: the torso line, or the head point when given."""
+    d = _point_seg(p, root, neck)
+    if head_point is not None:
+        d = min(d, float(np.linalg.norm(p - head_point)))
+    return d
+
+
+def pole(s_root, s_mid, s_end, F_s, F_h, fallback, straight, limb_s):
+    """Bend direction (unit, world) of his elbow / knee, from this frame only.
+
+    The stick's middle joint offset square to its root -> end line, in the stick's body directions,
+    rebuilt in his. Blended toward `fallback` (a direction in body directions) by how straight the
+    stick's limb is: w = min(1, |offset| / (straight x limb length)). No memory, no flip."""
+    u = _unit(s_end - s_root)
+    off = (s_mid - s_root) - u * float((s_mid - s_root) @ u)
+    n = float(np.linalg.norm(off))
+    w = min(1.0, n / max(straight * limb_s, 1e-9))
+    d_stick = F_h @ (F_s.T @ (off / n)) if n > 1e-9 else np.zeros(3)
+    return _unit(w * d_stick + (1.0 - w) * (F_h @ np.asarray(fallback, float)))
+
+
+ELBOW_FALLBACK = (0.0, 0.0, -1.0)    # backward, chest directions
+KNEE_FALLBACK = (0.0, 0.0, 1.0)      # forward, hips directions
 
 
 def ik(a, hips, s_root, s_mid, s_end, s_hips, k, travel, ik_body):

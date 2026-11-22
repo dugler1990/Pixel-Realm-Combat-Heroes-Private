@@ -14,8 +14,9 @@ from ..settings import Setting, SettingError, resolve as _resolve
 from . import pairs, templates
 
 MAP_SETTINGS = [
-    Setting("mode", "choice", "ik: hands and feet placed by two-bone IK; rot: rotation copy only",
-            choices=("ik", "rot")),
+    Setting("mode", "choice", "ik: hands and feet placed by two-bone IK; rot: rotation copy only; "
+            "body: hands and feet placed on his body (plan order 6)",
+            choices=("ik", "rot", "body")),
     Setting("ik_body", "float", "IK target blend: 0 limb-anchored (= rotation copy), 1 hip-anchored",
             min=0.0, max=1.0),
     Setting("root_loc", "bool", "root follows the clip's travel; off pins it and takes rotation only"),
@@ -31,6 +32,22 @@ MAP_SETTINGS = [
             min=0.0, max=1.0),
     Setting("jaw_closed", "float", "degrees the jaw is held shut when the rig has a jaw; 0 = rest",
             min=0.0, max=60.0, unit="deg"),
+    # body mode (plan order 6). Defaults are the shared human starting values, declared here so every
+    # character file has them; a value changes only when a graded failure needs it.
+    Setting("anchors", "choice", "body: where a hand is placed from; chest = chest near the body, own "
+            "shoulder away from it (nearest: not built)", default="chest", choices=("chest",)),
+    Setting("contact_near", "float", "body: stick hand this close to its body (arm lengths) or closer is "
+            "placed from the chest", default=0.25, min=0.0, max=2.0),
+    Setting("contact_far", "float", "body: stick hand this far from its body (arm lengths) or further is "
+            "placed from its shoulder; smooth between", default=0.6, min=0.0, max=2.0),
+    Setting("elbow_straight", "float", "body: elbow / knee offset from the limb line (limb lengths) at which "
+            "the stick's bend side is followed fully; straighter falls back to elbow back / knee forward",
+            default=0.1, min=0.001, max=1.0),
+    Setting("hand_rotation", "float", "body: 1 = wrist bend copied relative to the forearm; 0 = palm faces "
+            "where the stick's palm faces in the world (what ik and rot do); between = blend",
+            default=1.0, min=0.0, max=1.0),
+    Setting("reach_soft", "float", "body: last share of a limb's reach eased in instead of a hard stop at full "
+            "stretch (a hard stop pops); 0 = hard stop, as ik", default=0.05, min=0.0, max=0.5),
 ]
 
 

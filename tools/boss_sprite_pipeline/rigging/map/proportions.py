@@ -42,6 +42,21 @@ def _avg(vals):
     return sum(vals) / len(vals) if vals else None
 
 
+def lengths(w: dict) -> dict:
+    """Body lengths for `body` mode (plan order 6 item 1), from joint heads {role: (x, y, z)}:
+    half shoulder width (upper-arm heads), torso (root to neck), arm and leg (chain to the hand /
+    ankle joint, both sides averaged). Lengths do not depend on the pose; the shoulder width does a
+    little (clavicles), so the stick is measured at frame 1 and the target at its rest."""
+    out = {"half_shoulder": None, "torso": None, "arm": None, "leg": None}
+    if "upper_arm.L" in w and "upper_arm.R" in w:
+        out["half_shoulder"] = _dist(w["upper_arm.L"], w["upper_arm.R"]) / 2
+    if "root" in w and "neck" in w:
+        out["torso"] = _dist(w["root"], w["neck"])
+    out["arm"] = _avg([_chain(w, [f"upper_arm{x}", f"forearm{x}", f"hand{x}"]) for x in (".L", ".R")])
+    out["leg"] = _avg([_chain(w, [f"thigh{x}", f"shin{x}", f"ankle{x}"]) for x in (".L", ".R")])
+    return out
+
+
 def measure(source_world: dict[str, tuple], target_world: dict[str, tuple]) -> dict:
     """source_world / target_world: role -> joint head position (z up), same pose convention.
 

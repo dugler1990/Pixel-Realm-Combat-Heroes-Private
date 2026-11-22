@@ -67,6 +67,8 @@
     <h2>match</h2>
     <p id="match">—</p>
     <h2>last bake</h2>
+    <label>compare with <select id="snap"><option value="">—</option></select></label>
+    <label>joint dots <input id="dots" type="checkbox" checked></label>
     <p id="bake" class="small">—</p>
     <h2>map settings <span id="tmpl" class="small"></span></h2>
     <div id="form"></div>
@@ -165,6 +167,7 @@ function frame(v, obj, fill) {
 function clearRoot(v) {
   if (v.root) v.scene.remove(v.root);
   v.root = v.mixer = v.action = null;
+  v.dotted = false;
 }
 
 function mannequin(rootBone) {
@@ -196,6 +199,17 @@ async function showStick(id) {
   wrap.scale.setScalar(0.01);
   const rootBone = parsed.skeleton.bones[0];
   mannequin(rootBone);
+  // head point: halfway from Head to HeadEnd (rigging/map/body_check.py)
+  let head = null, headEnd = null;
+  rootBone.traverse((b) => { if (b.name === "Head") head = b; if (b.name === "HeadEnd") headEnd = b; });
+  if (head && headEnd) {
+    const hp = new THREE.Mesh(new THREE.SphereGeometry(4.5, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff4060, depthTest: false }));
+    hp.renderOrder = 2;
+    hp.position.copy(headEnd.position).multiplyScalar(0.5);
+    hp.userData.dot = true;
+    hp.visible = $("dots").checked;
+    head.add(hp);
+  }
   wrap.add(rootBone);
   stick.scene.add(wrap);
   stick.root = wrap;
@@ -321,6 +335,40 @@ let lastMatch = null;
 let lastBake = null;
 let draft = null;          // the map block being edited, per character
 
+// red dots on the mapped bones' joints and the head point (plan 6.2: dots sit on the joints, head
+// point in the head). head_top is Blender world (z up); glTF / three is y up: (x, z, -y).
+function addDots(v, b, source) {
+  if (!v.root || !b) return;
+  const bones = new Set(b.bones || []);
+  const mat = new THREE.MeshBasicMaterial({ color: 0xff4060, depthTest: false });
+  const geo = new THREE.SphereGeometry(0.008, 10, 8);
+  const byName = {};
+  v.root.traverse((o) => { if (o.isBone) byName[o.name] = o; });
+  for (const name of bones) {
+    const bone = byName[name];
+    if (!bone) continue;
+    const d = new THREE.Mesh(geo, mat); d.renderOrder = 2; d.userData.dot = true; d.visible = $("dots").checked;
+    bone.add(d);
+  }
+  const pt = b.points || {};
+  if (pt.head_bone && pt.head_top && source && byName[pt.head_bone]) {
+    let restBone = null;
+    source.traverse((o) => { if (o.isBone && o.name === pt.head_bone) restBone = o; });
+    if (restBone) {
+      source.updateMatrixWorld(true);
+      const local = restBone.worldToLocal(new THREE.Vector3(pt.head_top[0], pt.head_top[2], -pt.head_top[1]));
+      const hp = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 10), mat);
+      hp.renderOrder = 2; hp.userData.dot = true; hp.visible = $("dots").checked;
+      hp.position.copy(local).multiplyScalar(0.5);
+      byName[pt.head_bone].add(hp);
+    }
+  }
+}
+
+function setDots() {
+  for (const v of [stick, mesh, before]) if (v.root) v.root.traverse((o) => { if (o.userData.dot) o.visible = $("dots").checked; });
+}
+
 function hideBefore() {
   clearRoot(before);
   before.el.style.display = "none";
@@ -338,7 +386,7 @@ async function showBefore(b) {
   before.el.style.display = "";
   $("views").classList.add("three");
   const s = b.settings || {};
-  $("beforetag").textContent = "before: " + [s.mode, s.mode === "ik" ? "ik_body " + s.ik_body : "", s.bind_axis ? "bind " + s.bind_axis : ""]
+  $("beforetag").textContent = b.name + ": " + [s.mode, s.mode === "ik" ? "ik_body " + s.ik_body : "", s.bind_axis ? "bind " + s.bind_axis : ""]
     .filter(Boolean).join(" · ");
   resizeAll();
   const clipFile = await gltfLoader.loadAsync("/glb?path=" + encodeURIComponent(b.glb));
@@ -349,6 +397,7 @@ async function showBefore(b) {
     before.action = before.mixer.clipAction(clip);
     before.action.play();
   }
+  addDots(before, lastBake, pristine);
   pose();
   frame(before, root, 0.55);
 }
@@ -359,9 +408,9 @@ function bodyLines(bc, line) {
   const g = bc.gap || {};
   if (g.skipped) line("gap: skipped (" + g.skipped + ")");
   else {
-    const worst = Object.entries(g).sort((a, b) => a[1].worst - b[1].worst).slice(0, 4)
-      .map(([k, d]) => k + " " + d.worst + " (f" + d.frame + ")");
-    line("gap, his − stick, head lengths (negative = closer to his body): " + worst.join(" · "));
+    const worst = Object.entries(g).sort((a, b) => a[1].closest - b[1].closest).slice(0, 4)
+      .map(([k, d]) => k + " " + d.closest + " (stick " + d.stick + ", f" + d.frame + ")");
+    line("closest to his body, % height (0 = touching): " + worst.join(" · "));
   }
   const lr = bc.left_right || {};
   line(lr.skipped ? "left / right: skipped" : !lr.frames ? "left / right: the stick's hands never mirror"
@@ -373,6 +422,14 @@ function bodyLines(bc, line) {
   const pp = bc.pops || {};
   line("pops, joints accelerating over 2× the stick's peak: " + ((pp.flagged || []).length
     ? pp.flagged.map((k) => k + " ×" + pp.by_joint[k].ratio + " (f" + pp.by_joint[k].frame + ")").join(" · ") : "none"));
+  const jb = bc.joint_bend || {};
+  if (Object.keys(jb).length) line("joint bend, his worst ° (stick's worst): " + Object.entries(jb)
+    .map(([k, d]) => k + " " + d.his + " (" + d.stick + ")" + (d.past > 0 ? " PAST " + d.limit + " by " + d.past : "")).join(" · "));
+  const pl = bc.placement || {};
+  if (!pl.skipped) line("placement error, limb lengths (where it landed vs where it was sent): " + Object.entries(pl)
+    .map(([k, d]) => k + " " + d.worst + " (f" + d.frame + ")").join(" · "));
+  const ls = bc.loop_seam || {};
+  if (ls.loop) line("loop seam: his first vs last frame " + ls.worst + " % height (" + ls.joint + "), stick " + ls.stick);
 }
 
 async function loadBake() {
@@ -397,7 +454,13 @@ async function loadBake() {
   if (p.arm_ratio != null) line("proportions: shoulders " + p.shoulder_ratio + " · arms " + p.arm_ratio + " · legs " + p.leg_ratio + " (target / source, over height)");
   bodyLines(b.body_check, line);
   line(b.when || "");
-  try { await showBefore(b.before); } catch (err) { hideBefore(); $("stat").textContent = String(err); }
+  if (!mesh.dotted) { addDots(mesh, b, pristine); mesh.dotted = true; }
+  const snaps = b.snapshots || [];
+  const keep = $("snap").value;
+  $("snap").innerHTML = "<option value=''>—</option>" + snaps.map((x) => "<option>" + x.name + "</option>").join("");
+  $("snap").value = snaps.some((x) => x.name === keep) ? keep : (snaps[0] ? snaps[0].name : "");
+  try { await showBefore(snaps.find((x) => x.name === $("snap").value)); }
+  catch (err) { hideBefore(); $("stat").textContent = String(err); }
 }
 
 function field(s, value) {
@@ -669,6 +732,12 @@ $("stop").onclick = async () => {
   catch (err) { $("log").textContent = String(err); }
 };
 $("save").onclick = () => saveMap(false);
+$("dots").onchange = setDots;
+$("snap").onchange = () => {
+  const b = lastBake;
+  const x = b && (b.snapshots || []).find((y) => y.name === $("snap").value);
+  showBefore(x).catch((err) => { hideBefore(); $("stat").textContent = String(err); });
+};
 $("apply").onclick = () => saveMap(true);
 $("gen").onclick = async () => {
   try {

@@ -402,22 +402,55 @@ def bake_report(clip_id: str, cid: str) -> dict:
             "stale": rig.get("bone_hash") != cur["bone_hash"] or rig.get("roles_hash") != cur["roles_hash"],
             "older_rig": rig.get("version") != char["rig"],
             "pose_check": clip.get("pose_check"), "proportions": clip.get("proportions"),
-            "body_check": clip.get("body_check"),
+            "body_check": clip.get("body_check"), "lengths": clip.get("lengths"),
             "settings": run.get("settings"), "bind_flags": run.get("bind_flags"), "when": run.get("when"),
-            "before": before_report(cid, clip_id)}
+            "bones": [p[2] for p in ((run.get("pairs") or {}).get("paired") or [])],
+            "points": run.get("points"),
+            "snapshots": snapshot_report(cid, clip_id)}
 
 
-def before_report(cid: str, clip_id: str) -> dict | None:
-    """A copy of an earlier bake kept for side by side: characters/<id>/before/<clip>/ holds <clip>.glb
-    (the split clip, same base.glb) and bake/run.json (PLAN_rig_library.md 6.0)."""
-    d = paths.character_dir(cid) / "before" / clip_id
-    glb = d / f"{clip_id}.glb"
-    if not glb.is_file():
-        return None
-    run = read_json(d / "bake" / "run.json", {}) or {}
-    s = {k: v.get("value") for k, v in (run.get("settings") or {}).items() if isinstance(v, dict)}
-    return {"glb": paths.rel(glb), "when": run.get("when"),
-            "settings": {k: s.get(k) for k in ("mode", "ik_body", "bind_axis") if k in s}}
+def snapshot_dir(cid: str) -> Path:
+    return paths.character_dir(cid) / "snapshots"
+
+
+def snapshot_report(cid: str, clip_id: str) -> list[dict]:
+    """Earlier bakes of this clip kept for side by side (PLAN_rig_library.md 6.0-6.2):
+    characters/<id>/snapshots/<name>/<clip>/ holds <clip>.glb (the split clip, same base.glb) and
+    bake/run.json; snapshots/<name>/character.json is the character file when it was taken."""
+    out = []
+    root = snapshot_dir(cid)
+    if not root.is_dir():
+        return out
+    for d in sorted(root.iterdir()):
+        glb = d / clip_id / f"{clip_id}.glb"
+        if not glb.is_file():
+            continue
+        run = read_json(d / clip_id / "bake" / "run.json", {}) or {}
+        s = {k: v.get("value") for k, v in (run.get("settings") or {}).items() if isinstance(v, dict)}
+        out.append({"name": d.name, "glb": paths.rel(glb), "when": run.get("when"),
+                    "settings": {k: s.get(k) for k in ("mode", "ik_body", "bind_axis") if k in s}})
+    return out
+
+
+def snapshot(cid: str, name: str, clip_ids: list[str]) -> list[str]:
+    """Copy the current bakes of these clips aside as snapshot `name` (refuses an existing clip in it)."""
+    if not NAME.match(name):
+        raise ValueError("bad snapshot name")
+    char = find_character(cid)
+    d = snapshot_dir(cid) / name
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "character.json").write_text(json.dumps(char, indent=1), encoding="utf-8")
+    done = []
+    for c in clip_ids:
+        src_glb = paths.character_dir(cid) / "view" / f"v{char['rig']}" / "clips" / f"{c}.glb"
+        if (d / c).exists():
+            raise FileExistsError(d / c)
+        if not src_glb.is_file() or not bake_dir(cid, c).is_dir():
+            raise FileNotFoundError(f"no bake of {c} on {cid}")
+        shutil.copytree(bake_dir(cid, c), d / c / "bake")
+        shutil.copy(src_glb, d / c / f"{c}.glb")
+        done.append(c)
+    return done
 
 
 def match_report(clip_id: str, cid: str) -> dict:
