@@ -1,4 +1,4 @@
-# Plan: rigging library (rig a character, map motion onto it)
+# Plan: rigging library (rig a character, map motion onto it, fit it to the body)
 
 Written 2026-11-21, rewritten the same day after two reviews. Replaces the transfer part of
 `~/.cursor/plans/animation_suite.plan.md` and `retarget_paths_knobs_d4334792.plan.md`.
@@ -7,20 +7,22 @@ Goal: every technique that made a character usable is a named step with declared
 anim page, recorded per rig version, and checked by numbers. No character code, no bone numbers in code,
 no hidden defaults.
 
-## State today (feat/anim-suite, end of 2026-11-21)
+## State today (feat/anim-suite, 2026-11-22)
 
 | Order | Part | State |
 |---|---|---|
 | 1 | rig/version.py, settings.py, v1 imports | done: barb, demon, icewiz, anun0-3 |
 | 2 | character files + migration | done; characters.json, fits/, DEFAULT_CHARACTERS, recipe.py, legacy.py gone |
 | 3 | bind / transfer / pose_check pure, driver | done; locks equal the old bake within 0.1 (chest segment rule changed) |
-| 4 | proportions at the reference pose | done (shoulder width from upper-arm heads) |
+| 4 | proportions at the reference pose | done (shoulder width from upper-arm heads); measured only, not used |
 | 5 | runner, roles_walk, reweight, rehome_orphans, manual, Rig section, stale flags | done |
-| 6 | add_bone, move_pivot | move_pivot done (demon oracle 1 mm); add_bone joint done; geometry + sam not built |
-| 7 | transfer_weights, blur_weights, reparent, copy_skeleton | not started |
-| 8 | experiments | 1 measured (bind_axis joint: hips 0.0 all bound; setting, not default); 2, 3 not run |
+| 6 | fit motion to the body (`mode: body`), steps 6.0-6.3 | **next**; waits on the decisions in that section |
+| 7 | body thickness + keep-out | only if hands still hit the body after 6.2 |
+| 8 | rollout: human template -> body mode, map all on the pod | after 6.3 |
+| 9 | add_bone geometry + sam (move_pivot done, demon oracle 1 mm; add_bone joint done) | not built |
+| 10 | transfer_weights, blur_weights, reparent, copy_skeleton | not started |
+| 11 | experiment 2 (shared idle as reference pose) | not run. Experiment 1 done (bind_axis joint, a setting); experiment 3 replaced by order 6 |
 | - | PROCESS_rigging.md | not written; method + tried-and-dropped so far in PROCESS_anim_web.md |
-| - | fitting motion to body proportions | next: PLAN_body_mapping.md (2026-11-22); steps 6-8 wait |
 
 Data lives under generated/bosses/characters/<id>/ (generated/bosses/** is git-ignored in every
 worktree; a new top-level generated/characters/ showed untracked in the Boss worktree).
@@ -223,8 +225,150 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
 1. Bind by joint-to-joint direction instead of bone +Y axes. Judged only by the hip (149.3) and head
    angles with the hips not skipped.
 2. A shared idle as `reference_pose` instead of frame1. Makes proportions a character property.
-3. IK body set from the measured arm-length / height ratio (target vs source). IK body stays a blend
-   (0 = rotation copy, 1 = hip-anchored); record both the ratio and the blend.
+3. Replaced 2026-11-22 by order 6 (body mode): one ratio for the IK blend cannot fit width, reach and
+   head size at once.
+
+## Fitting motion to the body (order 6-8)
+
+Added 2026-11-22. Order 1-5 organised the code and kept the motion identical (locks within 0.1°). This
+is the first change to the motion itself: one new mapping mode, a few checks, two page controls. It
+plugs into the library; nothing is rebuilt.
+
+### Why
+
+What the user sees on icewiz (`wz_cast_shield_01`, mode rot): shoulders slightly off, hands go into his
+face, crossed hands are not symmetric.
+
+Cause, measured 2026-11-22:
+- The mapping copies joint angles. Fitting to the body is one height ratio (root travel) and, in ik
+  mode only, total arm / leg length.
+- icewiz against the stick, over height: arms 0.77, shoulders 0.83, legs 0.91. The same angles on
+  shorter arms and narrower shoulders put the hands somewhere else.
+- His rig is symmetric: left / right joints mirror within 4 mm, hands within 12 mm. The lopsided
+  crossing is not the bones.
+- NOTES_retarget_kimodo.md (demon, 2026-09) reached the same ceiling: same angles, joints 10 % of
+  height apart; "past it lies copying end-effector positions". Never built. No other attempt in the
+  notes (searched: relationship, anchor, egocentric, interaction).
+- The angle check cannot see this. It scored rot 0.3° on that clip, so it was recommended. It counts
+  every deliberate move away from the stick's angles as error.
+
+### Today -> goal
+
+| | today | goal |
+|---|---|---|
+| body fit | height ratio; arm / leg length in ik | every main joint measured; hands and feet placed relative to the body |
+| per character | hand-tuned settings (barb ik 0.35, demon arm cap 35) | measurements, same settings for all |
+| checks | angle per bone | + hand-to-head gap, left / right match, foot slide, placement error |
+| comparing | by memory | before / after side by side on the page |
+| rollout | map all skips clips baked with older settings | settings fingerprint; map all rebakes them |
+
+### How the new mode works (`mode: body`)
+
+Spine, neck, head, clavicles and hands keep the rotation copy (as rot today). Arms and legs are placed:
+
+1. **Measure both skeletons**, pose-independent: every bone length, shoulder half-width (chest to
+   upper-arm head), hip half-width (root to thigh head), torso (root to neck), neck to head.
+   - Stick: from the BVH offsets. The stick skeleton is identical in every Kimodo clip (OFFSET block
+     hash equal on 3 clips, 2026-11-22), so it is one body.
+   - Target: from the rig rest. His A-pose does not matter; lengths do not depend on pose.
+2. **Describe each hand and foot relative to the body**, per frame, on the stick: its offset from each
+   anchor (shoulders, chest, head, hips, the other hand; feet: hips and ground), in that anchor's own
+   frame (so "in front of the chest" stays in front when he turns).
+3. **Rebuild on the target**: each offset scaled by the matching measurement (from the shoulder by arm
+   length; across the chest by shoulder width; from the head by neck-to-head), added to his own
+   anchor. Anchors blended by closeness on the stick: a hand near the face follows the face, a hand
+   out to the side follows the shoulder.
+4. **Reach it with his own arm or leg**: the existing two-bone IK. The elbow / knee bends toward where
+   the stick's does, mapped the same way. Out of reach: stop at full reach, recorded.
+5. **Arm cap** still applies after (the demon's fused armpit).
+6. **Hips height** scales by leg length, not total height, so feet neither float nor sink.
+
+Settings (declared in `map/character.py`, so the page form gets them):
+- `mode`: rot / ik / body
+- `anchor_falloff`: how fast the nearest anchor takes over. One value for all characters, chosen on
+  the test clips, then locked.
+- rot and ik keep working unchanged; their locks still pass.
+
+### Checks (on every bake, every mode)
+
+All start as info (shown, not failing). Pass limits are set after the user grades 6.2, so the numbers
+match what the eye says.
+
+| check | measures | units |
+|---|---|---|
+| hand-to-head gap | closest wrist to head point on the target, against the stick's own gap | head lengths |
+| left / right | on frames where the stick's hands mirror each other, how far the target's do not | % height |
+| foot slide | target foot travel while the stick's foot is planted | % leg length |
+| placement error | body mode: where each hand / foot landed against where it was sent | limb lengths |
+| angle check | stays; info in body mode (angles are meant to differ) | degrees |
+
+Head point: head bone middle on the target; eye midpoint on the stick. Both drawn on the page for the
+user to confirm (6.1).
+
+### Files
+
+| file | change |
+|---|---|
+| `rigging/map/proportions.py` | + pose-independent lengths and widths (the ratios stay) |
+| `rigging/map/placement.py` | new: anchors, offsets, rebuilt targets, elbow / knee direction |
+| `rigging/map/transfer.py` | body mode calls placement, then the existing two-bone IK and arm cap |
+| `rigging/map/body_check.py` | new: gap, left / right, foot slide, placement error |
+| `rigging/map/character.py` | `mode` gets `body`; `anchor_falloff` |
+| `retarget_bvh.py` | run.json: measurements, the new checks, settings fingerprint |
+| `anim_web.py` | map all rebakes on a fingerprint change; before snapshots |
+| `web/anim.html` | before / after side by side; joint and head-point dots; the new numbers |
+| `tests/test_rigging.py` | invariants below |
+
+Pod bake: no change (it packs all of `rigging/`).
+
+### Tests
+
+Automatic (no Blender, from the saved fixtures):
+- **Scaled copy**: the stick mapped onto itself scaled 0.6 must give the stick's motion scaled 0.6,
+  hands and feet exact (< 1 mm). Proves placement adds no error of its own.
+- **Short arms**: the stick with arms shortened 25 %: a hand touching the chest on the stick touches
+  the chest; a hand stretched out stays pointing the same way.
+- **Mirror**: a mirrored clip gives a mirrored result.
+- **Locks**: rot and ik bakes unchanged within ±0.1° (existing).
+
+Visual (the user grades), clips `wz_cast_shield_01` (face, crossing), `roll_back_00` (big swings),
+`walk_v1_00` (feet), `cast_overhead_v1_00` (reach up). All four exist on icewiz, barb and demon.
+
+### Steps (order 6-8)
+
+Each ends with the user's check. The next does not start before it passes.
+
+6.0 **Groundwork**: the new checks (every mode), settings fingerprint, before snapshots, before / after
+   view. Bake the 4 clips on icewiz, barb and demon with their current settings as "before".
+   - User checks: before / after view works; the numbers agree with what he sees (hands in face shows
+     a small gap number on icewiz).
+6.1 **Measure**: lengths and widths on both bodies, dots and head points drawn on the page.
+   - User checks: dots sit on the joints; head point sits in the head.
+6.2 **Body mode on icewiz**: the 4 clips.
+   - User checks against before and the stick: shoulders, face, crossing, feet. Then pass limits for
+     the checks are set from his grades.
+6.3 **Barb and demon**: the same 4 clips in body mode.
+   - User checks: no worse than their hand-tuned bakes. If the demon (wings, digitigrade legs) needs
+     more, he stays on rot and it is recorded; it does not block the humans.
+7. **Thickness, only if hands still hit the body after 6.2**: body parts labelled by SAM
+   (`face_parts.py` method) and by the skin weights (`owner_map.py`), both coloured on the page; user
+   picks the truer one; part sizes from it; keep-out gap added to placement.
+8. **Rollout**: human template -> body mode; map all on the pod; the page lists worst numbers first;
+   user spot-checks the worst.
+
+Lean execution: one branch (`feat/anim-suite`), unit tests before each bake, bakes only of the 4 clips
+until order 8, page used for every visual check (no rendered sheets unless asked).
+
+### Decisions for the user
+
+1. **Hips height from leg length** (feet planted; a long-legged character stands taller than the
+   stick) or from total height (today). Recommended: leg length.
+2. **When a short arm cannot reach**: keep touching the body part (hand stays on the chest) or keep the
+   direction (arm points the same way, hand falls short). Recommended: the anchor blend does both:
+   touching near the body, direction away from it.
+3. **The robe** (order 7 only): counts as body (hands stay off it) or only the body under it.
+4. **Demon**: must pass 6.3 in body mode, or may stay on rot.
+5. **Default**: after 6.3, new characters start in body mode.
 
 ## Page
 
@@ -244,17 +388,21 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
 4. `proportions` at the reference pose.
 5. `blender/runner.py`; steps `roles_walk`, `reweight`, `rehome_orphans`, `manual`; Rig tab from the
    registry; stale flags.
-6. `add_bone` (joint, geometry, sam) and `move_pivot`. The sam path is proved by replaying it on the
+6. Fit motion to the body, 6.0-6.3 (section above).
+7. Body thickness + keep-out, only if needed after 6.2.
+8. Rollout of body mode.
+9. `add_bone` (geometry, sam); `move_pivot` done. The sam path is proved by replaying it on the
    demon head against `rig/jaw/rigged_jaw_hinge.glb` (parents, role labels, weight checks). Then the
    barb jaw.
-7. `transfer_weights`, `blur_weights`, `reparent`, `copy_skeleton` generalised from the demon scripts.
-8. Experiments 1-3.
+10. `transfer_weights`, `blur_weights`, `reparent`, `copy_skeleton` generalised from the demon scripts.
+11. Experiment 2.
 
 Done when: a new UniRig character is a copied template plus `unirig` and `roles_walk`, then map and
-checks from the page with no code edit; the barb chain replays (manual steps included) to a rig that
+checks from the page with no code edit, and body mode passes the user's grade on the 4 test clips; the barb chain replays (manual steps included) to a rig that
 passes its checks; the locks hold. The demon chain is done when a replay matches the hinge-glb oracle,
 whatever the historical order was. Reproducing the demon is not required for the rest.
 
 ## Open
 
 - The demon's rig-step order between 09-24 and 09-26 (only file times). Does not block anything.
+- Twist (roll) in bind: added to order 6 only if a 6.2 problem is traced to twist.
