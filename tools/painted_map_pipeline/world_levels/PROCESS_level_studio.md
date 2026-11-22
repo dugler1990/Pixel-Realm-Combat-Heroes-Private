@@ -24,7 +24,8 @@
      - Prepare. Writes `config.json` (scale 1, explicit canvas, gpt-image-2, warp) and runs `prepare_run`. Nothing is prepared until this button. The cell pass sharpens; its prompt (read-only until Edit) says not to invent. It is not the style prompt.
   4. Cells. Opens the existing review page at `/review` on the cell folder. Steps link returns here.
   5. Build. Same review page: Build map, then Add to menu.
-- `OPENAI_API_KEY` is read from the environment. The page shows whether it is set, never the value.
+- `OPENAI_API_KEY` is read from the environment, or set with "key from clipboard" (same check as the entity page, `tools/review_web.py`: `sk-`, no spaces, 20+ chars). The page shows whether it is set, never the value. Set this way it lasts until the server stops.
+- While a command runs: its name, a running timer and a bar in the header; the Log shows its output as it prints. A failure: red banner (command and error), full traceback in the Log.
 - Tests: `Code\sprite_venv\Scripts\python.exe -m pytest tests/painted_map_pipeline/test_studio.py`
 - A real compose is a button press. The tests do not call the API.
 

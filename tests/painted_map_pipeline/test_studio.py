@@ -289,6 +289,49 @@ def test_a_split_level_composes_and_scales_into_its_named_cell_folder(tmp_path, 
     assert (source["source_run"], source["source_level"]) == ("frost/subs/02", "02")
 
 
+def test_the_log_is_live_and_a_failure_shows_its_trace(tmp_path):
+    studio = Studio(tmp_path)
+    step = threading.Event()
+
+    def work():
+        print("calling the image model")
+        step.wait(5)
+        raise RuntimeError("model refused the prompt")
+
+    studio.start("compose x 01", work)
+    for _ in range(100):
+        if "calling the image model" in studio.status()["log"]:
+            break
+        time.sleep(0.02)
+    status = studio.status()
+    assert status["running"] and "calling the image model" in status["log"] and "elapsed" in status
+    step.set()
+    snapshot = _wait(studio)
+    assert snapshot["error"] == "RuntimeError: model refused the prompt"
+    log = "\n".join(studio.status()["log"])
+    assert "Traceback" in log and "model refused the prompt" in log
+
+
+def test_the_key_comes_from_the_clipboard_and_is_never_returned(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    studio = Studio(tmp_path)
+    monkeypatch.setattr(studio_mod, "read_clipboard", lambda: "not a key")
+    with pytest.raises(ValueError, match="does not hold"):
+        studio.set_key()
+    secret = "sk-" + "x" * 40
+    monkeypatch.setattr(studio_mod, "read_clipboard", lambda: secret)
+    httpd, base = _server(studio)
+    try:
+        status, body, _ = _request(f"{base}/api/studio/key", {})
+        assert status == 200 and secret.encode() not in body
+        assert studio.status()["openai_key"] is True
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    import os
+    assert os.environ["OPENAI_API_KEY"] == secret
+
+
 def test_the_page_remembers_where_it_was(tmp_path):
     studio = Studio(tmp_path)
     httpd, base = _server(studio)

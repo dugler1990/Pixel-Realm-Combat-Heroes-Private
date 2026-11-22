@@ -22,6 +22,7 @@ import json
 import os
 import re
 import threading
+import time
 import traceback
 import webbrowser
 from http import HTTPStatus
@@ -32,6 +33,7 @@ from urllib.parse import parse_qs, urlparse
 
 from PIL import Image
 
+from ...review_web import check_key, read_clipboard
 from ..bootstrap_from_png import bootstrap_level
 from .compose import accept_composition, compose_level
 from .config import load_config
@@ -67,6 +69,28 @@ _JOB_FILES = {
     "background.png": ("scale", "background.png"),
     "snapped.png": ("scale", "background_snapped.png"),
 }
+
+
+KEYS = {"openai": ("OPENAI_API_KEY", "sk-")}
+
+
+class _LineLog(io.TextIOBase):
+    """stdout of the running command, passed on line by line so the page sees it live."""
+
+    def __init__(self, note: Callable[[str], None]) -> None:
+        self.note, self.part = note, ""
+
+    def write(self, text: str) -> int:
+        self.part += text
+        *lines, self.part = self.part.split("\n")
+        for line in lines:
+            self.note(line)
+        return len(text)
+
+    def flush(self) -> None:
+        if self.part:
+            self.note(self.part)
+            self.part = ""
 
 
 def _safe_name(value: Any) -> str:
@@ -213,7 +237,9 @@ class Studio:
     def status(self) -> dict[str, Any]:
         snap = self.job.snapshot()
         snap["openai_key"] = bool(os.environ.get("OPENAI_API_KEY"))
-        snap["log"] = self.log[-40:]
+        if snap.get("running") and snap.get("started"):
+            snap["elapsed"] = round(time.time() - snap["started"])
+        snap["log"] = self.log[-120:]
         snap["review"] = str(self.review.root) if self.review else None
         return snap
 
@@ -496,25 +522,34 @@ class Studio:
     def busy(self) -> bool:
         return self.job.running or (self.review is not None and self.review.run.running)
 
+    def set_key(self) -> dict[str, Any]:
+        """The OpenAI key from the clipboard, as on the entity page. Never echoed back."""
+        value = read_clipboard()
+        check_key("openai", value, KEYS)
+        os.environ[KEYS["openai"][0]] = value
+        return {"openai_key": True}
+
     def start(self, label: str, work: Callable[[], Any]) -> dict[str, Any]:
         with self.lock:
             if self.busy():
                 raise ValueError("A command is running.")
             self.job.start("studio", label)
+            self.job.update(started=time.time())
+            self._note(f"--- {label}")
 
         def wrapped() -> None:
-            buffer = io.StringIO()
+            stream = _LineLog(self._note)
+            started = time.time()
             try:
-                with contextlib.redirect_stdout(buffer):
+                with contextlib.redirect_stdout(stream):
                     message = work()
-                text = buffer.getvalue().strip()
-                if text:
-                    self._note(text)
+                stream.flush()
+                took = f"{time.time() - started:.0f} s"
+                self._note(f"done in {took}: {message or 'done'}")
                 self.job.update(running=False, message=str(message or "done"), error=None)
             except Exception as exc:
-                trailed = buffer.getvalue().strip()
-                if trailed:
-                    self._note(trailed)
+                stream.flush()
+                self._note(traceback.format_exc())
                 traceback.print_exc()
                 self.job.update(running=False, error=f"{type(exc).__name__}: {exc}")
 
@@ -781,6 +816,8 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
         return {"name": studio.cell_name(_query_value(query, "run"), _query_value(query, "level"))}
     if method == "POST" and parts == ["state"]:
         return studio.save_state(body)
+    if method == "POST" and parts == ["key"]:
+        return studio.set_key()
     if method == "GET" and parts == ["compose"]:
         return studio.compose_state(_query_value(query, "run"), _query_value(query, "level"))
     if method == "GET" and parts == ["job"]:
@@ -902,7 +939,7 @@ def make_handler(studio: Studio) -> type[BaseHTTPRequestHandler]:
             self._review(method, parts[1:], query)
 
         def _studio(self, method: str, parts: list[str], query: dict[str, list[str]]) -> None:
-            if method == "POST" and studio.busy() and parts not in (["status"], ["state"]):
+            if method == "POST" and studio.busy() and parts not in (["status"], ["state"], ["key"]):
                 self._json({"error": "A command is running."}, HTTPStatus.CONFLICT)
                 return
             try:

@@ -36,6 +36,12 @@
   #log { white-space: pre-wrap; font: 12px ui-monospace, monospace; color: #bbb; background: #161616;
          padding: 8px; max-height: 160px; overflow: auto; }
   .err { color: #ff7b7b; }
+  #bar { display: none; width: 120px; height: 6px; background: #333; border-radius: 3px; overflow: hidden; }
+  #bar.on { display: inline-block; }
+  #bar span { display: block; width: 40%; height: 100%; background: #c9a227; animation: slide 1.2s linear infinite; }
+  @keyframes slide { from { margin-left: -40%; } to { margin-left: 100%; } }
+  #failed { display: none; background: #4a1f1f; color: #ffd0d0; padding: 6px 14px; border-bottom: 1px solid #844; }
+  #failed.on { display: block; }
   .muted { color: #888; }
   .panel { display: none; }
   .panel.on { display: block; }
@@ -50,12 +56,15 @@
   <button data-step="cells">4 Cells</button>
   <button data-step="build">5 Build</button>
   <span id="key" class="muted"></span>
+  <button id="keybtn" title="copy the key first">key from clipboard</button>
   <span id="busy" class="muted"></span>
+  <span id="bar"><span></span></span>
   <span style="margin-left:auto">
     <a href="http://127.0.0.1:8765/">SAM</a>
     <a href="http://127.0.0.1:8767/">Outfits</a>
   </span>
 </header>
+<div id="failed"></div>
 <div id="trail"></div>
 <main>
   <div id="list"></div>
@@ -319,7 +328,6 @@ async function load() {
   const [worlds, status, saved] = await Promise.all([
     api("/api/studio/worlds"), api("/api/studio/status"), api("/api/studio/state"),
   ]);
-  $("key").textContent = status.openai_key ? "OpenAI key is set" : "OpenAI key is not set";
   const select = $("worldsel");
   select.innerHTML = "";
   worlds.worlds.forEach((w) => {
@@ -341,7 +349,8 @@ function post(path, body) {
   $("msg").className = "";
   return api(path, body).catch((error) => fail(error));
 }
-$("splitbtn").onclick = () => post("/api/studio/split", { world: state.world, chunk: state.chunk, provider: $("provider").value });
+$("keybtn").onclick = () => post("/api/studio/key", {});
+$("splitbtn").onclick =() => post("/api/studio/split", { world: state.world, chunk: state.chunk, provider: $("provider").value });
 async function openReview(run, where) {
   try { location.href = (await api("/api/studio/review", { name: run })).url; } catch (error) { fail(error, where); }
 }
@@ -379,9 +388,20 @@ let seen = "";
 async function poll() {
   try {
     const status = await api("/api/studio/status");
-    $("busy").textContent = status.running ? (status.label || "working") : (status.error || "");
-    $("busy").className = status.error ? "err" : "muted";
-    $("log").textContent = (status.log || []).join("\n");
+    const secs = status.elapsed || 0;
+    $("busy").textContent = status.running
+      ? `${status.label || "working"}  ${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, "0")}s`
+      : (status.message ? "last: " + status.message : "");
+    $("busy").className = "muted";
+    $("bar").classList.toggle("on", !!status.running);
+    $("failed").classList.toggle("on", !status.running && !!status.error);
+    $("failed").textContent = status.error ? `Failed: ${status.label}: ${status.error}  (full trace in the Log below)` : "";
+    $("key").textContent = status.openai_key ? "OpenAI key set" : "OpenAI key not set";
+    $("key").className = status.openai_key ? "muted" : "err";
+    const log = $("log");
+    const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+    log.textContent = (status.log || []).join("\n");
+    if (atEnd) log.scrollTop = log.scrollHeight;
     if (status.running) document.querySelectorAll("#work button").forEach((b) => { b.disabled = true; });
     const message = status.running ? "" : (status.message || status.error || "");
     if (message !== seen) {
