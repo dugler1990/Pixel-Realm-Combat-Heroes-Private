@@ -72,6 +72,8 @@
   textarea.prompt { width:100%; min-height:70px; font:12px/1.35 Consolas, monospace; }
   #newsess textarea.prompt { min-height:130px; }
   .flag { color:#e0a040; font-size:12px; }
+  .batch { border:1px solid #444; padding:6px; margin:6px 0; display:inline-block; }
+  .batch td, .batch th { padding:2px 10px; text-align:center; }
   .chip.skipped { background:#2a2e36; color:#6b717c; text-decoration:line-through; }
 </style>
 </head>
@@ -101,7 +103,7 @@
 <div class="lightbox" id="lb" onclick="this.style.display='none'"><img id="lbimg"></div>
 <div id="toast" onclick="this.style.display='none'"></div>
 <script>
-const S = { state:null, sel:null, detail:null, warrior:null, sig:null, seenRun:undefined, seenDone:undefined, log:null, preset:{} };
+const S = { state:null, sel:null, detail:null, warrior:null, sig:null, seenRun:undefined, seenDone:undefined, log:null, preset:{}, batch:new Set(), batchOpen:false };
 const STEPS = ["scene", "sheet", "cut", "stats", "anim", "frames", "brawl"];
 
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
@@ -376,6 +378,26 @@ function saveScores(name) {
   if (!Object.keys(scores).length) return toast(`${name}: nothing changed`);
   go({ step:"stats-edit", session:S.sel, name, scores });
 }
+function batchBox(ws) {
+  if (!S.batchOpen) return "";
+  const box = (n, a) => `<input type="checkbox" ${S.batch.has(n + ":" + a) ? "checked" : ""} onchange="tick('${n}', '${a}', this.checked)">`;
+  return `<div class="batch"><table><tr><th>warrior</th><th>idle</th><th>move</th><th>attack</th></tr>
+    ${ws.map(w => `<tr><td>${esc(w.name)}</td>${["idle", "move", "attack"].map(a => `<td>${box(w.name, a)}</td>`).join("")}</tr>`).join("")}</table>
+    <div class="row"><button class="main" ${dis()} onclick="redrawTicked()">Redraw ticked (${S.batch.size} clips)</button>
+    <button onclick="S.batch.clear(); S.sig=null; drawMain()">Clear</button></div></div>`;
+}
+function tick(name, action, on) {
+  const k = name + ":" + action; on ? S.batch.add(k) : S.batch.delete(k); S.sig = null; drawMain();
+}
+function redrawTicked() {
+  const names = new Set(S.detail.warriors.map(w => w.name));
+  const clips = [...S.batch].map(k => k.split(":")).filter(([n]) => names.has(n));
+  if (!clips.length) return toast("tick at least one clip");
+  const who = new Set(clips.map(([n]) => n)).size;
+  if (!confirm(`Redraw ${clips.length} ticked clip(s) across ${who} warrior(s), then pack their frames.\nPays for ${clips.length} clip(s), ${costGuess(clips.length)}. The old clips go to old/ folders.`)) return;
+  go({ step:"anim-all", session:S.sel, clips });
+  S.batch.clear();
+}
 function pack(name) { go({ step:"frames", session:S.sel, name }); }
 function fight() {
   const each = Number(field("each", "1")), hold = Number(field("hold", "60"));
@@ -424,7 +446,8 @@ function drawMain() {
       <button ${dis()} onclick="animateOne()">Animate ${esc(S.warrior)} (idle, move, attack)</button>
       <button class="main" ${dis()} onclick="animateEvery()">Animate every warrior (${missingClips(d.warriors)} missing clips)</button></div>
       <div class="row"><button ${dis()} onclick="redrawOne()">Redraw all 3 of ${esc(S.warrior)}</button>
-      <button ${dis()} onclick="redrawEvery()">Redraw every warrior (${3 * d.warriors.length} clips)</button></div>` : `<p class="dim">No warriors yet.</p>`}
+      <button ${dis()} onclick="redrawEvery()">Redraw every warrior (${3 * d.warriors.length} clips)</button>
+      <button onclick="S.batchOpen = !S.batchOpen; S.sig=null; drawMain()">Batch redraw…</button></div>${batchBox(d.warriors)}` : `<p class="dim">No warriors yet.</p>`}
     ${w ? ["idle", "move", "attack"].map(a => `<h3>${a} <span class="chip ${w.anim[a].status}">${w.anim[a].status}</span> ${stale(w.anim[a].status)}</h3>
       ${w.anim[a].path ? `<video class="clip" controls loop src="/media?path=${encodeURIComponent(w.anim[a].path)}&t=${S.detailAt}"></video>` : `<p class="dim">No clip yet.</p>`}
       <div class="row"><button ${dis()} onclick="go({step:'anim', session:S.sel, name:S.warrior, action:'${a}', force:true})">Redraw</button>

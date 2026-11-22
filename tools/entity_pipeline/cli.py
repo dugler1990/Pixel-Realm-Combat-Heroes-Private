@@ -530,11 +530,22 @@ def cmd_anim(args: argparse.Namespace) -> int:
 
 
 def cmd_anim_all(args: argparse.Namespace) -> int:
-    """Every cut sprite, all three actions, kept without asking. Then the frame folders."""
+    """Every cut sprite, all three actions, kept without asking. Then the frame folders.
+    With --only name:action (repeated), just those clips are drawn again, then those warriors packed."""
     names = _cell_names(args.session)
     if not names:
         print(f"no cells in {session_dir(args.session) / 'cells'}; run cut first", file=sys.stderr)
         return 1
+    picks: dict[str, list[str]] = {}
+    for pick in getattr(args, "only", None) or []:
+        name, _, action = pick.partition(":")
+        if name not in names or action not in ACTIONS:
+            print(f"anim-all: --only {pick}: not a cell and action (idle, move, attack) of this session",
+                  file=sys.stderr)
+            return 1
+        picks.setdefault(name, []).append(action)
+    if picks:
+        names = [name for name in names if name in picks]
     if not getattr(args, "overwrite", False):
         clash = [name for name in names if committed_monster(name)]
         if clash:
@@ -549,8 +560,12 @@ def cmd_anim_all(args: argparse.Namespace) -> int:
         args.move = None
         args.attack = None
         print(f"anim-all: {i}/{len(names)} {name}")
-        if cmd_anim(args) != 0:
-            return 1
+        for action in picks.get(name) or [None]:
+            args.action = action
+            args.force = args.force or bool(action)
+            if cmd_anim(args) != 0:
+                return 1
+        args.action = None
         if cmd_frames(args) != 0:
             return 1
     print(f"anim-all: {len(names)} sprites")
@@ -907,6 +922,8 @@ def build_parser() -> argparse.ArgumentParser:
     anim_all.add_argument("--audio", action="store_true")
     anim_all.add_argument("--overwrite", action="store_true",
                           help="pack over a warrior folder already committed in Graphics/Monsters")
+    anim_all.add_argument("--only", action="append", default=None, metavar="NAME:ACTION",
+                          help="draw just this clip again (repeat); only those warriors are packed")
     anim_all.set_defaults(func=cmd_anim_all, name=None, sprite=None, idle=None, move=None, attack=None, action=None, why=None, attach=None)
 
     frames = sub.add_parser("frames", help="black sheets -> monster folders")

@@ -457,6 +457,14 @@ def build_argv(body: dict) -> tuple[str, list[str], set[str]]:
             args += ["--action", action]
     elif step == "anim-all":
         args = ["anim-all", "--session", session, "--yes"]
+        clips = body.get("clips")
+        if clips is not None:
+            if not isinstance(clips, list) or not clips:
+                raise ValueError("tick at least one clip")
+            for pair in clips:
+                if not isinstance(pair, list) or len(pair) != 2 or pair[1] not in ACTIONS:
+                    raise ValueError("bad clip")
+                args += ["--only", f"{_cell(folder, pair[0])}:{pair[1]}"]
     elif step == "frames":
         name = _cell(folder, body.get("name"))
         args = ["frames", "--session", session, "--name", name, "--yes"]

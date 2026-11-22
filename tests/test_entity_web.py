@@ -118,6 +118,28 @@ def test_stats_are_edited_by_hand_with_the_reply_rules(tmp_path, monkeypatch):
             web.build_argv({"step": "stats-edit", "session": "s", "name": "s_a", "scores": bad})
 
 
+def test_batch_redraw_draws_only_the_ticked_clips(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    (work / "s" / "cells").mkdir(parents=True)
+    for n in ("s_a", "s_b", "s_c"):
+        (work / "s" / "cells" / f"{n}.png").write_bytes(b"")
+    _key, args, _locks = web.build_argv({"step": "anim-all", "session": "s",
+                                         "clips": [["s_a", "idle"], ["s_c", "attack"], ["s_a", "move"]]})
+    assert args[-6:] == ["--only", "s_a:idle", "--only", "s_c:attack", "--only", "s_a:move"]
+    for bad in ([], [["s_zz", "idle"]], [["s_a", "dance"]], "s_a"):
+        with pytest.raises(ValueError):
+            web.build_argv({"step": "anim-all", "session": "s", "clips": bad})
+    drawn, packed = [], []
+    monkeypatch.setattr(cli, "session_dir", lambda name: work / name)
+    monkeypatch.setattr(cli, "committed_monster", lambda name: False)
+    monkeypatch.setattr(cli, "cmd_anim", lambda a: drawn.append((a.name, a.action, a.force)) or 0)
+    monkeypatch.setattr(cli, "cmd_frames", lambda a: packed.append(a.name) or 0)
+    assert cli.main(args) == 0
+    assert drawn == [("s_a", "idle", True), ("s_a", "move", True), ("s_c", "attack", True)]
+    assert packed == ["s_a", "s_c"]
+    assert cli.main(["anim-all", "--session", "s", "--yes", "--only", "s_b:dance"]) == 1
+
+
 def test_every_command_parses(tmp_path, monkeypatch):
     work, _monsters, maps = patch_roots(monkeypatch, tmp_path)
     _folder, image, attach = _session(work, maps)
