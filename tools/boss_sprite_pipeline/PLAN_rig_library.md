@@ -13,7 +13,7 @@ no hidden defaults.
 | Order | Part | State |
 |---|---|---|
 | 1-5 | library, rig versions, character files, map split, proportions, rig steps roles_walk / reweight / rehome_orphans / manual / move_pivot / add_bone joint, Rig section, stale flags | done; 29 tests pass. Gaps: `stretch`, `owner_map`, `pose_sheet` checks not built (order 10) |
-| 6 | fit motion to the body (`mode: body`), 6.0-6.3 | 6.0 done (best `ik` = 0.7; wrists cross through); 6.1 built 2026-11-22, waiting on the user's check and the head-size question (PROCESS_rigging.md Known errors) |
+| 6 | fit motion to the body (`mode: body`), 6.0-6.3 | 6.0 done (best `ik` = 0.7); 6.1 built; 6.2 `body` built 2026-11-23 (anchors chest, hand_rotation, soft reach; hands pair and foot lock not built), 4 clips baked for the grade |
 | 7 | body thickness + keep-out | only if limbs still hit the body after 6.2 |
 | 8 | rollout | after 6.3 |
 | 9 | add_bone geometry + sam | not built |
@@ -89,7 +89,8 @@ threshold is per second or per limb length, never per frame.
 
 **Settings** (declared in `map/character.py`; the page form shows them): `mode` rot / ik / body;
 `anchors` chest / nearest; `contact_near`, `contact_far`; `anchor_falloff` (nearest only); `pair_near`,
-`pair_far`; `elbow_straight`; `plant_speed`, `plant_height`, `plant_blend`; `hand_rotation`. Shared
+`pair_far`; `elbow_straight`; `plant_speed`, `plant_height`, `plant_blend`; `hand_rotation`;
+`reach_soft` (added in 6.2: the last share of reach eased in, a hard stop popped knees). Shared
 human defaults, in each setting's declaration (as `bind_axis`), not in templates: templates are copied
 once, so the 7 existing character files would lack the keys and fail to load. A value is tuned only
 when a graded failure needs it. `rot` and `ik` stay unchanged and configurable; `ik` is compared
@@ -99,7 +100,7 @@ against `body` on the same clips and checks.
 
 | check | measures | from |
 |---|---|---|
-| limb-to-body gap | closest point of each limb part (upper arm, forearm, hand, thigh, shin, foot) to the head point and torso line, against the stick's own gap; head lengths | 6.1 |
+| limb-to-body gap | closest point of each limb part (upper arm, forearm, hand, shin, foot; arm to arm) to the head point and torso line; his closest approach, the stick's gap beside it; % of height (not head lengths: not measurable on UniRig, PROCESS_rigging.md Log 2026-11-23) | 6.1 |
 | left / right | on frames where the stick's hands mirror each other, how far his do not; % height | 6.1 |
 | foot slide | his foot travel while the stick's foot is planted; % leg length | 6.1 |
 | pops | per joint, speed and acceleration peaks against the stick's same joint; flags spikes the stick does not have | 6.1 |

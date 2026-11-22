@@ -269,6 +269,41 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   hat needs part labels: SAM (order 7, labels checked in the SAM suite).
 - 2026-11-22: page server was running from `main` (Private checkout); restarted from the anim-suite
   worktree (same code until 9fd74e18). icewiz left at `ik` 1.0.
+- 2026-11-23: plan 6.2. Step 1 (4b0fd445): ik targets into `map/placement.py`, locks pass. Step 2
+  (5a22b228): `body` mode, checks placement / joint bend / loop seam, snapshots, dots. Changes found
+  on the way, each from a measured number:
+  - gap unit head lengths -> % of his own height, ranked by his closest approach: head length is not
+    measurable (bone 4.7 cm, mesh top = hat), and his - stick alone measured proportions (his hanging
+    hands nearer his body for his height: 19 % vs the stick's 29 %, same in every mode).
+  - soft reach (`reach_soft` 0.05, body only): the hard stop at full stretch popped knees and ankles
+    (accel 3x the stick's); with it 0 pops on both fixtures. ik keeps the hard stop (lock).
+  - loop seam compares root-relative: a walk loop travels (raw first vs last 64 % of height).
+  - wrist fix applies to the arms only (on the legs it would tilt a planted foot).
+  Fixtures, rot / ik 0.7 / body (joint bind, all bound), his worst (stick's worst):
+  | clip | mode | closest to body % h | wrist ° | elbow ° | knee ° | placement (limb) | foot slide % leg | pops |
+  |---|---|---|---|---|---|---|---|---|
+  | shield | rot | hand.R 4.9 (12.3) | 42 / 39 (42 / 41) | 129 / 113 | 56 / 53 | - | 1.9 (0.5) | none |
+  | shield | ik 0.7 | arms 1.8 (6.3) | 66 / 76 | 98 / 80 | 5 / 2 | hand.R 0.24, ankles 0.12 | 3.1 (0.6) | foot.R |
+  | shield | body | hand.R 3.3 (12.3) at f60 | 42 / 39 | 129 / 112 | 45 / 41 | 0, ankles 0.045 | 1.6 (0.6) | none |
+  | walk | rot | forearm.L 12.3 (11.3) | 23 / 22 (16 / 24) | 70 / 61 | 69 / 68 | - | 5.0 (1.1) | none |
+  | walk | ik 0.7 | forearm.L 11.6 | 43 / 40 | 16 / 3 | 55 / 56 | hands 0.17, ankles 0.09 | 5.7 (1.1) | shins |
+  | walk | body | forearm.L 12.6 | 23 / 22 | 70 / 62 | 64 / 65 | hands 0.05, ankles 0.06 | 2.7 (1.1) | none |
+  Reading: ik straightens his elbows and knees and bends the wrists (the user's "wrists bend around
+  each other"); body keeps the stick's bends and wrists, wrists apart (6.2 % vs the stick's 6.9 %),
+  feet slide half as much. Open for the grade: body brings the right hand to 3.3 % of height from his
+  body at the end of the shield clip (stick 12.3 %): forward offsets scale by arm (0.48 of the stick)
+  while up scales by torso (0.59), so a hand in front of the chest comes in closer.
+- 2026-11-23: page bakes for the grade (5a22b228, joint bind, all bound): the 4 clips in `ik` 0.7,
+  kept as snapshot `ik_07`, then in `body` (current). icewiz now `mode: body`. Angle check worst: ik
+  44.4 / 33.5 / 76.6 / 33.6, body 9.8 / 9.9 / 14.4 / 10.0 (shield / walk / roll / overhead).
+  | clip | mode | closest % h (stick) | wrists ° (stick) | elbows ° (stick) | placement worst | pops |
+  |---|---|---|---|---|---|---|
+  | roll_back_00 | ik 0.7 | upper_arm.L 5.9 (17.9) | 75 / 106 (40 / 57) | 3 / 96 (122 / 150) | hands 1.34-1.38 | 9 joints |
+  | roll_back_00 | body | forearm.L 4.8 (12.2) | 62 / 67 (40 / 57) | 117 / 151 | 0.04 | none |
+  | cast_overhead_v1_00 | ik 0.7 | arms 6.1 (5.8) | 53 / 58 (50 / 66) | 142 / 151 | hands 0.40 | 3 |
+  | cast_overhead_v1_00 | body | hand.L 3.7 (9.6) | 40 / 51 (50 / 66) | 161 / 162 (159 / 160) | 0.02 | none |
+  Elbows past the 150 limit in overhead on the stick too (159-160): the Kimodo clip folds further than
+  the table's human limit. Roll: ik's hip-anchored targets go 1.3 arm lengths out of reach mid-roll.
 
 ## Tried and dropped
 
