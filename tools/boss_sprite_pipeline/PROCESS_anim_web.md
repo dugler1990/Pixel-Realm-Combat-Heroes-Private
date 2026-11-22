@@ -22,6 +22,8 @@ Map settings: declared in `rigging/map/character.py` `MAP_SETTINGS`; the panel f
 
 Bake = `rigging/map/transfer.py` (pure numpy port of the old loop) on matrices read by `rigging/blender/pose_io.py`. `run.json`: rig version + bone hash, resolved settings with sources, bind flags, pairs, per clip pose check (`by_role`) and proportions (shoulder / arm / leg ratio over height, target vs source, at frame 1). Page shows them for the open clip; a bake whose rig bone hash differs from the current rig is STALE, a different version with the same bones is "older rig".
 
+Body check (`rigging/map/body_check.py`, info only): gap, left / right, foot slide, pops per clip in `run.json` `clips.<clip>.body_check`; the page lists them under "last bake". Before / after: a copy of an earlier bake in `characters/<id>/before/<clip>/` (`<clip>.glb` = the split clip, `bake/` = its bake folder; the character file at that time in `before/character.json`) shows as a third pane "before", the same base mesh cloned (SkeletonUtils).
+
 Pose check (`rigging/map/pose_check.py`): segment = driven bone -> its driven child along the chain (chest -> neck/head, clavicle -> upper arm), positions, every 5th frame + last, limit 40.
 
 Locks (`tests/test_rigging_locks.py`, fixtures `tests/fixtures/rig_*.npz`, `rig_locks/*.json`), ±0.1°:
@@ -51,6 +53,7 @@ Rig steps (`rigging/rig/steps/`, registry in `__init__.py`; run by `rigging/rig/
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| new map code has no effect in bakes | the server runs from another checkout (2026-11-22: from `main` in Pixel-Realm-Combat-Heroes-Private); bakes use the `retarget_bvh.py` beside `anim_web.py` | start it from `C:\Users\Douglas\Pixel-Realm-anim-suite`; `run.json` `code` names the commit the bake ran |
 | empty library | ANIM_DATA_ROOT points at a tree with no `kimodo_new_blender` | set it to the Boss worktree and delete a bad empty `index.json` so the next launch rebuilds it |
 | map says no .venv-bpy | the worktree has no Blender venv | `ANIM_BPY` = Boss `tools\boss_sprite_pipeline\.venv-bpy\Scripts\python.exe` |
 | the local lane is busy | one Blender at a time | wait; the log is the running bake |

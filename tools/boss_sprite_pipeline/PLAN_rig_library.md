@@ -13,7 +13,7 @@ no hidden defaults.
 | Order | Part | State |
 |---|---|---|
 | 1-5 | library, rig versions, character files, map split, proportions, rig steps roles_walk / reweight / rehome_orphans / manual / move_pivot / add_bone joint, Rig section, stale flags | done; 29 tests pass. Gaps: `stretch`, `owner_map`, `pose_sheet` checks not built (order 10) |
-| 6 | fit motion to the body (`mode: body`), 6.0-6.3 | **next** |
+| 6 | fit motion to the body (`mode: body`), 6.0-6.3 | 6.0 done (best `ik` = 0.7; wrists cross through); 6.1 built 2026-11-22, waiting on the user's check and the head-size question (PROCESS_rigging.md Known errors) |
 | 7 | body thickness + keep-out | only if limbs still hit the body after 6.2 |
 | 8 | rollout | after 6.3 |
 | 9 | add_bone geometry + sam | not built |

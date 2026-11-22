@@ -17,8 +17,11 @@ generated/bosses/characters/<id>/       (git-ignored; not generated/characters/,
 generated/bosses/anim_library/          the clip index
 ```
 
-Fixtures (tests/fixtures): `rig_barb_hit.npz`, `rig_demon_walk.npz`, `rig_locks/*.json`; made by
-`tests/make_rig_fixture.py`. No icewiz fixture yet.
+Fixtures (tests/fixtures): `rig_barb_hit.npz`, `rig_demon_walk.npz`, `rig_locks/*.json`,
+`rig_icewiz_shield.npz` (`wz_cast_shield_01`), `rig_icewiz_walk.npz` (`walk_v1_00`); made by
+`tests/fixtures/make_rig_fixture.py` under the Boss `.venv-bpy`:
+`make_rig_fixture.py <rig.glb> <roles.json> <clip.bvh> <out.npz>` (forward slashes in bash). The icewiz
+ones also hold frame time and the source's ENDS joints; barb and demon have neither (body check skipped).
 
 ### Library layout
 
@@ -152,6 +155,8 @@ record.
 | `bind` | `bind.py` | per-role flags from the character file, `bind_axis` bone_y / joint; no hard-coded neck skip |
 | `transfer` | `transfer.py` | rotation delta, IK chains from `roles.py`, arm cap, clavicle damp, jaw closed, root travel |
 | `pose_check` | `pose_check.py` | angle per segment, same numbers as before the split |
+| `body_check` | `body_check.py` (2026-11-22, plan 6.1) | info only: gap to head point / torso line and arm to arm (head lengths, his − stick), left / right (% height), foot slide (% leg, stick beside), pops (acc peak vs stick); thresholds at the top of the file |
+| `frame_time` | `skeleton.py` | the BVH `Frame Time:` line; `blender/pose_io.py` `read_clip` calls it |
 
 `retarget_bvh.py` is a driver: `blender/pose_io.py` reads matrices, `map/` computes, `pose_io` writes.
 `TARGETS`, the profile layer and the demon fallback defaults are gone; `PAIRS` is in `map/pairs.py`.
@@ -216,6 +221,11 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
 - Moved pivots did not mark bakes stale -> `bone_hash` covers names, parents and rest TRS.
 - Data under `generated/characters/` showed untracked in the Boss worktree -> `generated/bosses/characters/`.
 - Kimodo BVH rest lies along +X: never measure proportions or axes at rest; use the reference pose.
+- UniRig head bone is short: icewiz `bone_5` 4.7 cm (= his neck bone; 0.38 of his forearm), the stick's
+  Head -> HeadEnd 16.2 cm (0.60 of its forearm). Its tail is not the top of the head, so "head point =
+  halfway to the head's end" sits at his skull base and his gaps in head lengths read ~2x. Open (plan 6.1).
+- Stick hand end: `LeftHandMiddle1` is the knuckle (3.3 cm); the fingertip `LeftHandMiddleEnd` (19.1 cm,
+  0.71 of the forearm) matches a UniRig hand bone's tail (icewiz 0.71). ENDS use the fingertip.
 
 ## Log
 
