@@ -2,7 +2,8 @@
 
 Read first: [GRID_PLAN_NOTES.md](GRID_PLAN_NOTES.md) (scale and grid). It covers the single-level flow (prototype map, 110 px tiles, 33x18 at 550 = 5x). The grid only fits each cell into one gpt-image-2 call (~3344x2288, 8.3 MP cap); more detail = bigger tile px + more cells together.
 - Scale chain, world -> chunk -> level (measured 2026-11-22): world map `Generated_image the one.png` 1536x1024; world run `frostreach_frame` x5 (`pixels_per_world_pixel`); split `subs/07` x2.5872; so 07/02 (crop 1410x612 chunk px, frame 3648x1584) is 12.94 px per world-map px. Not recorded anywhere: the target game px per world-map px.
-- The Scale preset 33x18 at 681 (22473x12258, `PRESET_TILES` in studio.py) is the size of `bitter_floe_7x6`, which is the WHOLE of chunk 07 (`levels/Frostreach/bitter_floe_07`). Giving a part of chunk 07 the same size enlarges it more than Bitter Floe was: the world's proportions do not hold. Hard-coded; should be derived from one world scale.
+- World scale (Scale box, default 70 = `WORLD_SCALE`): game px per world-map px, one number for every level. Measured: Sunspine (world-map area 19, 313x183) and Bitter Floe (area 07, 343x173) both became 22473x12258 = 72x67 and 66x71. Map size = level size / chain factor x world scale, rounded to whole 150 px game tiles (bootstrap and the final build both use 150, so nothing is resampled). 07/02: 282x155 world-map px -> 19800x10800, 132x72 game tiles. Replaced the fixed 33x18 at 681 (Bitter Floe's size for the whole of chunk 07).
+- Grid is filled in from that: fewest cells whose cell + overlap (2x(150+4), edges rounded up to 16) fits one model call (3840 a side, 8.3 MP). 07/02: 7x5, 3152x2480; make_grid_plan on a 19800x10800 full-land map gave the same 3152x2480. Lay grid refuses a grid whose real canvas does not fit (no grid.json, so Prepare stays refused).
 
 ## Method
 - Launch (repo root, PowerShell):
@@ -25,9 +26,9 @@ Read first: [GRID_PLAN_NOTES.md](GRID_PLAN_NOTES.md) (scale and grid). It covers
      - Shape check after every attempt (and on first view of an older one): footprint IoU of the attempt against the accepted art's painted area, same check and floor as the level pass (`execution.rescale_below_iou`, else 0.9). Writes `footprint_overlay.png` (magenta = should be painted, cyan = should be black) and `check.json` in the attempt folder.
      - Retry (API call), built on the newest attempt: sends input + `previous_attempt.png`, plus with r1 `shape_error.png` and the level pass's r1 note and directive, plus an optional attached image with its note. The reason is written to the old attempt's `rejection.txt`. No feather here: that is padding placement, not compose.
   3. Grid. Enabled when the level has an accepted compose. Cell folder name is fixed: `<world>_<chunk>_<level>`.
-     - Scale preset: 33 by 18 tiles, tile 681, which is 22473 by 12258. `bootstrap_level` writes `generated/world_levels/<name>/scale/`. The `map.tmx` in that folder is the bootstrap shell, not the playable level.
+     - Scale: from the world scale (above). `bootstrap_level` writes `generated/world_levels/<name>/scale/`. The `map.tmx` in that folder is the bootstrap shell, not the playable level.
      - Snap. The slow step, a few minutes on a full-size map. Writes `background_snapped.png` and the landmass polygon.
-     - Grid preset: 7 by 6. Writes `plan.csv`, `plan_overlay.png`, and the canvas size.
+     - Grid: cols x rows filled in from the world scale. Writes `plan.csv`, `plan_overlay.png`, and the canvas size.
      - Prepare. Writes `config.json` (scale 1, explicit canvas, gpt-image-2, warp) and runs `prepare_run`. Nothing is prepared until this button. The cell pass sharpens; its prompt (read-only until Edit) says not to invent. It is not the style prompt.
   4. Cells. Opens the existing review page at `/review` on the cell folder. Steps link returns here.
   5. Build. Same review page: Build map, then Add to menu.

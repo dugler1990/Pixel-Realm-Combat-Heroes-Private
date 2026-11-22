@@ -57,8 +57,47 @@ _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")
 _LEVEL = re.compile(r"\d{2}")
 _MODEL = "gpt-image-2"
 _QUALITIES = {"low", "medium", "high"}
-PRESET_TILES = (33, 18, 681)  # the two full levels: 22473 x 12258
+# Game pixels per world-map pixel. Measured from the two finished levels: Sunspine (world-map
+# area 19, 313x183) and Bitter Floe (area 07, 343x173) both became 22473x12258, i.e. 72x67 and
+# 66x71. One number for every level keeps the world's proportions.
+WORLD_SCALE = 70
+GAME_TILE = 150  # the game's TILESIZE; the map size is rounded to whole game tiles
+# One gpt-image-2 call (openai_api): the limits a cell plus its overlap must fit.
+MODEL_MAX_EDGE = 3840
+MODEL_MAX_PIXELS = 8_300_000
 PRESET_GRID = (7, 6)
+def fits_model(width: int, height: int) -> bool:
+    return max(width, height) <= MODEL_MAX_EDGE and width * height <= MODEL_MAX_PIXELS
+
+
+def _cell_canvas(map_w: int, map_h: int, cols: int, rows: int) -> tuple[int, int]:
+    """The largest cell plus its overlap on both sides, edges rounded up to 16: what
+    ``make_grid_plan`` makes the canvas for an inside cell (6x5 at 550 gives 3344x2288)."""
+    grow = 2 * (DEFAULT_OVERLAP_BUFFER + DEFAULT_CROP_MARGIN)
+
+    def edge(total: int, parts: int) -> int:
+        return -(-(-(-total // parts) + grow) // 16) * 16
+
+    return edge(map_w, cols), edge(map_h, rows)
+
+
+def auto_grid(map_w: int, map_h: int) -> dict[str, Any]:
+    """The fewest cells whose canvas fits one model call; ties go to the fuller canvas."""
+    best = None
+    for cols in range(1, 41):
+        for rows in range(1, 41):
+            canvas = _cell_canvas(map_w, map_h, cols, rows)
+            if not fits_model(*canvas):
+                continue
+            key = (cols * rows, -(canvas[0] * canvas[1]))
+            if best is None or key < best[0]:
+                best = (key, cols, rows, canvas)
+    if best is None:
+        raise ValueError(f"no grid up to 40x40 fits a {map_w}x{map_h} map into the model")
+    _, cols, rows, canvas = best
+    return {"cols": cols, "rows": rows, "canvas": list(canvas)}
+
+
 _STYLE = (
     "Richly detailed top-down / slightly 2.5D painted pixel-art RPG ground, finished "
     "game-art quality. Preserve the layout exactly; do not invent or remove structures. "
@@ -646,21 +685,61 @@ class Studio:
         root = self._level_dir(run, level).parents[1]
         return accept_composition(root, _level_id(level), int(attempt))
 
+    def _px_per_world_px(self, run: str) -> float:
+        """Level pixels per world-map pixel for a run: its own enlargement, times its parent
+        world run's for a split (``<world>/subs/<chunk>``)."""
+        factor = 1.0
+        run_dir = self._run_dir(run)
+        while True:
+            config = {}
+            for filename in ("config.resolved.json", "config.json"):
+                path = run_dir / filename
+                if path.is_file():
+                    config = read_json(path)
+                    break
+            value = (config.get("scale") or {}).get("pixels_per_world_pixel")
+            if value is None:
+                raise ValueError(f"{run_dir.name}: its config has no scale.pixels_per_world_pixel")
+            factor *= float(value)
+            if run_dir.parent.name != "subs":
+                return factor
+            run_dir = run_dir.parent.parent
+
+    def scale_plan(self, run: str, level: str, world_scale: float = WORLD_SCALE) -> dict[str, Any]:
+        """Map size for a level from the world scale, and the fewest cells that fit the model."""
+        world_scale = float(world_scale)
+        if not 1 <= world_scale <= 500:
+            raise ValueError("world scale must be between 1 and 500")
+        with Image.open(self.source_png(run, level)) as img:
+            width, height = img.size
+        per = self._px_per_world_px(run)
+        world_w, world_h = width / per, height / per
+        tiles_w = max(1, round(world_w * world_scale / GAME_TILE))
+        tiles_h = max(1, round(world_h * world_scale / GAME_TILE))
+        map_w, map_h = tiles_w * GAME_TILE, tiles_h * GAME_TILE
+        if max(map_w, map_h) > 60000:
+            raise ValueError(f"{map_w}x{map_h} is larger than the maps this pipeline builds")
+        return {
+            "source_px": [width, height],
+            "level_px_per_world_px": round(per, 4),
+            "world_px": [round(world_w, 1), round(world_h, 1)],
+            "world_scale": world_scale,
+            "tiles": [tiles_w, tiles_h],
+            "map_px": [map_w, map_h],
+            "grid": auto_grid(map_w, map_h),
+        }
+
     def scale(
         self,
         run: str,
         level: str,
         name: str,
         *,
-        width_tiles: int = PRESET_TILES[0],
-        height_tiles: int = PRESET_TILES[1],
-        tile_size: int = PRESET_TILES[2],
+        world_scale: float = WORLD_SCALE,
     ) -> dict[str, Any]:
-        width_tiles, height_tiles, tile_size = int(width_tiles), int(height_tiles), int(tile_size)
-        if min(width_tiles, height_tiles, tile_size) < 1:
-            raise ValueError("tile counts and tile size must be positive")
-        if width_tiles * tile_size > 40000 or height_tiles * tile_size > 40000:
-            raise ValueError("that scale is larger than the maps this pipeline builds")
+        plan = self.scale_plan(run, level, world_scale)
+        width_tiles, height_tiles = plan["tiles"]
+        tile_size = GAME_TILE
         source = self.source_png(run, level)
         job = self._job_dir(name or self.cell_name(run, level))
         self._refuse_foreign(job)
@@ -682,6 +761,9 @@ class Studio:
                 "width_tiles": width_tiles,
                 "height_tiles": height_tiles,
                 "tile_size": tile_size,
+                "world_scale": plan["world_scale"],
+                "world_px": plan["world_px"],
+                "map_px": plan["map_px"],
             }, indent=2) + "\n", encoding="utf-8")
             return manifest["background_png"]
 
@@ -738,7 +820,15 @@ class Studio:
             crop_margin=int(crop_margin),
         )
         info.update({"cols": cols, "rows": rows})
-        (job / "grid.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
+        canvas_w, canvas_h = info["canvas"]
+        if fits_model(canvas_w, canvas_h):
+            (job / "grid.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
+        else:
+            # No grid.json: Prepare stays refused until a grid that fits is laid.
+            (job / "grid.json").unlink(missing_ok=True)
+            raise ValueError(
+                f"{cols}x{rows} gives cells of {canvas_w}x{canvas_h} with their overlap; one model "
+                f"call takes at most {MODEL_MAX_EDGE} px a side and {MODEL_MAX_PIXELS:,} px. Use more cells.")
         return info
 
     def prepare(
@@ -849,6 +939,9 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
         return studio.set_key()
     if method == "GET" and parts == ["compose"]:
         return studio.compose_state(_query_value(query, "run"), _query_value(query, "level"))
+    if method == "GET" and parts == ["scaleplan"]:
+        return studio.scale_plan(_query_value(query, "run"), _query_value(query, "level"),
+                                 float(_query_value(query, "world_scale") or WORLD_SCALE))
     if method == "GET" and parts == ["job"]:
         return studio.job_state(_query_value(query, "name"))
     if method == "GET" and parts == ["img"]:
@@ -886,9 +979,7 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
             str(body.get("run") or ""),
             str(body.get("level") or ""),
             str(body.get("name") or ""),
-            width_tiles=int(body.get("width_tiles") or PRESET_TILES[0]),
-            height_tiles=int(body.get("height_tiles") or PRESET_TILES[1]),
-            tile_size=int(body.get("tile_size") or PRESET_TILES[2]),
+            world_scale=float(body.get("world_scale") or WORLD_SCALE),
         )
     if action == "snap":
         return studio.snap(str(body.get("name") or ""))

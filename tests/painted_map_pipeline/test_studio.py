@@ -205,6 +205,7 @@ def _world(tmp_path: Path, linux_paths: bool = False) -> Path:
         "world_map": f"{base}/levels/Frostreach/world.png",
         "level_plan": f"{base}/levels/Frostreach/plan25.csv",
         "output_root": f"{base}/generated/world_levels/frost",
+        "scale": {"pixels_per_world_pixel": 5},
     }), encoding="utf-8")
     (root / "run.json").write_text(json.dumps({"levels": {}}), encoding="utf-8")
     split = root / "subs" / "02"
@@ -214,6 +215,7 @@ def _world(tmp_path: Path, linux_paths: bool = False) -> Path:
     accepted.mkdir()
     Image.new("RGB", (16, 12), (10, 20, 30)).save(accepted / "image.png")
     (split / "plan.csv").write_text("id,name\n01,Region 1\n02,Region 2\n", encoding="utf-8")
+    (split / "config.resolved.json").write_text(json.dumps({"scale": {"pixels_per_world_pixel": "2"}}), encoding="utf-8")
     (split / "split_manifest.json").write_text("{}", encoding="utf-8")
     (split / "run.json").write_text(json.dumps({"levels": {"01": {}, "02": {}}}), encoding="utf-8")
     return root
@@ -355,3 +357,24 @@ def test_the_front_page_is_the_studio_and_review_links_back(tmp_path):
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_scale_comes_from_the_world_scale_and_the_grid_fits_the_model(tmp_path):
+    _world(tmp_path)
+    studio = Studio(tmp_path)
+    # split level 02 is 16x12 px; the chain is 5 x 2 = 10 level px per world-map px
+    plan = studio.scale_plan("frost/subs/02", "02", 70)
+    assert plan["level_px_per_world_px"] == 10.0
+    assert plan["world_px"] == [1.6, 1.2]
+    assert plan["map_px"] == [150, 150]  # 112 x 84 rounded to whole 150 px game tiles
+    with pytest.raises(ValueError, match="world scale"):
+        studio.scale_plan("frost/subs/02", "02", 0)
+
+
+def test_auto_grid_matches_the_documented_canvases():
+    # GRID_PLAN_NOTES: 6x5 at 550 (18150x9900) has a 3344x2288 canvas
+    assert studio_mod._cell_canvas(18150, 9900, 6, 5) == (3344, 2288)
+    grid = studio_mod.auto_grid(19800, 10800)
+    assert studio_mod.fits_model(*grid["canvas"])
+    assert (grid["cols"], grid["rows"]) == (7, 5) and grid["canvas"] == [3152, 2480]
+    assert not studio_mod.fits_model(*studio_mod._cell_canvas(19800, 10800, 6, 5))

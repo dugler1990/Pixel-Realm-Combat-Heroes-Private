@@ -31,6 +31,7 @@
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
   .pair { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
   figure { margin: 0; }
+  .info { color: #8ab; cursor: help; }
   figure img { max-width: 520px; max-height: 380px; background: #111; image-rendering: pixelated; }
   figcaption { color: #888; font-size: 12px; }
   #log { white-space: pre-wrap; font: 12px ui-monospace, monospace; color: #bbb; background: #161616;
@@ -124,17 +125,15 @@
       <label>Cell folder <input id="name" type="text" readonly></label>
       <h3>Scale</h3>
       <div class="row">
-        <label>Tiles wide <input id="tw" type="number" value="33"></label>
-        <label>Tiles high <input id="th" type="number" value="18"></label>
-        <label>Tile px <input id="ts" type="number" value="681"></label>
+        <label title="How many game pixels one pixel of the world map becomes. The same number for every level keeps the world's proportions: a level twice as big on the world map is twice as big in game. 70 is what Sunspine and Bitter Floe were built at (their world-map areas became 22473 x 12258). Bigger = more detail and a bigger map, so more cells.">World scale <span class="info">(?)</span> <input id="wscale" type="number" min="1" max="500" step="1" value="70"></label>
         <button id="scale">Scale</button>
       </div>
-      <p class="muted">33 by 18 at 681 is 22473 by 12258, the size of the two full levels.</p>
+      <p id="scaleplan" class="muted"></p>
       <h3>Snap</h3>
       <button id="snap">Snap landmass</button>
       <h3>Grid</h3>
       <div class="row">
-        <label>Cols <input id="cols" type="number" value="7"></label>
+        <label title="Filled in from the world scale: the fewest cells where each cell plus its overlap fits one image-model call (at most 3840 px a side, 8.3 million px). Change them if you want; Lay grid refuses a grid whose cells do not fit.">Cols <span class="info">(?)</span> <input id="cols" type="number" value="7"></label>
         <label>Rows <input id="rows" type="number" value="6"></label>
         <label>Region <input id="region" type="text"></label>
         <label>Name prefix <input id="prefix" type="text" value="Cell"></label>
@@ -337,6 +336,7 @@ async function loadJob() {
   ["scale", "snap", "gridbtn", "prepare"].forEach((id) => { $(id).disabled = !ready; });
   if (!level()) { $("canvas").textContent = "Pick a level in tab 2."; return; }
   if (!ready) { $("canvas").textContent = `Level ${state.level} has no accepted compose yet (tab 2).`; return; }
+  await loadScalePlan();
   const name = $("name").value;
   try {
     const job = await api("/api/studio/job?name=" + q(name));
@@ -345,6 +345,7 @@ async function loadJob() {
     if (job.grid) {
       $("canvas").textContent += `. ${job.grid.levels} cells, canvas ${job.grid.canvas[0]} x ${job.grid.canvas[1]}`;
       $("overlay").src = img(`/api/studio/img?job=${q(name)}&kind=plan_overlay.png`);
+      if (job.grid.cols) { $("cols").value = job.grid.cols; $("rows").value = job.grid.rows; }
     }
   } catch (error) { /* not scaled yet */ }
 }
@@ -407,9 +408,23 @@ $("accept").onclick = async () => {
 };
 $("attempt").onchange = showPair;
 $("scale").onclick = () => post("/api/studio/scale", {
-  run: splitRun(), level: state.level, name: $("name").value,
-  width_tiles: Number($("tw").value), height_tiles: Number($("th").value), tile_size: Number($("ts").value),
+  run: splitRun(), level: state.level, name: $("name").value, world_scale: Number($("wscale").value),
 });
+async function loadScalePlan() {
+  $("scaleplan").textContent = "";
+  if (!level() || !level().composed) return;
+  try {
+    const p = await api(`/api/studio/scaleplan?run=${q(splitRun())}&level=${state.level}&world_scale=${Number($("wscale").value)}`);
+    const g = p.grid;
+    $("scaleplan").textContent = `This level is ${p.world_px[0]} x ${p.world_px[1]} px on the world map`
+      + ` -> map ${p.map_px[0]} x ${p.map_px[1]} px (${p.tiles[0]} x ${p.tiles[1]} game tiles).`
+      + ` Grid ${g.cols} x ${g.rows}: each cell with its overlap is about ${g.canvas[0]} x ${g.canvas[1]}, fits one model call.`;
+    $("scaleplan").className = "muted";
+    $("cols").value = g.cols;
+    $("rows").value = g.rows;
+  } catch (error) { $("scaleplan").textContent = error.message; $("scaleplan").className = "err"; }
+}
+$("wscale").oninput = loadScalePlan;
 $("snap").onclick = () => post("/api/studio/snap", { name: $("name").value });
 $("gridbtn").onclick = () => post("/api/studio/grid", {
   name: $("name").value, cols: Number($("cols").value), rows: Number($("rows").value),
