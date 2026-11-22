@@ -2,8 +2,7 @@
 
 Written 2026-11-21; trimmed 2026-11-22 to the work left. The finished design (layout, rig versions,
 character file, settings, rig steps, map functions, locks, rig histories) and its method are in
-PROCESS_rigging.md. This plan replaces the transfer part of `~/.cursor/plans/animation_suite.plan.md`
-and `retarget_paths_knobs_d4334792.plan.md`.
+PROCESS_rigging.md.
 
 Goal: every technique that made a character usable is a named step with declared settings, run from the
 anim page, recorded per rig version, and checked by numbers. No character code, no bone numbers in code,
@@ -34,14 +33,6 @@ symmetric. Measured 2026-11-22 (rig v1, that bake's run.json):
 - His rig is symmetric (4 mm; hands 12 mm). The angle check scored 0.3° and cannot see where hands land.
 - NOTES_retarget_kimodo.md (demon, 2026-09): same ceiling, joints 10 % of height apart; "past it lies
   copying end-effector positions". Never built.
-
-| | today | goal |
-|---|---|---|
-| body fit | height ratio; arm / leg length in ik | every main joint measured; hands and feet placed relative to the body |
-| per character | hand-tuned settings (barb ik 0.35, demon arm cap 35) | measurements, shared human defaults |
-| checks | angle per bone | + limb-to-body gap, left / right, foot slide, pops, loop seam, placement error, joint bend |
-| comparing | by memory | before / after side by side on the page |
-| rollout | map all skips clips baked with older settings | settings fingerprint; map all rebakes them |
 
 ### How body mode works
 
@@ -121,8 +112,6 @@ Head point: head bone middle on the target, eye midpoint on the stick; defined i
 | `web/anim.html` | before / after side by side; joint and head-point dots; the numbers |
 | `tests/` | the tests below; fixtures for icewiz `wz_cast_shield_01` and `walk_v1_00` |
 
-Pod bake: no change (it packs all of `rigging/`).
-
 ### Tests (no Blender, from fixtures)
 
 - **Scaled copy**: the stick onto itself scaled 0.6 gives the stick's motion scaled 0.6, hands and feet
@@ -144,7 +133,7 @@ random clips per character.
 ### Steps (each ends with the user's check)
 
 6.0 **The cheap test, no code**: `wz_cast_shield_01` and `walk_v1_00` on icewiz in `ik` at `ik_body`
-   0.7 and 1.0, baked to a scratch folder so his current bakes (the "before") are not overwritten.
+   0.7 and 1.0.
    - User: does either fix the face and crossing? Whatever `ik` leaves wrong is what `body` has to fix.
 6.1 **Thin groundwork**: icewiz fixtures (`wz_cast_shield_01`, `walk_v1_00`); frame time read; head
    point and torso line defined; checks gap, left / right, foot slide, pops into run.json (info only);
@@ -163,9 +152,6 @@ random clips per character.
 
 Done when (order 6): humans share `body` defaults; the user's grades pass on the 4 clips plus 2-3
 random ones per character; the rot and ik locks hold.
-
-Lean execution: one branch (`feat/anim-suite`); unit tests before each bake; bakes only of the test
-clips until order 8; every visual check on the page (no rendered sheets unless the user asks).
 
 ### Known systematic errors (reported as numbers beside each bake)
 
@@ -189,8 +175,7 @@ Mesh points labelled by part two ways, both built and shown on the page: SAM (`f
 labels verified by the user in the SAM suite and polished there as needed) and skin weights
 (`owner_map.py`). Part sizes from each into `body.json` in the rig version (rig step `body_parts`,
 setting `source: sam | weights`). Keep-out gap for every limb part in placement; joint limits enforced
-only if 6.2 flags bad bends. User checks the part colours, then the sizes, then the clips with each
-source. Open: does the robe count as body.
+only if 6.2 flags bad bends. Open: does the robe count as body.
 
 ## 8. Rollout
 
