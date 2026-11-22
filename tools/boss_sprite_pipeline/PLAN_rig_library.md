@@ -16,7 +16,7 @@ no hidden defaults.
 | 3 | bind / transfer / pose_check pure, driver | done; locks equal the old bake within 0.1 (chest segment rule changed) |
 | 4 | proportions at the reference pose | done (shoulder width from upper-arm heads); measured only, not used |
 | 5 | runner, roles_walk, reweight, rehome_orphans, manual, Rig section, stale flags | done |
-| 6 | fit motion to the body (`mode: body`), steps 6.0-6.3 | **next**; open: hand rotation, hands touching, how anchors combine |
+| 6 | fit motion to the body (`mode: body`), steps 6.0-6.3 | **next** |
 | 7 | body thickness + keep-out (SAM and skin weights) | only if limbs still hit the body after 6.2 |
 | 8 | rollout: human template -> the mode graded best, map all on the pod | after 6.3 |
 | 9 | add_bone geometry + sam (move_pivot done, demon oracle 1 mm; add_bone joint done) | not built |
@@ -276,8 +276,16 @@ Spine, neck, head, clavicles and hands keep the rotation copy (as rot today). Ar
    frame (so "in front of the chest" stays in front when he turns).
 3. **Rebuild on the target**: each offset scaled by the matching measurement (from the shoulder by arm
    length; across the chest by shoulder width; from the head by neck-to-head), added to his own
-   anchor. Anchors blended by closeness on the stick: a hand near the face follows the face, a hand
-   out to the side follows the shoulder.
+   anchor. Which anchors, a setting (`anchors`):
+   - `chest` (built first, the baseline): every hand from the chest, scaled across / up / forward by
+     shoulder width / torso / arm reach; every foot from the hips. One anchor, nothing switches.
+   - `nearest`: several anchors (chest, head, shoulder, other hand), combined smoothly with the
+     closest counting most. Built only if `chest` leaves the face gap wrong in 6.2.
+   - `ik` mode stays as the third comparison.
+   - **Hands touching**: when the stick's hands are under 15 % of arm length apart, they are a pair:
+     the point midway between them is placed first (by the rule above), then each hand at the stick's
+     hand-to-hand offset, scaled by height. Further apart, each hand on its own; smooth change between
+     15 % and 25 %. Two-handed grips hold and crossing is symmetric (both hands from one point).
 4. **Reach it with his own arm or leg**: the existing two-bone IK. Out of reach: stop at full reach,
    recorded.
    - **Elbow / knee direction** (the IK pole). On the stick: shoulder S, elbow E, hand H;
@@ -293,11 +301,16 @@ Spine, neck, head, clavicles and hands keep the rotation copy (as rot today). Ar
      reach shows in placement error.
 5. **Arm cap** still applies after (the demon's fused armpit).
 6. **Hips height** scales by leg length, not total height, so feet neither float nor sink.
+7. **Hand rotation**, a setting (`hand_rotation`, 0 to 1): 1 = the wrist bend copied relative to the
+   forearm (wrist always natural; default), 0 = the palm faces where the stick's palm faces in the
+   world (aiming, casting), between = a blend. The joint-bend check flags wrists past their limit.
 
 Settings (declared in `map/character.py`, so the page form gets them):
 - `mode`: rot / ik / body
-- `anchor_falloff`: how fast the nearest anchor takes over. One value for all characters, chosen on
-  the test clips, then locked.
+- `anchors`: chest / nearest (above)
+- `anchor_falloff` (nearest only): how fast the closest anchor takes over. One value for all
+  characters, chosen on the test clips, then locked.
+- `hand_rotation`: 0 to 1 (above)
 - rot and ik keep working unchanged; their locks still pass.
 - Both placement methods stay, each configurable on the page and compared on the same clips with the
   same checks (decided 2026-11-22): `ik` (existing: arm-scaled target blended with hip-scaled by
@@ -337,7 +350,7 @@ user to confirm (6.1).
 | `rigging/rig/steps/body_parts.py` | new (order 7): labels mesh points by part, setting `source: sam \| weights`; part sizes into `body.json` in the rig version. SAM labels verified in the SAM suite. Lengths are not stored (computed at each bake) |
 | `rigging/map/body_check.py` | new: gap, left / right, foot slide, placement error, joint bend |
 | `rigging/map/limits.py` | new: one table of human joint limits per role (bend, side, twist ranges); a character overrides a role in its file (the demon's armpit). Data plus one function; `arm_cap` becomes one entry of it once 6.2 passes |
-| `rigging/map/character.py` | `mode` gets `body`; `anchor_falloff` |
+| `rigging/map/character.py` | `mode` gets `body`; `anchors`, `anchor_falloff`, `hand_rotation` |
 | `retarget_bvh.py` | run.json: measurements, the new checks, settings fingerprint |
 | `anim_web.py` | map all rebakes on a fingerprint change; before snapshots |
 | `web/anim.html` | before / after side by side; joint and head-point dots; the new numbers |
@@ -368,7 +381,8 @@ Each ends with the user's check. The next does not start before it passes.
      a small gap number on icewiz).
 6.1 **Measure**: lengths and widths on both bodies, dots and head points drawn on the page.
    - User checks: dots sit on the joints; head point sits in the head.
-6.2 **Both methods on icewiz**: the 4 clips in `ik` at `ik_body` 0.35, 0.7, 1.0, and in `body`.
+6.2 **Both methods on icewiz**: the 4 clips in `ik` at `ik_body` 0.35, 0.7, 1.0, and in `body`
+   (`anchors: chest`; `nearest` added only if the face gap is still wrong).
    - User checks each against before and the stick: shoulders, face, crossing, feet. Then pass limits
      for the checks are set from his grades, and which method (or both, per character) is recorded.
 6.3 **Barb and demon**: the same 4 clips, the method(s) that passed 6.2 (demon: comparison only, he keeps his settings).
