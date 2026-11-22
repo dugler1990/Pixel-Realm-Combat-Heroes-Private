@@ -254,8 +254,11 @@ def compose_level(
 
     composed_dir = root / "levels" / level_id / "composed"
     attempt = _next_attempt(composed_dir)
-    previous_dir = composed_dir / f"attempt_{attempt - 1:03d}"
-    if retry and not (previous_dir / "composed.png").is_file():
+    # The newest attempt that produced an image: a failed call (no credit, timeout) leaves a
+    # folder with no composed.png, which must not block the retry after it.
+    finished = sorted(composed_dir.glob("attempt_*/composed.png"))
+    previous_dir = finished[-1].parent if finished else composed_dir / "attempt_000"
+    if retry and not finished:
         raise ValueError(f"level {level_id} has no attempt to retry from")
     attempt_dir = composed_dir / f"attempt_{attempt:03d}"
     attempt_dir.mkdir(parents=True, exist_ok=True)
