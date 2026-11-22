@@ -130,6 +130,17 @@ def _costs(data: dict) -> tuple[float, int]:
     return cost, unknown
 
 
+def _clip_cost(data: dict) -> float | None:
+    """What the last paid clip cost, for the page's estimate. None before any clip."""
+    for call in reversed(data.get("calls") or []):
+        if not isinstance(call, dict) or not str(call.get("step", "")).startswith("anim:"):
+            continue
+        value = call.get("cost_usd")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return float(value)
+    return None
+
+
 def step_status(w: Path) -> dict:
     data = _read_json(w / "session.json")
     names = _cells(w)
@@ -199,6 +210,7 @@ def session_detail(name: str) -> dict:
         "name": name,
         "map_image": data.get("map_image"),
         "band": data.get("band") or "near",
+        "clip_cost": _clip_cost(data),
         "steps": step_status(w),
         "scene": _existing(w / "scene.png"),
         "sheet": _existing(w / "sheet.png"),

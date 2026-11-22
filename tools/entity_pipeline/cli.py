@@ -135,8 +135,40 @@ def _paid_call(step: str, call) -> dict:
         name = type(exc).__name__
         if name in {"LeonardoApiError", "ImageClientError"} or "API key" in str(exc):
             print(f"{step} failed: {exc}", file=sys.stderr)
+            plain = plain_error(str(exc))
+            if plain:
+                print(f"{step} failed: {plain}", file=sys.stderr)
             raise SystemExit(1)
         raise
+
+
+def plain_error(text: str) -> str | None:
+    """A one-line reading of a paid-call failure the page can show, or None."""
+    low = text.lower()
+    if "insufficient tokens" in low or ("leonardo" in low and "402" in low):
+        return "Leonardo is out of credits. Top up, then run again: finished clips are kept."
+    if "insufficient_quota" in low or "exceeded your current quota" in low:
+        return "OpenAI is out of credits. Top up, then run again."
+    if "401" in low or "invalid api key" in low or "incorrect api key" in low:
+        return "the API key was refused. Set it again from the clipboard."
+    return None
+
+
+def committed_monster(name: str) -> bool:
+    """True when Graphics/Monsters/<name> holds files committed to git: a warrior the game
+    already uses. False when git is not there to ask."""
+    try:
+        out = subprocess.run(["git", "ls-files", "--", f"Graphics/Monsters/{name}/"],
+                             capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.returncode == 0 and bool(out.stdout.strip())
+
+
+def _clash_message(names: list[str]) -> str:
+    return (f"{', '.join(names)}: Graphics/Monsters already has a committed warrior by that name, "
+            "and packing frames would write over it. Run stats (Score) to give the warriors "
+            "their own names, or pass --overwrite if that warrior is this one.")
 
 
 def _set_aside(paths: list[Path]) -> None:
@@ -389,7 +421,9 @@ def cmd_anim(args: argparse.Namespace) -> int:
             )
         return draw
 
-    for action in (args.action,) if args.action else ACTIONS:
+    actions = (args.action,) if args.action else ACTIONS
+    for i, action in enumerate(actions, 1):
+        print(f"anim: {args.name} {action} ({i}/{len(actions)})")
         prompt = ANIM_PROMPT.format(action=ANIM_ACTIONS[action])
         kept = _gate(args, f"anim:{action}", out / f"{action}.mp4", prompt, sprite, "sprite",
                      video_draw(action), attach_ok=False)
@@ -405,15 +439,20 @@ def cmd_anim_all(args: argparse.Namespace) -> int:
     if not names:
         print(f"no cells in {session_dir(args.session) / 'cells'}; run cut first", file=sys.stderr)
         return 1
+    if not getattr(args, "overwrite", False):
+        clash = [name for name in names if committed_monster(name)]
+        if clash:
+            print(f"anim-all: nothing paid for. {_clash_message(clash)}", file=sys.stderr)
+            return 1
     args.yes = True
     print(f"anim-all: {len(names)} sprites, keeping every clip")
-    for name in names:
+    for i, name in enumerate(names, 1):
         args.name = name
         args.sprite = None
         args.idle = None
         args.move = None
         args.attack = None
-        print(f"anim-all: {name}")
+        print(f"anim-all: {i}/{len(names)} {name}")
         if cmd_anim(args) != 0:
             return 1
         if cmd_frames(args) != 0:
@@ -442,6 +481,9 @@ def _default_action_path(work: Path, action: str) -> Path:
 
 
 def cmd_frames(args: argparse.Namespace) -> int:
+    if not getattr(args, "overwrite", False) and committed_monster(args.name):
+        print(f"frames: {_clash_message([args.name])}", file=sys.stderr)
+        return 1
     work = session_dir(args.session) / "anim" / args.name
     paths = {
         "idle": Path(args.idle) if args.idle else _default_action_path(work, "idle"),
@@ -764,6 +806,8 @@ def build_parser() -> argparse.ArgumentParser:
     anim_all.add_argument("--audio", action="store_true")
     anim_all.add_argument("--band", choices=("near", "center"), default=None,
                           help="near is the bottom half. center is the middle 60 percent. Default: the band in session.json, else near")
+    anim_all.add_argument("--overwrite", action="store_true",
+                          help="pack over a warrior folder already committed in Graphics/Monsters")
     anim_all.set_defaults(func=cmd_anim_all, name=None, sprite=None, idle=None, move=None, attack=None, action=None, why=None, attach=None)
 
     frames = sub.add_parser("frames", help="black sheets -> monster folders")
@@ -774,6 +818,8 @@ def build_parser() -> argparse.ArgumentParser:
     frames.add_argument("--attack", default=None)
     frames.add_argument("--band", choices=("near", "center"), default=None,
                         help="near is the bottom half. center is the middle 60 percent. Default: the band in session.json, else near")
+    frames.add_argument("--overwrite", action="store_true",
+                        help="pack over a warrior folder already committed in Graphics/Monsters")
     frames.set_defaults(func=cmd_frames)
 
     wire = sub.add_parser("wire", help="print monster_data and add one map object")
@@ -817,6 +863,8 @@ def build_parser() -> argparse.ArgumentParser:
     everything.add_argument("--audio", action="store_true")
     everything.add_argument("--band", choices=("near", "center"), default=None,
                             help="near is the bottom half. center is the middle 60 percent. Default: the band in session.json, else near")
+    everything.add_argument("--overwrite", action="store_true",
+                            help="pack over a warrior folder already committed in Graphics/Monsters")
     everything.set_defaults(func=cmd_all, name=None, sprite=None, idle=None, move=None, attack=None, action=None, why=None, attach=None)
 
     run = sub.add_parser("run", help="scene, sheet, cut, then stop")
