@@ -288,6 +288,12 @@ Settings (declared in `map/character.py`, so the page form gets them):
 - `anchor_falloff`: how fast the nearest anchor takes over. One value for all characters, chosen on
   the test clips, then locked.
 - rot and ik keep working unchanged; their locks still pass.
+- Both placement methods stay, each configurable on the page and compared on the same clips with the
+  same checks (decided 2026-11-22): `ik` (existing: arm-scaled target blended with hip-scaled by
+  `ik_body`) and `body` (above). Neither is dropped until the user's grades say so.
+- Where sizes come from (decided 2026-11-22): joint lengths from the rig's bones first (6.1). Part
+  thickness (order 7) only if hands still hit the body; SAM and skin-weight labels both shown, user
+  picks.
 
 ### Checks (on every bake, every mode)
 
@@ -344,10 +350,10 @@ Each ends with the user's check. The next does not start before it passes.
      a small gap number on icewiz).
 6.1 **Measure**: lengths and widths on both bodies, dots and head points drawn on the page.
    - User checks: dots sit on the joints; head point sits in the head.
-6.2 **Body mode on icewiz**: the 4 clips.
-   - User checks against before and the stick: shoulders, face, crossing, feet. Then pass limits for
-     the checks are set from his grades.
-6.3 **Barb and demon**: the same 4 clips in body mode.
+6.2 **Both methods on icewiz**: the 4 clips in `ik` at `ik_body` 0.35, 0.7, 1.0, and in `body`.
+   - User checks each against before and the stick: shoulders, face, crossing, feet. Then pass limits
+     for the checks are set from his grades, and which method (or both, per character) is recorded.
+6.3 **Barb and demon**: the same 4 clips, the method(s) that passed 6.2.
    - User checks: no worse than their hand-tuned bakes. If the demon (wings, digitigrade legs) needs
      more, he stays on rot and it is recorded; it does not block the humans.
 7. **Thickness, only if hands still hit the body after 6.2**: body parts labelled by SAM
