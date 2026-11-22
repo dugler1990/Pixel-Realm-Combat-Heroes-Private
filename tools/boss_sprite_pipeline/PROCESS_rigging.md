@@ -241,6 +241,11 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   the floor, wrists pass through each other, a little better than rot; 1.0 about the same, wrists a
   little worse. Angle check shield 0.7 44.4 (R forearm), 1.0 54.6 (L forearm); walk 33.5 / 38.5 (ik
   moves angles; not graded). Best ik = 0.7. Left for `body`: hands crossing / touching.
+- 2026-11-22: user, closer look at `ik` on `wz_cast_shield_01`: hands and wrists no longer overlap, but
+  the wrists bend unnaturally around each other (looks like passing through from some angles); too
+  distorted. Cause: `ik` re-aims the arm but keeps each hand's world rotation (= `hand_rotation` 0),
+  so the wrist absorbs the difference. Fix in plan 6.2: `body` with `hand_rotation` 1 (wrist bend
+  copied relative to the forearm); measured by the joint bend check (wrist).
 
 ## Tried and dropped
 

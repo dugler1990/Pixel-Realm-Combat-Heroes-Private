@@ -163,7 +163,9 @@ random clips per character.
    - User: the view works; the numbers agree with what he sees on icewiz.
 6.2 **Experiment: `body` against the best `ik` from 6.0**, on icewiz. First commit: ik moved into
    placement.py, locks pass. Then `body` with `anchors: chest`: lengths computed and joint dots drawn
-   in the same commit; loop seam, placement error, joint bend checks. Hands pair, and the foot lock
+   in the same commit; loop seam, placement error, joint bend checks. `hand_rotation` 1 is part of the
+   first `body` bake: 6.0 showed `ik`'s world-kept hands bending the wrists unnaturally around each
+   other (PROCESS_rigging.md Log); the joint bend check reads the wrist. Hands pair, and the foot lock
    (only if the stick skates), are added where a grade shows `ik` failing there.
    - User grades the 4 clips, two lists: on the body (face, crossing, feet grounded) and reach
      (placement error; an overhead reach can stop short and still be right on the body). Grades set
