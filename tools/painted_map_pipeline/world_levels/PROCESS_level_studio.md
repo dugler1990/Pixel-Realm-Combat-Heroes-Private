@@ -1,5 +1,7 @@
 # Level studio
 
+Read first: [GRID_PLAN_NOTES.md](GRID_PLAN_NOTES.md) (scale and grid). World map tile = 110 px. Tiles wide/high = the compose's size in those tiles (07/02: 3648x2000 = 33x18). Tile px = what one world tile becomes (550 = 5x, 681 = 6.2x), same for every level, so the world's proportions hold. The grid only fits each cell into one gpt-image-2 call (~3344x2288, 8.3 MP cap); more detail = bigger tile px + more cells together.
+
 ## Method
 - Launch (repo root, PowerShell):
   `Code\sprite_venv\Scripts\python.exe -m tools.painted_map_pipeline.world_levels.studio_page [--port 8766] [--no-browser]`
