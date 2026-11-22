@@ -226,6 +226,11 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   neck 0.2, worst 22.2 right shin, 0 fails. Kept as the `bind_axis` setting, default bone_y.
 - 2026-11-22: icewiz with bind_axis joint, all bound, mode rot: pose check 0.3°, hands into the face by
   eye. Body fitting planned: PLAN_rig_library.md order 6.
+- 2026-11-22: plan 6.0 on icewiz, `ik`, joint bind, all bound (before bakes + character file copied
+  to `characters/icewiz/before/`). User, `wz_cast_shield_01` + `walk_v1_00`: `ik_body` 0.7 feet on
+  the floor, wrists pass through each other, a little better than rot; 1.0 about the same, wrists a
+  little worse. Angle check shield 0.7 44.4 (R forearm), 1.0 54.6 (L forearm); walk 33.5 / 38.5 (ik
+  moves angles; not graded). Best ik = 0.7. Left for `body`: hands crossing / touching.
 
 ## Tried and dropped
 
