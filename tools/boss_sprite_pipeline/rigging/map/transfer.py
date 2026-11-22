@@ -32,7 +32,7 @@ import math
 import numpy as np
 
 from .. import roles as R
-from . import body_check
+from . import body_check, placement
 from . import pose_check as PC
 from . import proportions
 from .bind import bind
@@ -183,14 +183,8 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
                 lo, sroot, smid, send = chains[t]
                 hips = fk(root_t)[:3, 3] if root_t else a
                 sh = Wf[root_src][:3, 3] if root_src else np.zeros(3)
-                sa = Wf[sroot][:3, 3]
-                k = chain_scale[t]
-                lim_t = a + (Wf[send][:3, 3] - sa) * k
-                lim_p = a + (Wf[smid][:3, 3] - sa) * k
-                bod_t = hips + (Wf[send][:3, 3] - sh) * travel
-                bod_p = hips + (Wf[smid][:3, 3] - sh) * travel
-                target = lim_t + (bod_t - lim_t) * s["ik_body"]
-                pole = lim_p + (bod_p - lim_p) * s["ik_body"]
+                target, pole = placement.ik(a, hips, Wf[sroot][:3, 3], Wf[smid][:3, 3], Wf[send][:3, 3], sh,
+                                            chain_scale[t], travel, s["ik_body"])
                 if t in capped:
                     to = target - a
                     elev = math.degrees(math.asin(max(-1.0, min(1.0, unit(to)[2]))))
