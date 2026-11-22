@@ -59,6 +59,8 @@ Rig steps (`rigging/rig/steps/`, registry in `__init__.py`; run by `rigging/rig/
 
 ## Log
 
+- 2026-11-22: icewiz rebake `wz_cast_shield_01`, mode rot, bind_axis joint, all bound: pose check worst neck 0.3°, 0 fails. Bake stalled ~11 min (Blender 52 s CPU in 11 min), cause unknown; run.json 13:14:04, clip 13:16:18. User by eye: shoulders slightly off, hands into the face, crossing not symmetric.
+- 2026-11-22: icewiz against the stick, over height (run.json proportions): shoulders 0.83, arms 0.77, legs 0.91. Rig left / right mirror within 4 mm (hands 12 mm). Stick skeleton identical in every Kimodo clip (OFFSET block hash equal on 3 clips). Plan: PLAN_rig_library.md order 6 (body mode).
 - 2026-11-21: move_pivot on the demon pre-hinge rig (rigged_jaw_smoothw.glb), jaw geometry_top: p97 -> z 0.1814, p100 -> 0.1922; hand fix 0.193. Default p100.
 - 2026-11-21: add_bone joint on a barb copy (walk_v1_00 frame 1, scale 0.605): jaw 1.75 cm forward, 0.7 cm up from the skull base; eye.L 2.2 cm left, 3.8 forward, 4.0 up. Not looked at.
 - 2026-11-21: experiment 1, bind_axis joint (segment to driven child) vs bone_y, barb_hit_heavy_01 fixture. Human template: same except chest 9.7 -> 0.0. All bound: bone_y hips 149.3 (fold); joint hips 0.0, neck 0.2, chest 0.0, worst 22.2 right shin, 0 fails. Caveat: joint bind aligns the quantity the pose check measures; twist unmeasured. Setting `bind_axis` (default bone_y in both templates).
@@ -83,4 +85,5 @@ Rig steps (`rigging/rig/steps/`, registry in `__init__.py`; run by `rigging/rig/
 ## Tried and dropped
 
 - `rigmap.fit()` `bind_skip` (axis_error > 45°) as the bake's skip list, 2026-11-21: not wired. It compares rest poses; the Kimodo BVH rest has every bone along +X (hips→spine, arms, legs all (1,0,0)), so every bone reads ~90°. And the hip fold is a bone-axis mismatch, which joint-position directions do not see. The pose check catches it instead.
+- Mode `rot` for icewiz as the fix for barb's settings, 2026-11-22: angle check went to 0.3°, but `rot` copies angles only and turns off ik's limb-length scaling; on his shorter arms and narrower shoulders the hands land in his face. The angle check cannot see where hands land and counts any move away from the stick's angles as error. Not a basis for choosing a mode; order 6 adds position checks.
 - Putting the panels on the outfit page (8767). That page is one `outfit.py` step per button, and its pod is TRELLIS / SAM3 / HoloPart.

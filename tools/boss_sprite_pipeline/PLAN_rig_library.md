@@ -239,7 +239,7 @@ plugs into the library; nothing is rebuilt.
 What the user sees on icewiz (`wz_cast_shield_01`, mode rot): shoulders slightly off, hands go into his
 face, crossed hands are not symmetric.
 
-Cause, measured 2026-11-22:
+Cause, measured 2026-11-22 (icewiz rig v1, one clip's run.json `bakes/wz_cast_shield_01`):
 - The mapping copies joint angles. Fitting to the body is one height ratio (root travel) and, in ik
   mode only, total arm / leg length.
 - icewiz against the stick, over height: arms 0.77, shoulders 0.83, legs 0.91. The same angles on
@@ -258,13 +258,14 @@ Cause, measured 2026-11-22:
 |---|---|---|
 | body fit | height ratio; arm / leg length in ik | every main joint measured; hands and feet placed relative to the body |
 | per character | hand-tuned settings (barb ik 0.35, demon arm cap 35) | measurements, same settings for all |
-| checks | angle per bone | + limb-to-body gap, left / right match, foot slide, placement error |
+| checks | angle per bone | + limb-to-body gap, left / right match, foot slide, placement error, joint bend |
 | comparing | by memory | before / after side by side on the page |
 | rollout | map all skips clips baked with older settings | settings fingerprint; map all rebakes them |
 
 ### How the new mode works (`mode: body`)
 
-Spine, neck, head, clavicles and hands keep the rotation copy (as rot today). Arms and legs are placed:
+Spine, neck, head and clavicles keep the rotation copy (as rot today); hand rotation is the `hand_rotation`
+setting (7). Arms and legs are placed:
 
 1. **Measure both skeletons**, pose-independent: every bone length, shoulder half-width (chest to
    upper-arm head), hip half-width (root to thigh head), torso (root to neck), neck to head.
@@ -366,6 +367,9 @@ Automatic (no Blender, from the saved fixtures):
 - **Short arms**: the stick with arms shortened 25 %: a hand touching the chest on the stick touches
   the chest; a hand stretched out stays pointing the same way.
 - **Mirror**: a mirrored clip gives a mirrored result.
+- **Foot lock**: a planted foot stays within 1 mm of where the plant began, until it lifts.
+- **Hands pair**: in a two-handed grip the hand-to-hand gap is the stick's, scaled, within 1 mm.
+- **Elbow direction**: an arm straightening and bending again keeps its bend side (no flip).
 - **Locks**: rot and ik bakes unchanged within ±0.1° (existing).
 
 Visual (the user grades), clips `wz_cast_shield_01` (face, crossing), `roll_back_00` (big swings),
