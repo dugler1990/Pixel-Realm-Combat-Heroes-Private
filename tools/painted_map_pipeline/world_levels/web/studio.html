@@ -302,7 +302,8 @@ function showPair() {
   const item = composeAttempts.find((a) => String(a.attempt) === String(attempt));
   const c = item && item.check;
   $("shapecheck").textContent = !c ? "" : c.error ? `Shape check failed: ${c.error}`
-    : `Shape IoU ${c.iou} (min ${c.minimum}) ${c.passed ? "pass" : "FAIL"}, missing ${c.missing_px} px, spilled ${c.spilled_px} px`;
+    : `Shape IoU ${c.iou} (min ${c.minimum}) ${c.passed ? "pass" : "FAIL"}, missing ${c.missing_px} px, spilled ${c.spilled_px} px`
+      + (c.raw_iou !== undefined ? `; before the cut ${c.raw_iou}` : "; made before the mask and cut");
   $("shapecheck").className = c && !c.error && c.passed ? "muted" : "err";
   $("retry").disabled = !attempt;
 }

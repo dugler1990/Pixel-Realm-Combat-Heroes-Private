@@ -25,6 +25,7 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw
 
+from ..image_client import OpenAIImageClient
 from ..openai_api import edit_image
 from .checks import FOOTPRINT_OVERLAY_DIRECTIVE, FOOTPRINT_OVERLAY_NOTE, footprint, footprint_overlay
 from .footprint import painted
@@ -39,12 +40,12 @@ _ATTACHMENT_PX = 1536
 _DEFAULT_PLAYER_SPRITE = Path("image_assets/barbwalk/0.png")
 _REVIEW_PLAYER_PX = 8  # "the appropriate size we decided" for the review overlay, for now
 _SCALE_REFERENCE_NOTE = (
-    "Scattered across the sand are several small human figures, each drawn in bright magenta, "
+    "Scattered across the map are several small human figures, each drawn in bright magenta, "
     "ringed with a magenta outline, and captioned with an '8px player' label. Every one of "
     "those marked figures is the PLAYER at its true height of EXACTLY 8 PIXELS -- that 8-pixel "
     "height sets the scale for the whole map. Wherever a bright magenta outlined figure "
-    "appears, keep a human there at exactly 8 pixels tall; size every rock, ruin, statue, "
-    "obelisk and pyramid relative to it. You may drop the magenta colour, ring and label, but "
+    "appears, keep a human there at exactly 8 pixels tall; size every landmark and "
+    "feature relative to it. You may drop the magenta colour, ring and label, but "
     "the human stays exactly 8 pixels."
 )
 
@@ -121,6 +122,16 @@ def shape_mask(accepted: Path) -> Image.Image:
     return Image.fromarray((inside * 255).astype(np.uint8))
 
 
+def cut_to_shape(raw: Path, shape: Image.Image, dest: Path) -> None:
+    """The return with everything outside the level's shape set to black: the frame
+    renderer's cut (``Image.composite`` with the generation mask)."""
+    with Image.open(raw) as opened:
+        image = opened.convert("RGB")
+    if image.size != shape.size:
+        image = image.resize(shape.size, Image.Resampling.LANCZOS)
+    Image.composite(image, Image.new("RGB", image.size, (0, 0, 0)), shape).save(dest)
+
+
 def check_composition(root: Path, level_id: str, attempt: int) -> dict[str, Any]:
     """Footprint IoU of one attempt against the accepted art's shape, plus the shape-error
     overlay (``footprint_overlay.png``, the image `r1` sends). Same check and threshold as the
@@ -143,6 +154,13 @@ def check_composition(root: Path, level_id: str, attempt: int) -> dict[str, Any]
         "attempt": int(attempt),
         "overlay_path": str(overlay),
     }
+    raw = attempt_dir / "composed.raw.png"
+    if raw.is_file():
+        # What the model returned before the cut: how far it spilled, for the record.
+        with Image.open(raw) as opened:
+            returned = opened.convert("RGB")
+        if returned.size == mask.size:
+            report["raw_iou"] = footprint(returned, mask, minimum=minimum, enclosed_is_art=True)["iou"]
     atomic_write_json(attempt_dir / "check.json", report)
     return report
 
@@ -258,17 +276,28 @@ def compose_level(
         prompt = "\n".join([prompt.rstrip(), "", *lines])
 
     output_path = attempt_dir / "composed.png"
+    raw_path = attempt_dir / "composed.raw.png"
     (attempt_dir / "prompt.txt").write_text(prompt + "\n", encoding="utf-8")
+
+    # The level's shape, used twice like the level pass: sent as the edit mask (white = repaint,
+    # converted to the polarity gpt-image-2 obeys by the client's own converter), then the
+    # return is cut to it, so nothing outside the shape survives whatever the model did.
+    shape = shape_mask(accepted)
+    api_mask = attempt_dir / "api_mask.png"
+    shape.save(api_mask)
+    alpha = attempt_dir / "api_mask_alpha.png"
+    shutil.move(str(OpenAIImageClient._alpha_mask(api_mask, (width, height))), alpha)
 
     edit_image(
         prompt=prompt,
         input_images=[input_image, *extra],
-        mask=None,
-        output_path=output_path,
+        mask=alpha,
+        output_path=raw_path,
         width=width,
         height=height,
         config=merged,
     )
+    cut_to_shape(raw_path, shape, output_path)
 
     review_path = write_player_overlay(output_path, sprite, player_px or _REVIEW_PLAYER_PX)
     check = check_composition(root, level_id, attempt)

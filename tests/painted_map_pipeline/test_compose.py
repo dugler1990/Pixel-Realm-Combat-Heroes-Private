@@ -119,9 +119,11 @@ def test_compose_checks_shape_and_r1_retry_sends_overlay(monkeypatch, tmp_path: 
     prompt_file = tmp_path / "prompt.txt"
     prompt_file.write_text("Restyle it.\n", encoding="utf-8")
     calls: list = []
+    masks: list = []
 
     def fake_edit_image(*, prompt, input_images, mask, output_path, width, height, config):
         calls.append((prompt, [Path(p).name for p in input_images]))
+        masks.append(mask)
         art = np.zeros((height, width, 3), dtype=np.uint8)
         art[:, : width * 3 // 4] = (90, 90, 90)  # spills a quarter past the shape
         Image.fromarray(art, "RGB").save(output_path)
@@ -131,11 +133,17 @@ def test_compose_checks_shape_and_r1_retry_sends_overlay(monkeypatch, tmp_path: 
 
     first = compose_level(root, "01", prompt_file)
     check = first["check"]
-    assert check["iou"] == 0.6667 and not check["passed"]
-    assert check["missing_px"] == 0 and check["spilled_px"] == 32 * 12
+    # the spill is cut at the shape, the raw score is kept for the record
+    assert check["iou"] == 1.0 and check["passed"] and check["spilled_px"] == 0
+    assert check["raw_iou"] == 0.6667
+    assert masks[-1] is not None
+    alpha = np.asarray(Image.open(masks[-1]))[..., 3]
+    assert alpha[:, :24].min() == 255 and alpha[:, 24:].max() == 0  # opaque = repaint
+    cut = np.asarray(Image.open(root / "levels" / "01" / "composed" / "attempt_001" / "composed.png"))
+    assert cut[:, 24:].max() == 0 and cut[:, :24].min() == 90
     attempt_dir = root / "levels" / "01" / "composed" / "attempt_001"
     assert (attempt_dir / "footprint_overlay.png").is_file()
-    assert json.loads((attempt_dir / "check.json").read_text(encoding="utf-8"))["iou"] == 0.6667
+    assert json.loads((attempt_dir / "check.json").read_text(encoding="utf-8"))["raw_iou"] == 0.6667
 
     second = compose_level(root, "01", prompt_file, retry=True, r1=True, retry_reason="too wide")
     assert second["attempt"] == 2
