@@ -359,7 +359,7 @@ Each ends with the user's check. The next does not start before it passes.
 6.2 **Both methods on icewiz**: the 4 clips in `ik` at `ik_body` 0.35, 0.7, 1.0, and in `body`.
    - User checks each against before and the stick: shoulders, face, crossing, feet. Then pass limits
      for the checks are set from his grades, and which method (or both, per character) is recorded.
-6.3 **Barb and demon**: the same 4 clips, the method(s) that passed 6.2.
+6.3 **Barb and demon**: the same 4 clips, the method(s) that passed 6.2 (demon: comparison only, he keeps his settings).
    - User checks: no worse than their hand-tuned bakes. If the demon (wings, digitigrade legs) needs
      more, he stays on rot and it is recorded; it does not block the humans.
 7. **Thickness, only if limbs still hit the body after 6.2**: body parts labelled by SAM
@@ -376,16 +376,18 @@ Each ends with the user's check. The next does not start before it passes.
 Lean execution: one branch (`feat/anim-suite`), unit tests before each bake, bakes only of the 4 clips
 until order 8, page used for every visual check (no rendered sheets unless asked).
 
-### Decisions for the user
+### Decisions (2026-11-22)
 
-1. **Hips height from leg length** (feet planted; a long-legged character stands taller than the
-   stick) or from total height (today). Recommended: leg length.
-2. **When a short arm cannot reach**: keep touching the body part (hand stays on the chest) or keep the
-   direction (arm points the same way, hand falls short). Recommended: the anchor blend does both:
-   touching near the body, direction away from it.
-3. **The robe** (order 7 only): counts as body (hands stay off it) or only the body under it.
-4. **Demon**: must pass 6.3 in body mode, or may stay on rot.
-5. **Default**: after 6.3, new characters start in body mode.
+1. **Hips height**: open, recommended from leg length (see the question to the user). Today it is total
+   height, which floats or sinks the feet when his legs are a different share of his height.
+2. **Out of reach**: no special rule. The arm stretches straight toward the target and stops short; the
+   shortfall shows in placement error.
+3. **The robe** (order 7 only): counts as body (limbs stay off it) or only the body under it. Open.
+4. **Demon**: stays on his current settings (rot, bind off, arm cap 35, jaw closed); all of them stay
+   configurable. 6.3 shows him in body mode only for comparison.
+5. **Default**: after 6.3, new characters start in whichever mode the user graded best.
+6. **Before / after**: side by side.
+7. **icewiz "before"**: his latest bakes (rot, joint bind, all bound).
 
 ## Page
 
