@@ -17,7 +17,7 @@ no hidden defaults.
 | 4 | proportions at the reference pose | done (shoulder width from upper-arm heads); measured only, not used |
 | 5 | runner, roles_walk, reweight, rehome_orphans, manual, Rig section, stale flags | done |
 | 6 | fit motion to the body (`mode: body`), steps 6.0-6.3 | **next**; waits on the decisions in that section |
-| 7 | body thickness + keep-out | only if hands still hit the body after 6.2 |
+| 7 | body thickness + keep-out (SAM and skin weights) | only if limbs still hit the body after 6.2 |
 | 8 | rollout: human template -> body mode, map all on the pod | after 6.3 |
 | 9 | add_bone geometry + sam (move_pivot done, demon oracle 1 mm; add_bone joint done) | not built |
 | 10 | transfer_weights, blur_weights, reparent, copy_skeleton | not started |
@@ -258,7 +258,7 @@ Cause, measured 2026-11-22:
 |---|---|---|
 | body fit | height ratio; arm / leg length in ik | every main joint measured; hands and feet placed relative to the body |
 | per character | hand-tuned settings (barb ik 0.35, demon arm cap 35) | measurements, same settings for all |
-| checks | angle per bone | + hand-to-head gap, left / right match, foot slide, placement error |
+| checks | angle per bone | + limb-to-body gap, left / right match, foot slide, placement error |
 | comparing | by memory | before / after side by side on the page |
 | rollout | map all skips clips baked with older settings | settings fingerprint; map all rebakes them |
 
@@ -292,8 +292,12 @@ Settings (declared in `map/character.py`, so the page form gets them):
   same checks (decided 2026-11-22): `ik` (existing: arm-scaled target blended with hip-scaled by
   `ik_body`) and `body` (above). Neither is dropped until the user's grades say so.
 - Where sizes come from (decided 2026-11-22): joint lengths from the rig's bones first (6.1). Part
-  thickness (order 7) only if hands still hit the body; SAM and skin-weight labels both shown, user
-  picks.
+  thickness (order 7) only if limbs still hit the body, measured both ways: SAM part labels and skin
+  weights. Both built, both shown on the page, a per-character setting picks which one placement uses.
+- Every body part is covered: hands and feet are placed; elbows and knees follow (IK, bend toward the
+  stick's); spine, neck, head, clavicles copy angles and sit on his own skeleton; hips scaled by legs.
+  Gap checks and keep-out apply to every limb part (upper arm, forearm, hand, thigh, shin, foot), not
+  only the hands.
 
 ### Checks (on every bake, every mode)
 
@@ -302,7 +306,7 @@ match what the eye says.
 
 | check | measures | units |
 |---|---|---|
-| hand-to-head gap | closest wrist to head point on the target, against the stick's own gap | head lengths |
+| limb-to-body gap | closest point of each limb part (upper arm, forearm, hand, thigh, shin, foot) to the head point and torso line, against the stick's own gap | head lengths |
 | left / right | on frames where the stick's hands mirror each other, how far the target's do not | % height |
 | foot slide | target foot travel while the stick's foot is planted | % leg length |
 | placement error | body mode: where each hand / foot landed against where it was sent | limb lengths |
@@ -356,9 +360,10 @@ Each ends with the user's check. The next does not start before it passes.
 6.3 **Barb and demon**: the same 4 clips, the method(s) that passed 6.2.
    - User checks: no worse than their hand-tuned bakes. If the demon (wings, digitigrade legs) needs
      more, he stays on rot and it is recorded; it does not block the humans.
-7. **Thickness, only if hands still hit the body after 6.2**: body parts labelled by SAM
-   (`face_parts.py` method) and by the skin weights (`owner_map.py`), both coloured on the page; user
-   picks the truer one; part sizes from it; keep-out gap added to placement.
+7. **Thickness, only if limbs still hit the body after 6.2**: body parts labelled by SAM
+   (`face_parts.py` method) and by the skin weights (`owner_map.py`), both built and coloured on the
+   page; part sizes from each; a per-character setting picks the source; keep-out gap for every limb
+   part added to placement. User checks the colours, the sizes, then the clips with each source.
 8. **Rollout**: human template -> body mode; map all on the pod; the page lists worst numbers first;
    user spot-checks the worst.
 
