@@ -47,3 +47,4 @@
 
 ## Tried and dropped
 - Colour methods: see `PROCESS_world_levels.md`.
+- Padding sources panel (built 2026-11-23, PLAN_review_padding.md): tick box colours each neighbour's strip (shared_strip, the same geometry the padding is built from; corner neighbours included); key per neighbour: used in this attempt / accepted since / not accepted yet, px, click opens it. Colours: one per neighbour, by direction, each different within a cell. Postpone marks a cell 'later' (review_marks.json in the run folder) and opens the next cell not accepted or postponed; Best next = the cell not accepted with the most accepted neighbours (first call ~3 s on 31 cells, then cached). Routes are inside dispatch, so the studio answers them too (test).

@@ -53,6 +53,9 @@
             padding: 6px; margin-top: 8px; display: none; }
   .err { color: #ff7b7b; }
   .help { margin-top: 20px; color: #888; font-size: 12px; line-height: 1.5; }
+.srcrow { display: flex; gap: 6px; align-items: center; width: 100%; text-align: left; margin: 2px 0; }
+.swatch { width: 14px; height: 14px; border: 1px solid #000; display: inline-block; flex: none; }
+.later { background: #5a4a1a; color: #fc6; padding: 0 4px; border-radius: 3px; }
 </style>
 </head>
 <body>
@@ -96,6 +99,15 @@
       <button id="fitbest" title="Move to the offset that leaves the fewest holes (shape only, within 40 px)">Fit shape</button>
     </div>
     <div id="offnote" class="err" style="display:none; margin-top:6px"></div>
+
+    <h3 title="Padding = the finished edges of accepted neighbour cells pasted into this cell before it is generated. Colour align learns its correction from it, so more padding (more sides, more kinds of ground) helps.">Padding sources</h3>
+    <label class="row" title="Colour each neighbour's strip on the picture: the part of this cell its finished pixels fill. Same side = same colour on every cell."><input id="showsrc" type="checkbox"> show where the padding comes from</label>
+    <div id="srcsum" style="color:#aaa"></div>
+    <div id="srckey"></div>
+    <div class="row" style="margin-top:8px">
+      <button id="postpone" title="Mark this cell &quot;later&quot; (do it when more neighbours are accepted, so it gets more padding) and open the next cell that is not accepted or postponed. Press again to remove the mark. Nothing else changes.">Postpone</button>
+      <button id="bestnext" title="Open the cell not accepted yet with the most accepted neighbours: the one that would get the most padding now.">Best next</button>
+    </div>
 
     <h3>Placement (no API call)</h3>
     <div class="row">feather <input id="feather" type="number" min="0" step="1"> px</div>
@@ -247,6 +259,7 @@ function paddingBounds() {
 function placeLayers() {
   if (S.layers.raw) S.layers.raw.setBounds(rawBounds());
   for (const name of ['padding', 'outline', 'holes']) if (S.layers[name]) S.layers[name].setBounds(paddingBounds());
+  if (S.layers.sources && S.view === 'align') S.layers.sources.setBounds(paddingBounds());
 }
 
 function clearLayers() {
@@ -268,11 +281,13 @@ function drawLayers(fit) {
       S.layers.outline = L.imageOverlay(imageUrl('outline'), paddingBounds()).addTo(map);
       S.layers.holes = L.imageOverlay(holesUrl(), paddingBounds()).addTo(map);
     }
+    if ($('showsrc').checked) S.layers.sources = L.imageOverlay(sourcesUrl(), paddingBounds()).addTo(map);
     stackLayers();
     scheduleFit(0);
   } else if (S.view === 'result') {
     if (i.images.result) S.layers.result = L.imageOverlay(imageUrl('result'), full).addTo(map);
     else say('No placed image for this attempt yet.');
+    if ($('showsrc').checked) S.layers.sources = L.imageOverlay(sourcesUrl(), full).addTo(map);
   } else if (S.view === 'checks') {
     if (i.images.overlay) S.layers.overlay = L.imageOverlay(imageUrl('overlay'), full).addTo(map);
     else say('No shape overlay yet: press Run tests.');
@@ -291,7 +306,7 @@ function stackLayers() {
   const [over, under] = S.top === 'padding' ? [padding, raw] : [raw, padding];
   under.setOpacity(1); under.bringToBack();
   over.setOpacity(opacity); over.bringToFront();
-  for (const name of ['outline', 'holes']) if (S.layers[name]) S.layers[name].bringToFront();
+  for (const name of ['outline', 'holes', 'sources']) if (S.layers[name]) S.layers[name].bringToFront();
 }
 
 // Settings on the page that the placed image (and so the tests) does not have yet.
@@ -398,6 +413,7 @@ function renderLevelName() {
   const lv = level(), i = info();
   const state = (i && i.state) || lv.state;
   $('levelname').innerHTML = `level <b>${lv.id}</b> <span class="state ${state}">${state}</span>` +
+    (lv.later ? ' <span class="later" title="Postponed">later</span>' : '') +
     ` <span style="color:#888">(${S.index + 1} of ${S.levels.length})</span>`;
   $('attempt').innerHTML = '';
   for (const n of (i ? i.attempts : [])) {
@@ -445,13 +461,54 @@ async function openLevel(index, attempt, fit) {
   });
   if (!S.info || S.info.id !== lv.id) return;
   renderLevelName();
-  if (S.info.attempt === null) { clearLayers(); say(`Level ${lv.id} has no generation yet: Generate.`); applyEnabled(); return; }
+  if (S.info.attempt === null) { clearLayers(); say(`Level ${lv.id} has no generation yet: Generate.`); applyEnabled(); loadSources(); return; }
   fillControls();
   // Same attempt reloaded (after checks, or a refused re-place): keep the padding where it was
   // dragged to. The toggles still show what is actually applied.
   if (before && before.id === S.info.id && before.attempt === S.info.attempt) setOffset(...before.offset);
   applyEnabled();
   drawLayers(fit !== false);
+  loadSources();
+}
+
+// -- padding sources and postpone (PLAN_review_padding.md) -------------------------------------
+
+function sourcesUrl() { return `/api/level/${info().id}/image/padding_map`; }
+
+async function loadSources() {
+  const lv = level();
+  if (!lv) return;
+  const i = info();
+  const q = i && i.id === lv.id && i.attempt !== null ? `?attempt=${i.attempt}` : '';
+  let d;
+  try { d = await api(`level/${lv.id}/padding_sources${q}`); }
+  catch (err) { $('srcsum').textContent = err.message; return; }
+  if (!level() || level().id !== d.level) return;
+  lv.later = d.later;
+  renderLevelName();
+  $('postpone').textContent = d.later ? 'Un-postpone' : 'Postpone';
+  const n = d.sources.length;
+  $('srcsum').textContent = !n ? 'No other cell overlaps this one: it never gets padding.'
+    : `${n} neighbours. In this attempt's padding: ${d.used}. Accepted now: ${d.accepted}.`;
+  const words = { used: "in this attempt's padding", ready: 'accepted since: the next generate uses it',
+                  'not done': 'not accepted yet' };
+  $('srckey').innerHTML = '';
+  for (const s of d.sources) {
+    const b = document.createElement('button');
+    b.className = 'srcrow';
+    b.title = `Open cell ${s.id}`;
+    b.innerHTML = `<span class="swatch" style="background:${s.colour}"></span><b>${s.id}</b> - ${words[s.status]} - ${s.pixels.toLocaleString()} px`;
+    b.onclick = () => { const k = S.levels.findIndex(l => l.id === s.id); if (k >= 0) openLevel(k); };
+    $('srckey').appendChild(b);
+  }
+}
+
+function nextOpen(from) {
+  for (let d = 1; d < S.levels.length; d++) {
+    const k = (from + d) % S.levels.length, l = S.levels[k];
+    if (l.state !== 'accepted' && !l.later) return k;
+  }
+  return null;
 }
 
 function placeBody(overrides) {
@@ -545,6 +602,24 @@ $('swap').onclick = swapTop;
 $('opacity').oninput = stackLayers;
 $('dragmode').onclick = () => setDragWhat(S.dragWhat === 'padding' ? 'picture' : 'padding');
 $('showfit').onchange = () => drawLayers(false);
+$('showsrc').onchange = () => drawLayers(false);
+$('postpone').onclick = async () => {
+  const lv = level(), on = !lv.later;
+  try { await api(`level/${lv.id}/postpone`, { later: on }); } catch (err) { say(err.message, true); return; }
+  lv.later = on;
+  const k = on ? nextOpen(S.index) : null;
+  if (k !== null) { await openLevel(k); say(`Cell ${lv.id} postponed.`); return; }
+  renderLevelName();
+  await loadSources();
+};
+$('bestnext').onclick = async () => {
+  try {
+    const b = await api('best_next');
+    if (!b.id) { say('Every cell is accepted.'); return; }
+    await openLevel(S.levels.findIndex(l => l.id === b.id));
+    say(`Best next: cell ${b.id}, ${b.accepted_neighbours} accepted neighbours.`);
+  } catch (err) { say(err.message, true); }
+};
 $('fitbest').onclick = () => run('finding the offset with the fewest holes...', async () => {
   const i = info();
   const f = await api(`level/${i.id}/fit?attempt=${i.attempt}&offset=${S.offset.join(',')}&best=1`);

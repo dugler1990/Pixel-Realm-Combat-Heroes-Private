@@ -49,6 +49,7 @@ from .review_run import (
     parse_retry,
     reingest_args,
 )
+from .padding_sources import PaddingSources
 from .state_store import read_json
 
 Image.MAX_IMAGE_PIXELS = None
@@ -63,6 +64,7 @@ STATIC = {
 REPO = Path(__file__).resolve().parents[3]
 IMAGE_KINDS = ("raw", "padding", "result", "overlay")
 FIT_IMAGES = ("outline", "holes")  # drawn from the masks, not files: no version of their own
+SOURCE_IMAGES = ("padding_map",)  # where each neighbour's padding comes from (padding_sources.py)
 # LevelSelection.grid_rows / grid_columns. A card exists only inside this grid.
 MENU_ROWS, MENU_COLS = 3, 4
 _SLUG = re.compile(r"^[A-Za-z0-9_]+$")
@@ -247,6 +249,7 @@ class ReviewPage:
         self.reports: dict[tuple[str, int], str] = {}
         self._padding_cache: dict[tuple[str, int, int], bytes] = {}
         self._fit_cache: dict[str, Any] = {}
+        self._sources: PaddingSources | None = None
 
     # -- files ----------------------------------------------------------------------------
 
@@ -364,7 +367,35 @@ class ReviewPage:
         rgba[thick] = (255, 60, 255, 255)
         return self._png(rgba)
 
+    # -- padding sources and postpone (PLAN_review_padding.md) --------------------------------
+
+    def _padding(self) -> PaddingSources:
+        if self._sources is None:
+            self._sources = PaddingSources(self.root)
+        return self._sources
+
+    def padding_sources(self, level_id: str, attempt: Any = None) -> dict[str, Any]:
+        """Each cell whose strip overlaps this one: side, colour, px, used / ready / not done."""
+        level_id = self._level(level_id)
+        used: set[str] = set()
+        if attempt not in (None, ""):
+            used = {str(item.get("neighbor_id")) for item in
+                    self._job(level_id, int(attempt)).get("neighbor_sources", [])}
+        out = self._padding().sources(level_id, used)
+        out["later"] = level_id in self._padding().later()
+        return out
+
+    def postpone(self, level_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        level_id = self._level(level_id)
+        marks = self._padding().set_later(level_id, bool(body.get("later", True)))
+        return {"level": level_id, "later": sorted(marks)}
+
+    def best_next(self) -> dict[str, Any]:
+        return self._padding().best_next(self.levels)
+
     def image(self, level_id: str, kind: str, attempt: int, offset: str | None = None) -> Path | bytes:
+        if kind == "padding_map":
+            return self._padding().map_png(level_id)
         if kind == "padding":
             return self.padding_png(level_id, attempt)
         if kind == "outline":
@@ -380,10 +411,11 @@ class ReviewPage:
 
     def level_list(self) -> dict[str, Any]:
         states = read_json(self.root / "run.json").get("levels", {})
+        later = self._padding().later()
         return {
             "levels": [
                 {"id": lid, "state": states.get(lid, {}).get("state", "unknown"),
-                 "attempts": len(self.attempts(lid))}
+                 "attempts": len(self.attempts(lid)), "later": lid in later}
                 for lid in self.levels
             ]
         }
@@ -770,6 +802,8 @@ def dispatch(
         return page.level_list()
     if method == "POST" and parts == ["assemble"]:
         return page.assemble_map()
+    if method == "GET" and parts == ["best_next"]:
+        return page.best_next()
     if parts[:1] == ["upscale"]:
         action = parts[1] if len(parts) > 1 else ""
         if method == "GET" and action == "image":
@@ -793,6 +827,10 @@ def dispatch(
         if method == "GET":
             if action == "":
                 return page.level_info(level_id, attempt)
+            if action == "padding_sources":
+                return page.padding_sources(level_id, attempt)
+            if action == "image" and len(parts) == 4 and parts[3] in SOURCE_IMAGES:
+                return page.image(level_id, parts[3], 0)
             if action == "image" and len(parts) == 4 and parts[3] in IMAGE_KINDS + FIT_IMAGES:
                 if attempt in (None, ""):
                     raise ValueError("an image needs ?attempt=")
@@ -812,6 +850,8 @@ def dispatch(
                 return page.generate(level_id, body)
             if action == "accept":
                 return page.accept(level_id, body)
+            if action == "postpone":
+                return page.postpone(level_id, body)
     raise KeyError("/".join(parts))
 
 

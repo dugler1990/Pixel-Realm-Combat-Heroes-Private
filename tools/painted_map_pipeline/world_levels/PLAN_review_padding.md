@@ -1,6 +1,6 @@
 # Plan: padding sources and postpone on the review page
 
-Written 2026-11-23, branch `feat/level-studio-source`. Not built.
+Written 2026-11-23, branch `feat/level-studio-source`. Built the same day. Change from the plan: colours are one per neighbour (each different within a cell), not fixed per side: land centres of edge cells are uneven, so two neighbours could point the same way. The key shows no side word for the same reason.
 
 ## Goal
 

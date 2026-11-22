@@ -375,3 +375,74 @@ def test_the_fit_is_refused_on_a_frame_attempt(tmp_path):
     job_path.write_text(json.dumps(job), encoding="utf-8")
     with pytest.raises(ValueError, match="warp renderer"):
         page.fit("02", 2, "0,0", False)
+
+
+# -- padding sources and postpone (PLAN_review_padding.md) ------------------------------------
+
+def _padded_run(tmp_path):
+    """01 accepted; 02 refreshed after that, so its attempt's padding comes from 01."""
+    config = load_config(_write_fixture(tmp_path))
+    prepare_run(config)
+    root = config.output_root
+    refresh_level(root, "01")
+    first = create_job(root, "01")
+    ingest_result(root, "01", first.input_path, attempt=first.attempt, auto_accept=True)
+    refresh_level(root, "02")
+    job = create_job(root, "02")
+    shutil.copy2(job.input_path, job.directory / "generated.png")
+    return root, job.attempt
+
+
+def test_padding_sources_say_who_gives_padding_and_where(tmp_path):
+    root, attempt = _padded_run(tmp_path)
+    page = ReviewPage(root, ["01", "02"], call=FakeCall())
+    two = dispatch(page, "GET", ["level", "02", "padding_sources"], {"attempt": [str(attempt)]}, {})
+    assert [(s["id"], s["status"]) for s in two["sources"]] == [("01", "used")]
+    assert two["used"] == 1 and two["accepted"] == 1 and two["later"] is False
+    assert two["sources"][0]["pixels"] > 0 and two["sources"][0]["colour"].startswith("#")
+    one = dispatch(page, "GET", ["level", "01", "padding_sources"], {}, {})
+    assert [(s["id"], s["status"]) for s in one["sources"]] == [("02", "not done")]
+    # the two cells see each other from opposite sides
+    opposite = {"E": "W", "W": "E", "N": "S", "S": "N", "NE": "SW", "SW": "NE", "NW": "SE", "SE": "NW"}
+    assert opposite[one["sources"][0]["side"]] == two["sources"][0]["side"]
+
+    png = dispatch(page, "GET", ["level", "02", "image", "padding_map"], {}, {})
+    picture = np.asarray(Image.open(io.BytesIO(png)))
+    job = read_json(root / "levels" / "02" / "jobs" / f"attempt_{attempt:03d}" / "job.json")
+    assert picture.shape[:2] == (job["canvas_size"][1], job["canvas_size"][0])
+    # coloured exactly where 01's padding was pasted into 02
+    locked = np.asarray(Image.open(canvas_asset(root / "levels" / "02" / "jobs" / f"attempt_{attempt:03d}",
+                                                "locked_mask")).convert("L")) > 0
+    assert (picture[..., 3] > 0)[locked].all()
+
+
+def test_postpone_and_best_next(tmp_path):
+    root, _ = _padded_run(tmp_path)
+    page = ReviewPage(root, ["01", "02"], call=FakeCall())
+    assert dispatch(page, "GET", ["best_next"], {}, {}) == {"id": "02", "accepted_neighbours": 1}
+    assert dispatch(page, "POST", ["level", "02", "postpone"], {}, {"later": True})["later"] == ["02"]
+    assert [lv["later"] for lv in page.level_list()["levels"]] == [False, True]
+    assert read_json(root / "review_marks.json") == {"later": ["02"]}
+    assert dispatch(page, "POST", ["level", "02", "postpone"], {}, {"later": False})["later"] == []
+    assert not any(lv["later"] for lv in page.level_list()["levels"])
+
+
+def test_padding_routes_answer_on_the_studio_too(tmp_path):
+    from tools.painted_map_pipeline.world_levels.studio import Studio, make_handler as studio_handler
+
+    root, attempt = _padded_run(tmp_path)
+    studio = Studio(tmp_path)
+    studio.review = ReviewPage(root, ["01", "02"], call=FakeCall())
+    httpd = _OwnPortServer(("127.0.0.1", 0), studio_handler(studio))
+    threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        for path in (f"/api/level/02/padding_sources?attempt={attempt}", "/api/level/02/image/padding_map",
+                     "/api/best_next", "/api/upscale/status?level=02"):
+            status, _, _ = _get(base + path)
+            assert status == 200, path
+        status, _, _ = _get(base + "/api/level/02/postpone", {"later": True})
+        assert status == 200
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
