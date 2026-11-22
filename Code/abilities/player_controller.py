@@ -130,10 +130,11 @@ class PlayerActionController:
                     player.level.toggle_attack_selection()
                     player.last_q_press_time = current_time
 
-        if input_manager.is_key_pressed(pygame.K_SPACE):
+        import carry
+        if input_manager.is_key_pressed(pygame.K_SPACE) and not carry.blocks_weapon(player, input_manager):
             self.try_use_slot(player, "weapon")
 
-        if input_manager.is_key_pressed(pygame.K_LCTRL):
+        if input_manager.is_key_pressed(pygame.K_LCTRL) and not carry.is_busy(player):
             self.try_use_slot(player, "magic")
 
         if input_manager.is_key_pressed(pygame.K_q) and player.can_switch_weapon:

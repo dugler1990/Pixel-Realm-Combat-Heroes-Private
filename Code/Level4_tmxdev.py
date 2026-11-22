@@ -1103,7 +1103,11 @@ class Level4:
             return
         dialogue = getattr(self, "dialogue", None)
         if dialogue is not None:
-            text = dialogue.focus_prompt()
+            import carry
+            if carry.carried_by(self.player) is not None:
+                text = "[Space] Throw"
+            else:
+                text = dialogue.focus_prompt()
             if not text:
                 return
         else:
@@ -1160,6 +1164,9 @@ class Level4:
             return True
         if self._stand_from_seat():
             return True
+        import carry
+        if carry.carried_by(self.player) is not None:
+            return carry.throw(self.player)
         if dialogue is not None and not getattr(self, "is_server", False):
             focus = dialogue.focus
             if focus is None:
@@ -1170,6 +1177,8 @@ class Level4:
             if focus.kind == "loot_container":
                 self._open_loot_container(obj)
                 return True
+            if focus.kind == "liftable":
+                return carry.pickup(self.player, obj)
             if focus.kind == "seat":
                 return self._sit_on_seat(obj)
             return False
@@ -1187,6 +1196,8 @@ class Level4:
             if kind == "loot_container":
                 self._open_loot_container(obj)
                 return True
+            if kind == "liftable":
+                return carry.pickup(self.player, obj)
             if kind == "seat":
                 return self._sit_on_seat(obj)
             _game_flow_log.debug(

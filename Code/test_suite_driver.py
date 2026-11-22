@@ -13,6 +13,7 @@ import time
 
 import pygame
 
+import carry
 import contact_debug
 import stuck_arrows
 import temperature
@@ -583,6 +584,141 @@ class WaterHole(Scene):
         level.layout_manager.visible_sprites.water_hole = None
 
 
+class CarryCube(Scene):
+    """Space path functions: pick up, follow the head, throw right and left. Named only."""
+
+    NAME = "carry_cube"
+    WATCH = "Orange cube jumps onto his head, follows him 80 px, flies right, then left. Don't press keys."
+    SECONDS = 5.0
+    FAST_SECONDS = 5.0       # the steps need real time; do not shorten
+
+    def setup(self, level):
+        hero = level.player
+        hero.direction.update(0, 0)
+        hero.status = "right_idle"
+        x, bottom = hero.hitbox.centerx + 30, hero.hitbox.bottom
+        self.cube = carry.spawn_cube(level, (x, bottom))
+        self.home = hero.hitbox.center
+        self.r = {}
+        self.step = 0
+
+    def tick(self, level, dt):
+        hero, cube, r = level.player, self.cube, self.r
+        env = level.layout_manager.environment_interactables
+        if self.step == 0 and self.t >= 0.2:
+            from dialogue.focus import nearest_focus
+            focus = nearest_focus(hero, env)
+            r["focus is cube"] = focus is not None and focus.target is cube and focus.kind == "liftable"
+            r["pickup"] = carry.pickup(hero, cube)
+            r["left list"] = cube not in env
+            self.step = 1
+        elif self.step == 1 and self.t >= 0.5:
+            hero.hitbox.center = (self.home[0] + 80, self.home[1])
+            hero.plant_sprite_on_hitbox()
+            self.step = 2
+        elif self.step == 2 and self.t >= 0.9:
+            hx, hy = carry.head_point(hero)
+            cx, cy = cube.rect.midbottom
+            r["follow err px"] = math.hypot(cx - hx, cy - hy)
+            hero.status = "right_idle"
+            self.x0 = cube.x
+            r["throw right"] = carry.throw(hero)
+            self.step = 3
+        elif self.step == 3 and self.t >= 2.0:
+            r["right px"] = cube.x - self.x0
+            r["landed right"] = cube.state == "ground" and cube.height == 0 and cube in env
+            r["pickup 2"] = carry.pickup(hero, cube)     # no range check in pickup, on purpose
+            hero.status = "left_idle"
+            self.x0 = cube.x
+            r["throw left"] = carry.throw(hero)
+            self.step = 4
+        elif self.step == 4 and self.t >= 3.5:
+            r["left px"] = self.x0 - cube.x
+            r["landed left"] = cube.state == "ground" and cube.height == 0
+            self.step = 5
+        self.lines = [f"step {self.step}  state {cube.state}  height {cube.height:.0f}"]
+
+    def decide(self, level):
+        r = self.r
+        ok = (self.step == 5
+              and r["focus is cube"] and r["pickup"] and r["left list"]
+              and r["follow err px"] <= 4
+              and r["throw right"] and r["right px"] >= 100 and r["landed right"]
+              and r["pickup 2"] and r["throw left"] and r["left px"] >= 100 and r["landed left"])
+        return ("pass" if ok else "fail"), "; ".join(f"{k} {v:.1f}" if isinstance(v, float) else f"{k} {v}"
+                                                     for k, v in r.items())
+
+    def teardown(self, level):
+        carry.forget(level, level.player, self.cube)
+        level.player.hitbox.center = self.home
+        level.player.plant_sprite_on_hitbox()
+
+
+class SpellHurl(Scene):
+    """begin_hurl: out of Space range but in hurl range; refused past 240 px. Named only."""
+
+    NAME = "spell_hurl"
+    WATCH = "Cube 160 px right floats up in front of his head, then flies right. Don't press keys."
+    SECONDS = 3.0
+    FAST_SECONDS = 3.0
+
+    def setup(self, level):
+        hero = level.player
+        hero.direction.update(0, 0)
+        hero.status = "right_idle"
+        self.cube = carry.spawn_cube(level, (hero.hitbox.centerx + 160, hero.hitbox.bottom))
+        self.far = carry.spawn_cube(level, (hero.hitbox.centerx, hero.hitbox.bottom + 300))
+        self.r = {}
+        self.step = 0
+
+    def tick(self, level, dt):
+        hero, cube, r = level.player, self.cube, self.r
+        env = level.layout_manager.environment_interactables
+        if self.step == 0 and self.t >= 0.2:
+            from dialogue.focus import nearest_focus
+            focus = nearest_focus(hero, env)
+            r["not in space range"] = focus is None or focus.target is not cube
+            r["far refused"] = carry.begin_hurl(hero, self.far) is False
+            r["hurl"] = carry.begin_hurl(hero, cube)
+            self.t_hurl = self.t
+            self.step = 1
+        elif self.step == 1 and self.t >= self.t_hurl + 0.33:
+            cube.update(dt)   # this frame's step, before the sprite update
+            if cube.hold_err is None:
+                pass
+            else:
+                # Grade the moment the lerp finished. A long frame can launch before this
+                # tick still sees state "held"; hold_err was taken while it was sitting there.
+                if cube.state == "held":
+                    px, py = carry.hold_point(hero)
+                    cx, cy = cube.rect.midbottom
+                    r["held"] = True
+                    r["hold err px"] = math.hypot(cx - px, cy - py)
+                else:
+                    px, py = carry.hold_point(hero)
+                    r["held"] = True
+                    r["hold err px"] = cube.hold_err
+                self.x0 = px
+                self.step = 2
+        elif self.step == 2 and self.t >= self.t_hurl + 1.6:
+            cube.update(dt)
+            r["flight px"] = cube.x - self.x0
+            r["landed"] = cube.state == "ground" and cube.height == 0 and cube in env
+            self.step = 3
+        self.lines = [f"step {self.step}  state {cube.state}  height {cube.height:.0f}"]
+
+    def decide(self, level):
+        r = self.r
+        ok = (self.step == 3 and r["not in space range"] and r["far refused"] and r["hurl"]
+              and r["held"] and r["hold err px"] <= 8 and r["flight px"] >= 100 and r["landed"])
+        return ("pass" if ok else "fail"), "; ".join(f"{k} {v:.1f}" if isinstance(v, float) else f"{k} {v}"
+                                                     for k, v in r.items())
+
+    def teardown(self, level):
+        carry.forget(level, level.player, self.cube)
+        carry.forget(level, level.player, self.far)
+
+
 def _strike(level, target, name, team="enemy_1"):
     """One hit of attack `name` on `target`; the health it cost."""
     before = target.health
@@ -729,7 +865,7 @@ class StuckArrows(Scene):
 SCENARIOS = (KnockbackMass, ArrowsStop, PlateShove, ArrowsWhereDrawn, PointsVsCapsules, PlateStops,
              Haste, Fire, Ice, IceNaked, Desert, Lava, Holy, Venom, StuckArrows)
 # Named only. A full combat run does not dig a hole.
-EXTRA_SCENARIOS = (WaterHole,)
+EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl)
 
 
 # --- conditions ------------------------------------------------------------------------------------
