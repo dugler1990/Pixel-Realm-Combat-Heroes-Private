@@ -3,6 +3,7 @@
 ## Method
 - Launch (repo root, PowerShell):
   `Code\sprite_venv\Scripts\python.exe -m tools.painted_map_pipeline.world_levels.studio_page [--port 8766] [--no-browser]`
+- `--repo <folder>`: use that folder's `generated/world_levels` and `levels/` (e.g. worktree code on the main folder's data). Nothing to clean up after.
 - Opens `http://127.0.0.1:8766/`. Port 8765 is SAM, 8767 is outfits. The top bar links to them; this server does not run them.
 - The cell-review command is unchanged:
   `python -m tools.painted_map_pipeline.world_levels.review_page <run_root>`
