@@ -153,6 +153,9 @@ random clips per character.
 Done when (order 6): humans share `body` defaults; the user's grades pass on the 4 clips plus 2-3
 random ones per character; the rot and ik locks hold.
 
+Lean execution: one branch (`feat/anim-suite`); unit tests before each bake; bakes only of the test
+clips until order 8; every visual check on the page (no rendered sheets unless the user asks).
+
 ### Known systematic errors (reported as numbers beside each bake)
 
 - Out of reach: the limb stops short (placement error).
@@ -175,7 +178,8 @@ Mesh points labelled by part two ways, both built and shown on the page: SAM (`f
 labels verified by the user in the SAM suite and polished there as needed) and skin weights
 (`owner_map.py`). Part sizes from each into `body.json` in the rig version (rig step `body_parts`,
 setting `source: sam | weights`). Keep-out gap for every limb part in placement; joint limits enforced
-only if 6.2 flags bad bends. Open: does the robe count as body.
+only if 6.2 flags bad bends. User checks the part colours, then the sizes, then the clips with each
+source. Open: does the robe count as body.
 
 ## 8. Rollout
 
