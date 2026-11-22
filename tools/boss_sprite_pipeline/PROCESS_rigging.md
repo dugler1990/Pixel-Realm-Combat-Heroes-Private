@@ -142,26 +142,23 @@ driven by the procedural layer (`animate_procedural.py`). Never mapped from a st
 `diagnose` is not a step. Owner map, stretch map, weight jumps and pose sheet are checks inside a step's
 record.
 
-What worked and what did not (heat 0.5 over smooth 150, no hand-mapping UniRig bones, no box weighting,
-lit two-view SAM, fresh-process verification) goes in `PROCESS_rigging.md`, Method and Tried and dropped,
-not repeated here.
+### Map functions (built 2026-11-21, all in `rigging/map/`, pure, no Blender)
 
-### Map functions
-
-| Function | Today | Change |
+| Function | File | What it does |
 |---|---|---|
-| `skeleton`, `match` | `bvh.py`, `match.py` | renamed / kept |
-| `proportions` | `fit.py`, rest pose | at `reference_pose`; shoulder width, chain length ratios. `axis_error` dropped (tried 2026-11-21: Kimodo rest gives ~90° everywhere; blind to the hip fold) |
-| `bind` | in `retarget_bvh.py` | pure function; per-role flags from the character file; the hard-coded neck skip removed |
-| `transfer` | in `retarget_bvh.py` | pure function: rotation delta, IK chains from `roles.py` (not typed `LeftArm`), arm cap, clavicle damp, jaw closed |
-| `pose_check` | in `retarget_bvh.py` | pure function, same numbers |
+| `load_bvh` | `skeleton.py` (was `bvh.py`) | BVH hierarchy only; used by the page's stick view, not by bakes |
+| `match` | `match.py` | source roles x rig roles -> paired bones |
+| `proportions` | `proportions.py` (was `fit.py`) | shoulder width (upper-arm heads), arm / leg length over height, target / source; source at frame 1, target at rig rest. `axis_error` dropped (Tried and dropped) |
+| `bind` | `bind.py` | per-role flags from the character file, `bind_axis` bone_y / joint; no hard-coded neck skip |
+| `transfer` | `transfer.py` | rotation delta, IK chains from `roles.py`, arm cap, clavicle damp, jaw closed, root travel |
+| `pose_check` | `pose_check.py` | angle per segment, same numbers as before the split |
 
-`retarget_bvh.py` becomes a driver: `pose_io` reads matrices, `map/` computes, `pose_io` writes.
-`TARGETS`, the profile layer and the demon fallback defaults are deleted. `PAIRS` moves to
-`map/pairs.py`. The command line takes a character file, like the page.
+`retarget_bvh.py` is a driver: `blender/pose_io.py` reads matrices, `map/` computes, `pose_io` writes.
+`TARGETS`, the profile layer and the demon fallback defaults are gone; `PAIRS` is in `map/pairs.py`.
+The command line takes a character (`--character <id>`), like the page.
 
-Pure functions get fixtures: source and target matrices for the locked clips, saved once from Blender,
-so a refactor is tested without a bake.
+Fixtures: source and target matrices for the locked clips, saved once from Blender
+(`tests/make_rig_fixture.py`), so map code is tested without a bake.
 
 ### Locked references (tests: tests/test_rigging.py, test_rigging_locks.py, test_anim_web.py; 29 pass 2026-11-22)
 
