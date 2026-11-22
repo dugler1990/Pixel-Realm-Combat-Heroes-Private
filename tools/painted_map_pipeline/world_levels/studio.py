@@ -877,7 +877,7 @@ class Studio:
                 "approval_mode": "manual",
                 "stop_on_failure": True,
                 "retry_limit": 2,
-                "rescale_below_iou": 0.0,
+                "rescale_below_iou": 0.9,  # as bitter_floe_7x6.warp.json
             },
             "generation": {
                 "provider": "openai",
