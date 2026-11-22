@@ -246,6 +246,25 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   distorted. Cause: `ik` re-aims the arm but keeps each hand's world rotation (= `hand_rotation` 0),
   so the wrist absorbs the difference. Fix in plan 6.2: `body` with `hand_rotation` 1 (wrist bend
   copied relative to the forearm); measured by the joint bend check (wrist).
+- 2026-11-22: plan 6.1 built (9fd74e18). Body check on the icewiz fixtures, same as the page bakes
+  (rot = his before settings; ik joint bind, all bound):
+  | clip | setting | gap worst (head lengths, his - stick) | left / right | foot slide his / stick (% leg) | pops |
+  |---|---|---|---|---|---|
+  | shield | rot | hand.L -0.42 f48 (hand into face) | stick never mirrors | 1.9 / 0.5 | none |
+  | shield | ik 0.7 | arms -0.26 f14 (wrists closer than the stick's) | stick never mirrors | 3.1 / 0.6 | ankle.R, foot.R |
+  | shield | ik 1.0 | arms -0.16 f31 | stick never mirrors | 3.3 / 0.6 | foot.R, forearm.R |
+  | walk | rot | all positive (no part closer) | 5.7 % worst, 6 frames | 5.0 / 1.1 | none |
+  | walk | ik 1.0 | all positive | 6.5 % worst | 6.4 / 1.1 | shin.L, shin.R |
+  Gaps in head lengths read ~2x on him (short head bone, Known errors): signs and frames hold, sizes not.
+  Matches the user's grades: rot hand in face; ik wrists cross; feet on the floor (slide small).
+- 2026-11-22: "before" copies (`characters/icewiz/before/`): only `wz_cast_shield_01` is his last
+  settings (rot, joint bind, all bound). `walk_v1_00`, `roll_back_00`, `cast_overhead_v1_00` are the
+  02:xx map-all bakes with the barb defaults (ik 0.35, bone_y, root + neck off). Not rebaked; user to say.
+- 2026-11-22: head size for the head point, open, user to choose: A (recommended) the top of the mesh
+  the head bone owns (skin weights, the order-7 method, head only; a hat counts if skinned to the head),
+  or B a standard human head (the stick's 0.60 of the forearm), marked assumed.
+- 2026-11-22: page server was running from `main` (Private checkout); restarted from the anim-suite
+  worktree (same code until 9fd74e18). icewiz left at `ik` 1.0.
 
 ## Tried and dropped
 
