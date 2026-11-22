@@ -37,16 +37,21 @@ symmetric. Measured 2026-11-22 (rig v1, that bake's run.json):
 ### How body mode works
 
 Order per frame: spine and chest are posed first by angle copy (parents first, as the bake already
-runs); the chest bone's posed rotation gives "the chest's own directions"; then hands and feet are
-placed in those directions.
+runs); the chest bone's posed rotation gives "the chest's own directions"; then placement runs once,
+for both hands and both feet, before any arm or leg is solved (hands touching needs both targets).
 
-1. **Measure both skeletons**, pose-independent (`proportions.py`): every bone length; shoulder and hip
-   half-widths from the body midline; torso (root to neck); neck to head. Stick from the BVH offsets
-   (identical in every Kimodo clip: OFFSET hash equal on 3 clips), target from the rig rest (A-pose
-   irrelevant). Computed at each bake, not stored.
+1. **Measure both skeletons** (`proportions.py`): bone lengths, torso (root to neck), neck to head:
+   stick from the BVH offsets (identical in every Kimodo clip: OFFSET hash equal on 3 clips), target
+   from the rig rest. Shoulder and hip half-widths from the body midline: stick at frame 1 (its rest
+   lies along +X, so offsets give no widths), target from the rig rest (A-pose irrelevant). Computed
+   at each bake, not stored.
 2. **Hands and feet placed on the body** (`anchors` setting):
-   - `chest` (built first): hand offset from the chest in the chest's own directions, scaled across /
-     up / forward by shoulder width / torso / arm reach, added to his chest. Feet from the hips, by leg.
+   - `chest` (built first): two placements of each hand, blended by the stick hand's distance from its
+     own body (torso line or head point), between `contact_near` and `contact_far` arm lengths:
+     near the body, the hand's offset from the chest in the chest's own directions, scaled across /
+     up / forward by shoulder width / torso / arm reach, added to his chest (keeps contact); away from
+     the body, the hand's offset from the shoulder scaled by arm length, added to his shoulder (keeps
+     the reach direction; today's `ik` at `ik_body` 0). Feet from the hips, by leg.
    - `nearest`: several anchors (chest, head, shoulder, other hand) combined, closest counting most.
      Built only if `chest` leaves the face gap wrong in 6.2.
    - **Hands touching**: stick's hands closer than `pair_near` arm lengths (0.15) are a pair: their
@@ -57,28 +62,37 @@ placed in those directions.
    target and stops short (placement error).
 4. **Elbow / knee direction** (IK pole), from the current frame only. On the stick: shoulder S, elbow E,
    hand H; u = unit(H - S); offset = (E - S) - ((E - S)·u) u, written in the chest's directions (knee:
-   the hips'). On the target: that direction in his chest's directions, blended toward his rest bend
-   direction with weight w = min(1, |offset| / (`elbow_straight` × arm length)): bent arm follows the
-   stick, straight arm falls back to his rest bend. No memory of earlier frames; no flip.
-5. **Grounded feet**: while the stick's foot is planted (slower than `plant_speed` leg lengths per
-   second and within `plant_height` leg lengths of the clip's lowest foot height), his foot stays on
-   the floor without sliding (floor height, place, heading), easing in and out over `plant_blend`
-   seconds. In a looping clip a plant that runs off the end continues at the start, handled as one
-   plant across the seam.
+   the hips'). On the target: that direction in his chest's directions, blended toward a declared
+   fallback bend direction with weight w = min(1, |offset| / (`elbow_straight` × arm length)): bent
+   arm follows the stick, straight arm falls back. Fallback: elbow backward in the chest's directions,
+   knee forward in the hips' (straight rests, the stick's and UniRig legs, have no bend to measure).
+   No memory of earlier frames; no flip.
+5. **Grounded feet**: items 2 and 6 scale the stick's feet and hips about the same reference point by
+   leg length, so a planted stick foot stays fixed on him without a lock. Built: a floor offset (his
+   rest ankle height against the stick's × leg ratio) so the sole meets the floor. A lock only if the
+   stick's own foot slides (Kimodo foot skate, seen by the foot slide check run on the stick):
+   planted = slower than `plant_speed` leg lengths per second and within `plant_height` leg lengths
+   of the clip's lowest foot height; his foot holds its place, easing in and out over `plant_blend`
+   seconds (two passes: the held place is known only at plant start); in a looping clip a plant that
+   runs off the end continues at the start, as one plant.
 6. **Hips** height and travel scale by leg length, in `body` mode only (today: total height, which
    floats or sinks the feet). `rot` and `ik` keep total height, so their locks hold.
-7. **Hand rotation** (`hand_rotation`, 0-1): 1 = wrist bend copied relative to the forearm (default),
-   0 = palm faces where the stick's palm faces in the world, between = blend.
+7. **Hand rotation** (`hand_rotation`, 0-1, `body` only): 1 = wrist bend copied relative to the
+   forearm (default), 0 = palm faces where the stick's palm faces in the world (what `rot` and `ik`
+   do today; their locks keep it), between = blend.
 8. Spine, neck, head, clavicles copy angles (as rot). Arm cap limits the hand target before the IK
    (as `ik` does today), not the solved arm after.
 
-`skeleton.py` reads the clip's frame time, so every threshold is per second or per limb length, never
-per frame.
+The bake reads the clip's frame time (the BVH `Frame Time:` line, 0.0333 s in `walk_v1_00`) into the
+clip data in `blender/pose_io.py` `read_clip` (not `skeleton.py`, which bakes never use), so every
+threshold is per second or per limb length, never per frame.
 
 **Settings** (declared in `map/character.py`; the page form shows them): `mode` rot / ik / body;
-`anchors` chest / nearest; `anchor_falloff` (nearest only); `pair_near`, `pair_far`; `elbow_straight`;
-`plant_speed`, `plant_height`, `plant_blend`; `hand_rotation`. Shared human defaults, declared (no
-hidden values). A value is tuned only when a graded failure needs it. `rot` and `ik` stay unchanged and configurable; `ik` is compared
+`anchors` chest / nearest; `contact_near`, `contact_far`; `anchor_falloff` (nearest only); `pair_near`,
+`pair_far`; `elbow_straight`; `plant_speed`, `plant_height`, `plant_blend`; `hand_rotation`. Shared
+human defaults, in each setting's declaration (as `bind_axis`), not in templates: templates are copied
+once, so the 7 existing character files would lack the keys and fail to load. A value is tuned only
+when a graded failure needs it. `rot` and `ik` stay unchanged and configurable; `ik` is compared
 against `body` on the same clips and checks.
 
 ### Checks (every bake, every mode; info until the 6.2 grades set the limits)
@@ -91,10 +105,13 @@ against `body` on the same clips and checks.
 | pops | per joint, speed and acceleration peaks against the stick's same joint; flags spikes the stick does not have | 6.1 |
 | loop seam | when the stick's first and last frames match, his must too | 6.2 |
 | placement error | where each hand / foot landed against where it was sent; limb lengths | 6.2 |
-| joint bend | each joint's bend and twist against `map/limits.py`; degrees past the limit | 6.2 |
+| joint bend | each joint's bend against `map/limits.py`; degrees past the limit (twist waits for the twist question, Open) | 6.2 |
 | angle check | unchanged; info in body mode (angles are meant to differ) | exists |
 
-Head point: head bone middle on the target, eye midpoint on the stick; defined in 6.1, drawn on the page in 6.2.
+Head point: the same definition on both bodies (eye midpoint on one and head bone middle on the other
+would bias the gap): the middle of the head, from the head joint to the head's end (bone tail on the
+target, end of the head joint on the stick). Defined in 6.1 and checked against both meshes there (a
+hat can move the target's tail); drawn on the page in 6.2.
 
 ### Files
 
@@ -105,12 +122,12 @@ Head point: head bone middle on the target, eye midpoint on the stick; defined i
 | `map/proportions.py` | + pose-independent lengths and widths |
 | `map/body_check.py` | new: the checks above |
 | `map/limits.py` | new: one table of human joint limits per role, a character overrides a role; `arm_cap` becomes an entry after 6.2 |
-| `map/skeleton.py` | reads frame time |
-| `map/character.py` | the settings above |
+| `blender/pose_io.py` | `read_clip` reads the BVH frame time |
+| `map/character.py` | the settings above, defaults in the declarations |
 | `retarget_bvh.py` | run.json: measurements, checks, settings fingerprint |
 | `anim_web.py` | map all rebakes on a fingerprint change; before snapshots |
 | `web/anim.html` | before / after side by side; joint and head-point dots; the numbers |
-| `tests/` | the tests below; fixtures for icewiz `wz_cast_shield_01` and `walk_v1_00` |
+| `tests/` | the tests below; fixtures for icewiz `wz_cast_shield_01` and `walk_v1_00`; fixtures store frame time |
 
 ### Tests (no Blender, from fixtures)
 
@@ -121,9 +138,12 @@ Head point: head bone middle on the target, eye midpoint on the stick; defined i
 - **Mirror**: a mirrored clip gives a mirrored result.
 - **Smooth in, smooth out**: no pop flagged on a smooth input, across every switch (pair blend, elbow
   fallback, plant blend, reach stop).
-- **Grounded foot**: a planted foot within 1 mm of where the plant began, until it lifts; a plant across a loop seam is one plant.
+- **Grounded foot**: a planted stick foot gives his foot within 1 mm of where the plant began, until it
+  lifts, by the scaling alone; with the lock, also on a skating input, and a plant across a loop seam
+  is one plant.
 - **Hands pair**: grip gap equals the stick's, scaled by arm length, within 1 mm.
-- **Elbow**: an arm straightening and bending again keeps its bend side.
+- **Elbow**: an arm straightening and bending again keeps its bend side; a straight rest uses the
+  declared fallback.
 - **Locks**: rot and ik unchanged within ±0.1°, also after ik moves into placement.py.
 
 Visual clips (the user grades): `wz_cast_shield_01` (face, crossing), `roll_back_00` (big swings),
@@ -132,45 +152,38 @@ random clips per character.
 
 ### Steps (each ends with the user's check)
 
-6.0 **The cheap test, no code**: `wz_cast_shield_01` and `walk_v1_00` on icewiz in `ik` at `ik_body`
-   0.7 and 1.0.
+6.0 **The cheap test, no code**: first his current bakes of the 4 clips (rot, joint bind, all bound)
+   are copied aside as the "before", since a page bake replaces the clip's only bake. Then
+   `wz_cast_shield_01` and `walk_v1_00` on icewiz in `ik` at `ik_body` 0.7, then 1.0, each looked at
+   on the page before the next.
    - User: does either fix the face and crossing? Whatever `ik` leaves wrong is what `body` has to fix.
 6.1 **Thin groundwork**: icewiz fixtures (`wz_cast_shield_01`, `walk_v1_00`); frame time read; head
    point and torso line defined; checks gap, left / right, foot slide, pops into run.json (info only);
-   icewiz "before" copies of the 4 clips (his latest settings); a plain side-by-side view.
+   a plain side-by-side view (before / after).
    - User: the view works; the numbers agree with what he sees on icewiz.
 6.2 **Experiment: `body` against the best `ik` from 6.0**, on icewiz. First commit: ik moved into
    placement.py, locks pass. Then `body` with `anchors: chest`: lengths computed and joint dots drawn
-   in the same commit; loop seam, placement error, joint bend checks. Hands pair and grounded feet are
-   added where a grade shows `ik` failing there.
+   in the same commit; loop seam, placement error, joint bend checks. Hands pair, and the foot lock
+   (only if the stick skates), are added where a grade shows `ik` failing there.
    - User grades the 4 clips, two lists: on the body (face, crossing, feet grounded) and reach
      (placement error; an overhead reach can stop short and still be right on the body). Grades set
      the check limits; the method(s) kept are recorded.
 6.3 **Barb and demon**: "before" bakes of their 4 clips, then the same clips plus 2-3 random ones with
    the method(s) kept. Settings fingerprint for map all (rebake on changed settings) added here.
-   - User: no worse than their current bakes. The demon is shown for comparison only.
+   - User: no worse than their current bakes. The demon is shown for comparison only: he keeps his
+     settings (rot, bind off, arm cap 35, jaw closed), all configurable; his three-segment legs do
+     not fit the two-bone IK.
 
-Done when (order 6): humans share `body` defaults; the user's grades pass on the 4 clips plus 2-3
-random ones per character; the rot and ik locks hold.
+Done when (order 6): humans share the kept mode's defaults; the user's grades pass on the 4 clips plus
+2-3 random ones per character; the rot and ik locks hold.
 
 Lean execution: one branch (`feat/anim-suite`); unit tests before each bake; bakes only of the test
 clips until order 8; every visual check on the page (no rendered sheets unless the user asks).
 
 ### Known systematic errors (reported as numbers beside each bake)
 
-- Out of reach: the limb stops short (placement error).
-- The stick has no mesh: its part sizes (order 7) are standard human sizes, marked as assumed.
-- SAM (order 7): points hidden in every view take the nearest labelled neighbour's part (count shown).
-- Parts as rounded tubes approximate robes, hats, the demon's belly (worst gap shown).
+- Out of reach: the limb stops short, no special rule (placement error).
 - Joint limits are flagged before they are enforced.
-
-### Decisions (2026-11-22)
-
-- Hips scale by leg length. Out of reach: no special rule.
-- Demon keeps his settings (rot, bind off, arm cap 35, jaw closed), all configurable; his three-segment
-  legs do not fit the two-bone IK.
-- Rollout default: whichever mode the user grades best.
-- Before / after side by side. icewiz "before" = his latest bakes (rot, joint bind, all bound).
 
 ## 7. Body thickness + keep-out (only if limbs still hit the body after 6.2)
 
@@ -180,6 +193,11 @@ labels verified by the user in the SAM suite and polished there as needed) and s
 setting `source: sam | weights`). Keep-out gap for every limb part in placement; joint limits enforced
 only if 6.2 flags bad bends. User checks the part colours, then the sizes, then the clips with each
 source. Open: does the robe count as body.
+
+Known systematic errors (numbers beside each bake):
+- The stick has no mesh: its part sizes are standard human sizes, marked as assumed.
+- SAM: points hidden in every view take the nearest labelled neighbour's part (count shown).
+- Parts as rounded tubes approximate robes, hats, the demon's belly (worst gap shown).
 
 ## 8. Rollout
 
