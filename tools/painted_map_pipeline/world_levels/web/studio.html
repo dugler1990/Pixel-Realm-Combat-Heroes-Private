@@ -8,27 +8,30 @@
   header { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 8px 14px;
            background: #2a2a2a; border-bottom: 1px solid #444; }
   header a { color: #c9a227; }
+  #trail { padding: 6px 14px; background: #242424; border-bottom: 1px solid #444; color: #aaa; }
+  #trail a { color: #c9a227; cursor: pointer; }
   button { background: #3a3a3a; color: #eee; border: 1px solid #555; border-radius: 4px; padding: 4px 10px; cursor: pointer; }
   button.on { background: #555; border-color: #ddd; }
   button:disabled { opacity: .5; cursor: default; }
-  #go { background: #5a3a2d; }
-  #accept, #open { background: #2d5a2d; }
-  main { display: grid; grid-template-columns: 280px 1fr; height: calc(100% - 46px); }
+  #go, #splitbtn { background: #5a3a2d; }
+  #accept, #open, #openbuild { background: #2d5a2d; }
+  main { display: grid; grid-template-columns: 280px 1fr; height: calc(100% - 80px); }
   #list { overflow: auto; border-right: 1px solid #444; padding: 8px; }
   #work { overflow: auto; padding: 14px 18px 40px; }
-  .run, .level { display: block; width: 100%; text-align: left; margin: 2px 0; }
-  .level small { color: #aaa; }
+  .item { display: block; width: 100%; text-align: left; margin: 2px 0; }
+  .item small { color: #aaa; }
   h2 { margin: 0 0 8px; font-size: 16px; }
   h3 { margin: 16px 0 6px; font-size: 13px; color: #c9a227; }
   label { display: block; margin-top: 10px; color: #aaa; }
   textarea, input, select { background: #1e1e1e; color: #eee; border: 1px solid #555; padding: 4px; }
   textarea { width: 100%; max-width: 720px; box-sizing: border-box; height: 140px; }
+  textarea[readonly], input[readonly] { color: #999; }
   input[type=number] { width: 72px; }
-  input[type=text] { width: 220px; }
+  input[type=text] { width: 260px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
   .pair { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
   figure { margin: 0; }
-  figure img { max-width: 420px; max-height: 320px; background: #111; image-rendering: pixelated; }
+  figure img { max-width: 520px; max-height: 380px; background: #111; image-rendering: pixelated; }
   figcaption { color: #888; font-size: 12px; }
   #log { white-space: pre-wrap; font: 12px ui-monospace, monospace; color: #bbb; background: #161616;
          padding: 8px; max-height: 160px; overflow: auto; }
@@ -41,10 +44,11 @@
 <body>
 <header>
   <b>Level studio</b>
-  <button class="on" data-step="source">1 Source</button>
+  <button class="on" data-step="world">1 World</button>
   <button data-step="compose">2 Compose</button>
-  <button data-step="grid">3 Scale and grid</button>
-  <button data-step="review">4 Cell review</button>
+  <button data-step="grid">3 Grid</button>
+  <button data-step="cells">4 Cells</button>
+  <button data-step="build">5 Build</button>
   <span id="key" class="muted"></span>
   <span id="busy" class="muted"></span>
   <span style="margin-left:auto">
@@ -52,21 +56,29 @@
     <a href="http://127.0.0.1:8767/">Outfits</a>
   </span>
 </header>
+<div id="trail"></div>
 <main>
   <div id="list"></div>
   <div id="work">
-    <section id="source" class="panel on">
-      <h2>Source</h2>
-      <p class="muted">A run is a folder under generated/world_levels. The image that gets recomposed is that level's accepted art, not the 1536 world map. The world map is only the locator.</p>
-      <label>World map</label>
-      <select id="world"></select>
-      <div class="pair"><figure><img id="worldimg" alt=""><figcaption id="worldcap"></figcaption></figure></div>
-      <p id="picked" class="muted">No level selected.</p>
+    <section id="world" class="panel on">
+      <h2>1 World: pick a chunk, split it into levels</h2>
+      <p class="muted">The world run is the world map cut into its chunks (the 25-area plan). Pick a chunk on the left. A chunk needs accepted art before it can be split. Split cuts that art into levels and prepares them as their own run.</p>
+      <label>World run <select id="worldsel"></select></label>
+      <div class="pair">
+        <figure><img id="worldimg" alt=""><figcaption>World map with its chunks</figcaption></figure>
+        <figure><img id="chunkimg" alt=""><figcaption id="chunkcap">Chunk art</figcaption></figure>
+      </div>
+      <div class="row">
+        <label>Split with <select id="provider"><option value="openai">image model (openai)</option><option value="grid">grid (offline)</option></select></label>
+        <button id="splitbtn">Split chunk</button>
+        <span id="splitmsg" class="muted"></span>
+      </div>
     </section>
     <section id="compose" class="panel">
-      <h2>Compose</h2>
-      <p class="muted">One pass over the whole region, at its current size. The prompt is what keeps the outline and what may be invented. Plain ASCII. gpt-image-2.</p>
-      <label>Prompt</label>
+      <h2>2 Compose: add style to one level of the split</h2>
+      <p class="muted">Pick a level of this chunk's split on the left. Compose works on its accepted art: a level without it is generated first on the review page (Generate level). One gpt-image-2 pass over the whole level, same size. The prompt keeps the outline and says what may be added. Plain ASCII.</p>
+      <div class="row"><button id="genlevel">Generate level (review page on the split)</button></div>
+      <label>Style prompt</label>
       <textarea id="prompt" spellcheck="false"></textarea>
       <div class="row">
         <label>Quality <select id="quality"><option>low</option><option selected>medium</option><option>high</option></select></label>
@@ -74,20 +86,20 @@
         <label>Player px <input id="player" type="number" min="1" max="64" value="8"></label>
       </div>
       <div class="row">
-        <button id="go">Generate</button>
+        <button id="go">Compose</button>
         <label>Attempt <select id="attempt"></select></label>
         <button id="accept">Accept</button>
       </div>
       <div class="pair">
-        <figure><img id="before" alt=""><figcaption>Before, the accepted region</figcaption></figure>
-        <figure><img id="after" alt=""><figcaption>After, this attempt</figcaption></figure>
+        <figure><img id="before" alt=""><figcaption>The level's accepted art</figcaption></figure>
+        <figure><img id="after" alt=""><figcaption>This attempt</figcaption></figure>
         <figure><img id="playerimg" alt=""><figcaption>With the player, for scale</figcaption></figure>
       </div>
     </section>
     <section id="grid" class="panel">
-      <h2>Scale and grid</h2>
-      <p class="muted">Uses the accepted composition when there is one, otherwise the accepted region. Snap is the slow step, a few minutes on a full-size map. Prepare is the button that creates the run the review page opens. Nothing is prepared until then.</p>
-      <label>Folder name <input id="name" type="text" placeholder="bitter_floe_grid"></label>
+      <h2>3 Grid: scale the composed level and cut it into cells</h2>
+      <p class="muted">Takes this level's accepted compose. Snap is the slow step, a few minutes on a full-size map. Nothing is prepared until Prepare.</p>
+      <label>Cell folder <input id="name" type="text" readonly></label>
       <h3>Scale</h3>
       <div class="row">
         <label>Tiles wide <input id="tw" type="number" value="33"></label>
@@ -103,21 +115,27 @@
         <label>Cols <input id="cols" type="number" value="7"></label>
         <label>Rows <input id="rows" type="number" value="6"></label>
         <label>Region <input id="region" type="text"></label>
-        <label>Name prefix <input id="prefix" type="text" value="Level"></label>
+        <label>Name prefix <input id="prefix" type="text" value="Cell"></label>
         <button id="gridbtn">Lay grid</button>
       </div>
       <p id="canvas" class="muted"></p>
       <figure><img id="overlay" alt=""><figcaption>Grid overlay</figcaption></figure>
       <h3>Prepare</h3>
-      <label>Style prompt for the cell pass. This pass sharpens; it does not invent.</label>
-      <textarea id="style" spellcheck="false"></textarea>
-      <div class="row"><button id="prepare">Prepare run</button></div>
+      <label>Cell pass: sharpen, don't invent. This is not the style prompt (that is tab 2).</label>
+      <textarea id="style" spellcheck="false" readonly></textarea>
+      <div class="row"><button id="editstyle">Edit</button><button id="prepare">Prepare cells</button></div>
     </section>
-    <section id="review" class="panel">
-      <h2>Cell review</h2>
-      <p class="muted">Opens the existing review page on the run this studio just prepared. Use that page or the console review, not both, on the same run.</p>
+    <section id="cells" class="panel">
+      <h2>4 Cells: generate each cell at high res</h2>
+      <p class="muted">The review page on this level's cell folder: Generate, Re-place, Accept, Next, one cell at a time. Use the page or the console review, not both, on the same run.</p>
       <button id="open">Open cell review</button>
       <p id="reviewmsg" class="muted"></p>
+    </section>
+    <section id="build" class="panel">
+      <h2>5 Build: stitch the cells, put the level in the game</h2>
+      <p class="muted">On the review page of the cell folder: Build map stitches every accepted cell into assembled_world.png; Add to menu builds the playable map and gives it a slot.</p>
+      <button id="openbuild">Open cell review</button>
+      <p id="buildmsg" class="muted"></p>
     </section>
     <h3>Log</h3>
     <div id="msg"></div>
@@ -125,16 +143,10 @@
   </div>
 </main>
 <script>
-const state = { run: "", level: "", levelName: "" };
+const state = { world: "", chunk: "", level: "", step: "world" };
+let chunks = [];
 const $ = (id) => document.getElementById(id);
-
-function step(name) {
-  document.querySelectorAll("header button").forEach((b) => b.classList.toggle("on", b.dataset.step === name));
-  document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("on", p.id === name));
-  if (name === "compose") loadCompose();
-  if (name === "grid") loadJob();
-}
-document.querySelectorAll("header button").forEach((b) => b.onclick = () => step(b.dataset.step));
+const q = encodeURIComponent;
 
 async function api(path, body) {
   const response = await fetch(path, body === undefined ? {} : {
@@ -144,139 +156,224 @@ async function api(path, body) {
   if (!response.ok) throw new Error(data.error || response.statusText);
   return data;
 }
+function img(url) { return url + (url.includes("?") ? "&" : "?") + "v=" + Date.now(); }
+function fail(error, where = "msg") { $(where).textContent = error.message; $(where).className = "err"; }
+function save() { api("/api/studio/state", state).catch(() => {}); }
 
-function img(url) {
-  return url + (url.includes("?") ? "&" : "?") + "v=" + Date.now();
+const chunk = () => chunks.find((c) => c.id === state.chunk);
+const level = () => (chunk() ? chunk().levels.find((l) => l.id === state.level) : null);
+const splitRun = () => (chunk() ? chunk().split_run : "");
+
+function trail() {
+  const parts = [];
+  if (state.world) parts.push(`<a data-go="world">World ${state.world}</a>`);
+  if (chunk()) parts.push(`<a data-go="world">Chunk ${chunk().id} ${chunk().name}</a>`);
+  if (level()) parts.push(`<a data-go="compose">Level ${level().id} ${level().name}</a>`);
+  if (level() && $("name").value) parts.push(`<a data-go="grid">Cells ${$("name").value}</a>`);
+  $("trail").innerHTML = parts.join(" &rsaquo; ") || "Pick a world run.";
+  $("trail").querySelectorAll("a").forEach((a) => a.onclick = () => step(a.dataset.go));
+}
+
+function step(name) {
+  state.step = name;
+  document.querySelectorAll("header button").forEach((b) => b.classList.toggle("on", b.dataset.step === name));
+  document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("on", p.id === name));
+  renderList();
+  if (name === "compose") loadCompose();
+  if (name === "grid") loadJob();
+  save();
+}
+document.querySelectorAll("header button").forEach((b) => b.onclick = () => step(b.dataset.step));
+
+function button(text, on, click) {
+  const b = document.createElement("button");
+  b.className = "item" + (on ? " on" : "");
+  b.innerHTML = text;
+  b.onclick = click;
+  return b;
+}
+
+function renderList() {
+  const list = $("list");
+  list.innerHTML = "";
+  if (state.step === "world") {
+    chunks.forEach((c) => {
+      const tags = [c.accepted ? "art" : "no art", c.split ? `split: ${c.levels.length}` : ""].filter(Boolean).join(", ");
+      list.appendChild(button(`${c.id} ${c.name} <small>${tags}</small>`, c.id === state.chunk, () => pickChunk(c.id)));
+    });
+    return;
+  }
+  if (!chunk()) { list.textContent = "Pick a chunk in tab 1."; return; }
+  if (!chunk().split) { list.textContent = `Chunk ${chunk().id} is not split yet (tab 1).`; return; }
+  const title = document.createElement("div");
+  title.className = "muted";
+  title.textContent = `Levels of chunk ${chunk().id} ${chunk().name}`;
+  list.appendChild(title);
+  chunk().levels.forEach((l) => {
+    const tags = [l.accepted ? "art" : "no art", l.composed ? "composed" : "", l.cells.length ? "cells" : ""].filter(Boolean).join(", ");
+    list.appendChild(button(`${l.id} ${l.name} <small>${tags}</small>`, l.id === state.level, () => pickLevel(l.id)));
+  });
+}
+
+async function loadChunks() {
+  if (!state.world) { chunks = []; renderList(); trail(); return; }
+  const data = await api("/api/studio/chunks?world=" + q(state.world));
+  chunks = data.chunks;
+  if (state.chunk && !chunk()) state.chunk = "";
+  if (state.level && !level()) state.level = "";
+  $("worldimg").src = img(`/api/studio/img?path=${q("generated/world_levels/" + state.world + "/plan_validation_overlay.png")}`);
+  showChunk();
+  renderList();
+  await setCellName();
+}
+
+function showChunk() {
+  const c = chunk();
+  if (!c) { $("chunkimg").src = ""; $("chunkcap").textContent = "Pick a chunk on the left."; $("splitbtn").disabled = true; return; }
+  if (c.split && c.division_overlay) {
+    $("chunkimg").src = img(`/api/studio/img?path=${q("generated/world_levels/" + c.split_run + "/division_overlay.png")}`);
+  } else if (c.accepted) {
+    $("chunkimg").src = img(`/api/studio/img?run=${q(state.world)}&level=${c.id}&kind=accepted`);
+  } else {
+    $("chunkimg").src = "";
+  }
+  $("chunkcap").textContent = c.split
+    ? `Chunk ${c.id} ${c.name}: split into ${c.levels.length} levels. Go to Compose.`
+    : c.accepted ? `Chunk ${c.id} ${c.name}: accepted art, not split yet.` : `Chunk ${c.id} ${c.name}: no accepted art yet.`;
+  $("splitbtn").disabled = !c.accepted || c.split;
+}
+
+function pickChunk(id) {
+  if (state.chunk !== id) state.level = "";
+  state.chunk = id;
+  showChunk();
+  renderList();
+  setCellName();
+  save();
+}
+async function pickLevel(id) {
+  state.level = id;
+  renderList();
+  await setCellName();
+  $("region").value = level() ? level().name : "";
+  save();
+  if (state.step === "compose") loadCompose();
+}
+
+async function setCellName() {
+  $("name").value = "";
+  if (level()) {
+    const data = await api(`/api/studio/cellname?run=${q(splitRun())}&level=${state.level}`);
+    $("name").value = data.name;
+  }
+  trail();
 }
 
 function showPair() {
-  if (!state.run || !state.level) return;
-  $("before").src = img(`/api/studio/img?run=${state.run}&level=${state.level}&kind=accepted`);
+  if (!level()) { $("before").src = $("after").src = $("playerimg").src = ""; return; }
+  const base = `/api/studio/img?run=${q(splitRun())}&level=${state.level}`;
+  $("before").src = level().accepted ? img(base + "&kind=accepted") : "";
   const attempt = $("attempt").value;
-  $("after").src = attempt ? img(`/api/studio/img?run=${state.run}&level=${state.level}&kind=composed&attempt=${attempt}`) : "";
-  $("playerimg").src = attempt ? img(`/api/studio/img?run=${state.run}&level=${state.level}&kind=player&attempt=${attempt}`) : "";
+  $("after").src = attempt ? img(base + `&kind=composed&attempt=${attempt}`) : "";
+  $("playerimg").src = attempt ? img(base + `&kind=player&attempt=${attempt}`) : "";
 }
 
 async function loadCompose() {
-  if (!state.run || !state.level) return;
-  const data = await api(`/api/studio/compose?run=${state.run}&level=${state.level}`);
+  $("attempt").innerHTML = "";
+  if (!level()) { showPair(); return; }
+  const ready = level().accepted;
+  $("go").disabled = $("accept").disabled = !ready;
+  if (!ready) { $("msg").textContent = `Level ${state.level} has no accepted art yet: Generate level first.`; $("msg").className = "muted"; showPair(); return; }
+  const data = await api(`/api/studio/compose?run=${q(splitRun())}&level=${state.level}`);
   if (data.prompt && !$("prompt").value) $("prompt").value = data.prompt;
-  const select = $("attempt");
-  select.innerHTML = "";
   data.attempts.forEach((item) => {
     const option = document.createElement("option");
     option.value = item.attempt;
     option.textContent = item.attempt + (item.attempt === data.accepted_attempt ? " accepted" : "");
-    select.appendChild(option);
+    $("attempt").appendChild(option);
   });
-  if (data.attempts.length) select.value = data.attempts[data.attempts.length - 1].attempt;
+  if (data.attempts.length) $("attempt").value = data.attempts[data.attempts.length - 1].attempt;
   showPair();
 }
 
 async function loadJob() {
-  const name = $("name").value.trim();
-  if (!name) return;
+  $("canvas").textContent = "";
+  $("overlay").src = "";
+  const ready = level() && level().composed;
+  ["scale", "snap", "gridbtn", "prepare"].forEach((id) => { $(id).disabled = !ready; });
+  if (!level()) { $("canvas").textContent = "Pick a level in tab 2."; return; }
+  if (!ready) { $("canvas").textContent = `Level ${state.level} has no accepted compose yet (tab 2).`; return; }
+  const name = $("name").value;
   try {
-    const job = await api("/api/studio/job?name=" + encodeURIComponent(name));
+    const job = await api("/api/studio/job?name=" + q(name));
+    const done = ["scaled", "snapped", "planned", "prepared"].filter((k) => job[k]).join(", ");
+    $("canvas").textContent = done ? `${name}: ${done}` : `${name}: not scaled yet`;
     if (job.grid) {
-      $("canvas").textContent = `${job.grid.levels} levels, canvas ${job.grid.canvas[0]} x ${job.grid.canvas[1]}`;
-      $("overlay").src = img(`/api/studio/img?job=${encodeURIComponent(name)}&kind=plan_overlay.png`);
+      $("canvas").textContent += `. ${job.grid.levels} cells, canvas ${job.grid.canvas[0]} x ${job.grid.canvas[1]}`;
+      $("overlay").src = img(`/api/studio/img?job=${q(name)}&kind=plan_overlay.png`);
     }
-  } catch (error) { /* a new folder has no job yet */ }
+  } catch (error) { /* not scaled yet */ }
 }
 
 async function load() {
-  const [runs, worlds, status] = await Promise.all([
-    api("/api/studio/runs"), api("/api/studio/worlds"), api("/api/studio/status"),
+  const [worlds, status, saved] = await Promise.all([
+    api("/api/studio/worlds"), api("/api/studio/status"), api("/api/studio/state"),
   ]);
   $("key").textContent = status.openai_key ? "OpenAI key is set" : "OpenAI key is not set";
-  const world = $("world");
-  const keep = world.value;
-  world.innerHTML = "";
-  worlds.worlds.forEach((item) => {
+  const select = $("worldsel");
+  select.innerHTML = "";
+  worlds.worlds.forEach((w) => {
     const option = document.createElement("option");
-    option.value = item.path;
-    option.textContent = item.name;
-    world.appendChild(option);
+    option.value = w.name;
+    option.textContent = `${w.name}  (${w.world_map}, ${w.plan})` + (w.found ? "" : " - files not on this machine");
+    select.appendChild(option);
   });
-  if (keep) world.value = keep;
-  showWorld();
-  const list = $("list");
-  list.innerHTML = "";
-  runs.runs.forEach((run) => {
-    const title = document.createElement("div");
-    title.className = "muted";
-    title.style.marginTop = "10px";
-    title.textContent = run.name;
-    list.appendChild(title);
-    run.levels.forEach((level) => {
-      const button = document.createElement("button");
-      button.className = "level" + (state.run === run.name && state.level === level.id ? " on" : "");
-      button.innerHTML = `${level.id} ${level.name}` + (level.composed ? " <small>composed</small>" : "");
-      button.onclick = () => {
-        state.run = run.name;
-        state.level = level.id;
-        state.levelName = level.name;
-        $("picked").textContent = `${run.name} / ${level.id} ${level.name}` + (level.locator ? "" : " (no locator)");
-        $("region").value = $("region").value || level.name;
-        if (!$("name").value) $("name").value = (level.name || level.id).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") + "_grid";
-        load();
-        if ($("compose").classList.contains("on")) loadCompose();
-      };
-      list.appendChild(button);
-    });
-  });
+  Object.assign(state, saved || {});
+  if (!worlds.worlds.some((w) => w.name === state.world)) state.world = worlds.worlds.length ? worlds.worlds[0].name : "";
+  select.value = state.world;
+  await loadChunks();
+  step(state.step || "world");
 }
-
-function showWorld() {
-  const path = $("world").value;
-  $("worldimg").src = path ? img("/api/studio/img?path=" + encodeURIComponent(path)) : "";
-  $("worldcap").textContent = path ? path.split(/[/\\]/).pop() : "";
-}
-$("world").onchange = showWorld;
-
-$("go").onclick = async () => {
-  $("msg").textContent = "";
-  try {
-    await api("/api/studio/compose", {
-      run: state.run, level: state.level, prompt: $("prompt").value,
-      quality: $("quality").value, model: $("model").value, player_px: Number($("player").value),
-    });
-  } catch (error) { $("msg").textContent = error.message; $("msg").className = "err"; }
-};
-$("accept").onclick = async () => {
-  try {
-    await api("/api/studio/accept", { run: state.run, level: state.level, attempt: Number($("attempt").value) });
-    loadCompose();
-    load();
-  } catch (error) { $("msg").textContent = error.message; $("msg").className = "err"; }
-};
-$("attempt").onchange = showPair;
+$("worldsel").onchange = async () => { state.world = $("worldsel").value; state.chunk = state.level = ""; await loadChunks(); save(); };
 
 function post(path, body) {
   $("msg").textContent = "";
   $("msg").className = "";
-  return api(path, body).catch((error) => { $("msg").textContent = error.message; $("msg").className = "err"; });
+  return api(path, body).catch((error) => fail(error));
 }
+$("splitbtn").onclick = () => post("/api/studio/split", { world: state.world, chunk: state.chunk, provider: $("provider").value });
+async function openReview(run, where) {
+  try { location.href = (await api("/api/studio/review", { name: run })).url; } catch (error) { fail(error, where); }
+}
+$("genlevel").onclick = () => (chunk() && chunk().split ? openReview(splitRun(), "msg") : fail(new Error("split the chunk first")));
+$("go").onclick = () => post("/api/studio/compose", {
+  run: splitRun(), level: state.level, prompt: $("prompt").value,
+  quality: $("quality").value, model: $("model").value, player_px: Number($("player").value),
+});
+$("accept").onclick = async () => {
+  try {
+    await api("/api/studio/accept", { run: splitRun(), level: state.level, attempt: Number($("attempt").value) });
+    await loadChunks();
+    loadCompose();
+  } catch (error) { fail(error); }
+};
+$("attempt").onchange = showPair;
 $("scale").onclick = () => post("/api/studio/scale", {
-  run: state.run, level: state.level, name: $("name").value.trim(),
+  run: splitRun(), level: state.level, name: $("name").value,
   width_tiles: Number($("tw").value), height_tiles: Number($("th").value), tile_size: Number($("ts").value),
 });
-$("snap").onclick = () => post("/api/studio/snap", { name: $("name").value.trim() });
+$("snap").onclick = () => post("/api/studio/snap", { name: $("name").value });
 $("gridbtn").onclick = () => post("/api/studio/grid", {
-  name: $("name").value.trim(), cols: Number($("cols").value), rows: Number($("rows").value),
+  name: $("name").value, cols: Number($("cols").value), rows: Number($("rows").value),
   region: $("region").value, name_prefix: $("prefix").value,
 });
 $("style").value = "Richly detailed top-down / slightly 2.5D painted pixel-art RPG ground, finished game-art quality. Preserve the layout exactly; do not invent or remove structures. Even lighting, no cast shadows, no text or labels.";
+$("editstyle").onclick = () => { $("style").readOnly = !$("style").readOnly; $("editstyle").textContent = $("style").readOnly ? "Edit" : "Lock"; };
 $("prepare").onclick = () => post("/api/studio/prepare", {
-  name: $("name").value.trim(), quality: $("quality").value, model: $("model").value, style_prompt: $("style").value,
+  name: $("name").value, quality: $("quality").value, model: $("model").value, style_prompt: $("style").value,
 });
-$("open").onclick = async () => {
-  try {
-    const data = await api("/api/studio/review", { name: $("name").value.trim() });
-    location.href = data.url;
-  } catch (error) { $("reviewmsg").textContent = error.message; $("reviewmsg").className = "err"; }
-};
+$("open").onclick = () => openReview($("name").value, "reviewmsg");
+$("openbuild").onclick = () => openReview($("name").value, "buildmsg");
 
 let seen = "";
 async function poll() {
@@ -285,12 +382,14 @@ async function poll() {
     $("busy").textContent = status.running ? (status.label || "working") : (status.error || "");
     $("busy").className = status.error ? "err" : "muted";
     $("log").textContent = (status.log || []).join("\n");
-    document.querySelectorAll("#work button").forEach((button) => { button.disabled = !!status.running; });
-    const message = status.running ? "" : (status.message || "");
-    if (message && message !== seen) {
+    if (status.running) document.querySelectorAll("#work button").forEach((b) => { b.disabled = true; });
+    const message = status.running ? "" : (status.message || status.error || "");
+    if (message !== seen) {
       seen = message;
-      if (message.startsWith("attempt")) loadCompose();
-      if ($("grid").classList.contains("on")) loadJob();
+      document.querySelectorAll("#work button").forEach((b) => { b.disabled = false; });
+      await loadChunks();
+      if (state.step === "compose") loadCompose();
+      if (state.step === "grid") loadJob();
     }
   } catch (error) { /* the page is still opening */ }
   setTimeout(poll, 800);

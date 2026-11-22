@@ -1,86 +1,57 @@
 # Level studio: one flow, world map to playable level
 
-The studio page (`studio_page`, 8766) takes one level of the world map to the game. Today its Source
-step lists every PNG in `levels/Frostreach/` and every run, unconnected. This plan chains the tabs:
-each tab offers only what the tab before it made. Almost all of it exists; this is restructuring,
-plus one new tab that calls the existing split.
+Built on `feat/level-studio-source`; how to use it is in `PROCESS_level_studio.md`. The studio page
+(`studio_page`, 8766) used to list every PNG in `levels/Frostreach/` and every run, unconnected.
+Now each tab offers only what the tab before it made. Restructuring of what existed, plus the
+World tab, which calls the existing `split_run`.
 
 ## Names
 
 - **World map**: `levels/Frostreach/Generated_image the one.png`.
-- **Level**: one of the 25 areas in `levels/Frostreach/proposed_25_level_areas.csv`. This is the
+- **Chunk**: one of the 25 areas in `levels/Frostreach/proposed_25_level_areas.csv`. This is the
   split in force (`IRREGULAR_WORLD_LEVEL_WORKFLOW.md` names these two files as the inputs); the
-  `proposed_20_*` files are the earlier rectangular split.
+  `proposed_20_*` files are the earlier rectangular split. A world run (`frostreach_frame`) holds
+  the chunks' art.
+- **Level**: one part of a chunk after Split (`orchestrate split`). This is what is styled and
+  becomes a playable level.
 - **Cell**: one piece of a level's grid (7×6). Generated at high res one by one, then stitched.
-
-The page says "Level" and "Cell", never "level" for a cell.
 
 ## Flow
 
-1. **World.** The full world map, with the 25 outlines and names drawn on it. Button: Split
-   (`orchestrate prepare`). If the world folder already exists for this map and plan, it opens it
-   instead.
-2. **Compose.** Pick one level, from the split only. Add style (gpt-image-2, style prompt, outline
-   kept), accept one attempt.
-3. **Grid.** Takes the accepted compose of that level only. Scale, Snap, Grid, Prepare. The cell
-   prompt is labelled "Cell pass: sharpen, don't invent" so it is not taken for the style prompt.
-4. **Cells.** The existing review page on that level's cell folder: Generate, Re-place, Accept, Next.
-5. **Build.** Build map stitches the accepted cells; Add to menu makes the playable level.
+1. **World.** Pick the world run; the map with its chunks is shown. Pick a chunk: its art, or its
+   division overlay once split. Split (needs the chunk's accepted art) cuts it into levels and
+   prepares them as their own run. Refused when the chunk is already split.
+2. **Compose.** Pick one level, from that split only. A level without accepted art: Generate level
+   (review page on the split). Add style (gpt-image-2, style prompt, outline kept), accept.
+3. **Grid.** Takes that level's accepted compose only. Scale, Snap, Grid, Prepare. The cell prompt
+   is labelled "Cell pass: sharpen, don't invent", read-only until Edit.
+4. **Cells.** The existing review page on the level's cell folder: Generate, Re-place, Accept, Next.
+5. **Build.** Same page: Build map stitches the accepted cells; Add to menu makes the playable level.
 
-Top bar, all the time: `World › Level 07 Bitter Floe Coast › Cell 14/42`, each part a link to its tab.
+Bar under the tabs: `World frostreach_frame › Chunk 07 Bitter Floe Coast › Level 02 Region 2 ›
+Cells frostreach_frame_07_02`, each part a link to its tab.
 
 ## Folders: how the tabs connect
 
 ```
 generated/world_levels/
-  <world>/                      tab 1: one per world map + plan
-    config.json                   world image, plan
-    levels/<id>/                  one per level of the split
-      composed/attempt_NNN/         tab 2 attempts
-      composed/composed.png         tab 2 accepted: the input of tab 3
-  <world>_<id>/                 tab 3: one per level, named from its parent
-    studio.json                   back-link: world, level id
-    scale/                        Scale, Snap
-    plan.csv, config.json         Grid, Prepare
-    levels/<cell>/                tab 4: one per cell
+  studio_state.json             world, chunk, level, tab: a restart opens there
+  <world>/                      the world run (25 chunks)
+    levels/<chunk>/accepted/      chunk art: the input of Split
+    studio_split_config.json      written by Split: the world config with this machine's paths
+    subs/<chunk>/                 tab 1 Split: its own run
+      levels/<level>/accepted/      level art (Generate level)
+      levels/<level>/composed/      tab 2: attempts; composed.png = accepted, the input of tab 3
+  <world>_<chunk>_<level>/      tab 3: cell folder, name fixed from its parent
+    studio.json                   back-link: source_run <world>/subs/<chunk>, source_level
+    scale/, plan.csv, config.json Scale, Snap, Grid, Prepare
+    levels/<cell>/                tab 4
     assembled_world.png           tab 5
 ```
 
-- The page keeps its place in `generated/world_levels/studio_state.json` (world, level, cell); a
-  restart opens there.
-- Tab 2 lists only `<world>/levels/*`. Tab 3 is enabled only when that level has
-  `composed/composed.png`. Tabs 4 and 5 use only `<world>_<id>/`.
-- Today the cell folder name is typed by hand (`bitter_floe_7x6`), so nothing links a level to its
-  cells. `<world>_<id>` plus the back-link in `studio.json` (already written: `source_run`,
-  `source_level`) fixes that. Existing cell folders with a `studio.json` are shown under their level.
+## Left as is
 
-## Changes
-
-- `studio.html`: tab 1 World, new. Source tab removed; its level picker moves into Compose and lists
-  the split only. Tabs renamed World, Compose, Grid, Cells, Build. Top bar.
-- `studio.py`:
-  - `split(image, plan)`: calls `orchestrate prepare`; opens the existing world folder when its
-    `config.json` names the same image and plan; refuses one made from another.
-  - `list_worlds`: world folders made by a split, not every PNG.
-  - `list_levels(world)`: the plan's rows, each with whether it has an accepted compose and which
-    cell folders point back at it.
-  - `scale`: folder name defaults to `<world>_<id>`, no free text.
-  - State file read and written on each step.
-- Unchanged: compose, accept, scale, snap, grid, prepare, the review page, Build map, Add to menu.
-- `PROCESS_level_studio.md`: "How to use" at the top, the five tabs as above.
-- `docs/DEV_SERVERS.md`: level studio on `main`, review page served by it at `/review`.
-
-## Check
-
-- Tests (`test_studio.py`, no API): split of a small fake map with a 3-row plan makes 3 levels; a
-  second split opens the same folder; another plan into it is refused; Compose lists only those 3;
-  Grid refused until a compose is accepted; the cell folder is `<world>_<id>` with its back-link.
-- On the page: 8766, World, Split, Compose shows the 25, pick 07, compose, accept, Grid opens on 07.
-  Screenshot each tab.
-
-## Open
-
-- What tab 2 composes from. A level from the split is small in world pixels (07 is 343×173) unless
-  `prepare` scales it up (`--scale`). Check what `prepare` writes per level before building tab 2.
-- `frostreach_frame` and `frostreach_agent_04_07` were made on the Linux machine (configs say
-  `/home/fresh/...`). Reuse them as the world folder or split fresh: check first.
+- `bitter_floe_7x6` was made before the back-link, so it is not shown under 07/02. Writing a
+  `studio.json` into it would link it; not done, it is existing data.
+- Runs made on the Linux box keep their `/home/fresh/...` configs; the studio maps those paths to
+  this repo when it reads them and writes its own config for Split.

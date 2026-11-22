@@ -186,6 +186,121 @@ def test_grid_route_writes_a_plan_and_does_not_snap_or_prepare(tmp_path, monkeyp
     assert (job / "scale" / "background_snapped.png").read_bytes() == before
 
 
+def _world(tmp_path: Path, linux_paths: bool = False) -> Path:
+    """A world run with chunks 01 (accepted), 02 (accepted, split into 2 levels), 03 (no art)."""
+    frost = tmp_path / "levels" / "Frostreach"
+    frost.mkdir(parents=True)
+    Image.new("RGB", (40, 30), (50, 60, 70)).save(frost / "world.png")
+    (frost / "plan25.csv").write_text(
+        "id,name\n01,Western Wallfoot\n02,Glacial Basin\n03,Pale Uplands\n", encoding="utf-8"
+    )
+    root = tmp_path / "generated" / "world_levels" / "frost"
+    for chunk in ("01", "02"):
+        accepted = root / "levels" / chunk / "accepted"
+        accepted.mkdir(parents=True)
+        Image.new("RGB", (32, 24), (90, 70, 40)).save(accepted / "image.png")
+    (root / "levels" / "03").mkdir(parents=True)
+    base = "/home/fresh/projects/Pixel-Realm-Combat-Heroes-public" if linux_paths else str(tmp_path)
+    (root / "config.resolved.json").write_text(json.dumps({
+        "world_map": f"{base}/levels/Frostreach/world.png",
+        "level_plan": f"{base}/levels/Frostreach/plan25.csv",
+        "output_root": f"{base}/generated/world_levels/frost",
+    }), encoding="utf-8")
+    (root / "run.json").write_text(json.dumps({"levels": {}}), encoding="utf-8")
+    split = root / "subs" / "02"
+    for level in ("01", "02"):
+        (split / "levels" / level).mkdir(parents=True)
+    accepted = split / "levels" / "02" / "accepted"
+    accepted.mkdir()
+    Image.new("RGB", (16, 12), (10, 20, 30)).save(accepted / "image.png")
+    (split / "plan.csv").write_text("id,name\n01,Region 1\n02,Region 2\n", encoding="utf-8")
+    (split / "split_manifest.json").write_text("{}", encoding="utf-8")
+    (split / "run.json").write_text(json.dumps({"levels": {"01": {}, "02": {}}}), encoding="utf-8")
+    return root
+
+
+def test_world_lists_its_chunks_and_each_split_level(tmp_path):
+    _world(tmp_path, linux_paths=True)
+    cells = tmp_path / "generated" / "world_levels" / "frost_02_02"
+    cells.mkdir()
+    (cells / "studio.json").write_text(json.dumps({"source_run": "frost/subs/02", "source_level": "02"}), encoding="utf-8")
+    (cells / "run.json").write_text("{}", encoding="utf-8")
+    studio = Studio(tmp_path)
+
+    worlds = studio.list_worlds()["worlds"]
+    assert [w["name"] for w in worlds] == ["frost"]  # the cell folder is not a world
+    assert worlds[0]["found"] and worlds[0]["world_map"] == "world.png"  # Linux path found here
+
+    chunks = {c["id"]: c for c in studio.chunks("frost")["chunks"]}
+    assert chunks["01"]["name"] == "Western Wallfoot" and chunks["01"]["accepted"] and not chunks["01"]["split"]
+    assert not chunks["03"]["accepted"]
+    levels = chunks["02"]["levels"]
+    assert chunks["02"]["split_run"] == "frost/subs/02"
+    assert [(l["id"], l["name"], l["accepted"]) for l in levels] == [("01", "Region 1", False), ("02", "Region 2", True)]
+    assert levels[1]["cells"] == ["frost_02_02"] and levels[0]["cells"] == []
+
+
+def test_split_writes_a_local_config_then_prepares_the_split(tmp_path, monkeypatch):
+    root = _world(tmp_path, linux_paths=True)
+    seen = {}
+
+    def fake_split(config, chunk_ids):
+        seen["config"] = config
+        seen["chunks"] = chunk_ids
+        return {"results": [{"child_config": str(root / "subs" / "01" / "config.json"), "sub_level_count": 3}]}
+
+    monkeypatch.setattr("tools.painted_map_pipeline.world_levels.splitter.split_run", fake_split)
+    monkeypatch.setattr(studio_mod, "load_config", lambda path: Path(path))
+    monkeypatch.setattr(studio_mod, "prepare_run", lambda config: seen.setdefault("prepared", config))
+    studio = Studio(tmp_path)
+
+    with pytest.raises(ValueError, match="no accepted art"):
+        studio.split("frost", "03")
+    with pytest.raises(ValueError, match="already split"):
+        studio.split("frost", "02")
+    studio.split("frost", "01", provider="grid")
+    snapshot = _wait(studio)
+    assert snapshot["error"] is None, snapshot
+    assert snapshot["message"] == "split 01: 3 levels"
+    assert seen["chunks"] == ["01"]
+    assert seen["prepared"] == root / "subs" / "01" / "config.json"
+    written = json.loads((root / "studio_split_config.json").read_text(encoding="utf-8"))
+    assert written["world_map"] == str(tmp_path / "levels" / "Frostreach" / "world.png")
+    assert written["output_root"] == str(root)
+    assert written["split"]["proposer"]["provider"] == "grid"
+
+
+def test_a_split_level_composes_and_scales_into_its_named_cell_folder(tmp_path, monkeypatch):
+    _world(tmp_path)
+    studio = Studio(tmp_path)
+    assert studio.cell_name("frost/subs/02", "02") == "frost_02_02"
+    with pytest.raises(ValueError):
+        studio.cell_name("frost/subs/../02", "02")
+    assert studio.compose_state("frost/subs/02", "02")["source"] == "accepted"
+
+    def fake_bootstrap(source, out, **kwargs):
+        out.mkdir(parents=True)
+        return {"background_png": str(out / "background.png")}
+
+    monkeypatch.setattr(studio_mod, "bootstrap_level", fake_bootstrap)
+    studio.scale("frost/subs/02", "02", "")
+    assert _wait(studio)["error"] is None
+    source = json.loads((tmp_path / "generated" / "world_levels" / "frost_02_02" / "studio.json").read_text(encoding="utf-8"))
+    assert (source["source_run"], source["source_level"]) == ("frost/subs/02", "02")
+
+
+def test_the_page_remembers_where_it_was(tmp_path):
+    studio = Studio(tmp_path)
+    httpd, base = _server(studio)
+    try:
+        status, _, _ = _request(f"{base}/api/studio/state", {"world": "frost", "chunk": "07", "level": "02", "step": "grid", "x": "y"})
+        assert status == 200
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert Studio(tmp_path).state() == {"world": "frost", "chunk": "07", "level": "02", "step": "grid"}
+
+
 def test_the_front_page_is_the_studio_and_review_links_back(tmp_path):
     studio = Studio(tmp_path)
     httpd, base = _server(studio)

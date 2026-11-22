@@ -1,9 +1,12 @@
-"""The level studio: pick a region, compose it, scale and grid it, then open the review page.
+"""The level studio: world map to playable level, one tab per step.
 
     python -m tools.painted_map_pipeline.world_levels.studio_page [--port 8766]
 
-One server, four steps. The cell review is the existing review page, served at ``/review``
-once a run has been prepared. ``review_page`` is unchanged and does not serve this.
+World (pick a chunk of the world run, split it into levels) -> Compose (one level of that
+split) -> Grid (that level's accepted compose) -> Cells -> Build. Folders:
+``<world>/levels/<chunk>``, ``<world>/subs/<chunk>/levels/<level>``, then the scale folder
+``<world>_<chunk>_<level>`` whose ``studio.json`` points back at the level. The cell review is
+the existing review page, served at ``/review``. ``review_page`` is unchanged.
 
 Buttons call the pipeline functions. One command at a time, shared with the review page,
 so a compose cannot run during a re-place. Image paths resolve only under
@@ -73,6 +76,16 @@ def _safe_name(value: Any) -> str:
     return name
 
 
+def _run_name(value: Any) -> str:
+    """A run folder: ``<name>``, or a chunk's split ``<world>/subs/<chunk>``."""
+    text = str(value or "").strip().replace("\\", "/")
+    head, sep, chunk = text.partition("/subs/")
+    _safe_name(head)
+    if sep and not _LEVEL.fullmatch(chunk):
+        raise ValueError("a split run is <world>/subs/<two-digit chunk>")
+    return text
+
+
 def _level_id(value: Any) -> str:
     text = str(value or "").strip()
     if not _LEVEL.fullmatch(text):
@@ -111,7 +124,7 @@ class Studio:
         del self.log[:-200]
 
     def _run_dir(self, name: str) -> Path:
-        path = self.runs_root / _safe_name(name)
+        path = self.runs_root / _run_name(name)
         if not (path / "run.json").is_file() and not (path / "levels").is_dir():
             raise KeyError(name)
         return path
@@ -204,14 +217,185 @@ class Studio:
         snap["review"] = str(self.review.root) if self.review else None
         return snap
 
+    # -- world, chunk, split -----------------------------------------------------------------
+
+    def _config(self, run_dir: Path) -> dict[str, Any]:
+        for filename in ("config.json", "config.resolved.json"):
+            path = run_dir / filename
+            if path.is_file():
+                try:
+                    return json.loads(path.read_text(encoding="utf-8"))
+                except json.JSONDecodeError:
+                    return {}
+        return {}
+
+    def _local(self, raw: Any) -> Path | None:
+        """A path from a run's config, on this machine. Runs made on the Linux box name
+        ``/home/.../Pixel-Realm-Combat-Heroes-public/...``; the part after the repo folder is
+        looked up in this repo."""
+        text = str(raw or "").strip()
+        if not text:
+            return None
+        path = Path(text)
+        if path.exists():
+            return path
+        found = re.search(r"Pixel-Realm-Combat-Heroes[^/\\]*[/\\](.+)$", text)
+        if found:
+            moved = self.repo / Path(found.group(1).replace("\\", "/"))
+            if moved.exists():
+                return moved
+        return None
+
+    def _world_dir(self, name: str) -> Path:
+        path = self.runs_root / _safe_name(name)
+        if not self._is_world(path):
+            raise KeyError(name)
+        return path
+
+    def _is_world(self, run_dir: Path) -> bool:
+        """A run prepared from a world map and its level plan (the 25 chunks). A cell run's
+        plan is its own ``plan.csv``; a studio scale folder has ``studio.json``."""
+        if not (run_dir / "run.json").is_file() or (run_dir / "studio.json").is_file():
+            return False
+        plan = str(self._config(run_dir).get("level_plan") or "").replace("\\", "/")
+        return bool(plan) and not plan.endswith(f"/{run_dir.name}/plan.csv")
+
     def list_worlds(self) -> dict[str, Any]:
-        frost = self.repo / "levels" / "Frostreach"
-        worlds = [
-            {"name": path.name, "path": str(path)}
-            for path in sorted(frost.glob("*.png"))
-            if path.is_file()
-        ]
+        worlds = []
+        if self.runs_root.is_dir():
+            for run_dir in sorted(path for path in self.runs_root.iterdir() if path.is_dir()):
+                if not self._is_world(run_dir):
+                    continue
+                config = self._config(run_dir)
+                world_map = self._local(config.get("world_map"))
+                plan = self._local(config.get("level_plan"))
+                worlds.append({
+                    "name": run_dir.name,
+                    "world_map": world_map.name if world_map else str(config.get("world_map") or ""),
+                    "plan": plan.name if plan else str(config.get("level_plan") or ""),
+                    "found": bool(world_map and plan),
+                    "overlay": (run_dir / "plan_validation_overlay.png").is_file(),
+                })
         return {"worlds": worlds}
+
+    def _sub_levels(self, split_dir: Path) -> list[dict[str, Any]]:
+        names = _csv_names(split_dir / "plan.csv")
+        levels = []
+        levels_dir = split_dir / "levels"
+        if levels_dir.is_dir():
+            for level_dir in sorted(path for path in levels_dir.iterdir() if path.is_dir()):
+                if not _LEVEL.fullmatch(level_dir.name):
+                    continue
+                levels.append({
+                    "id": level_dir.name,
+                    "name": names.get(level_dir.name) or level_dir.name,
+                    "accepted": (level_dir / "accepted" / "image.png").is_file(),
+                    "composed": (level_dir / "composed" / "composed.png").is_file(),
+                })
+        return levels
+
+    def cell_runs(self) -> dict[tuple[str, str], list[str]]:
+        """Scale folders by the level they came from, read from their ``studio.json``."""
+        found: dict[tuple[str, str], list[str]] = {}
+        if not self.runs_root.is_dir():
+            return found
+        for run_dir in sorted(path for path in self.runs_root.iterdir() if path.is_dir()):
+            path = run_dir / "studio.json"
+            if not path.is_file():
+                continue
+            try:
+                source = json.loads(path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                continue
+            key = (str(source.get("source_run") or ""), str(source.get("source_level") or ""))
+            found.setdefault(key, []).append(run_dir.name)
+        return found
+
+    def chunks(self, world: str) -> dict[str, Any]:
+        """The world's chunks, each with its accepted art and its split, if any."""
+        world_dir = self._world_dir(world)
+        plan = self._local(self._config(world_dir).get("level_plan"))
+        names = _csv_names(plan) if plan else {}
+        cells = self.cell_runs()
+        ids = sorted(set(names) | {
+            path.name for path in (world_dir / "levels").glob("*") if _LEVEL.fullmatch(path.name)
+        })
+        chunks = []
+        for chunk in ids:
+            split_dir = world_dir / "subs" / chunk
+            split_run = f"{world}/subs/{chunk}"
+            levels = self._sub_levels(split_dir) if (split_dir / "split_manifest.json").is_file() else []
+            for level in levels:
+                level["cells"] = cells.get((split_run, level["id"]), [])
+            chunks.append({
+                "id": chunk,
+                "name": names.get(chunk) or chunk,
+                "accepted": (world_dir / "levels" / chunk / "accepted" / "image.png").is_file(),
+                "split": (split_dir / "split_manifest.json").is_file(),
+                "split_run": split_run,
+                "division_overlay": (split_dir / "division_overlay.png").is_file(),
+                "levels": levels,
+            })
+        return {"world": world, "chunks": chunks}
+
+    def split(self, world: str, chunk: str, provider: str = "openai") -> dict[str, Any]:
+        """Cut one chunk's accepted art into levels (``orchestrate split``), then prepare that
+        split as its own run, so its levels can be generated and composed."""
+        world_dir = self._world_dir(world)
+        chunk = _level_id(chunk)
+        provider = str(provider or "openai").lower()
+        if provider not in {"openai", "grid"}:
+            raise ValueError("split provider must be openai or grid")
+        if not (world_dir / "levels" / chunk / "accepted" / "image.png").is_file():
+            raise ValueError(f"chunk {chunk} has no accepted art; generate and accept it first")
+        if (world_dir / "subs" / chunk / "split_manifest.json").is_file():
+            raise ValueError(
+                f"chunk {chunk} is already split; its levels are in {world}/subs/{chunk}"
+            )
+        config = dict(self._config(world_dir))
+        for key in ("world_map", "level_plan", "review_overlay"):
+            local = self._local(config.get(key))
+            if local is None and key != "review_overlay":
+                raise ValueError(f"{key} of {world} is not on this machine: {config.get(key)}")
+            if local is not None:
+                config[key] = str(local)
+        config["output_root"] = str(world_dir)
+        split_cfg = dict(config.get("split") or {})
+        split_cfg["proposer"] = {**dict(split_cfg.get("proposer") or {}), "provider": provider}
+        config["split"] = split_cfg
+        config_path = world_dir / "studio_split_config.json"
+
+        def work() -> str:
+            from .splitter import split_run
+
+            config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+            result = split_run(load_config(config_path), [chunk])["results"][0]
+            prepare_run(load_config(result["child_config"]))
+            return f"split {chunk}: {result['sub_level_count']} levels"
+
+        return self.start(f"split {world} {chunk}", work)
+
+    def cell_name(self, run: str, level: str) -> str:
+        """The scale folder of one level: ``<world>_<chunk>_<level>``."""
+        head, sep, chunk = _run_name(run).partition("/subs/")
+        return f"{head}_{chunk}_{_level_id(level)}" if sep else f"{head}_{_level_id(level)}"
+
+    # -- where the page was -------------------------------------------------------------------
+
+    def state(self) -> dict[str, Any]:
+        path = self.runs_root / "studio_state.json"
+        if path.is_file():
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                return {}
+        return {}
+
+    def save_state(self, body: dict[str, Any]) -> dict[str, Any]:
+        keep = {key: str(body.get(key) or "") for key in ("world", "chunk", "level", "step")}
+        self.runs_root.mkdir(parents=True, exist_ok=True)
+        (self.runs_root / "studio_state.json").write_text(json.dumps(keep, indent=2) + "\n", encoding="utf-8")
+        return keep
 
     def list_runs(self) -> dict[str, Any]:
         runs = []
@@ -414,7 +598,7 @@ class Studio:
         if width_tiles * tile_size > 40000 or height_tiles * tile_size > 40000:
             raise ValueError("that scale is larger than the maps this pipeline builds")
         source = self.source_png(run, level)
-        job = self._job_dir(name)
+        job = self._job_dir(name or self.cell_name(run, level))
         self._refuse_foreign(job)
         template = self.repo / "levels" / "Frostreach" / "ice_wall_gate"
 
@@ -565,7 +749,8 @@ class Studio:
         return self.start(f"prepare {name}", work)
 
     def open_review(self, name: str) -> dict[str, Any]:
-        job = self._job_dir(name)
+        """The review page on a cell run, or on a chunk's split to generate its levels."""
+        job = self.runs_root / _run_name(name)
         run_path = job / "run.json"
         if not run_path.is_file():
             raise ValueError("prepare the run first")
@@ -588,6 +773,14 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
         return studio.list_runs()
     if method == "GET" and parts == ["worlds"]:
         return studio.list_worlds()
+    if method == "GET" and parts == ["chunks"]:
+        return studio.chunks(_query_value(query, "world"))
+    if method == "GET" and parts == ["state"]:
+        return studio.state()
+    if method == "GET" and parts == ["cellname"]:
+        return {"name": studio.cell_name(_query_value(query, "run"), _query_value(query, "level"))}
+    if method == "POST" and parts == ["state"]:
+        return studio.save_state(body)
     if method == "GET" and parts == ["compose"]:
         return studio.compose_state(_query_value(query, "run"), _query_value(query, "level"))
     if method == "GET" and parts == ["job"]:
@@ -599,6 +792,12 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
     if studio.busy():
         raise Busy()
     action = parts[0] if parts else ""
+    if action == "split":
+        return studio.split(
+            str(body.get("world") or ""),
+            str(body.get("chunk") or ""),
+            provider=str(body.get("provider") or "openai"),
+        )
     if action == "compose":
         player = body.get("player_px")
         return studio.compose(
@@ -703,7 +902,7 @@ def make_handler(studio: Studio) -> type[BaseHTTPRequestHandler]:
             self._review(method, parts[1:], query)
 
         def _studio(self, method: str, parts: list[str], query: dict[str, list[str]]) -> None:
-            if method == "POST" and studio.busy() and parts != ["status"]:
+            if method == "POST" and studio.busy() and parts not in (["status"], ["state"]):
                 self._json({"error": "A command is running."}, HTTPStatus.CONFLICT)
                 return
             try:

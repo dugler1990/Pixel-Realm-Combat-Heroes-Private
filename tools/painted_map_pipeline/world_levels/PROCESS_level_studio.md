@@ -7,15 +7,22 @@
 - The cell-review command is unchanged:
   `python -m tools.painted_map_pipeline.world_levels.review_page <run_root>`
 - One command at a time, shared with the review page on this server. The page and `review_run` still must not be used on the same run at once.
-- Steps, in order:
-  1. Source. A run under `generated/world_levels/` and a level that has `accepted/image.png`. Names come from that run's plan, else `levels/Frostreach/proposed_25_level_areas.csv`. The world-map PNG is a locator. The image that is recomposed is the accepted region.
-  2. Compose. `compose_level` on that image, same pixel size, gpt-image-2, quality low / medium / high. The prompt is ASCII and is what keeps the outline. Player height defaults to 8, and the scale note uses that height. Accept copies one attempt to `composed/composed.png`. Model and quality are sent for that call only; `config.json` is not rewritten.
-  3. Scale and grid. Source is `composed/composed.png` when it exists, otherwise the accepted image.
+- Names: **chunk** = one of the 25 areas of the world map (`proposed_25_level_areas.csv`, the split in force); **level** = one part of a chunk after Split (becomes a playable level); **cell** = one piece of a level's grid.
+- Folders, each tab reads only what the one before wrote:
+  - `generated/world_levels/<world>/levels/<chunk>/accepted/image.png`: chunk art (world run, e.g. `frostreach_frame`).
+  - `<world>/subs/<chunk>/levels/<level>/`: the split, its own run. `composed/composed.png` = accepted compose.
+  - `<world>_<chunk>_<level>/`: cell folder (scale, plan, cells, `assembled_world.png`). Its `studio.json` (`source_run`, `source_level`) points back at the level.
+  - `studio_state.json` in `generated/world_levels/`: world, chunk, level, tab; a restart opens there.
+- Tabs, in order:
+  1. World. World run picker (runs prepared from a world map and its plan). Overlay of the chunks. Pick a chunk on the left. Split (`split_run` on that chunk, then `prepare_run` on the split): needs the chunk's accepted art; refused when already split. Proposer: openai (image model, the proven way) or grid (offline). Writes `<world>/studio_split_config.json` with paths for this machine (runs made on the Linux box name `/home/fresh/...`).
+  2. Compose. Lists only the levels of that split. A level without accepted art: Generate level opens the review page on the split. `compose_level` on the accepted art, same pixel size, gpt-image-2, quality low / medium / high. The prompt is ASCII and is what keeps the outline. Player height defaults to 8. Accept copies one attempt to `composed/composed.png`. Model and quality are sent for that call only; `config.json` is not rewritten.
+  3. Grid. Enabled when the level has an accepted compose. Cell folder name is fixed: `<world>_<chunk>_<level>`.
      - Scale preset: 33 by 18 tiles, tile 681, which is 22473 by 12258. `bootstrap_level` writes `generated/world_levels/<name>/scale/`. The `map.tmx` in that folder is the bootstrap shell, not the playable level.
      - Snap. The slow step, a few minutes on a full-size map. Writes `background_snapped.png` and the landmass polygon.
      - Grid preset: 7 by 6. Writes `plan.csv`, `plan_overlay.png`, and the canvas size.
-     - Prepare. Writes `config.json` (scale 1, explicit canvas, gpt-image-2, warp) and runs `prepare_run`. Nothing is prepared until this button. The cell pass sharpens; its style prompt says not to invent.
-  4. Cell review. Opens the existing review page at `/review` on that run. Steps link returns here.
+     - Prepare. Writes `config.json` (scale 1, explicit canvas, gpt-image-2, warp) and runs `prepare_run`. Nothing is prepared until this button. The cell pass sharpens; its prompt (read-only until Edit) says not to invent. It is not the style prompt.
+  4. Cells. Opens the existing review page at `/review` on the cell folder. Steps link returns here.
+  5. Build. Same review page: Build map, then Add to menu.
 - `OPENAI_API_KEY` is read from the environment. The page shows whether it is set, never the value.
 - Tests: `Code\sprite_venv\Scripts\python.exe -m pytest tests/painted_map_pipeline/test_studio.py`
 - A real compose is a button press. The tests do not call the API.
@@ -29,3 +36,5 @@
 ## Log
 - 2026-11-17: built on `feat/level-studio`, from `feat/level-review-fit`. Compose, scale, snap, grid and prepare are buttons on one server. The review screen is the existing page.
 - 2026-11-17: `test_studio.py` 5 passed (fake image, no API call). `test_compose.py` and `test_review_web.py` still pass: 26 together.
+- 2026-11-22: tabs chained (`feat/level-studio-source`, plan `PLAN_level_studio_flow.md`): World (chunk, Split), Compose (levels of that split only), Grid (fixed cell folder name), Cells, Build. `test_studio.py` + `test_review_web.py`: 33 passed. The grid-route test once timed out at its 4 s wait in the full run; alone it passed in 2 s.
+- 2026-11-22: real data, read-only: worlds `frostreach_agent_04_07`, `frostreach_frame` (Linux paths found here). `frostreach_frame` split chunks 04 (6 levels), 07 (3, level 02 accepted), 19 (3). Grid split of a temp copy of chunk 19: 3 levels, prepared. `bitter_floe_7x6` has no `studio.json`, so it is not shown under 07/02.
