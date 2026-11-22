@@ -113,9 +113,17 @@ def _body_target(chain, a, P, Q, Wf, s, bx, lens):
                     "d_head": float(np.linalg.norm(Q(end_r) - s_hp))}
         target, _ = placement.hand(Q(end_r), Q(up_r), s_mid, d, a, h_mid, F_s, F_h, L_s, L_h,
                                    s["contact_near"], s["contact_far"], head)
-        if s["body_parts"] != "off" and bx["caps"] is not None:
-            target = placement.keep_out(target, bx["hand_r"][end_r], bx["caps"](), s["keep_out_margin"],
-                                        F_h[:, 2])
+        if s["body_parts"] != "off" and bx["caps"] is not None and end_r in bx["hand_r"]:
+            caps, r_h = bx["caps"](), bx["hand_r"][end_r]
+            target = placement.keep_out(target, r_h, caps, s["keep_out_margin"], F_h[:, 2])
+            # the whole hand, not only the wrist: palm centre and fingertip, the hand pointing the way
+            # the stick's hand points (in chest directions); each pushed out, the wrist moved with it
+            s_end = bx["s_hand_end"].get(end_r)
+            if s_end in Wf:
+                h_dir = F_h @ (F_s.T @ placement._unit(Wf[s_end][:3, 3] - Q(end_r)))
+                for share in (0.5, 1.0):
+                    pt = target + h_dir * bx["hand_len"][end_r] * share
+                    target = target + (placement.keep_out(pt, r_h, caps, s["keep_out_margin"], F_h[:, 2]) - pt)
         fallback, limb_s = placement.ELBOW_FALLBACK, L_s["arm"]
     else:
         F_s = placement.frame(Q("spine") - Q("root"), Q("thigh.L") - Q("thigh.R"))
@@ -279,6 +287,8 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
             if body_roles:
                 bx["caps"] = lambda: [cap_now(r) for r in body_roles]
                 bx["hand_r"] = {h: parts_local[h][2] for h in ("hand.L", "hand.R") if h in parts_local}
+                bx["hand_len"] = {h: float(rig["length"][t_of[h]]) * scale_x for h in ("hand.L", "hand.R") if h in t_of}
+                bx["s_hand_end"] = {h: src_ends.get(f"hand_end{h[-2:]}") for h in ("hand.L", "hand.R")}
         for role, sj, t in use:
             m = Wf[sj]
             delta = ncols(m[:3, :3]) @ ref_inv[sj]
