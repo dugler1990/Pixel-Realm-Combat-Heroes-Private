@@ -380,14 +380,18 @@ function saveScores(name) {
 }
 function batchBox(ws) {
   if (!S.batchOpen) return "";
-  const box = (n, a) => `<input type="checkbox" ${S.batch.has(n + ":" + a) ? "checked" : ""} onchange="tick('${n}', '${a}', this.checked)">`;
-  return `<div class="batch"><table><tr><th>warrior</th><th>idle</th><th>move</th><th>attack</th></tr>
-    ${ws.map(w => `<tr><td>${esc(w.name)}</td>${["idle", "move", "attack"].map(a => `<td>${box(w.name, a)}</td>`).join("")}</tr>`).join("")}</table>
+  const acts = ["idle", "move", "attack"], names = ws.map(w => w.name);
+  const box = (n, a) => `<input type="checkbox" ${S.batch.has(n + ":" + a) ? "checked" : ""} onchange="tick(['${n}'], ['${a}'], this.checked)">`;
+  const all = (ns, as) => ns.every(n => as.every(a => S.batch.has(n + ":" + a)));
+  const many = (ns, as, label) => `<label><input type="checkbox" ${all(ns, as) ? "checked" : ""} onchange='tick(${JSON.stringify(ns)}, ${JSON.stringify(as)}, this.checked)'> ${label}</label>`;
+  return `<div class="batch"><table><tr><th>${many(names, acts, "all")}</th>${acts.map(a => `<th>${many(names, [a], a)}</th>`).join("")}</tr>
+    ${names.map(n => `<tr><td style="text-align:left">${many([n], acts, esc(n))}</td>${acts.map(a => `<td>${box(n, a)}</td>`).join("")}</tr>`).join("")}</table>
     <div class="row"><button class="main" ${dis()} onclick="redrawTicked()">Redraw ticked (${S.batch.size} clips)</button>
     <button onclick="S.batch.clear(); S.sig=null; drawMain()">Clear</button></div></div>`;
 }
-function tick(name, action, on) {
-  const k = name + ":" + action; on ? S.batch.add(k) : S.batch.delete(k); S.sig = null; drawMain();
+function tick(names, actions, on) {
+  for (const n of names) for (const a of actions) { const k = n + ":" + a; on ? S.batch.add(k) : S.batch.delete(k); }
+  S.sig = null; drawMain();
 }
 function redrawTicked() {
   const names = new Set(S.detail.warriors.map(w => w.name));
@@ -396,7 +400,6 @@ function redrawTicked() {
   const who = new Set(clips.map(([n]) => n)).size;
   if (!confirm(`Redraw ${clips.length} ticked clip(s) across ${who} warrior(s), then pack their frames.\nPays for ${clips.length} clip(s), ${costGuess(clips.length)}. The old clips go to old/ folders.`)) return;
   go({ step:"anim-all", session:S.sel, clips });
-  S.batch.clear();
 }
 function pack(name) { go({ step:"frames", session:S.sel, name }); }
 function fight() {
