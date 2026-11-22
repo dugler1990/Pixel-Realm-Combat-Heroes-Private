@@ -376,10 +376,20 @@ Each ends with the user's check. The next does not start before it passes.
 Lean execution: one branch (`feat/anim-suite`), unit tests before each bake, bakes only of the 4 clips
 until order 8, page used for every visual check (no rendered sheets unless asked).
 
+### Known systematic errors (reported, not hidden)
+
+Each shows as a number in run.json and on the page beside the bake, so it is read, not guessed:
+- Out of reach: a scaled target past full stretch; the arm stops short (placement error).
+- The stick has no mesh: its part sizes are standard human sizes written once in the code, marked as
+  assumed (affects the gap check and keep-out).
+- SAM: points hidden in every view take their nearest labelled neighbour's part (count reported).
+- Parts as rounded tubes: robes, hats, the demon's belly are approximated (worst gap reported).
+- Joint limits: flagged before they are enforced (joint bend).
+
 ### Decisions (2026-11-22)
 
-1. **Hips height**: open, recommended from leg length (see the question to the user). Today it is total
-   height, which floats or sinks the feet when his legs are a different share of his height.
+1. **Hips**: height and travel scale by leg length (body mode). Not a choice, the correct formula: today's
+   total-height scale floats or sinks the feet when the legs are a different share of the height.
 2. **Out of reach**: no special rule. The arm stretches straight toward the target and stops short; the
    shortfall shows in placement error.
 3. **The robe** (order 7 only): counts as body (limbs stay off it) or only the body under it. Open.
