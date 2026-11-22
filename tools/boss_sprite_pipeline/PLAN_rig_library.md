@@ -36,6 +36,10 @@ symmetric. Measured 2026-11-22 (rig v1, that bake's run.json):
 
 ### How body mode works
 
+Order per frame: spine and chest are posed first by angle copy (parents first, as the bake already
+runs); the chest bone's posed rotation gives "the chest's own directions"; then hands and feet are
+placed in those directions.
+
 1. **Measure both skeletons**, pose-independent (`proportions.py`): every bone length; shoulder and hip
    half-widths from the body midline; torso (root to neck); neck to head. Stick from the BVH offsets
    (identical in every Kimodo clip: OFFSET hash equal on 3 clips), target from the rig rest (A-pose
@@ -46,7 +50,8 @@ symmetric. Measured 2026-11-22 (rig v1, that bake's run.json):
    - `nearest`: several anchors (chest, head, shoulder, other hand) combined, closest counting most.
      Built only if `chest` leaves the face gap wrong in 6.2.
    - **Hands touching**: stick's hands closer than `pair_near` arm lengths (0.15) are a pair: their
-     midpoint is placed first, then each hand at the stick's hand-to-hand offset scaled by arm length.
+     midpoint is placed in chest space first, then each hand at the stick's hand-to-hand offset scaled
+     by arm length.
      Apart beyond `pair_far` (0.25): each hand on its own; smooth between.
 3. **Reach with his own limb**: the existing two-bone IK. Out of reach: the limb stretches toward the
    target and stops short (placement error).
@@ -55,38 +60,41 @@ symmetric. Measured 2026-11-22 (rig v1, that bake's run.json):
    the hips'). On the target: that direction in his chest's directions, blended toward his rest bend
    direction with weight w = min(1, |offset| / (`elbow_straight` × arm length)): bent arm follows the
    stick, straight arm falls back to his rest bend. No memory of earlier frames; no flip.
-5. **Planted feet locked to the floor**: planted = the stick's foot slower than `plant_speed` (leg
-   lengths per second) and within `plant_height` (leg lengths) of the clip's lowest foot height. While
-   planted his foot holds where the plant began (floor height, place, heading); blend in and out over
-   `plant_blend` seconds.
-6. **Hips** height and travel scale by leg length (today: total height, which floats or sinks the feet).
+5. **Grounded feet**: while the stick's foot is planted (slower than `plant_speed` leg lengths per
+   second and within `plant_height` leg lengths of the clip's lowest foot height), his foot stays on
+   the floor without sliding (floor height, place, heading), easing in and out over `plant_blend`
+   seconds. In a looping clip a plant that runs off the end continues at the start, handled as one
+   plant across the seam.
+6. **Hips** height and travel scale by leg length, in `body` mode only (today: total height, which
+   floats or sinks the feet). `rot` and `ik` keep total height, so their locks hold.
 7. **Hand rotation** (`hand_rotation`, 0-1): 1 = wrist bend copied relative to the forearm (default),
    0 = palm faces where the stick's palm faces in the world, between = blend.
-8. Spine, neck, head, clavicles copy angles (as rot). Arm cap still applies after placement.
+8. Spine, neck, head, clavicles copy angles (as rot). Arm cap limits the hand target before the IK
+   (as `ik` does today), not the solved arm after.
 
 `skeleton.py` reads the clip's frame time, so every threshold is per second or per limb length, never
 per frame.
 
 **Settings** (declared in `map/character.py`; the page form shows them): `mode` rot / ik / body;
 `anchors` chest / nearest; `anchor_falloff` (nearest only); `pair_near`, `pair_far`; `elbow_straight`;
-`plant_speed`, `plant_height`, `plant_blend`; `hand_rotation`. One value set for all characters, set on
-the test clips in 6.2, then locked. `rot` and `ik` stay unchanged and configurable; `ik` is compared
+`plant_speed`, `plant_height`, `plant_blend`; `hand_rotation`. Shared human defaults, declared (no
+hidden values). A value is tuned only when a graded failure needs it. `rot` and `ik` stay unchanged and configurable; `ik` is compared
 against `body` on the same clips and checks.
 
-### Checks (every bake, every mode; info until 6.2 grades set the limits)
+### Checks (every bake, every mode; info until the 6.2 grades set the limits)
 
 | check | measures | from |
 |---|---|---|
-| limb-to-body gap | closest point of each limb part (upper arm, forearm, hand, thigh, shin, foot) to the head point and torso line, against the stick's own gap; head lengths | 6.0 |
-| left / right | on frames where the stick's hands mirror each other, how far his do not; % height | 6.0 |
-| foot slide | his foot travel while the stick's foot is planted; % leg length | 6.0 |
-| pops | per joint, speed and acceleration peaks against the stick's same joint; flags spikes the stick does not have | 6.0 |
+| limb-to-body gap | closest point of each limb part (upper arm, forearm, hand, thigh, shin, foot) to the head point and torso line, against the stick's own gap; head lengths | 6.1 |
+| left / right | on frames where the stick's hands mirror each other, how far his do not; % height | 6.1 |
+| foot slide | his foot travel while the stick's foot is planted; % leg length | 6.1 |
+| pops | per joint, speed and acceleration peaks against the stick's same joint; flags spikes the stick does not have | 6.1 |
 | loop seam | when the stick's first and last frames match, his must too | 6.2 |
 | placement error | where each hand / foot landed against where it was sent; limb lengths | 6.2 |
 | joint bend | each joint's bend and twist against `map/limits.py`; degrees past the limit | 6.2 |
 | angle check | unchanged; info in body mode (angles are meant to differ) | exists |
 
-Head point: head bone middle on the target, eye midpoint on the stick; both drawn on the page (6.1).
+Head point: head bone middle on the target, eye midpoint on the stick; defined in 6.1, drawn on the page in 6.2.
 
 ### Files
 
@@ -113,7 +121,7 @@ Head point: head bone middle on the target, eye midpoint on the stick; both draw
 - **Mirror**: a mirrored clip gives a mirrored result.
 - **Smooth in, smooth out**: no pop flagged on a smooth input, across every switch (pair blend, elbow
   fallback, plant blend, reach stop).
-- **Foot lock**: a planted foot within 1 mm of where the plant began, until it lifts.
+- **Grounded foot**: a planted foot within 1 mm of where the plant began, until it lifts; a plant across a loop seam is one plant.
 - **Hands pair**: grip gap equals the stick's, scaled by arm length, within 1 mm.
 - **Elbow**: an arm straightening and bending again keeps its bend side.
 - **Locks**: rot and ik unchanged within ±0.1°, also after ik moves into placement.py.
@@ -124,19 +132,26 @@ random clips per character.
 
 ### Steps (each ends with the user's check)
 
-6.0 **Groundwork**: frame time read; settings fingerprint (map all rebakes changed settings); before
-   snapshots; side-by-side view; checks gap, left / right, foot slide, pops. Bake the 4 clips on icewiz
-   (his latest settings), barb and demon (theirs) as "before".
+6.0 **The cheap test, no code**: `wz_cast_shield_01` and `walk_v1_00` on icewiz in `ik` at `ik_body`
+   0.7 and 1.0.
+   - User: does either fix the face and crossing? Whatever `ik` leaves wrong is what `body` has to fix.
+6.1 **Thin groundwork**: icewiz fixtures (`wz_cast_shield_01`, `walk_v1_00`); frame time read; head
+   point and torso line defined; checks gap, left / right, foot slide, pops into run.json (info only);
+   icewiz "before" copies of the 4 clips (his latest settings); a plain side-by-side view.
    - User: the view works; the numbers agree with what he sees on icewiz.
-6.1 **Measure**: lengths and widths on both bodies; dots and head points on the page.
-   - User: dots sit on the joints, head point in the head.
-6.2 **Body mode on icewiz**. First commit: ik moved into placement.py, locks pass. Then body
-   (`anchors: chest`), loop seam, placement error, joint bend. Bake the 4 clips in `ik` at `ik_body`
-   0.35 / 0.7 / 1.0 and in `body`.
-   - User: each against before and the stick (shoulders, face, crossing, feet). His grades set the
-     check limits and the shared setting values; the method(s) kept are recorded.
-6.3 **Barb and demon**: the 4 clips plus 2-3 random ones, with the method(s) kept.
+6.2 **Experiment: `body` against the best `ik` from 6.0**, on icewiz. First commit: ik moved into
+   placement.py, locks pass. Then `body` with `anchors: chest`: lengths computed and joint dots drawn
+   in the same commit; loop seam, placement error, joint bend checks. Hands pair and grounded feet are
+   added where a grade shows `ik` failing there.
+   - User grades the 4 clips, two lists: on the body (face, crossing, feet grounded) and reach
+     (placement error; an overhead reach can stop short and still be right on the body). Grades set
+     the check limits; the method(s) kept are recorded.
+6.3 **Barb and demon**: "before" bakes of their 4 clips, then the same clips plus 2-3 random ones with
+   the method(s) kept. Settings fingerprint for map all (rebake on changed settings) added here.
    - User: no worse than their current bakes. The demon is shown for comparison only.
+
+Done when (order 6): humans share `body` defaults; the user's grades pass on the 4 clips plus 2-3
+random ones per character; the rot and ik locks hold.
 
 ### Known systematic errors (reported as numbers beside each bake)
 
@@ -182,4 +197,5 @@ barb chain replays to a rig that passes its checks; the locks hold.
 ## Open
 
 - The demon's rig-step order between 09-24 and 09-26 (only file times). Does not block anything.
-- Twist (roll) in bind: added to order 6 only if a 6.2 problem is traced to twist.
+- Twist (roll) in bind: added to order 6 only if a 6.2 problem is traced to twist. `hand_rotation` is the
+  hand's part of the same roll question; keep them together.
