@@ -286,6 +286,52 @@ def load_scores(work):
     return data["scores"]
 
 
+def check_field(field, value):
+    """One score value, by the same rules the reply is held to. Returns it typed."""
+    if field in ("speed", "damage", "bulk"):
+        if not str(value).strip().isdigit() or not 1 <= int(value) <= 10:
+            raise ValueError(f"{field} must be a whole number 1-10, got {value!r}")
+        return int(value)
+    if field == "size":
+        try:
+            size = round(float(value), 1)
+        except (TypeError, ValueError):
+            raise ValueError(f"size must be a number from 0.5 to 2.5, got {value!r}") from None
+        if not 0.5 <= size <= 2.5:
+            raise ValueError(f"size must be from 0.5 to 2.5, got {value!r}")
+        return size
+    if field == "reach":
+        if value not in ("melee", "ranged"):
+            raise ValueError(f'reach must be "melee" or "ranged", got {value!r}')
+        return value
+    if field == "label":
+        label = str(value).strip()
+        if not label or len(label) > 60:
+            raise ValueError("label is 1 to 60 characters")
+        return label
+    raise ValueError(f"not an editable score: {field}")
+
+
+EDITABLE = ("label", "reach", "size", "speed", "damage", "bulk")
+
+
+def edit_score(work, name, changes):
+    """Change some of one warrior's scores in stats.json by hand. Returns {field: (old, new)}."""
+    path = work / "stats.json"
+    if not path.exists():
+        raise ValueError("no stats yet; run Score first")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    row = data.get("scores", {}).get(name)
+    if row is None:
+        raise ValueError(f"{name} has no scores")
+    typed = {field: check_field(field, value) for field, value in changes.items()}
+    done = {field: (row.get(field), value) for field, value in typed.items() if row.get(field) != value}
+    if done:
+        row.update(typed)
+        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return done
+
+
 def print_scores(scores):
     for name, s in scores.items():
         print(f"  {name}  {s['label'][:28]:<28}  speed {s['speed']:>2}  damage {s['damage']:>2}  "

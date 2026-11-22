@@ -54,7 +54,9 @@ from tools.entity_pipeline.stats import (  # noqa: E402
     StatsClientError,
     adopt_names,
     ask_scores,
+    EDITABLE,
     build_prompt,
+    edit_score,
     load_scores,
     numbered_sheet,
     parse_scores,
@@ -384,6 +386,26 @@ def cmd_cut(args: argparse.Namespace) -> int:
     print(f"  contact: {contact}")
     if not args.yes and contact.exists():
         show(contact)
+    return 0
+
+
+def cmd_stats_edit(args: argparse.Namespace) -> int:
+    """Change one warrior's scores by hand. No paid call."""
+    changes = {field: getattr(args, field) for field in EDITABLE if getattr(args, field) is not None}
+    if not changes:
+        print("stats-edit: nothing to change", file=sys.stderr)
+        return 1
+    try:
+        done = edit_score(session_dir(args.session), args.name, changes)
+    except ValueError as exc:
+        print(f"stats-edit: {exc}", file=sys.stderr)
+        return 1
+    for field, (old, new) in done.items():
+        print(f"stats-edit: {args.name} {field} {old} -> {new}")
+    if not done:
+        print(f"stats-edit: {args.name} unchanged")
+    elif {"size"} & set(done):
+        print("  frames: Pack again to use the new size")
     return 0
 
 
@@ -847,6 +869,13 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(cut)
     cut.add_argument("--sheet", default=None)
     cut.set_defaults(func=cmd_cut)
+
+    stats_edit = sub.add_parser("stats-edit", help="change one warrior's scores by hand (no paid call)")
+    stats_edit.add_argument("--session", required=True)
+    stats_edit.add_argument("--name", required=True)
+    for field in EDITABLE:
+        stats_edit.add_argument(f"--{field}", default=None)
+    stats_edit.set_defaults(func=cmd_stats_edit)
 
     stats = sub.add_parser("stats", help="score each cut warrior 1-10 from the sheet (one paid call)")
     stats.add_argument("--session", required=True)

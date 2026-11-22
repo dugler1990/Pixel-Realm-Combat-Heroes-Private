@@ -350,6 +350,32 @@ function redrawEvery() {
 Pays for ${n} clips, ${costGuess(n)}. The old clips go to old/ folders.${notNamed()}`)) return;
   go({ step:"anim-all", session:S.sel, force:true });
 }
+const SCORE_FIELDS = { label:"text", reach:"reach", size:"0.1", speed:"1", damage:"1", bulk:"1" };
+// The saved value is in the id: a new score (Ask again, or a Save) starts the box fresh.
+function scoreId(w, f) { return `st-${w.name}-${f}-${w.score[f]}`; }
+function scoreRow(w) {
+  const s = w.score;
+  if (!s) return `<tr><td>${esc(w.name)}</td><td colspan="8" class="dim">not scored</td></tr>`;
+  const id = f => esc(scoreId(w, f));
+  const cell = f => {
+    const v = field(scoreId(w, f), String(s[f] ?? ""));
+    if (f === "label") return `<td><input id="${id(f)}" type="text" size="16" value="${esc(v)}"></td>`;
+    if (f === "reach") return `<td><select id="${id(f)}">${["melee", "ranged"].map(r => `<option ${r === v ? "selected" : ""}>${r}</option>`).join("")}</select></td>`;
+    const [lo, hi] = f === "size" ? [0.5, 2.5] : [1, 10];
+    return `<td><input id="${id(f)}" type="number" min="${lo}" max="${hi}" step="${SCORE_FIELDS[f]}" style="width:4.5em" value="${esc(v)}"></td>`;
+  };
+  return `<tr><td>${esc(w.name)}</td>${Object.keys(SCORE_FIELDS).map(cell).join("")}<td>${w.copies ?? "–"}</td>
+    <td><button ${dis()} onclick="saveScores('${w.name}')">Save</button></td></tr>`;
+}
+function saveScores(name) {
+  const w = S.detail.warriors.find(x => x.name === name), scores = {};
+  for (const f of Object.keys(SCORE_FIELDS)) {
+    const v = document.getElementById(scoreId(w, f)).value.trim();
+    if (v !== String(w.score[f] ?? "")) scores[f] = v;
+  }
+  if (!Object.keys(scores).length) return toast(`${name}: nothing changed`);
+  go({ step:"stats-edit", session:S.sel, name, scores });
+}
 function pack(name) { go({ step:"frames", session:S.sel, name }); }
 function fight() {
   const each = Number(field("each", "1")), hold = Number(field("hold", "60"));
@@ -389,9 +415,9 @@ function drawMain() {
   const scoreLabel = stats === "missing" ? "Score" : "Ask again";
   h += `<div class="attempt" id="panel-stats"><h3>${chip("stats", stats)} ${stale(stats)}</h3>
     <div class="row"><button class="main" ${dis()} onclick="go({step:'stats', session:S.sel${stats === "missing" ? "" : ", force:true"}})">${scoreLabel}</button></div>
-    <table><tr><th>name</th><th>label</th><th>reach</th><th>size</th><th>speed</th><th>damage</th><th>bulk</th><th>copies</th></tr>
-    ${d.warriors.map(w => { const s = w.score || {}; return `<tr><td>${esc(w.name)}</td><td>${esc(s.label ?? "")}</td><td>${esc(s.reach ?? "")}</td><td>${esc(s.size ?? "")}</td><td>${esc(s.speed ?? "")}</td><td>${esc(s.damage ?? "")}</td><td>${esc(s.bulk ?? "")}</td><td>${w.copies ?? "–"}</td></tr>`; }).join("")}
-    </table></div>`;
+    <table><tr><th>name</th><th>label</th><th>reach</th><th>size</th><th>speed</th><th>damage</th><th>bulk</th><th>copies</th><th></th></tr>
+    ${d.warriors.map(w => scoreRow(w)).join("")}
+    </table><p class="dim">Edit a row and Save (no paid call). A new size needs Pack again.</p></div>`;
   const w = d.warriors.find(x => x.name === S.warrior);
   h += `<div class="attempt" id="panel-anim"><h3>${chip("anim", d.steps.anim)} ${stale(d.steps.anim)}</h3>
     ${d.warriors.length ? `<div class="row"><select id="warrior" onchange="S.warrior=this.value; S.sig=null; drawMain()">${d.warriors.map(x => `<option ${x.name === S.warrior ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>

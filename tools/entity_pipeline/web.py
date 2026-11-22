@@ -25,6 +25,7 @@ if str(_ROOT) not in sys.path:
 
 from tools.entity_pipeline.cli import SCENE_PROMPT, SHEET_PROMPT  # noqa: E402
 from tools.entity_pipeline.frames import ACTIONS  # noqa: E402
+from tools.entity_pipeline.stats import check_field  # noqa: E402
 from tools.entity_pipeline.session import STARTS, WORK_ROOT  # noqa: E402
 from tools.entity_pipeline.wire import roster_counts  # noqa: E402
 from tools.review_web import (  # noqa: E402
@@ -439,6 +440,11 @@ def build_argv(body: dict) -> tuple[str, list[str], set[str]]:
         args = ["cut", "--session", session, "--yes"]
     elif step == "stats":
         args = ["stats", "--session", session]
+    elif step == "stats-edit":
+        args = ["stats-edit", "--session", session, "--name", _cell(folder, body.get("name"))]
+        for field, value in (body.get("scores") or {}).items():
+            check_field(field, value)
+            args += [f"--{field}", str(value)]
     elif step == "anim":
         name = _cell(folder, body.get("name"))
         action = body.get("action")

@@ -98,6 +98,26 @@ def test_redraw_all_forces_one_warrior_or_every_warrior(tmp_path, monkeypatch):
     assert parsed.force and parsed.func is cli.cmd_anim_all
 
 
+def test_stats_are_edited_by_hand_with_the_reply_rules(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    w = work / "s"
+    (w / "cells").mkdir(parents=True)
+    (w / "cells" / "s_a.png").write_bytes(b"")
+    row = {"label": "archer", "name": "a", "speed": 5, "damage": 5, "bulk": 5, "reach": "ranged", "size": 1.0}
+    (w / "stats.json").write_text(json.dumps({"scores": {"s_a": row}}), encoding="utf-8")
+    _key, args, locks = web.build_argv({"step": "stats-edit", "session": "s", "name": "s_a",
+                                        "scores": {"size": "1.8", "reach": "melee", "speed": "7"}})
+    assert locks == {"session:s"}
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "session_dir", lambda name: work / name)
+    assert cli.main(args) == 0
+    saved = json.loads((w / "stats.json").read_text(encoding="utf-8"))["scores"]["s_a"]
+    assert (saved["size"], saved["reach"], saved["speed"], saved["label"]) == (1.8, "melee", 7, "archer")
+    for bad in ({"size": "3"}, {"speed": "7.5"}, {"reach": "far"}, {"name": "x"}, {"label": ""}):
+        with pytest.raises(ValueError):
+            web.build_argv({"step": "stats-edit", "session": "s", "name": "s_a", "scores": bad})
+
+
 def test_every_command_parses(tmp_path, monkeypatch):
     work, _monsters, maps = patch_roots(monkeypatch, tmp_path)
     _folder, image, attach = _session(work, maps)
