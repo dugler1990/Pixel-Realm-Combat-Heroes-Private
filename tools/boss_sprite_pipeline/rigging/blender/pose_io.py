@@ -9,6 +9,8 @@ import os
 import bpy
 import numpy as np
 
+from ..map.skeleton import frame_time
+
 
 def _np(m) -> np.ndarray:
     return np.array([list(r) for r in m], dtype=float)
@@ -78,6 +80,7 @@ def read_clip(bvh_path: str) -> dict:
         "parent": {n: (src.data.bones[n].parent.name if src.data.bones[n].parent else None) for n in names},
         "names": names,
         "height_f0": float(height_f0),
+        "frame_time": frame_time(open(bvh_path, encoding="utf-8", errors="replace").read()),
     }
     bpy.data.objects.remove(src, do_unlink=True)
     if act:

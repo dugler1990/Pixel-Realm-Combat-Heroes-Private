@@ -22,6 +22,14 @@ class Skeleton:
         return (v[0] / n, v[1] / n, v[2] / n)
 
 
+def frame_time(text: str) -> float | None:
+    """Seconds per frame from the MOTION block's `Frame Time:` line (Kimodo: 1/30)."""
+    for line in text.splitlines():
+        if line.strip().startswith("Frame Time:"):
+            return float(line.split(":", 1)[1])
+    return None
+
+
 def load_bvh(text: str) -> Skeleton:
     sk = Skeleton()
     stack: list[str | None] = []

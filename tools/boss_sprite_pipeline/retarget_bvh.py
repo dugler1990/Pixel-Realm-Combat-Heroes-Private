@@ -15,7 +15,8 @@ Facts the method rests on (measured, see NOTES_retarget_kimodo.md):
     pose (frame 1 by default), never an absolute copy.
 
 Writes <out_dir>/animated.blend (+ animated.glb unless SKIP_GLB=1) with one action per clip, and
-<out_dir>/run.json: rig version, resolved settings with sources, pairs, pose check, proportions.
+<out_dir>/run.json: rig version, resolved settings with sources, pairs, pose check, proportions,
+body check (map/body_check.py, info only).
 Logs one line per clip: POSE_CHECK <clip> ok|FAIL worst <src>><bone> <deg> deg at frame <f>.
 """
 from __future__ import annotations
@@ -106,6 +107,7 @@ def main(argv):
     pairs_report = None
     for bvh in sorted(glob.glob(os.path.join(bvh_dir, "*.bvh"))):
         clip = pose_io.read_clip(bvh)
+        clip["ends"] = dict(getattr(src_mod, "ENDS", {}))
         src_roles = sources.label(clip["names"], source)
         m = match(src_roles, roles, rig["order"], static=src_mod.STATIC)
         use = [(p["role"], p["source"], p["target"]) for p in m["paired"]
@@ -123,7 +125,7 @@ def main(argv):
                 % (clip["name"], "FAIL" if pc["fail"] else "ok", w["bone"], w["deg"], w["frame"],
                    res["segments"], (" over %d: %s" % (pc["limit"], ", ".join(pc["fail"]))) if pc["fail"] else ""))
         results[clip["name"]] = {"frames": len(res["frames"]), "pose_check": pc,
-                                 "proportions": res["proportions"]}
+                                 "proportions": res["proportions"], "body_check": res["body_check"]}
         pairs_report = {"paired": [list(u) for u in use], "missing": m["missing"],
                         "missing_required": m["missing_required"], "static": m["static"]}
         log("retargeted", clip["name"], len(res["frames"]), "frames")

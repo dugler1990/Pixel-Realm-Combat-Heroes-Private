@@ -127,6 +127,26 @@ def test_bake_report_flags_a_stale_bake(server, tmp_path):
         "pose_check": {"worst": None}, "proportions": {}}}}), encoding="utf-8")
     r = json.loads(get(base + "/api/bake?clip=walk_v1_00&character=barb")[1])
     assert r["baked"] and r["stale"] and not r["older_rig"]
+    assert r["before"] is None and r["body_check"] is None
+
+
+def test_bake_report_names_the_before_copy_and_its_settings(server):
+    base, _ = server
+    run = aw.bake_dir("barb", "walk_v1_00") / "run.json"
+    run.parent.mkdir(parents=True)
+    run.write_text(json.dumps({"rig": {"version": 1}, "clips": {"walk_v1_00": {
+        "pose_check": {}, "body_check": {"gap": {}}}}}), encoding="utf-8")
+    keep = aw.paths.character_dir("barb") / "before" / "walk_v1_00"
+    (keep / "bake").mkdir(parents=True)
+    (keep / "walk_v1_00.glb").write_bytes(b"glb")
+    (keep / "bake" / "run.json").write_text(json.dumps({"when": "t", "settings": {
+        "mode": {"value": "rot", "from": "character"}, "bind_axis": {"value": "joint", "from": "character"}}}),
+        encoding="utf-8")
+    r = json.loads(get(base + "/api/bake?clip=walk_v1_00&character=barb")[1])
+    assert r["body_check"] == {"gap": {}}
+    assert r["before"]["glb"].endswith("characters/barb/before/walk_v1_00/walk_v1_00.glb")
+    assert r["before"]["settings"] == {"mode": "rot", "bind_axis": "joint"}
+    assert get(base + "/glb?path=" + r["before"]["glb"])[0] == 200
 
 
 def test_prompt_needs_a_pod_and_a_finished_cell_joins_the_list(server, monkeypatch):

@@ -17,6 +17,7 @@
   .clip.on { background:#243044; }
   .clip small { color:var(--dim); }
   #views { display:grid; grid-template-columns:1fr 1fr; min-height:0; }
+  #views.three { grid-template-columns:1fr 1fr 1fr; }
   .view { position:relative; min-height:0; min-width:0; overflow:hidden; }
   .view + .view { border-left:1px solid var(--line); }
   .view canvas { display:block; width:100%; height:100%; }
@@ -55,6 +56,7 @@
   <div id="views">
     <div class="view" id="stick"><div class="tag">stick</div></div>
     <div class="view" id="mesh"><div class="tag">mapped</div></div>
+    <div class="view" id="before" style="display:none"><div class="tag" id="beforetag">before</div></div>
   </div>
   <div id="side">
     <h2 id="title">pick a clip</h2>
@@ -100,6 +102,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { BVHLoader } from "three/addons/loaders/BVHLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 
 const $ = (id) => document.getElementById(id);
 const bvhLoader = new BVHLoader();
@@ -127,6 +130,8 @@ function pane(el) {
 }
 const stick = pane($("stick"));
 const mesh = pane($("mesh"));
+const before = pane($("before"));     // an earlier bake of the same clip, side by side (plan 6.0 / 6.1)
+let pristine = null;                   // the base mesh as loaded, cloned for the before pane
 
 function resize(v) {
   const w = v.el.clientWidth, h = v.el.clientHeight;
@@ -135,7 +140,7 @@ function resize(v) {
   v.camera.aspect = w / h;
   v.camera.updateProjectionMatrix();
 }
-function resizeAll() { resize(stick); resize(mesh); }
+function resizeAll() { resize(stick); resize(mesh); resize(before); }
 addEventListener("resize", resizeAll);
 
 function frame(v, obj, fill) {
@@ -223,6 +228,7 @@ async function showMesh(character, entry) {
   const base = await gltfLoader.loadAsync("/glb?path=" + encodeURIComponent(basePath));
   mesh.root = base.scene;
   base.scene.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+  pristine = cloneSkinned(base.scene);
   mesh.scene.add(base.scene);
   const clipFile = await gltfLoader.loadAsync("/glb?path=" + encodeURIComponent(glbPath));
   // the clip's own animation by name: files written by a batch before 2026-11-21 23:00 hold every
@@ -263,7 +269,7 @@ function drawList() {
 let showTime = 0;
 
 function pose() {
-  for (const v of [stick, mesh]) {
+  for (const v of [stick, mesh, before]) {
     if (!v.mixer || !v.action) continue;
     const d = v.action.getClip().duration || 1;
     const t = ((showTime % d) + d) % d;
@@ -292,6 +298,7 @@ async function pick(c) {
     catch (err) { $("stat").textContent = String(err); }
   } else {
     clearRoot(mesh);
+    pristine = null;
   }
   if (ch) {
     try {
@@ -314,6 +321,60 @@ let lastMatch = null;
 let lastBake = null;
 let draft = null;          // the map block being edited, per character
 
+function hideBefore() {
+  clearRoot(before);
+  before.el.style.display = "none";
+  $("views").classList.remove("three");
+  resizeAll();
+}
+
+async function showBefore(b) {
+  if (!b || !pristine) { hideBefore(); return; }
+  clearRoot(before);
+  const root = cloneSkinned(pristine);
+  root.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+  before.scene.add(root);
+  before.root = root;
+  before.el.style.display = "";
+  $("views").classList.add("three");
+  const s = b.settings || {};
+  $("beforetag").textContent = "before: " + [s.mode, s.mode === "ik" ? "ik_body " + s.ik_body : "", s.bind_axis ? "bind " + s.bind_axis : ""]
+    .filter(Boolean).join(" · ");
+  resizeAll();
+  const clipFile = await gltfLoader.loadAsync("/glb?path=" + encodeURIComponent(b.glb));
+  const want = b.glb.split("/").pop().replace(/\.glb$/, "");
+  const clip = clipFile.animations.find((a) => a.name === want) || clipFile.animations[0];
+  if (clip) {
+    before.mixer = new THREE.AnimationMixer(root);
+    before.action = before.mixer.clipAction(clip);
+    before.action.play();
+  }
+  pose();
+  frame(before, root, 0.55);
+}
+
+function bodyLines(bc, line) {
+  if (!bc) return;
+  if (bc.skipped) { line("body check: skipped (" + bc.skipped + ")"); return; }
+  const g = bc.gap || {};
+  if (g.skipped) line("gap: skipped (" + g.skipped + ")");
+  else {
+    const worst = Object.entries(g).sort((a, b) => a[1].worst - b[1].worst).slice(0, 4)
+      .map(([k, d]) => k + " " + d.worst + " (f" + d.frame + ")");
+    line("gap, his − stick, head lengths (negative = closer to his body): " + worst.join(" · "));
+  }
+  const lr = bc.left_right || {};
+  line(lr.skipped ? "left / right: skipped" : !lr.frames ? "left / right: the stick's hands never mirror"
+    : "left / right: worst " + lr.worst + " % height (f" + lr.frame + "), mean " + lr.mean + " over " + lr.frames + " mirrored frames");
+  const fs = bc.foot_slide || {};
+  if (fs.skipped) line("foot slide: skipped (" + fs.skipped + ")");
+  else line("foot slide, % leg (stick beside): " + Object.entries(fs)
+    .map(([k, d]) => k + " " + d.worst + " (stick " + d.stick_worst + ", " + d.plants + " plants)").join(" · "));
+  const pp = bc.pops || {};
+  line("pops, joints accelerating over 2× the stick's peak: " + ((pp.flagged || []).length
+    ? pp.flagged.map((k) => k + " ×" + pp.by_joint[k].ratio + " (f" + pp.by_joint[k].frame + ")").join(" · ") : "none"));
+}
+
 async function loadBake() {
   lastBake = null;
   const ch = character();
@@ -323,7 +384,7 @@ async function loadBake() {
     lastBake = await r.json();
   } catch (err) { lastBake = null; }
   const b = lastBake;
-  if (!b || !b.baked) { $("bake").textContent = "not baked on " + ch.id; return; }
+  if (!b || !b.baked) { $("bake").textContent = "not baked on " + ch.id; hideBefore(); return; }
   const pc = b.pose_check || {};
   const w = pc.worst;
   const p = b.proportions || {};
@@ -334,7 +395,9 @@ async function loadBake() {
   if (w) line("pose check " + (pc.fail && pc.fail.length ? "FAIL" : "ok") + ": worst " + w.bone + " " + w.deg + "° (frame " + w.frame + ")",
     pc.fail && pc.fail.length ? "bad" : "");
   if (p.arm_ratio != null) line("proportions: shoulders " + p.shoulder_ratio + " · arms " + p.arm_ratio + " · legs " + p.leg_ratio + " (target / source, over height)");
+  bodyLines(b.body_check, line);
   line(b.when || "");
+  try { await showBefore(b.before); } catch (err) { hideBefore(); $("stat").textContent = String(err); }
 }
 
 function field(s, value) {
@@ -645,7 +708,8 @@ function tick() {
   }
   const pin = new THREE.Vector3();
   const off = new THREE.Vector3();
-  for (const v of [stick, mesh]) {
+  for (const v of [stick, mesh, before]) {
+    if (v.el.style.display === "none") continue;
     if (v.root) {
       let hips = null;
       let first = null;

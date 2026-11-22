@@ -2,7 +2,8 @@
 
     .venv-bpy/Scripts/python.exe tests/fixtures/make_rig_fixture.py <rig.glb> <canonical roles.json> <clip.bvh> <out.npz>
 
-Only the joints a soma match drives are kept, so the file stays small.
+Only the joints a soma match drives, plus the source's ENDS (body check), are kept, so the file stays
+small.
 """
 import json
 import os
@@ -22,7 +23,8 @@ roles = json.load(open(roles_path))
 _, _, rig = pose_io.load_target(rig_glb)
 clip = pose_io.read_clip(bvh)
 m = match(sources.label(clip["names"], "soma"), roles, rig["order"], static=sources.get("soma").STATIC)
-keep = sorted({p["source"] for p in m["paired"]})
+ends = {k: j for k, j in getattr(sources.get("soma"), "ENDS", {}).items() if j in clip["names"]}
+keep = sorted({p["source"] for p in m["paired"]} | set(ends.values()))
 frames = clip["frames"]
 world = np.array([[clip["world"][f][j] for j in keep] for f in frames], dtype=np.float64)
 rest = np.array([clip["rest_world"][j] for j in keep])
@@ -31,6 +33,8 @@ meta = {
     "frames": frames,
     "src_parent": clip["parent"],
     "height_f0": clip["height_f0"],
+    "frame_time": clip["frame_time"],
+    "ends": ends,
     "rig_order": rig["order"],
     "rig_parent": rig["parent"],
     "rig_length": rig["length"],

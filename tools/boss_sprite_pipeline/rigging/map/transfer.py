@@ -11,7 +11,9 @@ the clip's travel scaled by target height / source height (root_loc).
 
 Inputs (built by blender/pose_io.py, or by a test fixture):
   src = {"frames": [f0..f1], "world": {frame: {joint: 4x4}}, "rest_world": {joint: 4x4},
-         "parent": {joint: parent}, "height_f0": float}
+         "parent": {joint: parent}, "height_f0": float,
+         "frame_time": seconds (optional; body check skipped without it),
+         "ends": {"head_end" | "hand_end.L" | "hand_end.R": joint} (optional, the source's ENDS)}
   rig = {"tw": 4x4, "rest_arm": {bone: 4x4}, "parent": {bone: parent}, "length": {bone: float},
          "height": float, "order": [bones parent-first]}
   roles: the rig version's {role: bone}
@@ -20,7 +22,7 @@ Inputs (built by blender/pose_io.py, or by a test fixture):
      jaw_closed) + "flags" {role: bind on/off}
 
 Output: {"frames", "rot": {bone: [[w,x,y,z]...]}, "loc": {root: [[x,y,z]...]}, "pose_check",
-         "proportions", "info"} - pose basis values, written straight onto the pose bones.
+         "proportions", "body_check", "info"} - pose basis values, written straight onto the pose bones.
 """
 from __future__ import annotations
 
@@ -29,6 +31,7 @@ import math
 import numpy as np
 
 from .. import roles as R
+from . import body_check
 from . import pose_check as PC
 from . import proportions
 from .bind import bind
@@ -139,6 +142,16 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
     loc = {root_t: []} if root_t in rot else {}
     order = rig["order"]
 
+    # body check positions: roles on both bodies, plus end points (target: bone tail; stick: ENDS)
+    src_ends = {k: j for k, j in (src.get("ends") or {}).items() if j in W[f0]}
+    tgt_ends = {f"{r}_end{x}": t_of[r + x] for r, x in (("head", ""), ("hand", ".L"), ("hand", ".R"))
+                if r + x in t_of}
+    tgt_ends = {k: t for k, t in tgt_ends.items() if k in src_ends}
+    his_pos = {r: [] for r, _, _ in use}
+    his_pos.update({k: [] for k in tgt_ends})
+    stick_pos = {r: [] for r, _, _ in use}
+    stick_pos.update({k: [] for k in tgt_ends})
+
     for frame in frames:
         Wf = W[frame]
         posed = {}
@@ -217,6 +230,13 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
             if t == root_t:
                 loc[t].append(basis[:3, 3].copy())
 
+        for r, sj, t in use:
+            his_pos[r].append(posed[t][:3, 3].copy())
+            stick_pos[r].append(Wf[sj][:3, 3].copy())
+        for k, t in tgt_ends.items():
+            his_pos[k].append(posed[t][:3, 3] + posed[t][:3, 1] * float(rig["length"][t]) * scale_x)
+            stick_pos[k].append(Wf[src_ends[k]][:3, 3].copy())
+
         if PC.sample(frame, f0, f1):
             src_pos = {sj: Wf[sj][:3, 3] for _, sj, _ in use}
             tgt_pos = {t: posed[t][:3, 3] for _, _, t in use}
@@ -238,5 +258,7 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
         "pose_check": PC.report(worst, use),
         "segments": len(segs),
         "proportions": proportions.measure(src_ref, tgt_ref),
+        "body_check": (body_check.measure(his_pos, stick_pos, frames, float(src["frame_time"]))
+                       if src.get("frame_time") else {"skipped": "clip has no frame time"}),
         "info": info + [f"travel {travel:.4f}", f"driving {len(use)} bones"],
     }

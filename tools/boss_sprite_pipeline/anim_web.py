@@ -402,7 +402,22 @@ def bake_report(clip_id: str, cid: str) -> dict:
             "stale": rig.get("bone_hash") != cur["bone_hash"] or rig.get("roles_hash") != cur["roles_hash"],
             "older_rig": rig.get("version") != char["rig"],
             "pose_check": clip.get("pose_check"), "proportions": clip.get("proportions"),
-            "settings": run.get("settings"), "bind_flags": run.get("bind_flags"), "when": run.get("when")}
+            "body_check": clip.get("body_check"),
+            "settings": run.get("settings"), "bind_flags": run.get("bind_flags"), "when": run.get("when"),
+            "before": before_report(cid, clip_id)}
+
+
+def before_report(cid: str, clip_id: str) -> dict | None:
+    """A copy of an earlier bake kept for side by side: characters/<id>/before/<clip>/ holds <clip>.glb
+    (the split clip, same base.glb) and bake/run.json (PLAN_rig_library.md 6.0)."""
+    d = paths.character_dir(cid) / "before" / clip_id
+    glb = d / f"{clip_id}.glb"
+    if not glb.is_file():
+        return None
+    run = read_json(d / "bake" / "run.json", {}) or {}
+    s = {k: v.get("value") for k, v in (run.get("settings") or {}).items() if isinstance(v, dict)}
+    return {"glb": paths.rel(glb), "when": run.get("when"),
+            "settings": {k: s.get(k) for k in ("mode", "ik_body", "bind_axis") if k in s}}
 
 
 def match_report(clip_id: str, cid: str) -> dict:
