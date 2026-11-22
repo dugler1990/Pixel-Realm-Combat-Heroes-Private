@@ -310,6 +310,7 @@ match what the eye says.
 | left / right | on frames where the stick's hands mirror each other, how far the target's do not | % height |
 | foot slide | target foot travel while the stick's foot is planted | % leg length |
 | placement error | body mode: where each hand / foot landed against where it was sent | limb lengths |
+| joint bend | each joint's bend and twist against its limit in `map/limits.py`; flags impossible bends (elbow or knee backwards, knee sideways, neck over-twisted) | degrees past the limit |
 | angle check | stays; info in body mode (angles are meant to differ) | degrees |
 
 Head point: head bone middle on the target; eye midpoint on the stick. Both drawn on the page for the
@@ -322,7 +323,8 @@ user to confirm (6.1).
 | `rigging/map/proportions.py` | + pose-independent lengths and widths (the ratios stay) |
 | `rigging/map/placement.py` | new: anchors, offsets, rebuilt targets, elbow / knee direction |
 | `rigging/map/transfer.py` | body mode calls placement, then the existing two-bone IK and arm cap |
-| `rigging/map/body_check.py` | new: gap, left / right, foot slide, placement error |
+| `rigging/map/body_check.py` | new: gap, left / right, foot slide, placement error, joint bend |
+| `rigging/map/limits.py` | new: one table of human joint limits per role (bend, side, twist ranges); a character overrides a role in its file (the demon's armpit). Data plus one function; `arm_cap` becomes one entry of it once 6.2 passes |
 | `rigging/map/character.py` | `mode` gets `body`; `anchor_falloff` |
 | `retarget_bvh.py` | run.json: measurements, the new checks, settings fingerprint |
 | `anim_web.py` | map all rebakes on a fingerprint change; before snapshots |
@@ -363,7 +365,11 @@ Each ends with the user's check. The next does not start before it passes.
 7. **Thickness, only if limbs still hit the body after 6.2**: body parts labelled by SAM
    (`face_parts.py` method) and by the skin weights (`owner_map.py`), both built and coloured on the
    page; part sizes from each; a per-character setting picks the source; keep-out gap for every limb
-   part added to placement. User checks the colours, the sizes, then the clips with each source.
+   part added to placement. SAM labels are verified by the user in the SAM suite before any size is
+   taken from them (required, like every SAM output). User checks the colours, the sizes, then the
+   clips with each source.
+   - Joint limits enforced (placement clamps the bend after IK) only if 6.2 shows impossible bends in
+     the joint-bend check; until then the check flags them.
 8. **Rollout**: human template -> body mode; map all on the pod; the page lists worst numbers first;
    user spot-checks the worst.
 
