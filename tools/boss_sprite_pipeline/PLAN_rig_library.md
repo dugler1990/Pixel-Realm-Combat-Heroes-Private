@@ -16,9 +16,9 @@ no hidden defaults.
 | 3 | bind / transfer / pose_check pure, driver | done; locks equal the old bake within 0.1 (chest segment rule changed) |
 | 4 | proportions at the reference pose | done (shoulder width from upper-arm heads); measured only, not used |
 | 5 | runner, roles_walk, reweight, rehome_orphans, manual, Rig section, stale flags | done |
-| 6 | fit motion to the body (`mode: body`), steps 6.0-6.3 | **next**; waits on the decisions in that section |
+| 6 | fit motion to the body (`mode: body`), steps 6.0-6.3 | **next**; open: hand rotation, hands touching, how anchors combine |
 | 7 | body thickness + keep-out (SAM and skin weights) | only if limbs still hit the body after 6.2 |
-| 8 | rollout: human template -> body mode, map all on the pod | after 6.3 |
+| 8 | rollout: human template -> the mode graded best, map all on the pod | after 6.3 |
 | 9 | add_bone geometry + sam (move_pivot done, demon oracle 1 mm; add_bone joint done) | not built |
 | 10 | transfer_weights, blur_weights, reparent, copy_skeleton | not started |
 | 11 | experiment 2 (shared idle as reference pose) | not run. Experiment 1 done (bind_axis joint, a setting); experiment 3 replaced by order 6 |
@@ -278,8 +278,19 @@ Spine, neck, head, clavicles and hands keep the rotation copy (as rot today). Ar
    length; across the chest by shoulder width; from the head by neck-to-head), added to his own
    anchor. Anchors blended by closeness on the stick: a hand near the face follows the face, a hand
    out to the side follows the shoulder.
-4. **Reach it with his own arm or leg**: the existing two-bone IK. The elbow / knee bends toward where
-   the stick's does, mapped the same way. Out of reach: stop at full reach, recorded.
+4. **Reach it with his own arm or leg**: the existing two-bone IK. Out of reach: stop at full reach,
+   recorded.
+   - **Elbow / knee direction** (the IK pole). On the stick: shoulder S, elbow E, hand H;
+     u = unit(H - S); bend = unit((E - S) - ((E - S)·u) u), the elbow's sideways offset from the
+     shoulder-hand line, written in the chest's own directions (knee: the hips'). On the target: the
+     same direction in his chest's directions, pole = his shoulder + bend. Only the direction is used,
+     so no scaling enters. Arm nearly straight (|offset| < 2 % of arm length): keep the last frame's
+     direction.
+   - **Planted feet locked to the floor.** Planted = the stick's foot moves less than 2 % of its leg
+     length per frame and is within 5 % of leg length of the clip's lowest foot height (both set on
+     `walk_v1_00`). While planted, his foot stays where it was when the plant began: floor height,
+     same place, same heading. 3-frame blend in and out at plant and lift. A lock the leg cannot
+     reach shows in placement error.
 5. **Arm cap** still applies after (the demon's fused armpit).
 6. **Hips height** scales by leg length, not total height, so feet neither float nor sink.
 
@@ -321,8 +332,9 @@ user to confirm (6.1).
 | file | change |
 |---|---|
 | `rigging/map/proportions.py` | + pose-independent lengths and widths (the ratios stay) |
-| `rigging/map/placement.py` | new: anchors, offsets, rebuilt targets, elbow / knee direction |
-| `rigging/map/transfer.py` | body mode calls placement, then the existing two-bone IK and arm cap |
+| `rigging/map/placement.py` | new: hand / foot targets for both methods: `ik` (moved here from transfer.py, same maths, locks hold) and `body` (anchors, offsets, elbow / knee direction, foot lock) |
+| `rigging/map/transfer.py` | calls placement for ik and body, then the existing two-bone IK and arm cap; gets shorter |
+| `rigging/rig/steps/body_parts.py` | new (order 7): labels mesh points by part, setting `source: sam \| weights`; part sizes into `body.json` in the rig version. SAM labels verified in the SAM suite. Lengths are not stored (computed at each bake) |
 | `rigging/map/body_check.py` | new: gap, left / right, foot slide, placement error, joint bend |
 | `rigging/map/limits.py` | new: one table of human joint limits per role (bend, side, twist ranges); a character overrides a role in its file (the demon's armpit). Data plus one function; `arm_cap` becomes one entry of it once 6.2 passes |
 | `rigging/map/character.py` | `mode` gets `body`; `anchor_falloff` |
@@ -370,7 +382,7 @@ Each ends with the user's check. The next does not start before it passes.
    clips with each source.
    - Joint limits enforced (placement clamps the bend after IK) only if 6.2 shows impossible bends in
      the joint-bend check; until then the check flags them.
-8. **Rollout**: human template -> body mode; map all on the pod; the page lists worst numbers first;
+8. **Rollout**: human template -> the mode graded best in 6.2-6.3; map all on the pod; the page lists worst numbers first;
    user spot-checks the worst.
 
 Lean execution: one branch (`feat/anim-suite`), unit tests before each bake, bakes only of the 4 clips
@@ -385,6 +397,10 @@ Each shows as a number in run.json and on the page beside the bake, so it is rea
 - SAM: points hidden in every view take their nearest labelled neighbour's part (count reported).
 - Parts as rounded tubes: robes, hats, the demon's belly are approximated (worst gap reported).
 - Joint limits: flagged before they are enforced (joint bend).
+
+SAM stays the part source to polish as we go (manual tweaks in the SAM suite when needed). The demon
+stays on his settings; his three-segment legs do not fit the two-bone IK, so body mode is not for him
+yet.
 
 ### Decisions (2026-11-22)
 
