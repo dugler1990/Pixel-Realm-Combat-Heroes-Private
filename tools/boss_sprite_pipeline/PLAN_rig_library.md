@@ -20,6 +20,7 @@ no hidden defaults.
 | 7 | transfer_weights, blur_weights, reparent, copy_skeleton | not started |
 | 8 | experiments | 1 measured (bind_axis joint: hips 0.0 all bound; setting, not default); 2, 3 not run |
 | - | PROCESS_rigging.md | not written; method + tried-and-dropped so far in PROCESS_anim_web.md |
+| - | fitting motion to body proportions | next: PLAN_body_mapping.md (2026-11-22); steps 6-8 wait |
 
 Data lives under generated/bosses/characters/<id>/ (generated/bosses/** is git-ignored in every
 worktree; a new top-level generated/characters/ showed untracked in the Boss worktree).
