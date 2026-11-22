@@ -57,10 +57,11 @@ _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")
 _LEVEL = re.compile(r"\d{2}")
 _MODEL = "gpt-image-2"
 _QUALITIES = {"low", "medium", "high"}
-# Game pixels per world-map pixel. Measured from the two finished levels: Sunspine (world-map
-# area 19, 313x183) and Bitter Floe (area 07, 343x173) both became 22473x12258, i.e. 72x67 and
-# 66x71. One number for every level keeps the world's proportions.
-WORLD_SCALE = 70
+# Game pixels per world-map pixel, one number for every level so the world's proportions hold.
+# Sunspine's: it is split level 01 of world-map area 19 (compose prompt frostreach_19_01.txt),
+# a 3648 px wide level canvas at 5 x 2.6804 = 13.4 level px per world-map px (272 world-map px),
+# bootstrapped to 22473 px wide: 22473 / 272.2 = 82.6.
+WORLD_SCALE = 82.6
 GAME_TILE = 150  # the game's TILESIZE; the map size is rounded to whole game tiles
 # One gpt-image-2 call (openai_api): the limits a cell plus its overlap must fit.
 MODEL_MAX_EDGE = 3840
