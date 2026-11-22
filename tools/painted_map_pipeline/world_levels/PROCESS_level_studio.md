@@ -1,6 +1,8 @@
 # Level studio
 
-Read first: [GRID_PLAN_NOTES.md](GRID_PLAN_NOTES.md) (scale and grid). World map tile = 110 px. Tiles wide/high = the compose's size in those tiles (07/02: 3648x2000 = 33x18). Tile px = what one world tile becomes (550 = 5x, 681 = 6.2x), same for every level, so the world's proportions hold. The grid only fits each cell into one gpt-image-2 call (~3344x2288, 8.3 MP cap); more detail = bigger tile px + more cells together.
+Read first: [GRID_PLAN_NOTES.md](GRID_PLAN_NOTES.md) (scale and grid). It covers the single-level flow (prototype map, 110 px tiles, 33x18 at 550 = 5x). The grid only fits each cell into one gpt-image-2 call (~3344x2288, 8.3 MP cap); more detail = bigger tile px + more cells together.
+- Scale chain, world -> chunk -> level (measured 2026-11-22): world map `Generated_image the one.png` 1536x1024; world run `frostreach_frame` x5 (`pixels_per_world_pixel`); split `subs/07` x2.5872; so 07/02 (crop 1410x612 chunk px, frame 3648x1584) is 12.94 px per world-map px. Not recorded anywhere: the target game px per world-map px.
+- The Scale preset 33x18 at 681 (22473x12258, `PRESET_TILES` in studio.py) is the size of `bitter_floe_7x6`, which is the WHOLE of chunk 07 (`levels/Frostreach/bitter_floe_07`). Giving a part of chunk 07 the same size enlarges it more than Bitter Floe was: the world's proportions do not hold. Hard-coded; should be derived from one world scale.
 
 ## Method
 - Launch (repo root, PowerShell):
