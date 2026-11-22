@@ -313,6 +313,7 @@ async function loadCompose() {
   $("attempt").innerHTML = "";
   if (!level()) { showPair(); return; }
   const ready = level().accepted;
+  $("genlevel").style.display = ready ? "none" : "";
   $("go").disabled = $("accept").disabled = !ready;
   if (!ready) { $("msg").textContent = `Level ${state.level} has no accepted art yet: Generate level first.`; $("msg").className = "muted"; showPair(); return; }
   const data = await api(`/api/studio/compose?run=${q(splitRun())}&level=${state.level}`);
@@ -395,9 +396,13 @@ $("retry").onclick = () => {
 };
 $("accept").onclick = async () => {
   try {
-    await api("/api/studio/accept", { run: splitRun(), level: state.level, attempt: Number($("attempt").value) });
+    const attempt = Number($("attempt").value);
+    if (!attempt) throw new Error("no attempt to accept");
+    await api("/api/studio/accept", { run: splitRun(), level: state.level, attempt });
     await loadChunks();
-    loadCompose();
+    step("grid");
+    $("msg").textContent = `Attempt ${attempt} accepted. Now tab 3 Grid: Scale, Snap, Lay grid (cols x rows), Prepare.`;
+    $("msg").className = "";
   } catch (error) { fail(error); }
 };
 $("attempt").onchange = showPair;
