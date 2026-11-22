@@ -8,8 +8,11 @@ Listens on 127.0.0.1 only (8765 SAM, 8766 levels, 8767 outfits, 8768 anim, 8769 
 from __future__ import annotations
 
 import argparse
+import base64
+import io
 import json
 import os
+import re
 import sys
 import webbrowser
 from http.server import ThreadingHTTPServer
@@ -21,7 +24,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from tools.entity_pipeline.frames import ACTIONS  # noqa: E402
-from tools.entity_pipeline.session import WORK_ROOT  # noqa: E402
+from tools.entity_pipeline.session import STARTS, WORK_ROOT  # noqa: E402
 from tools.entity_pipeline.wire import roster_counts  # noqa: E402
 from tools.review_web import (  # noqa: E402
     NAME,
@@ -141,8 +144,57 @@ def _clip_cost(data: dict) -> float | None:
     return None
 
 
+def _start(data: dict) -> dict:
+    start = data.get("start")
+    return start if isinstance(start, dict) else {}
+
+
+def _start_file(w: Path) -> Path:
+    found = sorted(w.glob("start.*"))
+    return found[0] if found else w / "start.png"
+
+
+def starts_dir() -> Path:
+    return WORK / STARTS
+
+
+def list_starts() -> list[dict]:
+    """The start images, newest first."""
+    folder = starts_dir()
+    if not folder.is_dir():
+        return []
+    found = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in _IMAGE]
+    found.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return [{"name": p.name, "path": str(p)} for p in found]
+
+
+def save_start(name: str, data_url: str) -> Path:
+    """Copy a chosen file into _starts. Keeps its name; a clash gets _2, _3."""
+    from PIL import Image
+
+    stem, dot, ext = (name or "").rpartition(".")
+    ext = ext.lower()
+    if not dot or ext not in ("png", "jpg", "jpeg"):
+        raise ValueError("png or jpg only")
+    stem = re.sub(r"[^A-Za-z0-9_\-]", "_", stem).strip("_") or "start"
+    raw = base64.b64decode(str(data_url).split(",", 1)[-1])
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            image.verify()
+    except Exception as exc:
+        raise ValueError(f"not an image: {exc}")
+    folder = starts_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    dst, n = folder / f"{stem}.{ext}", 2
+    while dst.exists():
+        dst, n = folder / f"{stem}_{n}.{ext}", n + 1
+    dst.write_bytes(raw)
+    return dst
+
+
 def step_status(w: Path) -> dict:
     data = _read_json(w / "session.json")
+    from_sheet = _start(data).get("kind") == "sheet"
     names = _cells(w)
     anim, frames = [], []
     for name in names:
@@ -151,8 +203,8 @@ def step_status(w: Path) -> dict:
             anim.append(status(w / "anim" / name / f"{action}.mp4", [cell]))
         frames.append(status(MONSTERS / name / "_contact.png", _frame_inputs(w, name)))
     return {
-        "scene": status(w / "scene.png", [_map_input(data)]),
-        "sheet": status(w / "sheet.png", [w / "scene.png"]),
+        "scene": "skipped" if from_sheet else status(w / "scene.png", [_map_input(data)]),
+        "sheet": status(w / "sheet.png", [_start_file(w) if from_sheet else w / "scene.png"]),
         "cut": status(w / "layout.json", [w / "sheet.png"]),
         "stats": status(w / "stats.json", [w / "layout.json"]),
         "anim": _fold(anim),
@@ -165,7 +217,7 @@ def sessions() -> list[dict]:
     if not WORK.is_dir():
         return []
     found = []
-    for folder in sorted(path for path in WORK.iterdir() if path.is_dir()):
+    for folder in sorted(path for path in WORK.iterdir() if path.is_dir() and not path.name.startswith("_")):
         data = _read_json(folder / "session.json")
         cost, unknown = _costs(data)
         found.append({
@@ -210,6 +262,7 @@ def session_detail(name: str) -> dict:
         "name": name,
         "map_image": data.get("map_image"),
         "band": data.get("band") or "near",
+        "start": _start(data),
         "clip_cost": _clip_cost(data),
         "steps": step_status(w),
         "scene": _existing(w / "scene.png"),
@@ -279,14 +332,24 @@ def build_argv(body: dict) -> tuple[str, list[str], set[str]]:
     """The CLI args for one button. Flags are added only when the body has them."""
     step = body.get("step")
     session = body.get("session") or ""
-    if not isinstance(session, str) or not NAME.match(session):
+    if not isinstance(session, str) or not NAME.match(session) or session.startswith("_"):
         raise ValueError("bad session")
     folder = WORK / session
     locks = {f"session:{session}"}
     force = bool(body.get("force"))
     why = _why(body) if step in ("scene", "sheet", "anim") else None
 
-    if step == "scene":
+    if step == "new":
+        kind = body.get("kind")
+        if kind not in ("map", "sheet"):
+            raise ValueError("kind must be map or sheet")
+        start = starts_dir() / str(body.get("start") or "")
+        if not body.get("start") or not start.is_file() or start.parent.resolve() != starts_dir().resolve():
+            raise ValueError("pick a start image")
+        if folder.is_dir() and any(folder.iterdir()):
+            raise ValueError(f"{session} already exists; pick another name")
+        args = ["new", "--session", session, "--image", str(start.resolve()), "--kind", kind, "--yes"]
+    elif step == "scene":
         args = ["scene", "--session", session, "--image", str(_map_file(session, body)), "--yes"]
     elif step == "sheet":
         args = ["sheet", "--session", session, "--yes"]
@@ -345,7 +408,8 @@ def make_handler(jobs: Jobs):
                     return self.send(200, WEB.read_bytes(), "text/html; charset=utf-8")
                 if u.path == "/api/state":
                     keys = {k: bool(os.environ.get(env)) for k, (env, _prefix) in KEYS.items()}
-                    return self.json({"sessions": sessions(), "jobs": jobs.snapshot(), "keys": keys})
+                    return self.json({"sessions": sessions(), "jobs": jobs.snapshot(), "keys": keys,
+                                      "starts": list_starts()})
                 if u.path == "/api/session":
                     name = q.get("name", "")
                     if not NAME.match(name) or not (WORK / name).is_dir():
@@ -378,6 +442,9 @@ def make_handler(jobs: Jobs):
                     check_key(name, value, KEYS)
                     os.environ[KEYS[name][0]] = value
                     return self.json({"set": True})
+                if u.path == "/api/start":
+                    path = save_start(str(b.get("name") or ""), b["data"])
+                    return self.json({"name": path.name, "path": str(path)})
                 if u.path == "/api/upload":
                     session = b.get("session") or ""
                     if not isinstance(session, str) or not NAME.match(session) or not (WORK / session).is_dir():

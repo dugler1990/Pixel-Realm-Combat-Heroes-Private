@@ -267,6 +267,40 @@ def _image_draw(args, step: str):
     return draw
 
 
+def cmd_new(args: argparse.Namespace) -> int:
+    """A new session from a start image. The image is copied in as start.<ext>, so the session
+    never depends on where the original sits. map: then scene. sheet: the copy is also sheet.png,
+    then cut."""
+    from PIL import Image
+
+    if args.session.startswith("_"):
+        print("a session name cannot start with _", file=sys.stderr)
+        return 1
+    source = Path(args.image)
+    if not source.is_file() or source.suffix.lower() not in (".png", ".jpg", ".jpeg"):
+        print(f"start image not found, or not png/jpg: {source}", file=sys.stderr)
+        return 1
+    work = session_dir(args.session)
+    if any(work.iterdir()):
+        print(f"{work} already exists; pick another name", file=sys.stderr)
+        return 1
+    start = work / f"start{source.suffix.lower()}"
+    shutil.copy2(source, start)
+    data = load_session(args.session)
+    data["start"] = {"image": source.name, "kind": args.kind}
+    if args.kind == "map":
+        data["map_image"] = str(start)
+    save_session(args.session, data)
+    print(f"new: {work} from {source.name} ({args.kind})")
+    if args.kind == "sheet":
+        with Image.open(start) as image:
+            image.convert("RGB").save(work / "sheet.png")
+        print(f"  sheet: {work / 'sheet.png'}")
+        return cmd_cut(build_parser().parse_args(["cut", "--session", args.session, "--yes"]))
+    return cmd_scene(build_parser().parse_args(
+        ["scene", "--session", args.session, "--image", str(start), "--yes"]))
+
+
 def cmd_scene(args: argparse.Namespace) -> int:
     work = session_dir(args.session)
     source = Path(args.image)
@@ -759,6 +793,14 @@ def _add_why(parser: argparse.ArgumentParser, attach: bool) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m tools.entity_pipeline.cli")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    new = sub.add_parser("new", help="start image -> a new session folder, then scene (map) or cut (sheet)")
+    new.add_argument("--session", required=True)
+    new.add_argument("--image", required=True)
+    new.add_argument("--kind", choices=("map", "sheet"), required=True,
+                     help="map: draw the battle scene from it. sheet: it already is the warrior sheet")
+    new.add_argument("--yes", action="store_true")
+    new.set_defaults(func=cmd_new)
 
     scene = sub.add_parser("scene", help="map image -> battle picture")
     _add_common(scene)

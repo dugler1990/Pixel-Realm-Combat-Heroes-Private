@@ -302,3 +302,87 @@ def test_detail_carries_the_last_clip_cost(tmp_path, monkeypatch):
     assert web.session_detail("s")["clip_cost"] == 0.1794
     (work / "s" / "session.json").write_text("{}", encoding="utf-8")
     assert web.session_detail("s")["clip_cost"] is None
+
+
+# ---- start images and new sessions ----
+
+def _png_data_url(color=(200, 30, 30)) -> str:
+    import base64
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), color).save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def test_a_chosen_file_lands_in_starts_and_a_clash_gets_a_number(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    first = web.save_start("pyramid interior.png", _png_data_url())
+    second = web.save_start("pyramid interior.png", _png_data_url())
+    assert first == work / "_starts" / "pyramid_interior.png"
+    assert second == work / "_starts" / "pyramid_interior_2.png"
+    assert {x["name"] for x in web.list_starts()} == {"pyramid_interior.png", "pyramid_interior_2.png"}
+    with pytest.raises(ValueError):
+        web.save_start("notes.txt", _png_data_url())
+    with pytest.raises(ValueError):
+        web.save_start("fake.png", "data:image/png;base64,aGVsbG8=")
+
+
+def test_starts_is_never_a_session(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    web.save_start("a.png", _png_data_url())
+    (work / "real_v1").mkdir()
+    assert [x["name"] for x in web.sessions()] == ["real_v1"]
+    with pytest.raises(ValueError):
+        web.build_argv({"step": "new", "session": "_starts", "start": "a.png", "kind": "map"})
+
+
+def test_new_needs_a_start_image_a_kind_and_a_free_name(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    path = web.save_start("a.png", _png_data_url())
+    key, args, _locks = web.build_argv({"step": "new", "session": "a_v1", "start": "a.png", "kind": "sheet"})
+    assert key == "a_v1"
+    assert args == ["new", "--session", "a_v1", "--image", str(path.resolve()), "--kind", "sheet", "--yes"]
+    for bad in ({"start": "missing.png", "kind": "map"}, {"start": "a.png", "kind": "video"},
+                {"start": "../a.png", "kind": "map"}):
+        with pytest.raises(ValueError):
+            web.build_argv({"step": "new", "session": "a_v1", **bad})
+    (work / "a_v1").mkdir()
+    (work / "a_v1" / "session.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError):
+        web.build_argv({"step": "new", "session": "a_v1", "start": "a.png", "kind": "map"})
+
+
+def _start_image(tmp_path) -> Path:
+    from PIL import Image
+    path = tmp_path / "elsewhere" / "pyr.jpg"
+    path.parent.mkdir()
+    Image.new("RGB", (16, 16), (10, 10, 10)).save(path)
+    return path
+
+
+def test_new_map_copies_the_image_in_then_draws_the_scene(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    src = _start_image(tmp_path)
+    seen = []
+    monkeypatch.setattr(cli, "cmd_scene", lambda a: seen.append(a.image) or 0)
+    assert cli.main(["new", "--session", "pyr_v1", "--image", str(src), "--kind", "map", "--yes"]) == 0
+    work = tmp_path / "generated" / "entity_pipeline" / "pyr_v1"
+    assert (work / "start.jpg").is_file()
+    data = json.loads((work / "session.json").read_text(encoding="utf-8"))
+    assert data["start"] == {"image": "pyr.jpg", "kind": "map"}
+    assert Path(seen[0]) == Path("generated/entity_pipeline/pyr_v1/start.jpg")
+    assert cli.main(["new", "--session", "pyr_v1", "--image", str(src), "--kind", "map", "--yes"]) == 1
+
+
+def test_new_sheet_starts_at_cut_and_skips_the_scene(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    src = _start_image(tmp_path)
+    cut = []
+    monkeypatch.setattr(cli, "cmd_cut", lambda a: cut.append(a.session) or 0)
+    monkeypatch.setattr(cli, "cmd_scene", lambda a: pytest.fail("scene must not run for a sheet"))
+    assert cli.main(["new", "--session", "pyr_v1", "--image", str(src), "--kind", "sheet", "--yes"]) == 0
+    work = tmp_path / "generated" / "entity_pipeline" / "pyr_v1"
+    assert (work / "sheet.png").is_file() and cut == ["pyr_v1"]
+    steps = web.step_status(work)
+    assert steps["scene"] == "skipped" and steps["sheet"] == "done"
