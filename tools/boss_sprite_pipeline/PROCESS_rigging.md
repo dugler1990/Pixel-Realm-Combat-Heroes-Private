@@ -224,7 +224,7 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
 - UniRig head bone is short: icewiz `bone_5` 4.7 cm (= his neck bone; 0.38 of his forearm), the stick's
   Head -> HeadEnd 16.2 cm (0.60 of its forearm). Its tail is not the top of the head, so "head point =
   halfway to the head's end" sits at his skull base and his gaps in head lengths read ~2x. Head end now
-  from skin weights (mesh top); on icewiz that includes the hat (Log 2026-11-22).
+  from skin weights (mesh top): 13.1 cm on icewiz, a real head (his mesh has no hat; render 2026-11-23).
 - Stick hand end: `LeftHandMiddle1` is the knuckle (3.3 cm); the fingertip `LeftHandMiddleEnd` (19.1 cm,
   0.71 of the forearm) matches a UniRig hand bone's tail (icewiz 0.71). ENDS use the fingertip.
 
@@ -265,15 +265,16 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   vertex whose strongest weight is the head bone (`pose_io.owned_top`), carried by the head bone;
   `body_check.head_end` says "mesh top" or "bone tail". icewiz: z 0.501 = the top of his whole mesh,
   13.1 cm above the head joint, 1.09 of his forearm (stick 0.60; a standard head at his 0.84 m skeleton
-  ~8.5 cm). The hat is skinned to the head bone, so the measure includes the hat. Separating face from
-  hat needs part labels: SAM (order 7, labels checked in the SAM suite).
+  ~8.5 cm). CORRECTED 2026-11-23: "includes the hat" was assumed, not looked at. A render of his
+  base.glb shows a bald body, no hat: 13.1 cm is his real head (crown above the skull-base joint).
+  His head is larger for his size than the stick's (stick 0.60 of the forearm, his 1.09).
 - 2026-11-22: page server was running from `main` (Private checkout); restarted from the anim-suite
   worktree (same code until 9fd74e18). icewiz left at `ik` 1.0.
 - 2026-11-23: plan 6.2. Step 1 (4b0fd445): ik targets into `map/placement.py`, locks pass. Step 2
   (5a22b228): `body` mode, checks placement / joint bend / loop seam, snapshots, dots. Changes found
   on the way, each from a measured number:
   - gap unit head lengths -> % of his own height, ranked by his closest approach: head length is not
-    measurable (bone 4.7 cm, mesh top = hat), and his - stick alone measured proportions (his hanging
+    from the bone (4.7 cm), and his - stick alone measured proportions (his hanging
     hands nearer his body for his height: 19 % vs the stick's 29 %, same in every mode).
   - soft reach (`reach_soft` 0.05, body only): the hard stop at full stretch popped knees and ankles
     (accel 3x the stick's); with it 0 pops on both fixtures. ik keeps the hard stop (lock).
@@ -304,6 +305,17 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   | cast_overhead_v1_00 | body | hand.L 3.7 (9.6) | 40 / 51 (50 / 66) | 161 / 162 (159 / 160) | 0.02 | none |
   Elbows past the 150 limit in overhead on the stick too (159-160): the Kimodo clip folds further than
   the table's human limit. Roll: ik's hip-anchored targets go 1.3 arm lengths out of reach mid-roll.
+- 2026-11-23: user: body and ik_07 "almost identical positioning", hands in an impossible place. Blender
+  renders of the clip files (base.glb + split clip, workbench, front; script kept in the session
+  scratchpad, not the repo) confirm the page: overall poses close; body keeps the stick's knee /
+  elbow bends where ik straightens them (roll f45 ik near straight, body crouched). Shield f20 / f40:
+  in body his palms are ON his face; ik crosses the forearms higher, hands above the face. The gap
+  check did not flag it (hand.R closest 3.3 % only at f60): the stick's hands are as close to its own
+  head point, and the check has no body thickness. Likely cause: his head is bigger for his size
+  (1.09 of his forearm vs the stick's 0.60), so a hand at the stick's chest-relative place lands
+  inside his face. Plan answers: `anchors: nearest` (head as an anchor, "built only if chest leaves
+  the face gap wrong in 6.2": it does) and order 7 keep-out. User to choose.
+  Renders: rest pose at first (Blender 4.5 glTF actions need `action_slot` set, not only `action`).
 
 ## Tried and dropped
 

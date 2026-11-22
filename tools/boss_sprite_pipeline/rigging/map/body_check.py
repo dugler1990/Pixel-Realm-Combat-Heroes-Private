@@ -15,8 +15,8 @@ Every number is relative to its own body (head lengths, heights, leg lengths), s
                his closest approach over the clip ("closest", 0 = touching the line / point), the
                stick's gap on that frame, and his minus the stick's ("diff"). Ranked by his closest:
                his minus the stick's alone mostly measures proportions (his hanging hands are nearer
-               his body for his height than the stick's: shoulders 0.83, arms 0.77). Not head lengths (the plan's first unit): a UniRig head bone stops short
-               and the mesh above it can be a hat (icewiz), so neither is a head size. Parts attached to the torso (upper arm, thigh) are measured against
+               his body for his height than the stick's: shoulders 0.83, arms 0.77). Not head lengths (the plan's first unit): a UniRig head bone stops short,
+               and his head size differs from the stick's (icewiz 1.09 vs 0.60 of the forearm). Parts attached to the torso (upper arm, thigh) are measured against
                the head only, or not at all. "arms": left forearm + hand against right forearm +
                hand (wrists through each other).
   left / right on frames where the stick's hands mirror each other across its body midline (within
