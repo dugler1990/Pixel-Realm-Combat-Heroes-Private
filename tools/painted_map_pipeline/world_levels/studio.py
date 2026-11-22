@@ -1095,6 +1095,10 @@ def make_handler(studio: Studio) -> type[BaseHTTPRequestHandler]:
             if parts == ["progress"]:
                 self._json(page.run.snapshot() if page else {"running": False})
                 return
+            # Answered outside dispatch in review_web too; the page's startup needs it.
+            if method == "GET" and parts == ["upscale", "status"] and page is not None:
+                self._json(page.upscale_status((query.get("level") or [None])[0]))
+                return
             if studio.busy():
                 self._json({"error": "A command is running."}, HTTPStatus.CONFLICT)
                 return
