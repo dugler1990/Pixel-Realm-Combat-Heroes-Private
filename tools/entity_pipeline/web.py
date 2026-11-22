@@ -23,6 +23,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from tools.entity_pipeline.cli import SCENE_PROMPT, SHEET_PROMPT  # noqa: E402
 from tools.entity_pipeline.frames import ACTIONS  # noqa: E402
 from tools.entity_pipeline.session import STARTS, WORK_ROOT  # noqa: E402
 from tools.entity_pipeline.wire import roster_counts  # noqa: E402
@@ -192,6 +193,63 @@ def save_start(name: str, data_url: str) -> Path:
     return dst
 
 
+BUILT_IN = "built-in"
+PROMPT_STEPS = {"scene": SCENE_PROMPT, "sheet": SHEET_PROMPT}
+
+
+def _prompts_file() -> Path:
+    return WORK / "_prompts" / "presets.json"
+
+
+def load_prompts() -> dict:
+    """Per step: the presets (built-in first, never changed) and which one is the default."""
+    data, out = _read_json(_prompts_file()), {}
+    for step, text in PROMPT_STEPS.items():
+        mine = data.get(step) if isinstance(data.get(step), dict) else {}
+        saved = mine.get("presets") if isinstance(mine.get("presets"), dict) else {}
+        presets = {BUILT_IN: text, **{k: v for k, v in saved.items() if isinstance(v, str) and k != BUILT_IN}}
+        out[step] = {"default": mine.get("default") if mine.get("default") in presets else BUILT_IN,
+                     "presets": presets}
+    return out
+
+
+def _prompt_text(raw) -> str:
+    text = str(raw or "").strip()
+    if not text or len(text) > 4000:
+        raise ValueError("a prompt is 1 to 4000 characters")
+    return text
+
+
+def save_prompt(body: dict) -> None:
+    """Save `text` as preset `name`, and/or make `name` the default."""
+    step, name = body.get("step"), str(body.get("name") or "").strip()
+    if step not in PROMPT_STEPS or not name or len(name) > 60:
+        raise ValueError("a preset needs a step (scene or sheet) and a name")
+    data = _read_json(_prompts_file())
+    mine = data.setdefault(step, {})
+    presets = mine.setdefault("presets", {})
+    if "text" in body:
+        if name == BUILT_IN:
+            raise ValueError("built-in stays as it is; save under another name")
+        presets[name] = _prompt_text(body["text"])
+    if body.get("default"):
+        if name != BUILT_IN and name not in presets:
+            raise ValueError(f"no preset {name!r}")
+        mine["default"] = name
+    _prompts_file().parent.mkdir(parents=True, exist_ok=True)
+    _prompts_file().write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def _prompt_arg(session: str, step: str, body: dict) -> list[str]:
+    """A prompt from the page goes to the CLI as a file under _prompts/pending/."""
+    if body.get("prompt") is None:
+        return []
+    path = WORK / "_prompts" / "pending" / f"{session}_{step}.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_prompt_text(body["prompt"]), encoding="utf-8")
+    return ["--prompt-file", str(path)]
+
+
 def step_status(w: Path) -> dict:
     data = _read_json(w / "session.json")
     from_sheet = _start(data).get("kind") == "sheet"
@@ -264,6 +322,7 @@ def session_detail(name: str) -> dict:
         "map_image": data.get("map_image"),
         "band": data.get("band") or "near",
         "start": _start(data),
+        "prompts": data.get("prompts") if isinstance(data.get("prompts"), dict) else {},
         "clip_cost": _clip_cost(data),
         "steps": step_status(w),
         "scene": _existing(w / "scene.png"),
@@ -368,10 +427,13 @@ def build_argv(body: dict) -> tuple[str, list[str], set[str]]:
         if folder.is_dir() and any(folder.iterdir()):
             raise ValueError(f"{session} already exists; pick another name")
         args = ["new", "--session", session, "--image", str(start.resolve()), "--kind", kind, "--yes"]
+        if kind == "map":
+            args += _prompt_arg(session, "scene", body)
     elif step == "scene":
         args = ["scene", "--session", session, "--image", str(_map_file(session, body)), "--yes"]
+        args += _prompt_arg(session, "scene", body)
     elif step == "sheet":
-        args = ["sheet", "--session", session, "--yes"]
+        args = ["sheet", "--session", session, "--yes", *_prompt_arg(session, "sheet", body)]
     elif step == "cut":
         args = ["cut", "--session", session, "--yes"]
     elif step == "stats":
@@ -428,7 +490,7 @@ def make_handler(jobs: Jobs):
                 if u.path == "/api/state":
                     keys = {k: bool(os.environ.get(env)) for k, (env, _prefix) in KEYS.items()}
                     return self.json({"sessions": sessions(), "jobs": jobs.snapshot(), "keys": keys,
-                                      "starts": list_starts()})
+                                      "starts": list_starts(), "prompts": load_prompts()})
                 if u.path == "/api/session":
                     name = q.get("name", "")
                     if not NAME.match(name) or not (WORK / name).is_dir():
@@ -461,6 +523,9 @@ def make_handler(jobs: Jobs):
                     check_key(name, value, KEYS)
                     os.environ[KEYS[name][0]] = value
                     return self.json({"set": True})
+                if u.path == "/api/prompt":
+                    save_prompt(b)
+                    return self.json({"saved": True})
                 if u.path == "/api/start":
                     path = save_start(str(b.get("name") or ""), b["data"])
                     return self.json({"name": path.name, "path": str(path)})

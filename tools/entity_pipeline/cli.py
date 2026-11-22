@@ -326,8 +326,18 @@ def cmd_new(args: argparse.Namespace) -> int:
             image.convert("RGB").save(work / "sheet.png")
         print(f"  sheet: {work / 'sheet.png'}")
         return cmd_cut(build_parser().parse_args(["cut", "--session", args.session, "--yes"]))
+    extra = ["--prompt-file", args.prompt_file] if args.prompt_file else []
     return cmd_scene(build_parser().parse_args(
-        ["scene", "--session", args.session, "--image", str(start), "--yes"]))
+        ["scene", "--session", args.session, "--image", str(start), "--yes", *extra]))
+
+
+def _base_prompt(args, step: str, built_in: str) -> str:
+    """What a draw starts from: --prompt-file (then kept on the session), else the session's, else built in."""
+    data = load_session(args.session)
+    if getattr(args, "prompt_file", None):
+        data.setdefault("prompts", {})[step] = Path(args.prompt_file).read_text(encoding="utf-8").strip()
+        save_session(args.session, data)
+    return (data.get("prompts") or {}).get(step) or built_in
 
 
 def cmd_scene(args: argparse.Namespace) -> int:
@@ -336,7 +346,7 @@ def cmd_scene(args: argparse.Namespace) -> int:
     if not source.exists():
         print(f"map image not found: {source}", file=sys.stderr)
         return 1
-    kept = _gate(args, "scene", work / "scene.png", SCENE_PROMPT, source, "map",
+    kept = _gate(args, "scene", work / "scene.png", _base_prompt(args, "scene", SCENE_PROMPT), source, "map",
                  _image_draw(args, "scene"))
     data = load_session(args.session)
     data["map_image"] = str(source)
@@ -350,7 +360,7 @@ def cmd_sheet(args: argparse.Namespace) -> int:
     if not source.exists():
         print(f"no battle picture at {source}; run scene first", file=sys.stderr)
         return 1
-    kept = _gate(args, "sheet", work / "sheet.png", SHEET_PROMPT, source, "scene",
+    kept = _gate(args, "sheet", work / "sheet.png", _base_prompt(args, "sheet", SHEET_PROMPT), source, "scene",
                  _image_draw(args, "sheet"))
     return 0 if kept else 1
 
@@ -836,17 +846,20 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("--kind", choices=("map", "sheet"), required=True,
                      help="map: draw the battle scene from it. sheet: it already is the warrior sheet")
     new.add_argument("--yes", action="store_true")
+    new.add_argument("--prompt-file", default=None, help="the scene prompt (map only); default built in")
     new.set_defaults(func=cmd_new)
 
     scene = sub.add_parser("scene", help="map image -> battle picture")
     _add_common(scene)
     scene.add_argument("--image", required=True)
+    scene.add_argument("--prompt-file", default=None, help="replaces the session's scene prompt")
     _add_why(scene, attach=True)
     scene.set_defaults(func=cmd_scene)
 
     sheet = sub.add_parser("sheet", help="battle picture -> idle sheet")
     _add_common(sheet)
     _add_why(sheet, attach=True)
+    sheet.add_argument("--prompt-file", default=None, help="replaces the session's sheet prompt")
     sheet.set_defaults(func=cmd_sheet)
 
     cut = sub.add_parser("cut", help="idle sheet -> one clean sprite per warrior")

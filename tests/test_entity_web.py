@@ -461,3 +461,45 @@ def test_the_page_can_only_remove_what_the_session_has(tmp_path, monkeypatch):
     assert (key, args, locks) == ("starts", ["remove", "--what", "start", "--name", "m.png"], {"starts"})
     (work / "old").mkdir()
     assert [x["name"] for x in web.sessions()] == ["s"]
+
+
+# ---- editable prompts, presets, default ----
+
+def test_presets_start_with_built_in_and_keep_a_default(tmp_path, monkeypatch):
+    patch_roots(monkeypatch, tmp_path)
+    p = web.load_prompts()
+    assert p["scene"] == {"default": "built-in", "presets": {"built-in": cli.SCENE_PROMPT}}
+    web.save_prompt({"step": "scene", "name": "tomb", "text": " A crypt fight. ", "default": True})
+    web.save_prompt({"step": "sheet", "name": "eight", "text": "Eight warriors."})
+    p = web.load_prompts()
+    assert p["scene"]["default"] == "tomb" and p["scene"]["presets"]["tomb"] == "A crypt fight."
+    assert p["sheet"]["default"] == "built-in" and p["sheet"]["presets"]["eight"] == "Eight warriors."
+    web.save_prompt({"step": "scene", "name": "built-in", "default": True})
+    assert web.load_prompts()["scene"]["default"] == "built-in"
+    for bad in ({"step": "scene", "name": "built-in", "text": "x"}, {"step": "anim", "name": "a", "text": "x"},
+                {"step": "scene", "name": "", "text": "x"}, {"step": "scene", "name": "a", "text": "  "},
+                {"step": "scene", "name": "nope", "default": True}):
+        with pytest.raises(ValueError):
+            web.save_prompt(bad)
+
+
+def test_a_prompt_from_the_page_reaches_the_cli_as_a_file(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    (work / "s").mkdir()
+    _key, args, _locks = web.build_argv({"step": "sheet", "session": "s", "prompt": "Six warriors, black gaps."})
+    assert args[:4] == ["sheet", "--session", "s", "--yes"] and args[4] == "--prompt-file"
+    assert Path(args[5]).read_text(encoding="utf-8") == "Six warriors, black gaps."
+    _key, args, _locks = web.build_argv({"step": "sheet", "session": "s"})
+    assert "--prompt-file" not in args
+
+
+def test_a_given_prompt_stays_with_the_session(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "map.png").write_bytes(b"x")
+    (tmp_path / "p.txt").write_text("A crypt fight.\n", encoding="utf-8")
+    sent = []
+    monkeypatch.setattr(cli, "_gate", lambda args, step, dest, base, *rest, **kw: sent.append(base) or True)
+    assert cli.main(["scene", "--session", "s", "--image", "map.png", "--yes", "--prompt-file", "p.txt"]) == 0
+    assert cli.main(["scene", "--session", "s", "--image", "map.png", "--yes", "--force"]) == 0
+    assert cli.main(["scene", "--session", "t", "--image", "map.png", "--yes"]) == 0
+    assert sent == ["A crypt fight.", "A crypt fight.", cli.SCENE_PROMPT]
