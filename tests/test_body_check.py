@@ -223,3 +223,44 @@ def test_body_mode_without_the_torso_roles_says_so():
         vals = {k: v["value"] for k, v in s.items()}
         vals["flags"] = C.bind_flags(s, [u[0] for u in use])
         transfer(src, rig, roles, use, vals)
+
+
+# ---- order 7 keep-out, order 6 anchors nearest ----------------------------------------------------
+
+def test_keep_out_pushes_a_hand_out_of_a_body_part_smoothly_and_leaves_far_hands_alone():
+    cap = [(np.array([0.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0]), 0.1)]
+    out = PL.keep_out(np.array([0.05, 0.0, 0.5]), 0.03, cap, 0.25, (0, 1, 0))
+    assert abs(np.hypot(out[0], out[1]) - 0.13) < 1e-9 and out[2] == 0.5          # onto the surface
+    far = np.array([0.5, 0.0, 0.5])
+    assert np.allclose(PL.keep_out(far, 0.03, cap, 0.25, (0, 1, 0)), far)
+    xs = np.linspace(0.0, 0.3, 301)
+    r = np.array([np.hypot(*PL.keep_out(np.array([x, 0.0, 0.5]), 0.03, cap, 0.25, (0, 1, 0))[:2]) for x in xs])
+    assert np.all(r >= 0.13 - 1e-9) and np.all(np.diff(r) >= -1e-12)
+    slope = np.diff(r) / np.diff(xs)
+    assert np.max(np.abs(np.diff(slope))) <= (xs[1] - xs[0]) / (0.13 * 0.25 * 2) * 1.05   # no kink
+
+
+def test_nearest_far_from_the_head_is_the_chest_placement_and_at_the_head_the_head_placement():
+    w = {k: np.array(v, float) for k, v in REST.items()}
+    L = proportions.lengths(w)
+    F = PL.frame(w["neck"] - w["root"], w["upper_arm.L"] - w["upper_arm.R"])
+    mid = (w["upper_arm.L"] + w["upper_arm.R"]) / 2
+    hp = (w["head"] + w["head_end"]) / 2
+    hand = hp + np.array([0.0, -0.08, 0.0])                       # just in front of the face
+    chest_t, _ = PL.hand(hand, w["upper_arm.L"], mid, 0.0, w["upper_arm.L"], mid, F, F, L, L, 0.25, 0.6)
+    head = {"s_hp": hp, "h_hp": hp + np.array([0.0, 0.0, 0.05]), "ratio": 2.0, "falloff": 0.01,
+            "d_chest": 10.0, "d_head": 0.0}
+    t, _ = PL.hand(hand, w["upper_arm.L"], mid, 0.0, w["upper_arm.L"], mid, F, F, L, L, 0.25, 0.6, head)
+    assert np.allclose(t, head["h_hp"] + (hand - hp) * 2.0)
+    head.update(d_chest=0.0, d_head=10.0)
+    t, _ = PL.hand(hand, w["upper_arm.L"], mid, 0.0, w["upper_arm.L"], mid, F, F, L, L, 0.25, 0.6, head)
+    assert np.allclose(t, chest_t)
+
+
+def test_keep_out_on_icewiz_takes_his_hand_out_of_his_head_and_pops_nothing():
+    off = _bake("icewiz_shield", ICEWIZ_BODY)["body_check"]
+    on = _bake("icewiz_shield", dict(ICEWIZ_BODY, body_parts="weights"))["body_check"]
+    assert off["inside"]["hand.L"]["into"] == "head" and off["inside"]["hand.L"]["cm"] > 2.0
+    assert on["inside"]["hand.L"]["into"] != "head" or on["inside"]["hand.L"]["cm"] < 0.5
+    assert on["inside"]["hand.R"]["cm"] < off["inside"]["hand.R"]["cm"]
+    assert on["pops"]["flagged"] == []

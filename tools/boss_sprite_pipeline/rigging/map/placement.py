@@ -109,20 +109,20 @@ def _soft_floor(d, m, k):
 def keep_out(p, r_p, caps, margin, fallback):
     """Push point p (a hand, radius r_p) out of body capsules [(a, b, r)] to at least r + r_p from each
     axis; `margin` (share of that clearance) eases the push in. fallback: direction when p sits on an
-    axis. Two passes (a push out of one part can go into the next)."""
+    axis. One pass, each part once: the eased floor is not idempotent (a second pass would push a hand
+    already on the surface out again)."""
     p = np.asarray(p, float).copy()
-    for _ in range(2):
-        for a, b, r in caps:
-            ab = b - a
-            t = min(1.0, max(0.0, float((p - a) @ ab) / max(float(ab @ ab), 1e-12)))
-            q = a + ab * t
-            v = p - q
-            d = float(np.linalg.norm(v))
-            m = r + r_p
-            if d >= m * (1.0 + margin):
-                continue
-            n = v / d if d > 1e-9 else _unit(np.asarray(fallback, float))
-            p = q + n * _soft_floor(d, m, m * margin)
+    for a, b, r in caps:
+        ab = b - a
+        t = min(1.0, max(0.0, float((p - a) @ ab) / max(float(ab @ ab), 1e-12)))
+        q = a + ab * t
+        v = p - q
+        d = float(np.linalg.norm(v))
+        m = r + r_p
+        if d >= m * (1.0 + margin):
+            continue
+        n = v / d if d > 1e-9 else _unit(np.asarray(fallback, float))
+        p = q + n * _soft_floor(d, m, m * margin)
     return p
 
 
