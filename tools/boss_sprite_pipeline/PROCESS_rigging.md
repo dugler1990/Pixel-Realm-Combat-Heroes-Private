@@ -316,6 +316,8 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   inside his face. Plan answers: `anchors: nearest` (head as an anchor, "built only if chest leaves
   the face gap wrong in 6.2": it does) and order 7 keep-out. User to choose.
   Renders: rest pose at first (Blender 4.5 glTF actions need `action_slot` set, not only `action`).
+- 2026-11-23: user grade 6.2, icewiz, 4 clips: `body` (mapped) IS better than `ik` 0.7, but still some
+  of the same imperfections (hands into the face in the shield clip). Kept: `body`. Open: the face.
 
 ## Tried and dropped
 
