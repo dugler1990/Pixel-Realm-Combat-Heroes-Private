@@ -14,17 +14,19 @@ C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Private\Code\sprite_venv\Scripts\pyth
 
 First launch writes `generated/bosses/anim_library/index.json` from `kimodo_new_blender/*.bvh` and `characters.json` (barb, demon, icewiz) when those roles files exist.
 
-Map one clip: the button copies the BVH to `anim_library/stage/<id>`, runs `retarget_bvh.py --character <id> --version <rig> --source <clip source>` into `characters/<id>/bakes/<clip>/`, then `export_split.py` into `characters/<id>/view/v<rig>/` (base.glb once per rig version, then `--clips-only`). The index stores `maps.<id> = {glb, rig, bone_hash, bake}`; a bare string is a pre-2026-11-21 map.
+Map one clip: the button copies the BVH to `anim_library/stage/<id>`, runs `rigging/bake/one.py` (`-m ...bake.one --character <id> --version <rig> --source <clip source>`) into `characters/<id>/bakes/<clip>/`, then `rigging/blender/runner.py export_split` into `characters/<id>/view/v<rig>/` (base.glb once per rig version). Map all: `rigging/bake/all.py`; on a pod: `rigging/bake/pod.py`. The index stores `maps.<id> = {glb, rig, bone_hash, bake}`; a bare string is a pre-2026-11-21 map.
 
-Characters: `generated/bosses/characters/<id>/character.json` (decisions only: template, rig version, `map` block). Rig versions: `characters/<id>/rig/v<N>/` (record.json, canonical roles.json, rig.glb or a pointer for v1). Library: `tools/boss_sprite_pipeline/rigging/` (PROCESS_rigging.md). Migration once: `python -m tools.boss_sprite_pipeline.rigging.migrate` (barb, demon, icewiz, anun0-3 as v1).
+Characters: `generated/bosses/characters/<id>/character.json` (decisions only: template, rig version, `map` block). Rig versions: `characters/<id>/rig/v<N>/` (record.json, canonical roles.json, rig.glb or a pointer for v1). Library: `tools/boss_sprite_pipeline/rigging/` (PROCESS_rigging.md). `character.old.json` beside it = the file before the templates (2026-11-23).
 
-Map settings: declared in `rigging/map/character.py` `MAP_SETTINGS`; the panel form is built from them; `/api/character` patches the map block (unknown key or out of range = 400). Per-role bind table; a role not listed follows `bind_default`. Templates `rigging/map/templates.py`: human = barb retarget_ik2 (ik, IK body 0.35, bind on except root+neck, arm cap 90, clavicle 1, root on, frame1); demon = rot, bind off (head listed off), arm cap 35, jaw closed 14. Pair exceptions `rigging/map/pairs.py` (g1 x demon: feet unbound).
+Map settings: declared by the character's template (`rigging/map/templates/`); the panel form is built from them; `/api/character` patches the character file (unknown key = 400; null = back to the template's), `off` and `follow` included. Per-part bind table; a part not listed follows the template, then `bind_default`. Pair exceptions `rigging/map/pairs.py` (g1 x demon: feet unbound).
 
-Bake = `rigging/map/transfer.py` (pure numpy port of the old loop) on matrices read by `rigging/blender/pose_io.py`. `run.json`: rig version + bone hash, resolved settings with sources, bind flags, pairs, per clip pose check (`by_role`) and proportions (shoulder / arm / leg ratio over height, target vs source, at frame 1). Page shows them for the open clip; a bake whose rig bone hash differs from the current rig is STALE, a different version with the same bones is "older rig".
+Bake = the template's steps on matrices read by `rigging/blender/read_write.py` (PROCESS_rigging.md, Mapping one clip). `run.json`: rig version + bone hash, template, resolved settings with sources, bind flags, pairs, per clip one entry per check (`pose`, `bend`, `reach`, `gap`, `crossing` {tubes, skin}, `mirror`, `jolt`, `slide`, `loop`) and proportions. Bakes from before 2026-11-23 have `pose_check`, `body_check`, `mesh_check`: `bake/compare.new_names` reads them. A bake whose rig bone hash differs from the current rig is STALE, a different version with the same bones is "older rig".
 
-Body check (`rigging/map/body_check.py`, info only): gap, left / right, foot slide, pops per clip in `run.json` `clips.<clip>.body_check`; the page lists them under "last bake". Snapshots (side by side): earlier bakes kept in `characters/<id>/snapshots/<name>/<clip>/` (`<clip>.glb` = the split clip, `bake/` = its bake folder; `snapshots/<name>/character.json` = the character file when taken). The page's "compare with" picks one; it plays as a third pane, the same base mesh cloned (SkeletonUtils). Take one after a bake: `$env:ANIM_DATA_ROOT = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss"; python -c "from tools.boss_sprite_pipeline import anim_web as aw; aw.snapshot('icewiz', 'ik_07', ['walk_v1_00'])"` from the anim-suite worktree (refuses a clip already in that snapshot). "skin crossing skin" lists the frames where his real mesh cuts itself (`rigging/blender/mesh_check.py`). icewiz: `before` (rot shield + 3 barb-default bakes), `ik_07`, `body_chest`, `body_nearest`, `body_chest_keep`, `body_nearest_keep`. "joint dots": red dots on the mapped bones and the head point (halfway from the head joint to the head top), on both bodies.
+Two bakes side by side: `python -m tools.boss_sprite_pipeline.rigging.bake.compare <character> <clip> <snapshot>`.
 
-Pose check (`rigging/map/pose_check.py`): segment = driven bone -> its driven child along the chain (chest -> neck/head, clavicle -> upper arm), positions, every 5th frame + last, limit 40.
+Checks (`rigging/map/checks/`, report only): the page lists them under "last bake". Snapshots (side by side): earlier bakes kept in `characters/<id>/snapshots/<name>/<clip>/` (`<clip>.glb` = the split clip, `bake/` = its bake folder; `snapshots/<name>/character.json` = the character file when taken). The page's "compare with" picks one; it plays as a third pane, the same base mesh cloned (SkeletonUtils). Take one after a bake: `$env:ANIM_DATA_ROOT = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss"; python -c "from tools.boss_sprite_pipeline import anim_web as aw; aw.snapshot('icewiz', 'ik_07', ['walk_v1_00'])"` from the anim-suite worktree (refuses a clip already in that snapshot). "skin crossing skin" lists the frames where his real mesh cuts itself (`crossing.skin`). icewiz: `before` (rot shield + 3 barb-default bakes), `ik_07`, `body_chest`, `body_nearest`, `body_chest_keep`, `body_nearest_keep`. "joint dots": red dots on the mapped bones and the head point (halfway from the head joint to the head top), on both bodies.
+
+Pose check (`rigging/map/checks/pose.py`): segment = driven bone -> its driven child along the chain (chest -> neck/head, clavicle -> upper arm), positions, every 5th frame + last, limit 40.
 
 Locks (`tests/test_rigging_locks.py`, fixtures `tests/fixtures/rig_*.npz`, `rig_locks/*.json`), ±0.1°:
 
@@ -38,22 +40,22 @@ Locks (`tests/test_rigging_locks.py`, fixtures `tests/fixtures/rig_*.npz`, `rig_
 
 Old (pre-split) code vs new on the same inputs: every bone equal within 0.1 on all four; only the chest row differs because the old check measured chest -> first child in its table (barb: clavicle 25.8, now neck 9.7).
 
-Rig steps (`rigging/rig/steps/`, registry in `__init__.py`; run by `rigging/rig/run_step.py`): each declares SETTINGS, CHECKS (metric, op, value, gate), KIND, LANE. A run reserves v<N>, runs, measures, writes record.json (not accepted); a failed run deletes its folder. Blender checks: `rigging/blender/runner.py check weights <glb> <out.json>` (fresh process). Page: rig section lists versions with check numbers, "use" / "accept and use" (blocked on a failed gate), and a step form built from the step's settings.
+Rig steps (`rigging/rig/steps/`, registry in `__init__.py`; run by `rigging/rig/run_step.py`): each module has a STEP (settings, checks, kind, lane). A run reserves v<N>, runs, measures, writes record.json (not accepted); a failed run deletes its folder. Blender checks: `rigging/blender/runner.py check weights <glb> <out.json>` (fresh process). Page: rig section lists versions with check numbers, "use" / "accept and use" (blocked on a failed gate), and a step form built from the step's settings.
 
 | step | wraps | gate |
 |---|---|---|
-| roles_walk | rigfix/anun_roles.py + overrides | required roles present |
-| reweight | rigfix/rig_reweight.py heat/smooth | 0 unweighted (info: jumps <= 1.95 %, neutral_bone 0) |
-| rehome_orphans | explode2/fix_neutral_bone.py | 0 on neutral_bone, 0 unweighted |
-| manual | copy a hand-made glb + reason | 0 unweighted |
-| move_pivot | rigging/blender/ops.py (fix_jaw_hinge generalised) | pivot moved |
-| add_bone | joint placement built (ops.py); geometry, sam raise "not built yet" | bone added |
+| find_parts | the walk + overrides | required roles present |
+| bind_skin, smooth_skin | bone heat on a solid copy; spreading | 0 unweighted (info: jumps <= 1.95 %, neutral_bone 0) |
+| attach_loose_skin | nearest weighted neighbour | 0 on neutral_bone, 0 unweighted |
+| import_rig | copy a hand-made glb + reason | 0 unweighted |
+| move_joint | fix_jaw_hinge generalised | joint moved |
+| add_bone | joint placement built; geometry, sam raise "not built yet" | bone added |
 
 ## Known errors
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| new map code has no effect in bakes | the server runs from another checkout (2026-11-22: from `main` in Pixel-Realm-Combat-Heroes-Private); bakes use the `retarget_bvh.py` beside `anim_web.py` | start it from `C:\Users\Douglas\Pixel-Realm-anim-suite`; `run.json` `code` names the commit the bake ran |
+| new map code has no effect in bakes | the server runs from another checkout (2026-11-22: from `main` in Pixel-Realm-Combat-Heroes-Private); bakes use the `rigging/` beside `anim_web.py` | start it from `C:\Users\Douglas\Pixel-Realm-anim-suite`; `run.json` `code` names the commit the bake ran |
 | empty library | ANIM_DATA_ROOT points at a tree with no `kimodo_new_blender` | set it to the Boss worktree and delete a bad empty `index.json` so the next launch rebuilds it |
 | map says no .venv-bpy | the worktree has no Blender venv | `ANIM_BPY` = Boss `tools\boss_sprite_pipeline\.venv-bpy\Scripts\python.exe` |
 | the local lane is busy | one Blender at a time | wait; the log is the running bake |

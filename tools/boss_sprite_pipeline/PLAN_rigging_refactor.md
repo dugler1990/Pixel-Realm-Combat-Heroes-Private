@@ -5,6 +5,9 @@ the structure below, **same motion**. Nothing new is built except
 `map/pose.py`, `bake/compare` and the tests that prove the motion is the same. Everything else not done yet is in
 PLAN_rigging_unfinished.md and runs after this.
 
+**Status 2026-11-24: steps 0-8 built.** Left: `bake/compare` of the 13 page clips against `pre_refactor` (needs bakes, the user's go) and the
+user's look at the page.
+
 ## Target structure (copy of STRUCTURE_rigging.md, which is the source)
 
 ```

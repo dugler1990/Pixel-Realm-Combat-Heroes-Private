@@ -2,7 +2,7 @@
 
 Was PLAN_rig_library.md (orders 6-11; full old text: `git show 242b5674:tools/boss_sprite_pipeline/PLAN_rig_library.md`).
 Salvaged 2026-11-23: only what was not done, in the names of STRUCTURE_rigging.md. **Runs after
-PLAN_rigging_refactor.md**, so nothing is built twice. Go over it with the user before starting each item.
+PLAN_rigging_refactor.md** (built 2026-11-24), so nothing is built twice. Go over it with the user before starting each item.
 What was tried and why it was dropped: PROCESS_rigging.md, Tried and dropped. Read it before proposing anything here.
 
 Rules: a new number, rule or setting gets the user's ok first. Tested on at least two characters (icewiz and barb).

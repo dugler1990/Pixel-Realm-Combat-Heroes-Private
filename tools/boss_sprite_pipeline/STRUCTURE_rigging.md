@@ -1,8 +1,8 @@
 # Target structure: rigging library
 
-Agreed with the user 2026-11-23 (working pose, template order, rules 2, 3, 6 and loose files added the same day, with his ok). This is what the rigging initiative builds toward. **Not built yet.** What exists
-today: PROCESS_rigging.md (Library layout). The plan to get there: PLAN_rigging_refactor.md
-(starts with this structure). After it: PLAN_rigging_unfinished.md. Change it only with the user's ok, here first.
+Agreed with the user 2026-11-23 (working pose, template order, rules 2, 3, 6 and loose files added the same day, with his ok). Built
+2026-11-24 but the pieces under Not built; how it is used: PROCESS_rigging.md. What is left: PLAN_rigging_unfinished.md. How it was built:
+PLAN_rigging_refactor.md. Change it only with the user's ok, here first.
 
 Task: a production-level library for mapping animations onto our models: identify the bones, map the animations, and
 everything in between. Low-level building blocks, clear names, separate pieces that can be switched on and off, all
@@ -204,11 +204,9 @@ orient  limb ends (today hands; feet stay as copied)
 The page (`anim_web`), making new animations (Kimodo), procedural motion (`animate_procedural`), outfits, texture
 repaint.
 
-## Not proven yet
+## Not built
 
-- Splitting the push / swivel repeat into steps gives the same motion as today (compare on icewiz and barb).
+- `from_sam`, `posture`, `render`, enforced joint limits, `make_skeleton` as a step, `move_skin`, `change_parent`, `copy_skeleton`; checks `bone_count`,
+  `owner_map`, `stretch`, `pose_sheet`. `add_bone` has 1 of its 3 ways (source joint; not geometry or SAM).
 - Pushing legs (arms only today), forearm against forearm, three-part legs (`solve` is two-bone).
-- `from_sam`, `posture`, enforced joint limits, `compare` and five rig steps or methods do not exist yet (`make_skeleton`
-  as a step, `move_skin`, `change_parent`, `copy_skeleton`, `smooth_skin` as its own step).
-  `add_bone` has 1 of its 3 ways (source joint; not geometry or SAM).
-- `body` mode needs a neck, so it refuses G1 clips; `place` must not need a part the source lacks.
+- `human` needs a neck, so it refuses G1 clips; `place` must not need a part the source lacks.
