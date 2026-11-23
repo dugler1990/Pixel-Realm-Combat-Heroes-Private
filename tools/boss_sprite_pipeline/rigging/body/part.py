@@ -1,6 +1,7 @@
 """One body part of one body: its bone, length, tube, joint limit."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 
@@ -14,7 +15,7 @@ class Tube:
 
     @property
     def length(self) -> float:
-        return sum((y - x) ** 2 for x, y in zip(self.a, self.b)) ** 0.5
+        return math.dist(self.a, self.b)
 
 
 @dataclass(frozen=True)

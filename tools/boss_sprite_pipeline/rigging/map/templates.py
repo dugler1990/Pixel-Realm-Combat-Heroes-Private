@@ -11,7 +11,6 @@ import copy
 
 TEMPLATES = {
     "human": {
-        "roles_style": "anun",
         "map": {
             "mode": "ik",
             "ik_body": 0.35,
@@ -28,7 +27,6 @@ TEMPLATES = {
         },
     },
     "demon": {
-        "roles_style": "demon_hand",
         "map": {
             "mode": "rot",
             "ik_body": 0.35,

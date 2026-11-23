@@ -7,6 +7,7 @@ import os
 import subprocess
 import threading
 
+KEEP = 400                       # log lines a job keeps
 current = threading.local()      # .job = the page job dict ({"lines", "cancel", "proc"}) or unset
 
 
@@ -28,7 +29,7 @@ def check():
         raise Stopped("stopped")
 
 
-def run(cmd, lines, env=None, cwd=None, keep=400) -> str:
+def run(cmd, lines, env=None, cwd=None, keep=KEEP) -> str:
     """Run, stream stdout+stderr into `lines`, raise on a non-zero exit or a stop. Returns the output."""
     check()
     merged = os.environ.copy()

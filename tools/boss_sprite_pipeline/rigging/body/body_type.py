@@ -31,6 +31,7 @@ class BodyType:
     limb_groups: dict                   # "arm" -> its limbs
     collars: tuple = ()                 # parts between the trunk and a limb, posed with the trunk
     face: tuple = ()                    # parts a rig may lack
+    face_on: str = ""                   # the part they hang from
     optional: tuple = ()                # name starts of parts recorded when present, never required
     next: dict = field(default_factory=dict)     # part -> the children its line may run to, first match wins
     joints: dict = field(default_factory=dict)   # joint name -> Joint (names without side)
@@ -88,4 +89,14 @@ class BodyType:
                         put(a + suffix + b, got.get(key))
         for i, bone in enumerate(old.get("tail") or [], 1):
             put(f"tail.{i}", bone)
+        return out
+
+    def to_old(self, parts: dict) -> dict:
+        """{part: bone} -> the old roles file's shape (arm_l, leg_l...), which the outfit tools read."""
+        out = {key: parts[part] for part, key in self.old_names.items() if part in parts}
+        for side, suffix in (("_l", ".L"), ("_r", ".R")):
+            for limb in self.limb_groups:
+                got = {key: parts[part + suffix] for key, part in self.old_limb_names[limb].items() if part + suffix in parts}
+                if got:
+                    out[limb + side] = got
         return out

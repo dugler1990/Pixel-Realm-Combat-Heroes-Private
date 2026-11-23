@@ -13,6 +13,7 @@ FINE = 1e-9             # a difference this small is none
 SMALL = 1e-6            # metres or sines: too short to take a direction from
 LEAST_HEIGHT = 1e-8     # metres: shorter bodies are not measured
 CM = 0.01               # metres
+PERCENT = 100.0
 
 Y = np.array([0.0, 1.0, 0.0])
 Z = np.array([0.0, 0.0, 1.0])

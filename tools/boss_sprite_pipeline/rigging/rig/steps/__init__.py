@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from ...blocks.step import registry
-from . import add_bone, manual, move_pivot, rehome_orphans, reweight, roles_walk
+from . import import_rig
+from .skeleton import add_bone, find_parts, move_joint
+from .skin import attach_loose_skin, bind_skin, smooth_skin
 
-STEPS = registry((roles_walk, reweight, rehome_orphans, move_pivot, add_bone, manual))
+STEPS = registry((find_parts, bind_skin, smooth_skin, attach_loose_skin, move_joint, add_bone, import_rig))
 
 
 def get(name: str):

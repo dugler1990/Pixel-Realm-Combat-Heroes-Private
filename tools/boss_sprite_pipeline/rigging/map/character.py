@@ -11,6 +11,7 @@ from pathlib import Path
 
 from ..blocks import paths
 from ..blocks.settings import Setting, SettingError, resolve as _resolve
+from ..rig import version
 from . import pairs, templates
 
 MAP_SETTINGS = [
@@ -131,5 +132,15 @@ def set_map(cid: str, patch: dict) -> dict:
         else:
             m[k] = v
     char["map"] = m
+    save(char)
+    return char
+
+
+def set_rig(cid: str, n: int) -> dict:
+    """Make an accepted rig version the character's current one."""
+    if not version.load(cid, n).get("accepted"):
+        version.accept(cid, n)
+    char = load(cid)
+    char["rig"] = n
     save(char)
     return char

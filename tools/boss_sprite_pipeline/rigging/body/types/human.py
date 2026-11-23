@@ -33,6 +33,7 @@ HUMAN = BodyType(
     limb_groups={g: tuple(g + s for s in SIDES) for g in ("arm", "leg")},
     collars=both("clavicle"),
     face=FACE,
+    face_on="head",
     optional=("neck2", "toe.", "fingers.", "wing.", "tail.", "snout"),
     next=NEXT,
     joints=JOINTS,

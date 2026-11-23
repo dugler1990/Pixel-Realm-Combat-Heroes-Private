@@ -51,6 +51,23 @@ def load_target(glb: str):
     return tgt, mesh, rig
 
 
+def shape(glb: str, least_weight: float) -> dict:
+    """A rig's bones as the part finder wants them: {"bones": [{name, parent, head (world)}] in order, "mass": {bone: weight}}."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=glb)
+    arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
+    mesh = [o for o in bpy.data.objects if o.type == "MESH"][0]
+    names = {g.index: g.name for g in mesh.vertex_groups}
+    mass: dict = {}
+    for v in mesh.data.vertices:
+        for g in v.groups:
+            if g.weight > least_weight:
+                b = names.get(g.group, "?")
+                mass[b] = mass.get(b, 0.0) + g.weight
+    return {"bones": [{"name": b.name, "parent": b.parent.name if b.parent else None,
+                       "head": list(arm.matrix_world @ b.head_local)} for b in arm.data.bones], "mass": mass}
+
+
 def read_clip(bvh_path: str) -> dict:
     """Import one BVH (cm -> m), read every joint's world matrix on every frame, then remove it."""
     before = set(bpy.data.objects)

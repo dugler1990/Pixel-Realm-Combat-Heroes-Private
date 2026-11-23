@@ -33,7 +33,7 @@ class Ctx:
     def log(self, text):
         for line in str(text).splitlines():
             self.lines.append(line)
-        del self.lines[:-400]
+        del self.lines[:-commands.KEEP]
 
     def blender(self, args, expect=None):
         out = commands.run([str(paths.bpy_python())] + [str(a) for a in args], self.lines,
@@ -59,8 +59,15 @@ class Ctx:
                      expect="RUNNER_OK")
         return json.loads(out.read_text(encoding="utf-8"))
 
+    def shape(self, glb, least_weight):
+        """A rig's bones and their skin weight, for find_parts."""
+        out = self.dir / "shape.json"
+        self.blender([str(self.pipe / "rigging" / "blender" / "runner.py"), "shape", str(glb), str(least_weight), str(out)],
+                     expect="RUNNER_OK")
+        return json.loads(out.read_text(encoding="utf-8"))
+
     def op(self, name, params, glb=None):
-        """A Blender edit from rigging/blender/ops.py on the input (or `glb`), into this version's rig.glb."""
+        """A Blender edit from blender/edit_rig.py on the input (or `glb`), into this version's rig.glb."""
         p = self.dir / f"op_{name}.json"
         p.write_text(json.dumps(params), encoding="utf-8")
         out = self.dir / "rig.glb"

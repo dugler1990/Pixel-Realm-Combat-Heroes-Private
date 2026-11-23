@@ -117,18 +117,6 @@ def roles_hash(roles: dict) -> str:
     return hashlib.sha1(json.dumps(roles, sort_keys=True).encode()).hexdigest()[:12]
 
 
-def set_current(cid: str, n: int) -> dict:
-    """Make an accepted version the character's current rig."""
-    from ..map import character as C
-    rec = load(cid, n)
-    if not rec.get("accepted"):
-        rec = {**rec, **accept(cid, n)}
-    char = C.load(cid)
-    char["rig"] = n
-    C.save(char)
-    return char
-
-
 def chain(cid: str, n: int) -> list[dict]:
     """The version and every input it was built from, newest first."""
     out, seen = [], set()

@@ -168,7 +168,7 @@ def test_a_step_makes_an_unaccepted_version_with_evaluated_checks(tmp_path, monk
     assert rec["checks"]["weights"]["pass"] is False
     assert V.load("x", 2)["body"]["kind"] == "human"        # every new version carries its part sizes
     with pytest.raises(ValueError):
-        V.set_current("x", 2)                      # a failed gate cannot become the rig
+        C.set_rig("x", 2)                      # a failed gate cannot become the rig
 
     def boom(ctx):
         raise RuntimeError("blender died")

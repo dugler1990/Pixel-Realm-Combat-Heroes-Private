@@ -38,6 +38,7 @@ from pathlib import Path
 from tools.boss_sprite_pipeline import characters, outfit_fields
 
 TOOLS = Path(__file__).resolve().parent
+RIG_RUNNER = TOOLS / "rigging" / "blender" / "runner.py"
 REPO = TOOLS.parents[1]
 STEPS = {
     "body": ["front", "back", "sides", "trellis", "skeleton", "paint", "export", "install"],
@@ -269,22 +270,22 @@ def s_rig(ctx: Ctx, a) -> None:
 
 
 def s_reweight(ctx: Ctx, a) -> None:
-    """Bone-heat weights (rigfix/rig_reweight.py heat 0.5, the barb's best: PROCESS_rigfix.md)."""
+    """Bone-heat weights (rigging bind_skin, voxel 0.5, the barb's best: PROCESS_rigfix.md)."""
     out = ctx.work / "rig" / "reweighted.glb"
-    call([ctx.bpy, TOOLS / "rigfix" / "rig_reweight.py", ctx.out("rig", "rigged"), out, "heat", 0.5])
+    call([ctx.bpy, RIG_RUNNER, "op", "bind_skin", ctx.out("rig", "rigged"), '{"voxel": 0.5}', out], ok="RUNNER_OK")
     if not out.is_file():
-        raise Stop(f"rig_reweight.py wrote no {out}")
+        raise Stop(f"bind_skin wrote no {out}")
     ctx.record("reweight", status="done", outputs={"rigged": str(out)})
 
 
 def s_roles(ctx: Ctx, a) -> None:
-    """Which bone is which (rigfix/anun_roles.py, from the skeleton's shape), then the body posed with them
+    """Which bone is which (rigging find_parts, from the skeleton's shape), then the body posed with them
     (explode2/pose_render.py): look at it, accept; wrong roles: edit roles.json and run the step again."""
     rigged, roles = ctx.out("reweight", "rigged"), ctx.work / "rig" / "roles.json"
     check = ctx.work / "rig" / "ROLES_CHECK.png"
     if a.accept is None or not roles.is_file():
         if not roles.is_file() or ctx.step("roles").get("status") != "gate":
-            call([ctx.bpy, TOOLS / "rigfix" / "anun_roles.py", rigged, roles])
+            call([ctx.bpy, RIG_RUNNER, "old_roles", rigged, roles], ok="RUNNER_OK")
         call([ctx.bpy, TOOLS / "explode2" / "pose_render.py", rigged, roles, check])
         ctx.record("roles", status="gate", outputs={"roles": str(roles), "check": str(check)})
         raise Stop(f"bone roles: look at {check} (rest and the cut pose: arms raised, legs apart)\n"
@@ -296,11 +297,11 @@ def s_roles(ctx: Ctx, a) -> None:
 
 def s_game_rig(ctx: Ctx, a) -> None:
     """The rig the game, the slots and the retarget use: the painted body with its neutral-bone vertices rehomed
-    (explode2/fix_neutral_bone.py). Also gives the character the shared cut camera directions."""
+    (rigging attach_loose_skin). Also gives the character the shared cut camera directions."""
     out = ctx.work / "rig" / "game_rig_nb.glb"
-    call([ctx.bpy, TOOLS / "explode2" / "fix_neutral_bone.py", ctx.out("paint", "painted"), out])
+    call([ctx.bpy, RIG_RUNNER, "op", "attach_loose_skin", ctx.out("paint", "painted"), "{}", out], ok="RUNNER_OK")
     if not out.is_file():
-        raise Stop(f"fix_neutral_bone.py wrote no {out}")
+        raise Stop(f"attach_loose_skin wrote no {out}")
     shared = ctx.data(SHARED_GREEDY)
     if not shared.is_file():
         shared.parent.mkdir(parents=True, exist_ok=True)

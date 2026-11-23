@@ -686,7 +686,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/rig/use":
                 cid = str(body.get("character") or "")
                 find_character(cid)
-                char = V.set_current(cid, int(body.get("version")))
+                char = C.set_rig(cid, int(body.get("version")))
                 return self._json({"rig": char["rig"]})
             if url.path == "/api/prompt":
                 host = str(body.get("host") or "")

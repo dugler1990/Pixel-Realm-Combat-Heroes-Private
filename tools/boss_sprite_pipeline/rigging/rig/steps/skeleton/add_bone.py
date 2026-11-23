@@ -13,15 +13,16 @@ Kimodo never moves Jaw or the eyes (<= 1.1 / 3.7 deg over 40 clips), so a bone p
 """
 from __future__ import annotations
 
-from ... import sources
-from ...blocks import paths
-from ...blocks.check import Rule
-from ...blocks.settings import Setting
-from ...blocks.step import Step
+from .... import sources
+from ....blocks import paths
+from ....blocks.check import Rule
+from ....blocks.settings import Setting
+from ....blocks.step import Step
+from ....body.types import HUMAN
 
 SETTINGS = [
-    Setting("role", "str", "role of the new bone, e.g. jaw, eye.L"),
-    Setting("parent_role", "str", "role of its parent", default="head"),
+    Setting("part", "str", "the new bone's part, e.g. jaw, eye.L"),
+    Setting("parent_part", "str", "its parent's part; empty = where a face hangs", default="", required=False),
     Setting("placement", "choice", "joint: from the source clip; geometry / sam: not built yet",
             default="joint", choices=("joint", "geometry", "sam")),
     Setting("bvh", "path", "joint placement: clip whose first frame gives the joint offset",
@@ -35,26 +36,24 @@ CHECKS = {"bone": [Rule("added", "==", 1, True)]}
 
 def run(ctx) -> dict:
     s = ctx.settings
-    if s["role"] in ctx.input_roles:
-        raise ValueError(f"the rig already has {s['role']}: {ctx.input_roles[s['role']]}")
-    parent = ctx.input_roles.get(s["parent_role"])
+    part, parent_part = s["part"], s["parent_part"] or HUMAN.face_on
+    if part in ctx.input_roles:
+        raise ValueError(f"the rig already has {part}: {ctx.input_roles[part]}")
+    parent = ctx.input_roles.get(parent_part)
     if not parent:
-        raise ValueError(f"the rig has no role {s['parent_role']!r}")
+        raise ValueError(f"the rig has no part {parent_part!r}")
     if s["placement"] != "joint":
-        raise NotImplementedError(f"placement {s['placement']!r} is not built yet (PLAN_rig_library.md order 6)")
-    table = sources.get(s["source"]).JOINTS
-    joint_of = {role: j for j, role in table.items()}
-    if s["role"] not in joint_of or s["parent_role"] not in joint_of:
-        raise ValueError(f"{s['source']} has no joint for {s['role']} or {s['parent_role']}")
-    name = s["role"].replace(".", "_")
-    out, numbers = ctx.op("add_bone_joint", {
-        "name": name, "parent": parent, "joint": joint_of[s["role"]], "parent_joint": joint_of[s["parent_role"]],
+        raise NotImplementedError(f"placement {s['placement']!r} is not built yet (PLAN_rigging_unfinished.md, 8)")
+    joint_of = {p: j for j, p in sources.get(s["source"]).JOINTS.items()}
+    if part not in joint_of or parent_part not in joint_of:
+        raise ValueError(f"{s['source']} has no joint for {part} or {parent_part}")
+    name = part.replace(".", "_")
+    out, numbers = ctx.op("add_bone", {
+        "name": name, "parent": parent, "joint": joint_of[part], "parent_joint": joint_of[parent_part],
         "bvh": str(paths.resolve(s["bvh"])), "length_frac": s["length_frac"]})
     ctx.check("bone", {"added": 1, **numbers})
-    roles = dict(ctx.input_roles)
-    roles[s["role"]] = name
-    return {"glb": out, "roles": roles}
+    return {"glb": out, "roles": {**ctx.input_roles, part: name}}
 
 
 STEP = Step(name="add_bone", doc="add a bone the rig lacks (jaw, eyes, wings): placement joint / geometry / sam", run=run,
-            settings=tuple(SETTINGS), kind="bone_set", lane="local", checks=CHECKS)
+            settings=tuple(SETTINGS), kind="bone_set", checks=CHECKS)
