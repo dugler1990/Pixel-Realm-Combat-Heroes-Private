@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from tools.boss_sprite_pipeline.rigging import paths, proc, sources
+from tools.boss_sprite_pipeline.rigging import paths, proc, source_check as SC, sources
 from tools.boss_sprite_pipeline.rigging.map import character as C
 from tools.boss_sprite_pipeline.rigging.map.match import match
 from tools.boss_sprite_pipeline.rigging.map.skeleton import load_bvh
@@ -108,6 +108,29 @@ def ensure_library() -> None:
 
 def load_index() -> list:
     return read_json(library() / "index.json", [])
+
+
+_SOURCE = {"at": None, "found": {}}
+
+
+def clips_state() -> list:
+    """The index rows, each with `source_problems` (rigging/source_check.py) when its own motion is impossible."""
+    rows = load_index()
+    index = library() / "index.json"
+    at = index.stat().st_mtime if index.is_file() else None
+    todo = []
+    for c in (rows if at != _SOURCE["at"] else []):
+        try:
+            todo.append((c["id"], resolve_rel(c["bvh"]), clip_source(c)))
+        except (ValueError, KeyError):
+            continue
+    if at != _SOURCE["at"]:
+        _SOURCE.update(at=at, found=SC.check_all(todo, library() / "source_check.json"))
+    found = _SOURCE["found"]
+    for c in rows:
+        if found.get(c["id"]):
+            c["source_problems"] = found[c["id"]]
+    return rows
 
 
 def save_index(rows: list) -> None:
@@ -563,7 +586,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(data)
                 return
             if url.path == "/api/state":
-                return self._json({"clips": load_index(), "characters": characters_state(),
+                return self._json({"clips": clips_state(), "characters": characters_state(),
                                    "schema": schema(C.MAP_SETTINGS), "steps": rig_steps(), "jobs": JOBS.snapshot(),
                                    "root": str(data_root())})
             if url.path == "/api/match":

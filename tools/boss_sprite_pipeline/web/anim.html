@@ -272,9 +272,11 @@ function drawList() {
     el.className = "clip" + (current && current.id === c.id ? " on" : "");
     const ch = character();
     const flag = ch && c.maps ? entryFlag(c.maps[ch.id], ch) : "";
-    el.innerHTML = "<span></span><small class='" + (flag === "stale" ? "bad" : flag && flag !== "mapped" ? "warn" : "")
+    const bad = (c.source_problems || []).map((x) => x.what + " " + x.span).join(" · ");
+    el.innerHTML = (bad ? "<small class='warn' style='margin-right:4px' title='the clip itself: " + bad + "'>!</small>" : "")
+      + "<span></span><small class='" + (flag === "stale" ? "bad" : flag && flag !== "mapped" ? "warn" : "")
       + "'>" + flag + "</small>";
-    el.firstChild.textContent = c.id;
+    el.querySelector("span").textContent = c.id;
     el.onclick = () => pick(c);
     have.appendChild(el);
   }
@@ -300,6 +302,7 @@ async function pick(c) {
   if (c.prompt) bits.push(c.prompt);
   if (c.model) bits.push(c.model);
   if (c.duration) bits.push(c.duration);
+  if (c.source_problems) bits.push("IMPOSSIBLE SOURCE: " + c.source_problems.map((x) => x.what + " " + x.span).join(" · "));
   $("meta").textContent = bits.join(" · ");
   const ch = character();
   try {
