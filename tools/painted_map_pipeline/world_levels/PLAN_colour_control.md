@@ -1,14 +1,14 @@
 # Plan: colour control on the review page
 
-Written 2026-11-23, branch `feat/level-studio-source`. All three stages built the same day. What was built
-differently from the text below:
+Written 2026-11-23, branch `feat/level-studio-source`. Stages 1 and 2 built the same day. Stage 3 was built,
+was not usable, and is planned again below (not built). What was built differently from the text below:
 - Trust: also never more than the pixel's own (smoothed 3 px), so scattered unknown pixels stay unknown.
 - "padding, then map": the padding's say also fades over 600 px from it. By colour alone it would never
   hand over: on real cells 99.9 % of pixels have a colour the padding has.
 - Map align is "by colour" only ("by place" was worse on all 38 cells).
 - The map and real-cell pass marks were not met (numbers in `PROCESS_world_levels.md`); kept as choices on
   the page by the user's go-ahead. match stays the default.
-- Lasso areas are drawn on the Result view. Preview and drift assume no warp.
+- Preview and drift assume no warp.
 
 ## Problem
 
@@ -34,8 +34,7 @@ differently from the text below:
 
 ## Order
 
-Stage 1, then you look. Stage 2, then you look. Stage 3 only if 1 and 2 leave cases you want to
-fix by hand. Each stage is its own commits and usable alone.
+Stages 1 and 2 are done. Next: stage 3a, then you look; 3b and 3c only if 3a is good.
 
 ---
 
@@ -177,21 +176,87 @@ If the unknown test fails at every reach between 16 and 64: stop and tell you. N
 
 ---
 
-## Stage 3: lasso
+## Stage 3, redone: fix a colour by hand
 
-- Draw an area on the cell: click points, Enter closes, Esc cancels, Del removes. Leaflet polygons
-  (the page has Leaflet, no drawing plugin).
-- Per area, one choice:
-  - **leave alone**: trust 0;
-  - **align to padding**: trust 1 (you say the land matches);
-  - **align to an area in another cell**: opens that accepted cell in a picker, you lasso there.
-    This is the 2b table learned only from that area, so no new colour method. Needs 2b.
-- Strength per area; edge faded 40 px (start).
-- Areas override trust; outside them everything is as stages 1 and 2.
-- Saved as `colour_regions.json` next to the attempt, and copied into `job.json` on each Re-place,
-  so a placement can be repeated. `ingest --colour-regions <file>`.
-- Tests: pixels outside the area and its fade unchanged by it; leave alone = model's pixels;
-  overlapping areas: last drawn wins; saved areas reload; old attempts without the file work.
+Built 2026-11-23 and not usable: the lasso is hidden until the method is "safe", cannot select by colour, and
+can only follow another cell through the composed map. The text below replaces it. **Not built.**
+
+### What it does
+
+One thing: **these pixels take their colours from those pixels, nothing else is touched.**
+
+### How you use it
+
+1. Press **Fix a colour**.
+2. **Select.** Click a colour on the picture: everything like it lights up. Slider **more / less alike**.
+   Or lasso an area. Or both: that colour inside the lasso only. Or **whole cell**.
+3. **Choose.**
+   - **Leave alone**: these pixels stay as the model drew them, whatever Align does.
+   - **Match**: click the right colour, in this cell, its padding, or an accepted cell picked from a list.
+   - Whole cell only: **match to cell X**, or to **all accepted cells** (no click).
+4. **Look.** The picture changes at once. Hold **B** = before. **Strength** slider.
+5. **Apply** (re-places the cell) or **Undo** (drops the last fix). Each fix is a row: on / off, delete.
+
+Works with Align off, match, safe or swap, and with no padding.
+
+### Rules
+
+| Thing | Rule |
+|---|---|
+| Order | Align first, then the fixes in order, on top of it. Padding is pasted after, so it is never changed |
+| Selecting by colour | Always on the colours the model drew, not the aligned ones: a red rock that Align turned grey is still found by clicking it |
+| Match by click | The selection's average Lab colour moves to the average around the click. Texture and contrast stay |
+| Match to a cell / all cells | The existing table, colour by colour. Colours it does not know are left alone |
+| Edges | Fade, so no hard line: in colour distance for a colour, 40 px for a lasso (as now) |
+| Saved | `colour_edits.json` next to the attempt, copied into `job.json` on Apply. Old `colour_regions.json` files still re-place as before |
+| Accepted cell | Apply un-accepts it (as any re-place does): asks first |
+
+### New numbers (your ok)
+
+| Number | Start |
+|---|---|
+| How alike, slider | 5 to 50 Lab, starts at 15, fades out over the next 10 |
+| Averaged around a click | 32 px circle |
+
+### Work
+
+| Step | What | State today |
+|---|---|---|
+| **3a** | `colour_edits.py`: select, leave, match by click; called after any method in `result_ingest` | shift, lasso mask and fade exist; selecting by colour and click match are new |
+| | Page: Fix a colour, select, choose, live picture, B, Undo, Apply | drawing and "open another cell" exist; live picture and Undo are new |
+| | **Stop. You try it on one bad cell.** If it is no good, 3b and 3c are not started | |
+| **3b** | Whole cell: match to cell X or all accepted cells | table exists |
+| **3c** | Panel clean-up (below) | rework |
+
+Live picture: worked out at 1/4 size on the server, under 1 s a change. If Align is on, the first one after a
+setting change waits for the align once.
+
+**3c, what is left on screen:** one line, "Colours: normal" or "Colours: off, darker 6, bluer 3" (or "too few
+accepted cells to say"), with the red spots on the picture; **Fix a colour**; **Align colours** as now. Numbers,
+swatches, method, learn from, reach, strength, what gets aligned: folded under **Details**. Old Draw area goes.
+
+### Checks
+
+- Few tests: pixels outside the selection are unchanged; leave = the model's pixels; the selection's average
+  lands on the clicked colour; strength 0 = unchanged; fixes reload and re-place the same; works with no
+  padding; with no fixes every method's output is the same as today.
+- Clicked through in headless Edge on a copy of the run, never the real one.
+- Good or not: your eye, on one cell.
+
+### Limits
+
+- New land that no accepted cell has: you choose its colour. It is then the reference for later cells.
+- It fixes drift after the fact. It does not stop the model drifting.
+- Match by click is one shift. A single shift over a whole cell was tried and dropped (it cannot fix contrast,
+  `PROCESS_world_levels.md`). Here it is one shift per selected colour, and the whole cell uses the table.
+- The table is weak: closer than raw in 10 of 17 cells. So 3b may not be worth keeping; 3a does not use it.
+- Two lands of the same colour are selected together: lasso one of them.
+- No live picture with the warp on; Apply shows it.
+
+### Replaced
+
+The first stage 3 (lasso with leave / align to padding / align to an area in another cell): its code and saved
+areas stay readable, its controls go in 3c.
 
 ---
 
