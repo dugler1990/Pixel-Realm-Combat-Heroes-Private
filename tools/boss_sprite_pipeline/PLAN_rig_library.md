@@ -14,7 +14,7 @@ no hidden defaults.
 |---|---|---|
 | 1-5 | library, rig versions, character files, map split, proportions, rig steps roles_walk / reweight / rehome_orphans / manual / move_pivot / add_bone joint, Rig section, stale flags | done; 29 tests pass. Gaps: `stretch`, `owner_map`, `pose_sheet` checks not built (order 10) |
 | 6 | fit motion to the body (`mode: body`), 6.0-6.3 | 6.0 done (best `ik` = 0.7); 6.1 built; 6.2 `body` built 2026-11-23 (hand_rotation, soft reach; hands pair and foot lock not built), 4 clips baked for the grade |
-| 7 | body thickness + keep-out | built 2026-11-23 from skin weights (parts to the fingertips, hand / body, hand / hand, elbow turn, smoothing, real-mesh check in every bake); the 4 icewiz clips rebaked, waiting for the user's look. Left: roll f20-23 left arm through his head. SAM source not built (skin weights have not failed) |
+| 7 | body thickness + keep-out | built 2026-11-23 from skin weights (parts to the fingertips, hand / body, hand / hand, elbow turn, smoothing, real-mesh check in every bake); the 4 icewiz clips rebaked and looked at. Left: roll_back_00's source goes through its own head (bad clip; keep-out bends the shoulder there). SAM source not built (skin weights have not failed) |
 | 8 | rollout | after 6.3 |
 | 9 | add_bone geometry + sam | not built |
 | 10 | transfer_weights, blur_weights, reparent, copy_skeleton; checks stretch, owner_map, pose_sheet | not started |
@@ -224,3 +224,6 @@ barb chain replays to a rig that passes its checks; the locks hold.
 - The demon's rig-step order between 09-24 and 09-26 (only file times). Does not block anything.
 - Twist (roll) in bind: added to order 6 only if a 6.2 problem is traced to twist. `hand_rotation` is the
   hand's part of the same roll question; keep them together.
+- Hands: Kimodo clips have no finger motion (0.0°, 18 clips), so blocks and casts have limp hands whatever the
+  mapping does. Hand-shape overlays, a hand-aware source or more finger bones: not decided (PROCESS_rigging.md Log).
+- Source check: list the clips whose stick's arm passes through its own head (7 cm) and leave them out of the tests.

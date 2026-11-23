@@ -391,9 +391,29 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   hand.R/head f58-60 (was hand.L/head f26-31, hand.R/head f54-60, forearm.L/head f19-22); walk none.
   0 pops on the 4 clips. Roll's angle check reads 40.3 (limit 40, LeftArm, f21): info in body mode.
   Cost: 81 s for the 4 clips in one batch. Known left: roll f20-23 left arm through his head (0.13 s):
-  the arm passes behind his big head; the elbow turn would have to flip sides. Overhead elbows bend less
+  cause in the next entry (the source clip, and the push-out makes the shoulder worse). Overhead elbows bend less
   than the stick's (123 / 135 vs 159 / 160): fists kept further out of his chest.
   Snapshots: + `body_nearest_keep` (the bakes graded above). Tests 52 passed at 6c9e0484 (rigging locks unchanged).
+- 2026-11-23: user grade after order 7 (ebb462a5 bakes, compare body_nearest_keep): shield hands ok,
+  the block pose is off (hands at a slight angle, limp), no solution yet; roll: the arm looks unnatural;
+  overhead: elbow change barely noticeable, hands bad, casting needs accurate hand motions.
+- 2026-11-23: why the roll arm is wrong. Measured on the BVH (distance of the stick's arm segment to its
+  head line, head -> HeadEnd; a human head is ~7-9 cm thick there):
+  - the source is wrong: roll_back_00 forearm 2.9 cm, hand 2.6 cm at f18 (under 7 cm f18-19): the stick's
+    arm goes through its own head. It has no head volume, so nothing shows.
+  - other clips under 7 cm: roll_back_01 L hand f23-33 (min 1.8), roll_back_02 L hand f18-21 (0.1) and R hand
+    f16-19 (0.7), roll_side_02 L hand f34-36 (4.8), dodge_roll_v1_01 L hand f1-9 (2.5). Never under 7 cm:
+    roll_side_00 / 01, dodge_roll_v1_00 / 02, wz_cast_shield_00-02, cast_overhead_v1_00-02, walk_v1_00-02.
+  - the stick's upper arm is forward and near level: 16° up at f15, 2° at f19, -44° at f27, elbow bent 122-109°.
+  - keep-out makes the shoulder worse: f19 upper arm 49° up (stick 2°), then across his midline at f20-24
+    (f21: -0.37 across, stick +0.19), elbow 64° (stick 115°), upper arm 3.1 cm from his head line (no
+    keep-out: 8.2). It carries the hand round the far side of the head the stick goes through.
+- 2026-11-23: why hands look limp. 0.0° finger motion in all 18 clips checked (the BVH has all finger
+  joints; Kimodo leaves them still). Wrists do move (shield L 48, R 89°; overhead 107°). The hand's
+  shape never changes: it can not form a block palm, fist or cast gesture. icewiz's rig has one finger
+  chain per hand (3 bones under the hand bone), undriven: a mitten. Nothing in the mapping fixes this.
+  Ideas, none built: (a) a small library of hand shapes + wrist angles (block, fist, cast, grip) laid over
+  parts of a clip; (b) generate with a hand-aware source; (c) more finger bones on his rig.
 
 ## Tried and dropped
 
@@ -431,5 +451,7 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   his closest.
 - Loop seam not root-relative: failed every travelling clip.
 - Reading or rendering `bakes/<clip>/animated.blend`: can be an older bake (Known errors).
+- Keep-out on a clip whose stick goes through its own head (roll_back_00): pushes the hand round the far side,
+  the shoulder swings 49° up and across the body. Not a fix for a bad source: check the source first.
 - Trusting the eye at full speed (2026-11-23): 0.2 s of hands through each other was missed in a grade;
   use the mesh check and its frame numbers, then look at those frames.
