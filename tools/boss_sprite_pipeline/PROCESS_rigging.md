@@ -1,7 +1,7 @@
 # Process: rigging library (rig a character, map motion onto it)
 
-The finished design of `tools/boss_sprite_pipeline/rigging/` (PLAN_rig_library.md order 1-5) and how
-it is used. What is left to build is in PLAN_rig_library.md. Page and bake runs: PROCESS_anim_web.md.
+The finished design of `tools/boss_sprite_pipeline/rigging/` (orders 1-5 of the old PLAN_rig_library.md) and how
+it is used. What is left: PLAN_rigging_refactor.md, then PLAN_rigging_unfinished.md. Page and bake runs: PROCESS_anim_web.md.
 
 ## Method that works
 
@@ -51,7 +51,7 @@ tools/boss_sprite_pipeline/rigging/      (was rigmap/)            as built 2026-
   pod/              bake many clips on a CPU pod
     bake.py  pod_side.py
 ```
-Not built (PLAN_rig_library.md): steps unirig, transfer_weights, blur_weights, reparent, copy_skeleton,
+Not built (PLAN_rigging_unfinished.md): steps unirig, transfer_weights, blur_weights, reparent, copy_skeleton,
 add_bone geometry / sam; checks owner_map, stretch, pose_sheet.
 
 Renames: `rigmap` → `rigging`; `fit` → `proportions` (bind skips no longer come from it); `recipe` →

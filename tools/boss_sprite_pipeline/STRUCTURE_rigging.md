@@ -1,8 +1,8 @@
 # Target structure: rigging library
 
 Agreed with the user 2026-11-23. This is what the rigging initiative builds toward. **Not built yet.** What exists
-today: PROCESS_rigging.md (Library layout). What is left to do: PLAN_rig_library.md. The sprint plan starts with this
-structure. Change it only with the user's ok, here first.
+today: PROCESS_rigging.md (Library layout). The plan to get there: PLAN_rigging_refactor.md
+(starts with this structure). After it: PLAN_rigging_unfinished.md. Change it only with the user's ok, here first.
 
 Task: a production-level library for mapping animations onto our models: identify the bones, map the animations, and
 everything in between. Low-level building blocks, clear names, separate pieces that can be switched on and off, all
