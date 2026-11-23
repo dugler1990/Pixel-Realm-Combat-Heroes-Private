@@ -1,7 +1,7 @@
 # Refactor plan: the rigging library to its target structure
 
 Written 2026-11-23, revised the same day after two reviews. From today's code (PROCESS_rigging.md, Library layout) to exactly
-the structure below (plus the changes under it, once the user says ok), **same motion**. Nothing new is built except
+the structure below, **same motion**. Nothing new is built except
 `map/pose.py`, `bake/compare` and the tests that prove the motion is the same. Everything else not done yet is in
 PLAN_rigging_unfinished.md and runs after this.
 
@@ -37,11 +37,12 @@ rigging/
 │       ├── widths.py              shoulders, hips
 │       └── thickness.py           tube per part
 │
-├── sources/                       any animation -> Motion
-│   ├── bvh.py                     read a BVH file
+├── sources/                       which joint is which part, per source
+│   ├── bvh.py                     read a BVH file (text; bakes read through Blender)
 │   ├── soma.py                    Kimodo stick
 │   ├── g1.py                      Kimodo robot, converter included
-│   └── gargoyle.py                gargoyle clips, converter included
+│   ├── g1_skel.json               its skeleton, dumped from Kimodo
+│   └── gargoyle.py                gargoyle clips (its converter needs Blender: blender/read_write)
 │
 ├── rig/                           any model -> working rig + Body
 │   ├── version.py                 numbered rig versions and their records
@@ -72,6 +73,7 @@ rigging/
 │
 ├── map/                           Motion on one body -> Motion on another
 │   ├── match.py                   pair the parts of two bodies
+│   ├── pose.py                    working pose: what the steps read and change
 │   ├── template.py                an ordered list of steps
 │   ├── character.py               body type, body, rig version, its differences
 │   ├── pairs.py                   exceptions for one source on one character
@@ -112,7 +114,7 @@ rigging/
 │
 └── bake/
     ├── one.py                     one clip, one character
-    ├── all.py                     every clip, redo what changed
+    ├── all.py                     every clip, redo what changed; the source check's cache
     ├── pod.py                     the same on a rented machine
     └── compare.py                 two bakes side by side, with numbers
 ```
@@ -122,15 +124,14 @@ rigging/
 1. A folder uses only the ones above it. Only `rig/` and `bake/` call `blender/`. `body/` and the checks get their
    data handed in.
 2. Steps and checks never name a body part. Names live in `body/types/`, `sources/` (which joint is which part),
-   `templates/`, `character` and `pairs`.
-3. No number in code: every number is a declared setting.
+   `templates/`, `character` and `pairs`. `find_parts` and `parts_found` may name parts: finding them is their job.
+3. No number in code: every number is a declared setting. Plain 0, 1, 2, -1 are allowed; matrix positions, shapes and
+   rounding digits do not count; tiny safety numbers have names in `blocks/`.
 4. Steps never call each other; shared formulas live in `blocks/`.
 5. Every check declares its limit, and whether it blocks or only reports.
-6. Tests enforce 1 to 4.
+6. Tests enforce 1 to 5.
 
-## Changes to the structure, waiting for the user's ok
-
-Not in STRUCTURE_rigging.md yet. After the ok they go there first, then into the copy above. Steps 0b and 5 need 1 and 2.
+## Changes made to the structure (user's ok 2026-11-23, in STRUCTURE_rigging.md)
 
 1. **Working pose: `map/pose.py`.** What the map steps hand to each other; steps read and change only this.
    - per frame: every part's position and rotation
@@ -162,8 +163,8 @@ Not in STRUCTURE_rigging.md yet. After the ok they go there first, then into the
    lower bone at the real one, `swivel` turns about the eased one, as today. Measured on icewiz's 4 clips, `body` without tubes:
    that way 4e-15 off at most; moving the target itself 0.65-0.76° off.
 3. **Rule 2**: `rig/steps/skeleton/find_parts` and `rig/checks/parts_found` may name parts; finding them is their job.
-4. **Rule 5 is tested too**: every check declares its limit and whether it blocks (rule 6 says 1 to 4 today).
-5. **Homes for loose files** (proposed): `g1_skel.json` beside `sources/g1.py`; `sources.label` / `get` in
+4. **Rule 5 is tested too**: every check declares its limit and whether it blocks.
+5. **Homes for loose files**: `g1_skel.json` beside `sources/g1.py`; `sources.label` / `get` in
    `sources/__init__.py`; the source check's cache (`check_all`) in `bake/all`.
 6. "any animation -> Motion" and "converter included" (gargoyle): corrected as in step 3 and decision 2.
 
@@ -220,14 +221,14 @@ what changed" in `bake/all`. Eleven of these are files: no stubs, a file appears
   ma_combo_00, idle_v1_02. No new bakes needed: icewiz's first 4 (stamped 6c9e0484, made 5 minutes before the
   0.0005 hand split was committed) give today's pose and body check numbers exactly (0 of 1,299 differ); the other 9 are
   stamped f79dc79f, the last change to the code (not rerun). `bake/compare` against the snapshot at the end.
-- Converters: one G1 and one gargoyle clip, BVH saved before and after (inputs: decision 5).
+- Converters: one G1 and one gargoyle clip, no check: their inputs were not found (decision 5). Their clips' mapping is locked above.
 - Pure locks run on the fixtures (no Blender). Fixtures, page bakes and converters need the Boss `.venv-bpy`.
 
 ## Steps
 
 ### 0. Locks and tools
 - Record the locks above. `bake/compare` (two bakes of one clip, numbers side by side; replaces the scratch scripts).
-- `tests/test_library_rules.py`: rules 1-4 (and 5, if the user says ok) of the structure, checked per
+- `tests/test_library_rules.py`: rules 1-5 of the structure, checked per
   folder; turned on for a folder when it is done.
 - Done: locks pass on today's code; each setting lock fails when its setting is changed.
 
@@ -273,7 +274,7 @@ Done: one copy of each formula; rules on for `blocks/`.
   rotations do not: Blender gives each joint its own bone axes, and `align` uses them (`bone_y`; head, hands and feet in
   `joint`). Copying its axis rules is not part of this.
 - `soma`, `g1` (+ `rigfix/g1_to_bvh.py`), `gargoyle`.
-- Done: text positions equal the Blender reader's on every fixture clip (decision 1); source check flags the same 58 of 312.
+- Done: text positions equal the Blender reader's on every fixture clip (0.01 mm); source check flags the same 58 of 312.
 
 ### 4. `rig/`
 | From | To |
@@ -320,7 +321,8 @@ and the `repeat`; steps never call steps). Until 5d `mode` stays in the characte
   neck (G1) can be handled later. Today's refusal stays: a template whose part is missing raises.
 - Parts named in code today (hands, forearms, upper arm against the head only, last 15 % of the forearm) become
   template data.
-- `character.py`: `mode` becomes a template name; only differences from the template stay in a character file (decision 6).
+- `character.py`: `mode` becomes a template name; only differences from the template stay in a character file.
+  Per character: follow the template live (default), or keep its own frozen values (a full copy, as today).
   A difference can also switch a step off (tubes off = `push`, `swivel`, `smooth` off). `pairs.py` stays. `match.py` pairs two
   bodies.
 - Data, in 5d's last commit, after the user's go: the 7 character files, by a script once, old ones kept as `.old.json`. The
@@ -427,22 +429,15 @@ Already declared, unchanged: `contact_near`, `contact_far`, `elbow_straight`, `h
   (Blender averages jaw, eyes and head end), icewiz's 13.4° off his own. `align` lines those axes up; the 24° between them is close to
   the extra 21° measured on barb's head. Kept.
 
-## Decisions for the user before step 0
+## Decisions (user, 2026-11-23)
 
-0. The structure changes above, 1 to 6.
-1. Tolerance of the motion locks: proposed 1e-9 on matrices and metres (same maths on the same numbers); 0.01° and 0.1 mm only
-   where a Blender bake is compared (page bakes, converters), 0.01 mm for the text reader against Blender's.
-2. `rigfix/gargoyle_to_bvh.py` needs Blender, and the structure keeps Blender out of `sources/`. Proposed: its Blender
-   half goes to `blender/read_write`, `sources/gargoyle` keeps the names; the structure line "converter included" is
-   corrected.
-3. `main` is 19 commits ahead of this branch. Its pipeline folder holds nothing this branch lacks (one of the 19 is the merge of
-   an older anim-suite). Proposed: merge it in before step 0, so the locks are not recorded on a moving base.
-4. Rule 3 in the test: proposed plain 0, 1, 2 and -1 allowed outside `blocks/`; matrix positions (`[:3, 3]`), shapes and rounding
-   digits not counted; tiny safety numbers (1e-6, 1e-9, 1e-12) named in `blocks/`. Without that the test flags 319 numbers in
-   today's `rigging/`, 113 of them the 3 in matrix positions.
-5. Converter inputs: no G1 `.npz` (0 of 711 motion files in Boss `generated`) and no gargoyle source `.glb` found there. The
-   user points to them, or the two converters move with no before / after check.
-6. Does editing a template change every character on it? Today no (copied once). "Only its differences" means yes. Proposed
-   yes: it is what STRUCTURE's override order says, and one fix reaches everyone. The test that locks the copy changes with it.
-7. Delete or leave, each: `bake_all.sh` (its `--rebase` still works and needs `export_split`'s new place), `wire_picks.sh`,
-   `par_retarget.sh` with its lines in `pod_go.sh`, `barb_unchanged.py`, `characters.retarget_target`.
+0. The structure changes: ok.
+1. Locks: 1e-9 on matrices and metres; 0.01° and 0.1 mm where a Blender bake is compared; 0.01 mm for the text reader.
+2. Gargoyle converter: Blender half in `blender/read_write`, names in `sources/gargoyle`.
+3. `main` merged into this branch before step 0.
+4. Rule 3's test as in the rule. Without its exceptions the test flags 319 numbers in today's `rigging/`, 113 of them the 3 in
+   matrix positions.
+5. Converters: no G1 `.npz` (0 of 711 motion files in Boss `generated`), no gargoyle source `.glb`: "dont worry for now".
+6. Templates: per character, follow live (default) or keep own values.
+7. Old scripts (`bake_all.sh`, `wire_picks.sh`, `par_retarget.sh` + `pod_go.sh`, `barb_unchanged.py`,
+   `characters.retarget_target`): not decided, so left.

@@ -1,6 +1,6 @@
 # Target structure: rigging library
 
-Agreed with the user 2026-11-23. This is what the rigging initiative builds toward. **Not built yet.** What exists
+Agreed with the user 2026-11-23 (working pose, template order, rules 2, 3, 6 and loose files added the same day, with his ok). This is what the rigging initiative builds toward. **Not built yet.** What exists
 today: PROCESS_rigging.md (Library layout). The plan to get there: PLAN_rigging_refactor.md
 (starts with this structure). After it: PLAN_rigging_unfinished.md. Change it only with the user's ok, here first.
 
@@ -40,11 +40,12 @@ rigging/
 │       ├── widths.py              shoulders, hips
 │       └── thickness.py           tube per part
 │
-├── sources/                       any animation -> Motion
-│   ├── bvh.py                     read a BVH file
+├── sources/                       which joint is which part, per source
+│   ├── bvh.py                     read a BVH file (text; bakes read through Blender)
 │   ├── soma.py                    Kimodo stick
 │   ├── g1.py                      Kimodo robot, converter included
-│   └── gargoyle.py                gargoyle clips, converter included
+│   ├── g1_skel.json               its skeleton, dumped from Kimodo
+│   └── gargoyle.py                gargoyle clips (its converter needs Blender: blender/read_write)
 │
 ├── rig/                           any model -> working rig + Body
 │   ├── version.py                 numbered rig versions and their records
@@ -75,6 +76,7 @@ rigging/
 │
 ├── map/                           Motion on one body -> Motion on another
 │   ├── match.py                   pair the parts of two bodies
+│   ├── pose.py                    working pose: what the steps read and change
 │   ├── template.py                an ordered list of steps
 │   ├── character.py               body type, body, rig version, its differences
 │   ├── pairs.py                   exceptions for one source on one character
@@ -115,7 +117,7 @@ rigging/
 │
 └── bake/
     ├── one.py                     one clip, one character
-    ├── all.py                     every clip, redo what changed
+    ├── all.py                     every clip, redo what changed; the source check's cache
     ├── pod.py                     the same on a rented machine
     └── compare.py                 two bakes side by side, with numbers
 ```
@@ -125,11 +127,12 @@ rigging/
 1. A folder uses only the ones above it. Only `rig/` and `bake/` call `blender/`. `body/` and the checks get their
    data handed in.
 2. Steps and checks never name a body part. Names live in `body/types/`, `sources/` (which joint is which part),
-   `templates/`, `character` and `pairs`.
-3. No number in code: every number is a declared setting.
+   `templates/`, `character` and `pairs`. `find_parts` and `parts_found` may name parts: finding them is their job.
+3. No number in code: every number is a declared setting. Plain 0, 1, 2, -1 are allowed; matrix positions, shapes and
+   rounding digits do not count; tiny safety numbers have names in `blocks/`.
 4. Steps never call each other; shared formulas live in `blocks/`.
 5. Every check declares its limit, and whether it blocks or only reports.
-6. Tests enforce 1 to 4.
+6. Tests enforce 1 to 5.
 
 ## Building blocks
 
@@ -139,10 +142,11 @@ rigging/
 | `BodyType` | human, demon...: its parts, limbs, groups (core, limbs, limb ends), which parts are joined |
 | `Body` | one body type with its own sizes (long, skinny, wide). The source of a clip is a `Body` too |
 | `Motion` | every part over every frame |
+| `Pose` | the working pose: parts per frame, and per limb the placed target, current target, eased target, bend direction, limb end's direction, push, swing. Steps hand each other only this. A limb is a list of parts |
 | `Step` | one change to a motion or a rig: name, settings, run |
 | `Check` | one number with a limit; blocks or only reports |
 | `Template` | the ordered steps for a body type |
-| `Character` | body type + body + rig version + its differences |
+| `Character` | body type + body + rig version + its differences. Per character: follow its template live (default) or keep its own frozen values |
 
 Values override in this order: body type defaults, variant, measured sizes, character exceptions. Sizes adapt by
 themselves; settings do not tune themselves (a failed check says what is wrong, a person changes the setting).
@@ -154,15 +158,19 @@ The human template (parts by group, no hand or torso named):
 ```
 align   all
 copy    all
-place   root, limb ends          by body sizes
-repeat  push limb ends apart, and out of core
-        solve limbs
-        swivel limbs clear of core and each other
-        orient limb ends
-smooth
-limit   joints, reach
-solve   limbs
-orient  limb ends
+place   root, limb ends          by body sizes, with the limb ends' starting direction
+repeat  3x, every round from the placed target; today arms only
+        push    limb ends out of core, then apart
+        limit   reach
+        solve   limbs
+        swivel  limbs clear of core
+        orient  limb ends
+smooth  pushes and swings, whole clip
+limit   reach
+solve   limbs, then turn the middle joint by the smoothed swing
+limit   angle on the target, then reach
+solve   all limbs, with that middle joint as the bend direction
+orient  limb ends (today hands; feet stay as copied)
 ```
 
 ## Old names
