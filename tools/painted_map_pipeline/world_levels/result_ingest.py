@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +68,20 @@ def _select_padding(spec, locked_mask):
     return locked_mask, "all"
 
 
+def _feather_alpha(locked, pending, feather: int):
+    """How much of the padding each pixel takes in a feathered paste (see below)."""
+    import cv2
+    import numpy as np
+
+    # Signed distance from the join: positive going into the padding, negative going into the
+    # new art. Half weight exactly on the boundary, so neither side owns it.
+    into_padding = cv2.distanceTransform((~pending).astype(np.uint8), cv2.DIST_L2, 3)
+    into_new = cv2.distanceTransform((~locked).astype(np.uint8), cv2.DIST_L2, 3)
+    signed = np.where(locked, into_padding, -into_new)
+    alpha = np.clip(0.5 + signed / (2.0 * float(feather)), 0.0, 1.0)
+    return np.where(locked | pending, alpha, 0.0)
+
+
 def _paste_padding_feathered(
     normalized, locked_pixels, locked_mask, pending_mask_image, feather: int
 ) -> None:
@@ -89,14 +104,7 @@ def _paste_padding_feathered(
         normalized.paste(locked_pixels, (0, 0), locked_mask)
         return
 
-    # Signed distance from the join: positive going into the padding, negative going into the
-    # new art. Half weight exactly on the boundary, so neither side owns it.
-    into_padding = cv2.distanceTransform((~pending).astype(np.uint8), cv2.DIST_L2, 3)
-    into_new = cv2.distanceTransform((~locked).astype(np.uint8), cv2.DIST_L2, 3)
-    signed = np.where(locked, into_padding, -into_new)
-    alpha = np.clip(0.5 + signed / (2.0 * float(feather)), 0.0, 1.0)
-    alpha = np.where(locked | pending, alpha, 0.0)
-
+    alpha = _feather_alpha(locked, pending, feather)
     base = np.asarray(normalized.convert("RGBA"), dtype=np.float32)
     over = np.asarray(locked_pixels.convert("RGBA"), dtype=np.float32)
     # Outside the padding there are no padding pixels to fade in, so carry its colour outward
@@ -177,36 +185,27 @@ def _align_safe(root, level_id, paths, normalized, locked_pixels, locked_mask, p
     return out, {**info, "regions": regions}
 
 
-def ingest_result(
-    root: str | Path,
-    level_id: str,
-    image_path: str | Path,
-    *,
-    attempt: int | None = None,
-    auto_accept: bool | None = None,
-    feather: int = 0,
-    fit_to_mask: bool = False,
-    cut_to_mask: bool = False,
-    align_colours: bool = False,
-    colour_method: str = "match",
-    colour_strength: float = 1.0,
-    colour_reach: float = 32.0,
-    colour_learn: str = "padding",
-    colour_regions: str | Path | None = None,
-    padding: str = "all",
-    padding_offset: tuple[int, int] = (0, 0),
-) -> dict[str, Any]:
-    """Normalize a generated image for its job.
+@dataclass
+class _Attempt:
+    """One attempt's job and masks, checked: what a placement of its generation starts from."""
 
-    ``padding_offset`` is (dx, dy) in whole canvas pixels: how far the padding had to move,
-    right and down, to sit on the generation. The generation is moved back by it, so the
-    colour pairs and the padding paste line up with what the model drew. With the warp on,
-    the warp does the placing and the offset only corrects the colour pairs. The frame
-    renderer measures and undoes its own drift, so an offset there is refused.
-    """
-    root_path = Path(root).resolve()
+    root: Path
+    config: Any
+    level_id: str
+    paths: dict[str, Path]
+    manifest: dict[str, Any]
+    job_path: Path
+    job: dict[str, Any]
+    source_path: Path
+    generated: Image.Image
+    generation_mask: Image.Image
+    locked_mask: Image.Image
+    pending_mask: Image.Image | None
+    locked_pixels: Image.Image
+
+
+def _open_attempt(root_path: Path, level_id: str, image_path: str | Path, attempt: int | None) -> _Attempt:
     config = load_config(root_path / "config.resolved.json")
-    run = read_json(root_path / "run.json")
     level_id = level_id.zfill(2)
     paths = level_paths(root_path, level_id)
     level_manifest = read_json(paths["manifest"])
@@ -226,22 +225,27 @@ def ingest_result(
     with Image.open(source_path) as opened:
         generated = opened.convert("RGBA")
 
-    generation_mask = load_image(canvas_asset(job_path.parent, "generation_mask"), "L")
-    locked_mask = load_image(canvas_asset(job_path.parent, "locked_mask"), "L")
     pending_path = canvas_asset(job_path.parent, "pending_mask")
-    pending_mask_image = load_image(pending_path, "L") if pending_path.is_file() else None
-    locked_pixels = load_image(canvas_asset(job_path.parent, "locked_pixels"))
+    return _Attempt(
+        root=root_path, config=config, level_id=level_id, paths=paths, manifest=level_manifest,
+        job_path=job_path, job=job, source_path=source_path, generated=generated,
+        generation_mask=load_image(canvas_asset(job_path.parent, "generation_mask"), "L"),
+        locked_mask=load_image(canvas_asset(job_path.parent, "locked_mask"), "L"),
+        pending_mask=load_image(pending_path, "L") if pending_path.is_file() else None,
+        locked_pixels=load_image(canvas_asset(job_path.parent, "locked_pixels")),
+    )
 
-    generation_result = job_path.parent / "generation_result.json"
-    if generation_result.is_file():
-        job["generation_result"] = read_json(generation_result)
 
+def _place_drawing(a: _Attempt, *, fit_to_mask: bool, cut_to_mask: bool,
+                   padding_offset: tuple[int, int]) -> tuple[Image.Image, Image.Image, dict[str, Any]]:
+    """The generation on the cell's canvas as the model drew it, the copy colour align learns
+    from, and the renderer's notes. Writes nothing."""
     # The renderer recorded on the job, not the one in the live config: re-ingesting an old
     # attempt must normalize it under the rules it was generated for.
-    renderer_name = job.get("renderer", "warp")
+    renderer_name = a.job.get("renderer", "warp")
     renderer = get_renderer(renderer_name)
 
-    dx, dy = (int(value) for value in padding_offset)
+    dx, dy = padding_offset
     if (dx or dy) and renderer_name != "warp":
         raise ValueError(
             f"a padding offset needs the warp renderer; this job used {renderer_name!r}, "
@@ -249,26 +253,137 @@ def ingest_result(
         )
     # Snapshot before place(). A cut blacks out everything outside the new cell, including
     # the model's overlap, and that overlap is the only place the colour shift can be learned.
-    raw_generation = _shift_black(generated, -dx, -dy)
+    raw_generation = _shift_black(a.generated, -dx, -dy)
+    generated = a.generated
     if not fit_to_mask:
         from .renderers.frame import shift_image
 
         generated = shift_image(generated, -dx, -dy)
-    place_context = PlaceContext(
-        level_id=level_id,
-        canvas_size=tuple(int(value) for value in job["canvas_size"]),
-        frame=Frame.from_dict(job["frame"]),
-        outside_color=config.outside_color,
-        generation_mask=generation_mask,
-        locked_mask=locked_mask,
-        sent_input=load_image(job_path.parent / "input.png"),
-        rescale_below_iou=config.execution.rescale_below_iou,
+    normalized, info = renderer.place(generated, PlaceContext(
+        level_id=a.level_id,
+        canvas_size=tuple(int(value) for value in a.job["canvas_size"]),
+        frame=Frame.from_dict(a.job["frame"]),
+        outside_color=a.config.outside_color,
+        generation_mask=a.generation_mask,
+        locked_mask=a.locked_mask,
+        sent_input=load_image(a.job_path.parent / "input.png"),
+        rescale_below_iou=a.config.execution.rescale_below_iou,
         fit_to_mask=fit_to_mask,
         cut_to_mask=cut_to_mask,
-        mask_holds_the_shape=bool(config.generation.get("mask_edits")),
+        mask_holds_the_shape=bool(a.config.generation.get("mask_edits")),
+    ))
+    return normalized, raw_generation, info
+
+
+def _align_drawing(a: _Attempt, drawn: Image.Image, raw_generation: Image.Image, *, method: str,
+                   strength: float, reach: float, learn: str, regions_path) -> tuple[Image.Image, dict]:
+    if a.pending_mask is None:
+        raise ValueError("paired colour alignment requires a pending mask")
+    if method == "safe":
+        return _align_safe(
+            a.root, a.level_id, a.paths, drawn, a.locked_pixels, a.locked_mask, a.pending_mask,
+            raw_generation, strength=strength, reach=reach, learn=learn, regions_path=regions_path,
+        )
+    from .colour_align import align_to_paired_padding
+
+    return align_to_paired_padding(
+        drawn, a.locked_pixels, a.locked_mask, a.pending_mask, raw=raw_generation, method=method,
     )
+
+
+def _paste_padding(a: _Attempt, normalized: Image.Image, padding: str, feather: int) -> None:
+    # The one guarantee both renderers share, and the reason levels tile at all: the padding
+    # comes back byte-identical from this job's own snapshot, whatever the model did to it.
+    # Which neighbours' strips to paste. "all" (default) is the real behaviour; "none" leaves
+    # the model's own art everywhere so the join can be judged without it; a list of neighbour
+    # ids pastes only those. Each strip is the locked mask cut to that neighbour's recorded
+    # global_box, so this needs no extra files -- job.json already says who contributed what.
+    locked_mask, padding_note = _select_padding(padding, a.locked_mask)
+    if feather and a.pending_mask is not None and padding_note != "none":
+        _paste_padding_feathered(normalized, a.locked_pixels, locked_mask, a.pending_mask, feather)
+    elif padding_note != "none":
+        normalized.paste(a.locked_pixels, (0, 0), locked_mask)
+
+
+def placement_preview(
+    root: str | Path, level_id: str, image_path: str | Path, *, attempt: int, feather: int = 0,
+    fit_to_mask: bool = False, cut_to_mask: bool = False, align_colours: bool = False,
+    colour_method: str = "match", colour_strength: float = 1.0, colour_reach: float = 32.0,
+    colour_learn: str = "padding", colour_regions: str | Path | None = None, padding: str = "all",
+    padding_offset: tuple[int, int] = (0, 0),
+):
+    """What ``ingest_result`` would place with these settings, before any fix by hand and without
+    writing anything: the drawing, it aligned, it with the padding pasted, how much of each pixel
+    is not padding (0 to 1), and the new cell's mask (None on old jobs)."""
+    import numpy as np
+
+    a = _open_attempt(Path(root).resolve(), level_id, image_path, attempt)
+    drawn, raw_generation, _ = _place_drawing(
+        a, fit_to_mask=fit_to_mask, cut_to_mask=cut_to_mask,
+        padding_offset=tuple(int(value) for value in padding_offset))
+    aligned = drawn
+    if align_colours:
+        aligned, _ = _align_drawing(
+            a, drawn, raw_generation, method=colour_method, strength=colour_strength,
+            reach=colour_reach, learn=colour_learn, regions_path=colour_regions)
+    pasted = aligned.convert("RGBA")
+    _paste_padding(a, pasted, padding, feather)
+    locked = np.asarray(_select_padding(padding, a.locked_mask)[0], dtype=np.uint8) > 0
+    pending = None if a.pending_mask is None else np.asarray(a.pending_mask, dtype=np.uint8) > 0
+    if feather and pending is not None and locked.any() and pending.any():
+        rest = 1.0 - _feather_alpha(locked, pending, feather)
+    else:
+        rest = (~locked).astype(np.float32)
+    rgb = lambda image: np.asarray(image.convert("RGB"))  # noqa: E731
+    return rgb(drawn), rgb(aligned), rgb(pasted), rest.astype(np.float32), pending
+
+
+def ingest_result(
+    root: str | Path,
+    level_id: str,
+    image_path: str | Path,
+    *,
+    attempt: int | None = None,
+    auto_accept: bool | None = None,
+    feather: int = 0,
+    fit_to_mask: bool = False,
+    cut_to_mask: bool = False,
+    align_colours: bool = False,
+    colour_method: str = "match",
+    colour_strength: float = 1.0,
+    colour_reach: float = 32.0,
+    colour_learn: str = "padding",
+    colour_regions: str | Path | None = None,
+    colour_edits: str | Path | None = None,
+    padding: str = "all",
+    padding_offset: tuple[int, int] = (0, 0),
+) -> dict[str, Any]:
+    """Normalize a generated image for its job.
+
+    ``padding_offset`` is (dx, dy) in whole canvas pixels: how far the padding had to move,
+    right and down, to sit on the generation. The generation is moved back by it, so the
+    colour pairs and the padding paste line up with what the model drew. With the warp on,
+    the warp does the placing and the offset only corrects the colour pairs. The frame
+    renderer measures and undoes its own drift, so an offset there is refused.
+
+    ``colour_edits``: a colour_edits.json of fixes by hand (``colour_edits.py``), applied after
+    the colour align, with any method or none, and before the padding is pasted.
+    """
+    root_path = Path(root).resolve()
+    a = _open_attempt(root_path, level_id, image_path, attempt)
+    run = read_json(root_path / "run.json")
+    level_id, paths, job_path, job = a.level_id, a.paths, a.job_path, a.job
+    level_manifest, source_path = a.manifest, a.source_path
+
+    generation_result = job_path.parent / "generation_result.json"
+    if generation_result.is_file():
+        job["generation_result"] = read_json(generation_result)
+
+    dx, dy = (int(value) for value in padding_offset)
     try:
-        normalized, info = renderer.place(generated, place_context)
+        normalized, raw_generation, info = _place_drawing(
+            a, fit_to_mask=fit_to_mask, cut_to_mask=cut_to_mask, padding_offset=(dx, dy)
+        )
     except FootprintRejected as exc:
         job["footprint_iou_raw"] = round(exc.footprint_iou, 4)
         job["footprint_iou"] = round(exc.footprint_iou, 4)
@@ -290,39 +405,21 @@ def ingest_result(
         raise
     job.update(info)
 
-    colour_alignment = None
+    drawn, colour_alignment = normalized, None
     if align_colours:
-        if pending_mask_image is None:
-            raise ValueError("paired colour alignment requires a pending mask")
-        if colour_method == "safe":
-            normalized, colour_alignment = _align_safe(
-                root_path, level_id, paths, normalized, locked_pixels, locked_mask,
-                pending_mask_image, raw_generation, strength=colour_strength, reach=colour_reach,
-                learn=colour_learn, regions_path=colour_regions,
-            )
-        else:
-            from .colour_align import align_to_paired_padding
+        normalized, colour_alignment = _align_drawing(
+            a, drawn, raw_generation, method=colour_method, strength=colour_strength,
+            reach=colour_reach, learn=colour_learn, regions_path=colour_regions,
+        )
+    fixes: list[dict[str, Any]] = []
+    if colour_edits:
+        from .colour_edits import apply_fixes, check_fixes, finished
 
-            normalized, colour_alignment = align_to_paired_padding(
-                normalized,
-                locked_pixels,
-                locked_mask,
-                pending_mask_image,
-                raw=raw_generation,
-                method=colour_method,
-            )
+        fixes = finished(check_fixes(read_json(Path(colour_edits)).get("fixes")))
+        if fixes:
+            normalized = apply_fixes(drawn, normalized, a.pending_mask, fixes)
 
-    # The one guarantee both renderers share, and the reason levels tile at all: the padding
-    # comes back byte-identical from this job's own snapshot, whatever the model did to it.
-    # Which neighbours' strips to paste. "all" (default) is the real behaviour; "none" leaves
-    # the model's own art everywhere so the join can be judged without it; a list of neighbour
-    # ids pastes only those. Each strip is the locked mask cut to that neighbour's recorded
-    # global_box, so this needs no extra files -- job.json already says who contributed what.
-    locked_mask, padding_note = _select_padding(padding, locked_mask)
-    if feather and pending_mask_image is not None and padding_note != "none":
-        _paste_padding_feathered(normalized, locked_pixels, locked_mask, pending_mask_image, feather)
-    elif padding_note != "none":
-        normalized.paste(locked_pixels, (0, 0), locked_mask)
+    _paste_padding(a, normalized, padding, feather)
     attempt_number = int(job["attempt"])
     attempt_dir = paths["root"] / "attempts" / f"attempt_{attempt_number:03d}"
     attempt_dir.mkdir(parents=True, exist_ok=True)
@@ -336,7 +433,7 @@ def ingest_result(
     placement_path = _next_placement(
         attempt_dir,
         warped=bool(info.get("fit_to_mask")),
-        colour_aligned=align_colours,
+        colour_aligned=align_colours or bool(fixes),
     )
     normalized.save(placement_path)
     # One stable name for the newest version, whichever steps produced it. Everything that
@@ -358,6 +455,7 @@ def ingest_result(
             "placement_cut_to_mask": cut_to_mask,
             "placement_align_colours": align_colours,
             "placement_colour_alignment": colour_alignment,
+            "placement_colour_fixes": fixes,
             "placement_padding_offset": [dx, dy],
             "placement_hash": sha256_file(placement_path),
         }

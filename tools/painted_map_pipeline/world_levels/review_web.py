@@ -13,6 +13,7 @@ own files, never merely the newest job on disk.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import io
 import json
@@ -66,6 +67,7 @@ IMAGE_KINDS = ("raw", "padding", "result", "overlay")
 FIT_IMAGES = ("outline", "holes")  # drawn from the masks, not files: no version of their own
 COLOUR_IMAGES = ("colour_preview", "colour_heat")  # worked out, not files (colour_align, colour_reference)
 REGIONS_FILE = "colour_regions.json"
+FIXES_FILE = "colour_edits.json"
 SOURCE_IMAGES = ("padding_map",)  # where each neighbour's padding comes from (padding_sources.py)
 # LevelSelection.grid_rows / grid_columns. A card exists only inside this grid.
 MENU_ROWS, MENU_COLS = 3, 4
@@ -435,6 +437,120 @@ class ReviewPage:
         atomic_write_json(path, {"regions": regions})
         return {"regions": regions}
 
+    # -- colours fixed by hand (colour_edits.py) ----------------------------------------------
+
+    def _fixes_path(self, level_id: str, attempt: int) -> Path:
+        return self._attempt_dir(level_id, attempt) / FIXES_FILE
+
+    def fixes(self, level_id: str, attempt: int) -> list[dict[str, Any]]:
+        path = self._fixes_path(level_id, attempt)
+        return read_json(path).get("fixes", []) if path.is_file() else []
+
+    @staticmethod
+    def _shown(fixes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """With the colours as the page draws them."""
+        from .colour_edits import hex_of
+
+        return [dict(fix, hex=hex_of(fix["colour"]), target_hex=hex_of(fix["target"])) for fix in fixes]
+
+    def save_fixes(self, level_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Kept beside the attempt; the picture changes when it is placed again."""
+        from .colour_edits import check_fixes, finished
+
+        attempt = int(body["attempt"])
+        if attempt not in self.attempts(level_id):
+            raise KeyError(f"level {level_id} has no attempt {attempt}")
+        fixes = finished(check_fixes(body.get("fixes")))
+        path = self._fixes_path(level_id, attempt)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(path, {"fixes": fixes})
+        return {"fixes": self._shown(fixes)}
+
+    def _fixer(self, level_id: str, body: dict[str, Any]):
+        """What a Re-place with the page's settings would give before any fix, kept for the last
+        settings asked for: the first picture after a change waits for the align."""
+        from .colour_edits import Fixer
+        from .result_ingest import placement_preview
+
+        settings = self._placement(level_id, body)
+        attempt = settings["attempt"]
+        raw = self._image_path(level_id, attempt, "raw")
+        if not raw.is_file():
+            raise KeyError(f"no generation for level {level_id} attempt {attempt}")
+        regions = self.regions(level_id, attempt)
+        key = (level_id, json.dumps(settings), json.dumps(regions), _version(raw),
+               _version(canvas_asset(self._job_dir(level_id, attempt), "locked_pixels")),
+               tuple(self._colours().teachers()))
+
+        def work():
+            drawn, aligned, pasted, rest, new = placement_preview(
+                self.root, level_id, raw, attempt=attempt, feather=settings["feather"],
+                fit_to_mask=settings["warp"], cut_to_mask=settings["cut"],
+                align_colours=settings["align"], colour_method=settings["colour_method"],
+                colour_strength=settings["colour_strength"], colour_reach=settings["colour_reach"],
+                colour_learn=settings["colour_learn"],
+                colour_regions=self._regions_path(level_id, attempt) if regions else None,
+                padding="all" if settings["padding"] else "none",
+                padding_offset=tuple(settings["offset"]))
+            return Fixer(drawn, aligned, new), pasted, rest
+
+        return self._once("fixer", key, work)
+
+    def _fixed(self, level_id: str, body: dict[str, Any], fixes: list[dict[str, Any]]):
+        """The picture with these fixes, padding pasted (as a Re-place would give it)."""
+        import numpy as np
+
+        fixer, pasted, rest = self._fixer(level_id, body)
+        out = fixer.apply(fixes)
+        shown = np.where((rest >= 1)[..., None], out, pasted)
+        fading = (rest > 0) & (rest < 1)
+        moved = out[fading].astype(np.float32) - fixer.aligned[fading]
+        shown[fading] = np.clip(np.rint(pasted[fading] + moved * rest[fading][:, None]), 0, 255).astype(np.uint8)
+        return fixer, shown
+
+    def fix_preview(self, level_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """The live picture. ``show``: the fix whose selection to show (the rest is dimmed), and
+        how much of the new cell it is. ``before``: send the picture without fixes too."""
+        import cv2
+        import numpy as np
+        from .colour_edits import check_fixes
+
+        def jpeg(rgb) -> str:
+            _, data = cv2.imencode(".jpg", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), [
+                cv2.IMWRITE_JPEG_QUALITY, 95,
+                cv2.IMWRITE_JPEG_SAMPLING_FACTOR, cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444])
+            return "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")
+
+        fixes = check_fixes(body.get("fixes"))
+        fixer, shown = self._fixed(level_id, body, fixes)
+        out: dict[str, Any] = {"picture": jpeg(shown)}
+        if body.get("before"):
+            out["before"] = jpeg(self._fixer(level_id, body)[1])
+        show = body.get("show")
+        if show is not None and 0 <= int(show) < len(fixes):
+            weight = fixer.select(fixes[int(show)])
+            out["share"] = round(fixer.share(weight), 4)
+            dim = np.zeros(weight.shape + (4,), np.uint8)
+            dim[..., 3] = np.rint(200 * (1.0 - weight))
+            out["dim"] = "data:image/png;base64," + base64.b64encode(self._png(dim)).decode("ascii")
+        return out
+
+    def fix_pick(self, level_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """The colour at a click. ``source``: "drawn" (to select by), "shown" (the picture with the
+        fixes sent) or an accepted cell's id (to match)."""
+        import numpy as np
+        from .colour_edits import check_fixes, colour_around, hex_of
+
+        source, point = str(body.get("source") or "drawn"), body["point"]
+        if source == "drawn":
+            colour = self._fixer(level_id, body)[0].colour_at(point)
+        elif source == "shown":
+            colour = colour_around(self._fixed(level_id, body, check_fixes(body.get("fixes")))[1], point)
+        else:
+            with Image.open(self.accepted_image(self._level(source))) as opened:
+                colour = colour_around(np.asarray(opened.convert("RGB")), point)
+        return {"colour": colour, "hex": hex_of(colour)}
+
     def use_as_reference(self, level_id: str, body: dict[str, Any]) -> dict[str, Any]:
         level_id = self._level(level_id)
         excluded = self._colours().set_excluded(level_id, not bool(body.get("use", True)))
@@ -628,6 +744,8 @@ class ReviewPage:
                        for kind in IMAGE_KINDS},
             "report": self.reports.get((level_id, attempt)),
             "regions": self.regions(level_id, attempt),
+            "fixes": self._shown(self.fixes(level_id, attempt)),
+            "fixes_placed": self._shown(job.get("placement_colour_fixes") or []),
         })
         return info
 
@@ -654,9 +772,8 @@ class ReviewPage:
             finally:
                 self.run.update(running=False)
 
-    def place(self, level_id: str, body: dict[str, Any]) -> dict[str, Any]:
-        """Re-place the pinned attempt's generation with these settings. No API call."""
-        level_id = self._level(level_id)
+    def _placement(self, level_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """The page's placement settings, checked."""
         attempt = int(body["attempt"])
         if attempt not in self.attempts(level_id):
             raise KeyError(f"level {level_id} has no attempt {attempt}")
@@ -685,6 +802,14 @@ class ReviewPage:
             raise ValueError(f"the colour method is one of {', '.join(COLOUR_METHODS)}")
         if settings["colour_learn"] not in LEARN_FROM:
             raise ValueError(f"learn from is one of {', '.join(LEARN_FROM)}")
+        return settings
+
+    def place(self, level_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Re-place the pinned attempt's generation with these settings. No API call."""
+        level_id = self._level(level_id)
+        settings = self._placement(level_id, body)
+        attempt, offset = settings["attempt"], settings["offset"]
+        fixes = self._fixes_path(level_id, attempt) if self.fixes(level_id, attempt) else None
         regions = self._regions_path(level_id, attempt) if self.regions(level_id, attempt) else None
         args = reingest_args(
             self.root, level_id,
@@ -693,7 +818,7 @@ class ReviewPage:
             align=settings["align"], padding=settings["padding"], offset=tuple(offset),
             colour_method=settings["colour_method"], colour_strength=settings["colour_strength"],
             colour_reach=settings["colour_reach"], colour_learn=settings["colour_learn"],
-            colour_regions=regions,
+            colour_regions=regions, colour_edits=fixes,
         )
 
         def work() -> str:
@@ -1023,6 +1148,12 @@ def dispatch(
                 return page.postpone(level_id, body)
             if action == "colour_regions":
                 return page.save_regions(level_id, body)
+            if action == "colour_fixes":
+                return page.save_fixes(level_id, body)
+            if action == "fix_preview":
+                return page.fix_preview(level_id, body)
+            if action == "fix_pick":
+                return page.fix_pick(level_id, body)
             if action == "reference":
                 return page.use_as_reference(level_id, body)
     raise KeyError("/".join(parts))

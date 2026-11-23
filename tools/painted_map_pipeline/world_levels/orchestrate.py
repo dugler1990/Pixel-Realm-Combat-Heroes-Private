@@ -108,6 +108,7 @@ def build_parser() -> argparse.ArgumentParser:
     ingest.add_argument("--colour-reach", type=float, default=DEFAULT_REACH, help="Safe only: how unlike a padding colour (Lab) one may be and still be aligned to it.")
     ingest.add_argument("--colour-learn", choices=LEARN_FROM, default="padding", help="Safe only: learn from the padding, the padding then the accepted cells ('both'), or the accepted cells alone ('map', needs no padding).")
     ingest.add_argument("--colour-regions", help="Safe only: a colour_regions.json of lasso areas.")
+    ingest.add_argument("--colour-edits", help="A colour_edits.json of colours fixed by hand, applied after the align (if any) and before the padding is pasted.")
     ingest.add_argument("--padding-offset", type=_offset, default=(0, 0), metavar="DX,DY", help="How far the padding had to move (px, right/down) to sit on the generation. The generation is moved back by it before the colour pairs and the paste; with --fit-to-mask only the colour pairs move. Warp renderer only. Write it as --padding-offset=-3,2 when DX is negative.")
 
     accept =commands.add_parser("accept", help="Accept a validated candidate and refresh its neighbors.")
@@ -357,6 +358,7 @@ def main(argv=None) -> None:
             colour_reach=args.colour_reach,
             colour_learn=args.colour_learn,
             colour_regions=args.colour_regions,
+            colour_edits=args.colour_edits,
             padding=args.padding,
             padding_offset=args.padding_offset,
         )

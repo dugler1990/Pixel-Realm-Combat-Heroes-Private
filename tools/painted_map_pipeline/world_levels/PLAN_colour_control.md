@@ -1,7 +1,7 @@
 # Plan: colour control on the review page
 
 Written 2026-11-23, branch `feat/level-studio-source`. Stages 1 and 2 built the same day. Stage 3 was built,
-was not usable, and is planned again below (not built). What was built differently from the text below:
+was not usable, and is planned again below (3a built the same day; 3b and 3c not). What was built differently from the text below:
 - Trust: also never more than the pixel's own (smoothed 3 px), so scattered unknown pixels stay unknown.
 - "padding, then map": the padding's say also fades over 600 px from it. By colour alone it would never
   hand over: on real cells 99.9 % of pixels have a colour the padding has.
@@ -179,7 +179,7 @@ If the unknown test fails at every reach between 16 and 64: stop and tell you. N
 ## Stage 3, redone: fix a colour by hand
 
 Built 2026-11-23 and not usable: the lasso is hidden until the method is "safe", cannot select by colour, and
-can only follow another cell through the composed map. The text below replaces it. **Not built.**
+can only follow another cell through the composed map. The text below replaces it. **3a built (no whole cell: that is 3b). 3b and 3c not built.**
 
 ### What it does
 
@@ -228,7 +228,7 @@ Works with Align off, match, safe or swap, and with no padding.
 | **3b** | Whole cell: match to cell X or all accepted cells | table exists |
 | **3c** | Panel clean-up (below) | rework |
 
-Live picture: worked out at 1/4 size on the server, under 1 s a change. If Align is on, the first one after a
+Live picture: full size on the server (1/4 size was too blurry to judge), 1 to 1.5 s a change. If Align is on, the first one after a
 setting change waits for the align once.
 
 **3c, what is left on screen:** one line, "Colours: normal" or "Colours: off, darker 6, bluer 3" (or "too few
@@ -251,7 +251,7 @@ swatches, method, learn from, reach, strength, what gets aligned: folded under *
   `PROCESS_world_levels.md`). Here it is one shift per selected colour, and the whole cell uses the table.
 - The table is weak: closer than raw in 10 of 17 cells. So 3b may not be worth keeping; 3a does not use it.
 - Two lands of the same colour are selected together: lasso one of them.
-- No live picture with the warp on; Apply shows it.
+- A lasso fades over 40 px inside its edge, so one under 80 px wide never works at full strength.
 
 ### Replaced
 

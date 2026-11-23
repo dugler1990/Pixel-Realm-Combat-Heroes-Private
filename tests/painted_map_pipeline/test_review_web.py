@@ -561,3 +561,114 @@ def test_drift_is_small_for_the_original_and_an_unticked_cell_does_not_teach(tmp
     assert reference.teachers() == [] and reference.table().empty
     reference.set_excluded("01", False)
     assert reference.teachers() == ["01"]
+
+
+# -- colours fixed by hand (colour_edits.py) ------------------------------------------------------
+
+
+def _fix_run(tmp_path):
+    """02 generated as its input made 30 lighter: land that is clearly off, padding from 01."""
+    root, attempt = _padded_run(tmp_path)
+    generated = root / "levels" / "02" / "jobs" / f"attempt_{attempt:03d}" / "generated.png"
+    with Image.open(generated) as opened:
+        picture = np.asarray(opened.convert("RGBA")).copy()
+    land = picture[..., :3].sum(axis=2) > 0
+    picture[..., :3][land] = np.clip(picture[..., :3][land].astype(int) + 30, 0, 255).astype(np.uint8)
+    Image.fromarray(picture).save(generated)
+    return root, attempt, generated
+
+
+def _placed(root, attempt, generated, **kwargs):
+    return np.asarray(Image.open(
+        ingest_result(root, "02", generated, attempt=attempt, **kwargs)["placement_path"]).convert("RGB")).astype(int)
+
+
+def _land(page, attempt):
+    """A spot of the new cell the model drew on."""
+    fixer = page._fixer("02", {"attempt": attempt})[0]
+    ys, xs = np.where(fixer._new > 0.9)
+    k = len(ys) // 2
+    return [float(xs[k] * 4 + 2), float(ys[k] * 4 + 2)]
+
+
+def test_a_fix_places_what_the_live_picture_shows_and_is_kept(tmp_path):
+    root, attempt, generated = _fix_run(tmp_path)
+    page = ReviewPage(root, ["01", "02"], call=(call := FakeCall()))
+    ask = {"attempt": attempt, "feather": 4}
+    point = _land(page, attempt)
+    picked = page.fix_pick("02", {**ask, "source": "drawn", "point": point})
+    fix = {"colour": picked["colour"], "alike": 20, "do": "match", "target": [60, 150, 100]}
+    saved = page.save_fixes("02", {"attempt": attempt, "fixes": [fix, {"colour": picked["colour"]}]})["fixes"]
+    assert len(saved) == 1 and saved[0]["strength"] == 1.0   # one still being made is not saved
+    info = page.level_info("02", attempt)
+    assert len(info["fixes"]) == 1 and info["fixes_placed"] == []
+    page.place("02", ask)
+    _wait(page)
+    assert "--colour-edits" in [str(a) for a in call.calls[-1][0]]
+
+    before = _placed(root, attempt, generated, feather=4)
+    edits = page._fixes_path("02", attempt)
+    after = _placed(root, attempt, generated, feather=4, colour_edits=edits)
+    assert (before != after).any()
+    assert len(page.level_info("02", attempt)["fixes_placed"]) == 1
+    from tools.painted_map_pipeline.world_levels.colour_edits import check_fixes
+
+    shown = page._fixed("02", ask, check_fixes([fix]))[1].astype(int)
+    assert np.abs(shown - after).max() <= 1
+    assert (_placed(root, attempt, generated, feather=4, colour_edits=edits) == after).all()
+    locked = np.asarray(Image.open(canvas_asset(generated.parent, "locked_mask")).convert("L")) > 0
+    plain = _placed(root, attempt, generated, colour_edits=edits)
+    padding = np.asarray(Image.open(canvas_asset(generated.parent, "locked_pixels")).convert("RGB"))
+    assert (plain[locked] == padding[locked]).all()
+
+
+def test_a_fix_works_with_no_padding(tmp_path):
+    config = load_config(_write_fixture(tmp_path))
+    prepare_run(config)
+    root = config.output_root
+    refresh_level(root, "02")
+    job = create_job(root, "02")
+    generated = job.directory / "generated.png"
+    shutil.copy2(job.input_path, generated)
+    page = ReviewPage(root, ["01", "02"], call=FakeCall())
+    picked = page.fix_pick("02", {"attempt": job.attempt, "point": _land(page, job.attempt)})
+    page.save_fixes("02", {"attempt": job.attempt, "fixes": [
+        {"colour": picked["colour"], "do": "match", "target": [60, 150, 100]}]})
+    before = _placed(root, job.attempt, generated)
+    assert (before != _placed(root, job.attempt, generated,
+                              colour_edits=page._fixes_path("02", job.attempt))).any()
+
+
+def test_fix_routes_answer_on_both_servers(tmp_path):
+    from tools.painted_map_pipeline.world_levels.studio import Studio, make_handler as studio_handler
+
+    root, attempt, _ = _fix_run(tmp_path)
+    page = ReviewPage(root, ["01", "02"], call=FakeCall())
+    point = _land(page, attempt)
+    studio = Studio(tmp_path)
+    studio.review = page
+    for handler in (make_handler(page), studio_handler(studio)):
+        httpd = _OwnPortServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        base = f"http://127.0.0.1:{httpd.server_address[1]}/api/level/02"
+        fix = {"polygon": AREA, "do": "leave"}
+        try:
+            for action, body in (("fix_pick", {"point": point}), ("fix_pick", {"point": point, "source": "shown"}),
+                                 ("fix_preview", {"fixes": [fix], "show": 0, "before": True}),
+                                 ("colour_fixes", {"fixes": [fix]})):
+                status, _, _ = _get(f"{base}/{action}", {"attempt": attempt, **body})
+                assert status == 200, action
+            for body in ({"point": [-5, 0]}, {"point": point, "source": "02"}):
+                status, _, _ = _get(f"{base}/fix_pick", {"attempt": attempt, **body})
+                assert status in (400, 404)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+
+def test_a_bad_fix_is_refused(tmp_path):
+    page = _page(tmp_path)
+    for fix in ({"do": "leave"}, {"colour": [1, 2, 3], "do": "match"}, {"colour": [1, 2], "do": "leave"},
+                {"polygon": AREA[:2], "do": "leave"}, {"colour": [1, 2, 3], "do": "paint"}):
+        with pytest.raises(ValueError):
+            page.save_fixes("02", {"attempt": 1, "fixes": [fix]})

@@ -126,6 +126,7 @@ def reingest_args(
     colour_reach: float = 32.0,
     colour_learn: str = "padding",
     colour_regions: str | Path | None = None,
+    colour_edits: str | Path | None = None,
 ) -> list[str]:
     """The ingest command that re-places one attempt's generation. Costs no API call.
 
@@ -148,6 +149,8 @@ def reingest_args(
                      "--colour-reach", str(float(colour_reach)), "--colour-learn", colour_learn]
             if colour_regions:
                 args += ["--colour-regions", str(colour_regions)]
+    if colour_edits:
+        args += ["--colour-edits", str(colour_edits)]
     if not padding:
         args += ["--padding", "none"]
     dx, dy = (int(value) for value in offset)
