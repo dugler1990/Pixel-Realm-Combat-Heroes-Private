@@ -13,8 +13,8 @@ no hidden defaults.
 | Order | Part | State |
 |---|---|---|
 | 1-5 | library, rig versions, character files, map split, proportions, rig steps roles_walk / reweight / rehome_orphans / manual / move_pivot / add_bone joint, Rig section, stale flags | done; 29 tests pass. Gaps: `stretch`, `owner_map`, `pose_sheet` checks not built (order 10) |
-| 6 | fit motion to the body (`mode: body`), 6.0-6.3 | 6.0 done (best `ik` = 0.7); 6.1 built; 6.2 `body` built 2026-11-23 (anchors chest, hand_rotation, soft reach; hands pair and foot lock not built), 4 clips baked for the grade |
-| 7 | body thickness + keep-out | started 2026-11-23 (limbs hit the face after 6.2): part sizes from skin weights at bake time, keep-out of the whole hand; SAM source not built; graded 2026-11-23: `body` + keep-out kept over ik_07; nearest pops on roll_back, chest proposed; open: keep-out pushes the hands through each other (shield f44-50), arm above the hand not kept out, hand placement on the shield a bit off (PROCESS_rigging.md Log) |
+| 6 | fit motion to the body (`mode: body`), 6.0-6.3 | 6.0 done (best `ik` = 0.7); 6.1 built; 6.2 `body` built 2026-11-23 (hand_rotation, soft reach; hands pair and foot lock not built), 4 clips baked for the grade |
+| 7 | body thickness + keep-out | built 2026-11-23 from skin weights (parts to the fingertips, hand / body, hand / hand, elbow turn, smoothing, real-mesh check in every bake); the 4 icewiz clips rebaked, waiting for the user's look. Left: roll f20-23 left arm through his head. SAM source not built (skin weights have not failed) |
 | 8 | rollout | after 6.3 |
 | 9 | add_bone geometry + sam | not built |
 | 10 | transfer_weights, blur_weights, reparent, copy_skeleton; checks stretch, owner_map, pose_sheet | not started |
@@ -45,15 +45,15 @@ for both hands and both feet, before any arm or leg is solved (hands touching ne
    from the rig rest. Shoulder and hip half-widths from the body midline: stick at frame 1 (its rest
    lies along +X, so offsets give no widths), target from the rig rest (A-pose irrelevant). Computed
    at each bake, not stored.
-2. **Hands and feet placed on the body** (`anchors` setting):
-   - `chest` (built first): two placements of each hand, blended by the stick hand's distance from its
+2. **Hands and feet placed on the body**:
+   - Two placements of each hand, blended by the stick hand's distance from its
      own body (torso line or head point), between `contact_near` and `contact_far` arm lengths:
      near the body, the hand's offset from the chest in the chest's own directions, scaled across /
      up / forward by shoulder width / torso / arm reach, added to his chest (keeps contact); away from
      the body, the hand's offset from the shoulder scaled by arm length, added to his shoulder (keeps
      the reach direction; today's `ik` at `ik_body` 0). Feet from the hips, by leg.
-   - `nearest`: several anchors (chest, head, shoulder, other hand) combined, closest counting most.
-     Built only if `chest` leaves the face gap wrong in 6.2.
+   - `nearest` (chest + head): built, measured, dropped 2026-11-23 (PROCESS_rigging.md, Tried and
+     dropped); `anchors` is no longer a setting.
    - **Hands touching**: stick's hands closer than `pair_near` arm lengths (0.15) are a pair: their
      midpoint is placed in chest space first, then each hand at the stick's hand-to-hand offset scaled
      by arm length.
@@ -88,7 +88,7 @@ clip data in `blender/pose_io.py` `read_clip` (not `skeleton.py`, which bakes ne
 threshold is per second or per limb length, never per frame.
 
 **Settings** (declared in `map/character.py`; the page form shows them): `mode` rot / ik / body;
-`anchors` chest / nearest; `contact_near`, `contact_far`; `anchor_falloff` (nearest only); `pair_near`,
+`contact_near`, `contact_far`; `body_parts`, `keep_out_margin`, `keep_out_smooth` (order 7); `pair_near`,
 `pair_far`; `elbow_straight`; `plant_speed`, `plant_height`, `plant_blend`; `hand_rotation`;
 `reach_soft` (added in 6.2: the last share of reach eased in, a hard stop popped knees). Shared
 human defaults, in each setting's declaration (as `bind_axis`), not in templates: templates are copied

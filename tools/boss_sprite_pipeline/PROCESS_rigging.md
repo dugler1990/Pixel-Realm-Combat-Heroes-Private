@@ -156,6 +156,10 @@ record.
 | `transfer` | `transfer.py` | rotation delta, IK chains from `roles.py`, arm cap, clavicle damp, jaw closed, root travel |
 | `pose_check` | `pose_check.py` | angle per segment, same numbers as before the split |
 | `body_check` | `body_check.py` (2026-11-22, plan 6.1) | info only: gap to head point / torso line and arm to arm (head lengths, his − stick), left / right (% height), foot slide (% leg, stick beside), pops (acc peak vs stick); thresholds at the top of the file |
+| `placement` | `placement.py` | hand / foot targets: `ik`, `body` (hand: chest-anchored near the body, shoulder-anchored away) |
+| `parts` | `parts.py` (2026-11-23, plan 7) | body part capsules from skin weights: hand = hand bone + fingers to the fingertips, head to its mesh top, radius = 95th percentile |
+| `keep_out` | `keep_out.py` (2026-11-23, plan 7) | `body_parts: weights`: hand segment out of the body, hands out of each other (never wider than the stick's), elbow turned clear (≤ 45°), all blurred over `keep_out_smooth` 0.03 s. Two passes: all frames collected, smoothed, then posed |
+| `mesh_check` | `blender/mesh_check.py` (2026-11-23) | info: skin crossing skin per frame on the real mesh (welded, thinned to 60k vertices), per clip in run.json and on the page; same frames as the full-detail mesh on shield, roll, overhead |
 | `frame_time` | `skeleton.py` | the BVH `Frame Time:` line; `blender/pose_io.py` `read_clip` calls it |
 
 `retarget_bvh.py` is a driver: `blender/pose_io.py` reads matrices, `map/` computes, `pose_io` writes.
@@ -368,8 +372,28 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   check finds a jolt in roll_back at f19 and his left forearm and upper arm in his head: keep-out moves
   only the hand, so the arm above it is not kept out. 6: on the walk fixture keep-out moves the hands
   out 0.3 mm on average, the widest reach is unchanged: not from keep-out.
-  Proposed: `anchors: chest` + keep-out (= snapshot body_chest_keep): no pops on the 4 clips. Not
-  rebaked, live is unchanged.
+  Kept: chest + keep-out (6c9e0484 on); nearest dropped.
+- 2026-11-23: order 7 keep-out finished (user: "go ahead with the plan, document what we throw away").
+  Mesh check first (new, every bake), it reproduced the shield (hands f45-49, ik arms f12-43) and found
+  contacts the capsules missed. Causes found: hand capsule stopped at the hand bone, his fingers reach
+  1.30 / 1.58 of it; radius p80 let the nose and palms through. Built: parts to the fingertips, radius
+  p95, hand as one segment, hand / hand, elbow turn, smoothing. Fixture runs (skin crossing skin frames):
+  | clip | chest | keep-out before (2d9b4e18) | + fingertips, pair, elbow, p80 | + p95 | + turn 45°, smooth 0.03 s |
+  |---|---|---|---|---|---|
+  | shield | hand.L/head 10-50, hand.R/torso 58-60 | hands 45-49, hand.L/head 14-20 | hand.L/head 10-50 | hand.L/head 49 | hand.L/head 49 |
+  | overhead | hand + forearm / torso most of the clip, hand.R/head 53-56 | forearm.R/torso 1-46, hands 8-10 | forearm.R/torso 8-24, 37-46 | none | none |
+  | roll | hands / head, forearm.L/head 18-25 | hand.R/head 54-60, hand.L/head 26-31, forearm.L/head 19-23 | same + POPS f21 forearm.L 5.7x | forearm.L/head 22-23, POPS f22 4.2x | forearm.L/head 20-23, hands 23, hand.R/head 58-60; 0 pops |
+  | walk | hand.R/torso 82 | hand.R/torso 82 | hand.R/torso 82 | none | none |
+  Hand split `even` 0.01 -> 0.0005 (the hand the body pushed moves back less): shield hand.L/head 173 ->
+  27 crossing pairs, f49 only. Page bakes (icewiz, 14:27, full-detail mesh of the page's own clips, same
+  frames as the bake's check): shield hand.L/head f49 (was hands f44-50, forearm/hand f44-47, hand.L/head
+  f10, 14-19); overhead none (was hands f8-10, hand.R/head f56); roll forearm.L/head f20-23, hands f23,
+  hand.R/head f58-60 (was hand.L/head f26-31, hand.R/head f54-60, forearm.L/head f19-22); walk none.
+  0 pops on the 4 clips. Roll's angle check reads 40.3 (limit 40, LeftArm, f21): info in body mode.
+  Cost: 81 s for the 4 clips in one batch. Known left: roll f20-23 left arm through his head (0.13 s):
+  the arm passes behind his big head; the elbow turn would have to flip sides. Overhead elbows bend less
+  than the stick's (123 / 135 vs 159 / 160): fists kept further out of his chest.
+  Snapshots: + `body_nearest_keep` (the bakes graded above). Tests 52 passed at 6c9e0484 (rigging locks unchanged).
 
 ## Tried and dropped
 
@@ -379,3 +403,30 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   cannot fit width, reach and head size at once. Replaced by body mode (plan order 6).
 - Choosing a mode by the angle check (2026-11-22): rot scored 0.3° on icewiz with the hands in his face.
   The angle check cannot see where hands land. See PROCESS_anim_web.md, Tried and dropped.
+- `ik` as the human mode (6.0, 2026-11-22: ik_body 0.7, 1.0): 0.7 the best of the old modes, but the arms
+  straighten, wrists bend around each other, hands up to 1.3-1.4 arm lengths off in the roll, 9 joints
+  pop in the roll, his arms cross f12-43 in the shield. `body` beat it in the user's grade.
+- `rot` as the human mode: hands end up in his face (short arms, angles copied).
+- `anchors: nearest` (chest + head placement, closer counts most; settings `anchors`, `anchor_falloff`;
+  code 655079a9, removed 6c9e0484): shield and walk barely change (the stick's hands are as near its
+  chest as its head), and with keep-out the roll jolts at f19 (hand.L 9.2x). Retry only with a source
+  whose hands hold to the head.
+- Head size as a scale for anything (head_ratio 0.83, measured for nearest): not used any more. UniRig's
+  head bone is 4.7 cm long; the head end is the top of the mesh it owns (13.1 cm). His mesh has no hat.
+- Keep-out of the wrist only: the palm stayed on the face (2d9b4e18 first version).
+- Keep-out of wrist, palm centre and fingertip as three points, two passes: the soft floor is not
+  idempotent, the second pass pushed a hand already on the surface out again. One pass; now one segment.
+- Keep-out of the hands only: the other hand ends inside it (hands through each other, shield f44-50).
+- Hand capsule to the end of the hand bone (fingers outside it) and radius p80: crossings not prevented
+  (shield f10-50, roll hand.R/head f54-60). p95 and fingertips fixed most.
+- Elbow turn up to 100°: in the roll it hit the limit then flipped 119° in one frame (forearm.L 4.2x).
+  45° + smoothing: 0 pops. Wider turns with smoothing (70, 100) did not clear more.
+- Smoothing 0.05, 0.07 s: more crossing left (roll hand.R/head 109, 221 pairs against 29); 0 (none) pops.
+- Wrist / ankle hand_rotation on legs: turned the feet; arms only.
+- Hard stop at full reach: pops knees and ankles; `reach_soft` 0.05.
+- Gap in head lengths, and his-minus-stick: measured proportions, not contact. % of height, ranked by
+  his closest.
+- Loop seam not root-relative: failed every travelling clip.
+- Reading or rendering `bakes/<clip>/animated.blend`: can be an older bake (Known errors).
+- Trusting the eye at full speed (2026-11-23): 0.2 s of hands through each other was missed in a grade;
+  use the mesh check and its frame numbers, then look at those frames.

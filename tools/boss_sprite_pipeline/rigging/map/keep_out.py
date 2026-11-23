@@ -73,7 +73,7 @@ def push_segment(p, q, r, caps, margin, fallback):
     return move
 
 
-def separate(segL, segR, r, apart, stick_gap, pushed_l, pushed_r, margin, even=0.01):
+def separate(segL, segR, r, apart, stick_gap, pushed_l, pushed_r, margin, even=0.0005):
     """Moves (left, right) that take two hands r (sum of radii) apart.
 
     apart: unit direction from the stick's left hand to its right hand, in his frame. stick_gap: the
