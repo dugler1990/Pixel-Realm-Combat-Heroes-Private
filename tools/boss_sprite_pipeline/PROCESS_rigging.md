@@ -228,6 +228,11 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
 - Stick hand end: `LeftHandMiddle1` is the knuckle (3.3 cm); the fingertip `LeftHandMiddleEnd` (19.1 cm,
   0.71 of the forearm) matches a UniRig hand bone's tail (icewiz 0.71). ENDS use the fingertip.
 
+- `bakes/<clip>/animated.blend` and `.glb` can be older than run.json and the page (a batch bake does
+  not rewrite them: 2026-11-22 22:49 here, ik, while live was body 2026-11-23 00:53), and
+  `snapshots/*/bake/` copies them. Render or measure from `view/v1/base.glb` + `view/v1/clips/<clip>.glb`
+  (or `snapshots/<name>/<clip>/<clip>.glb`), never from animated.blend.
+
 ## Log
 
 - 2026-11-21: order 1-5 done (version, settings, character files, migration, map split, proportions,
@@ -328,7 +333,7 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   - keep-out (`body_parts: weights`): first the wrist only (palm stayed on the face), then the whole
     hand (palm centre and fingertip). Shield: 0 cm into his head or torso (was 3.1 head, 8.4 hips),
     0 pops; walk 0. Roll and overhead were not reported here: next entry. Capsules put his two hands
-    4.8 cm into each other (the user sees no such overlap, next entry).
+    4.8 cm into each other: real on the mesh, see the next entry.
   - measured cause of the face: the stick holds its hands 1.7-2.5 of its head lengths in front of its
     face at chin height; body puts his 0.6-1.1 of his in front at mid-face. His arms are short and his
     head big (against the stick: arm 0.48, head 0.83 in metres), so the stick's elbow bend on his arm
@@ -354,8 +359,12 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   | roll_back | hand.L 7.1, forearm.L 7.1 head | forearm.L 6.7, upper_arm.L 5.7, hand.L 2.4 head; 0 pops | forearm.L 5.1, upper_arm.L 5.6, hand.L 2.3 head; POPS f19: hand.L 9.2x, hand_end.L 5.6x, forearm.L 4.6x |
   | walk | forearm.L 0.1 root | 0 | 0 |
   ik_07 and body_chest have no inside numbers (older code); their fixture-era shield figure is 3.1 head.
-  Agree: 1, 2, 4. Disagree: 3, the capsules say 4.8-4.9 cm between the hands and the user sees none
-  (the capsule reads too fat, or it is hidden): the rule stays unbuilt. 5: the user saw nothing, the
+  Agree: 1, 2, 4. 3: the user saw none at speed; tested on the page's own clip (base.glb + view clip,
+  all 60 frames, hand mesh against hand mesh, triangle crossings): the hands DO cross, f44-50 (7
+  frames, 0.23 s), worst f48, in live and in chest + keep (f44-49). Without keep-out (body_chest,
+  body_nearest) they never cross. So keep-out causes it: it pushes the left hand out of the face,
+  into the right. ik_07: hands never cross, arms cross f12-43. The hands-touching rule is needed.
+  Render: hands_cross_f48.png (session scratchpad). 5: the user saw nothing, the
   check finds a jolt in roll_back at f19 and his left forearm and upper arm in his head: keep-out moves
   only the hand, so the arm above it is not kept out. 6: on the walk fixture keep-out moves the hands
   out 0.3 mm on average, the widest reach is unchanged: not from keep-out.
