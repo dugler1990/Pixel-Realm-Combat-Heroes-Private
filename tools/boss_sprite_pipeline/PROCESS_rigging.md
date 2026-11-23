@@ -413,15 +413,18 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   whose hands hold to the head.
 - Head size as a scale for anything (head_ratio 0.83, measured for nearest): not used any more. UniRig's
   head bone is 4.7 cm long; the head end is the top of the mesh it owns (13.1 cm). His mesh has no hat.
-- Keep-out of the wrist only: the palm stayed on the face (2d9b4e18 first version).
+- Keep-out of the wrist only: the palm stayed on the face (first version, before 2d9b4e18).
 - Keep-out of wrist, palm centre and fingertip as three points, two passes: the soft floor is not
   idempotent, the second pass pushed a hand already on the surface out again. One pass; now one segment.
 - Keep-out of the hands only: the other hand ends inside it (hands through each other, shield f44-50).
 - Hand capsule to the end of the hand bone (fingers outside it) and radius p80: crossings not prevented
   (shield f10-50, roll hand.R/head f54-60). p95 and fingertips fixed most.
 - Elbow turn up to 100°: in the roll it hit the limit then flipped 119° in one frame (forearm.L 4.2x).
-  45° + smoothing: 0 pops. Wider turns with smoothing (70, 100) did not clear more.
-- Smoothing 0.05, 0.07 s: more crossing left (roll hand.R/head 109, 221 pairs against 29); 0 (none) pops.
+  45° + smoothing: 0 pops. Wider turns with smoothing 0.03 were mixed in the roll
+  (forearm.L/head: 45° 4 frames / 749 pairs, 70° 3 / 466, 100° 3 / 611; hands crossing 1, 2, 2 frames); no
+  turn at all 5 / 654, and overhead forearm.R/torso crosses 3 frames without it.
+- Smoothing 0 s: pops (roll forearm.L 4.1x f21). 0.05, 0.07 s: no pops, more crossing left (roll
+  hand.R/head 109, 221 pairs against 29 at 0.03).
 - Wrist / ankle hand_rotation on legs: turned the feet; arms only.
 - Hard stop at full reach: pops knees and ankles; `reach_soft` 0.05.
 - Gap in head lengths, and his-minus-stick: measured proportions, not contact. % of height, ranked by
