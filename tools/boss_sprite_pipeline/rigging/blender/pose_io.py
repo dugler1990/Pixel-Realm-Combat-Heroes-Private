@@ -9,7 +9,8 @@ import os
 import bpy
 import numpy as np
 
-from ..map.skeleton import frame_time
+from ..blocks.vectors import CM
+from ..sources.bvh import frame_time
 
 
 def _np(m) -> np.ndarray:
@@ -53,7 +54,7 @@ def load_target(glb: str):
 def read_clip(bvh_path: str) -> dict:
     """Import one BVH (cm -> m), read every joint's world matrix on every frame, then remove it."""
     before = set(bpy.data.objects)
-    bpy.ops.import_anim.bvh(filepath=bvh_path, global_scale=0.01, rotate_mode="NATIVE")
+    bpy.ops.import_anim.bvh(filepath=bvh_path, global_scale=CM, rotate_mode="NATIVE")
     src = [o for o in bpy.data.objects if o not in before and o.type == "ARMATURE"][0]
     act = src.animation_data.action if src.animation_data else None
     sc = bpy.context.scene

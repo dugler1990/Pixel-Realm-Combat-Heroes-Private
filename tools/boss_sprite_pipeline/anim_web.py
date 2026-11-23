@@ -23,7 +23,7 @@ from tools.boss_sprite_pipeline.rigging import source_check as SC, sources
 from tools.boss_sprite_pipeline.rigging.blocks import commands, paths
 from tools.boss_sprite_pipeline.rigging.map import character as C
 from tools.boss_sprite_pipeline.rigging.map.match import match
-from tools.boss_sprite_pipeline.rigging.map.skeleton import load_bvh
+from tools.boss_sprite_pipeline.rigging.sources import bvh as BVH
 from tools.boss_sprite_pipeline.rigging.rig import steps as RIG_STEPS
 from tools.boss_sprite_pipeline.rigging.rig import version as V
 from tools.boss_sprite_pipeline.rigging.rig.run_step import run_step
@@ -481,7 +481,7 @@ def match_report(clip_id: str, cid: str) -> dict:
     clip = find_clip(clip_id)
     char = find_character(cid)
     rec = V.load(cid, int(char["rig"]))
-    sk = load_bvh(resolve_rel(clip["bvh"]).read_text(encoding="utf-8", errors="replace"))
+    sk = BVH.read(resolve_rel(clip["bvh"]).read_text(encoding="utf-8", errors="replace"))
     src = clip_source(clip)
     got = match(sources.label(sk.names, src), rec["roles"], [b["name"] for b in rec["bones"]],
                 static=sources.get(src).STATIC)

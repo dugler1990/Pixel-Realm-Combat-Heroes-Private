@@ -14,57 +14,11 @@ from pathlib import Path
 import numpy as np
 
 from . import sources
+from .sources import bvh
 from .blocks.shapes import closest
 
 HEAD, TORSO = 0.43, 0.37
 VERSION = 1
-
-
-def read_bvh(text: str):
-    """(joint names, {joint: (n, 3) world positions in the file's units}) by forward kinematics."""
-    names, parent, offset, chans, stack = [], {}, {}, {}, []
-    lines = text.splitlines()
-    k, order = 0, []
-    while not lines[k].strip().startswith("MOTION"):
-        w = lines[k].split()
-        if w and w[0] in ("ROOT", "JOINT"):
-            names.append(w[1])
-            parent[w[1]] = stack[-1] if stack else None
-            stack.append(w[1])
-        elif w and w[0] == "End":
-            stack.append(None)
-        elif w and w[0] == "OFFSET" and stack[-1]:
-            offset[stack[-1]] = np.array([float(x) for x in w[1:4]])
-        elif w and w[0] == "CHANNELS" and stack[-1]:
-            chans[stack[-1]] = w[2:]
-            order += [(stack[-1], c) for c in w[2:]]
-        elif w and w[0] == "}":
-            stack.pop()
-        k += 1
-    data = np.array([[float(x) for x in ln.split()] for ln in lines[k + 3:] if ln.strip()])
-    col = {key: i for i, key in enumerate(order)}
-    rot, pos = {}, {}
-    n = len(data)
-    for j in names:
-        r = np.tile(np.eye(3), (n, 1, 1))
-        t = np.tile(offset[j], (n, 1))
-        for c in chans.get(j, []):
-            v = data[:, col[(j, c)]]
-            if c.endswith("position"):
-                t[:, "XYZ".index(c[0])] = v
-                continue
-            a, (p, q) = np.radians(v), [(1, 2), (2, 0), (0, 1)]["XYZ".index(c[0])]
-            m = np.tile(np.eye(3), (n, 1, 1))
-            m[:, p, p] = m[:, q, q] = np.cos(a)
-            m[:, p, q], m[:, q, p] = -np.sin(a), np.sin(a)
-            r = r @ m
-        if parent[j] is None:
-            rot[j], pos[j] = r, t
-        else:
-            up = parent[j]
-            rot[j] = rot[up] @ r
-            pos[j] = pos[up] + np.einsum("nij,nj->ni", rot[up], t)
-    return names, pos
 
 
 def spans(frames: list) -> str:
@@ -79,8 +33,9 @@ def spans(frames: list) -> str:
 
 def check(text: str, source: str = "soma") -> list:
     """[{"what": "hand.L in head", "frames": [...], "span": "f18-19", "cm": closest}], empty = possible."""
-    names, pos = read_bvh(text)
-    by = {r: j for j, r in sources.label(names, source).items()}
+    clip = bvh.read(text)
+    pos = bvh.positions(clip)
+    by = {r: j for j, r in sources.label(clip.names, source).items()}
     ends = getattr(sources.get(source), "ENDS", {})
     by.update({k: v for k, v in ends.items() if v in pos})
     if not all(r in by for r in ("head", "head_end", "root", "neck")):

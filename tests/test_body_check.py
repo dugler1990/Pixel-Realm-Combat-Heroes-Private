@@ -11,7 +11,7 @@ from tools.boss_sprite_pipeline.rigging.map import body_check as BC
 from tools.boss_sprite_pipeline.rigging.map import character as C
 from tools.boss_sprite_pipeline.rigging.map import templates
 from tools.boss_sprite_pipeline.rigging.map.match import match
-from tools.boss_sprite_pipeline.rigging.map.skeleton import frame_time
+from tools.boss_sprite_pipeline.rigging.sources.bvh import frame_time
 from tools.boss_sprite_pipeline.rigging.map.transfer import transfer
 
 FIX = Path(__file__).parent / "fixtures"

@@ -195,7 +195,7 @@ def _tiny_glb(path: Path, bones: list[str]) -> Path:
 @pytest.mark.skipif(not (BOSS / "bosses" / "barb" / "gear_test" / "barb_roles.json").is_file(),
                     reason="roles live on the Boss tree")
 def test_real_roles_files_and_a_real_walk():
-    from tools.boss_sprite_pipeline.rigging.map.skeleton import load_bvh
+    from tools.boss_sprite_pipeline.rigging.sources.bvh import read as load_bvh
     barb = json.loads((BOSS / "bosses" / "barb" / "gear_test" / "barb_roles.json").read_text(encoding="utf-8"))
     demon = json.loads((BOSS / "bosses" / "demon" / "rig" / "jaw" / "bone_roles.json").read_text(encoding="utf-8"))
     sk = load_bvh((BOSS / "bosses" / "kimodo_new_blender" / "walk_v1_00.bvh").read_text(encoding="utf-8"))

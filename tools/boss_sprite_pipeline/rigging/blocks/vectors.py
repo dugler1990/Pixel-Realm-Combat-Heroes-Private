@@ -12,6 +12,7 @@ TINY = 1e-12            # shorter than this is no direction at all
 FINE = 1e-9             # a difference this small is none
 SMALL = 1e-6            # metres or sines: too short to take a direction from
 LEAST_HEIGHT = 1e-8     # metres: shorter bodies are not measured
+CM = 0.01               # metres
 
 Y = np.array([0.0, 1.0, 0.0])
 Z = np.array([0.0, 0.0, 1.0])
@@ -124,3 +125,25 @@ def translate(m3: np.ndarray, loc: np.ndarray) -> np.ndarray:
     m[:3, :3] = m3
     m[:3, 3] = loc
     return m
+
+
+def rotation_about(axis: int, angles: np.ndarray) -> np.ndarray:
+    """(n, 3, 3) rotations by angles about one coordinate axis (0, 1, 2 = x, y, z)."""
+    p, q = [(1, 2), (2, 0), (0, 1)][axis]
+    m = np.tile(np.eye(3), (len(angles), 1, 1))
+    m[:, p, p] = m[:, q, q] = np.cos(angles)
+    m[:, p, q], m[:, q, p] = -np.sin(angles), np.sin(angles)
+    return m
+
+
+def euler_zyx(m: np.ndarray) -> np.ndarray:
+    """Degrees (z, y, x) of a rotation read as Z, then Y, then X (a BVH's usual channel order)."""
+    sy = max(-1.0, min(1.0, -m[2, 0]))
+    y = np.arcsin(sy)
+    if abs(sy) < 0.999999:
+        x = np.arctan2(m[2, 1], m[2, 2])
+        z = np.arctan2(m[1, 0], m[0, 0])
+    else:                                  # gimbal lock: fold the spin into Z
+        x = np.arctan2(-m[1, 2], m[1, 1])
+        z = 0.0
+    return np.degrees([z, y, x])
