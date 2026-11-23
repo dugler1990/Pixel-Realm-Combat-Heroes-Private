@@ -462,13 +462,13 @@ hit on a body card uses the elemental rule.
 
 **Next, in order:**
 1. **Watch `plate_stops`** (Douglas), if you still want the window. Headless already passed.
-   `combat_validation.py --scenario plate_stops --hold-seconds 12` from `Pixel-Realm-physical\Code`.
+   `test_suite.py --scenario plate_stops --hold-seconds 12` from `Pixel-Realm-physical\Code`.
 2. **Watch `haste`** (Douglas). Headless checks the speed. The window is the walk: hold a direction,
    he is faster until the line says the buff ended.
-   `combat_validation.py --scenario haste --hold-seconds 6` from `Pixel-Realm-conditions\Code`.
+   `test_suite.py --scenario haste --hold-seconds 6` from `Pixel-Realm-conditions\Code`.
 3. **Watch `elemental`** (Douglas). Headless already passed: plate −3 and hot red, cloth −15 and
    searing red, then a chill −9, severe blue, slower, then back to speed 5.
-   `combat_validation.py --scenario elemental --hold-seconds 6` from `Pixel-Realm-elemental\Code`.
+   `test_suite.py --scenario elemental --hold-seconds 6` from `Pixel-Realm-elemental\Code`.
 4. Then 8 / 9 (venom, holy and the weakness), 10 (wear), 11 (stuck arrows), 12 (item card
    verdicts), 13 (boss with layers). Merge of 1–7 is still Douglas's call. Nothing is pushed.
 
@@ -723,7 +723,24 @@ hit on a body card uses the elemental rule.
 - **Coverage roll for holes**: not precise enough; replaced by exact lookup at the contact pixel.
 - **Magic physical / magic elemental as types**: a spell is a delivery plus a category; no extra type.
 - 2026-11-21: temperature 5, scenes `fire`, `ice`, `ice_naked`, `desert`, `lava` (probes) in
-  `combat_validation_driver.py`; hero gets a fresh temperature each scene. Headless (4-12 s): fire lost 3
+  `test_suite_driver.py`; hero gets a fresh temperature each scene. Headless (4-12 s): fire lost 3
   skin +5.1; ice skin -4.9 no blue; ice_naked skin -2.1; desert skin +1.8; lava lost 33 skin +15.1.
   Hit log now wraps `land` (strike skips `apply` since cleanup 2): `arrows_stop`, `plate_stops` pass
   again. `elemental` still expects the old instant fire/cold: fails. Not watched.
+- 2026-11-22: damage 8/9 (`feat/venom-holy`, plan `PLAN_venom_holy.md`). Holy / unholy through
+  armour, times `kind_mult` (kinds.json), in `damage_rules.sacred`. `resist_of` is signed now:
+  a negative resist is a weakness through one rule, `past_resist` (raises a power, never makes one;
+  the old clamp hid it). Venom: rows in `venoms.json` (phases of damage per s and debuffs, floor,
+  save, class, class_cure, max_dose), `venom.py` (start on flesh, per-level wakes every 500 ms,
+  damage through the resolver, debuffs in `conditions.bonus`, cure by venom or class); antivenom
+  belt potion (snake class). Snake and venom plant immune. Tests: test_venom 9, test_rules_magic
+  14, the touched files 62, guard 10 (2 new rules). Headless: holy 16 per bolt on the demon, 4 on
+  the barb in plate; venom none on plate, snake + frog on skin, potion drunk 3 -> 2. Not watched.
+- 2026-11-22: damage 11, stuck arrows (`feat/stuck-arrows`, plan `PLAN_stuck_arrows.md`). Player
+  only. `stuck_arrows.py`: kept when a pierce that stops (`stops`) went in: flesh, or a layer that
+  `catches` (new layer bool, default true; plate false). Stored as the worn-cloud point and the
+  travel in the body frame; placed each frame from the posed points with the mesh's own projection,
+  drawn when the point is in front (depth against the outline's front point, 3 px). 8 kept, 60 s,
+  dropped on death or a change of worn pieces. Tests: test_stuck_arrows 5; touched files 69; guard
+  11. Headless `stuck_arrows`: 12 landed (plate and skin), 8 stuck, 5 drawn. Not watched.
+  The scene runner is now `test_suite.py` / `test_suite_driver.py` (renamed on main by another chat).

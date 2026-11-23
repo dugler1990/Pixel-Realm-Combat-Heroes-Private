@@ -1,4 +1,4 @@
-"""Combat validation scenes, run in the benchmark arena with the mesh hero (combat_validation.py).
+"""Test suite scenes, run in the benchmark arena with the mesh hero (test_suite.py).
 
 Each scene sets itself up, runs, decides PASS / FAIL (checked by numbers) or PROBE (for Douglas to
 watch: the numbers are reported, not judged), then stays on screen for hold_seconds. The overlay says
@@ -14,10 +14,12 @@ import time
 import pygame
 
 import contact_debug
+import stuck_arrows
 import temperature
+import venom as venom_module
 import Player as player_module
 from abilities.leap_slam import ChargedLeapSlamAbility
-from combat_validation_runtime import COMBAT_VALIDATION_RUNTIME as RUNTIME
+from test_suite_runtime import TEST_SUITE_RUNTIME as RUNTIME
 from conditions import condition, speed_of
 from damage_data import attack
 from Entity import knockback_scale
@@ -212,7 +214,7 @@ class PlateShove(Scene):
         hero = level.player
         start = pygame.math.Vector2(hero.hitbox.center)
         level.interaction_resolver.apply(InteractionContext(
-            kind="impulse", source_kind="combat_validation", source_team="enemy_1", target=hero,
+            kind="impulse", source_kind="test_suite", source_team="enemy_1", target=hero,
             impulse_x=64.0, impulse_y=0.0, attack_def=attack("demon_claw")))
         moved = start.distance_to(hero.hitbox.center)
         hero.hitbox.center = (int(start.x), int(start.y))
@@ -581,8 +583,151 @@ class WaterHole(Scene):
         level.layout_manager.visible_sprites.water_hole = None
 
 
+def _strike(level, target, name, team="enemy_1"):
+    """One hit of attack `name` on `target`; the health it cost."""
+    before = target.health
+    level.interaction_resolver.apply(InteractionContext(
+        kind="damage", source_kind="combat_validation", source_team=team, target=target,
+        attack_type="magic", attack_def=attack(name)))
+    return before - target.health
+
+
+class Holy(Scene):
+    """A sun bolt every 2 s on a demon and on the barb in full plate: holy goes through plate, and a
+    demon takes it times 2, the living times 0.5."""
+
+    NAME = "holy"
+    WATCH = "A sun bolt every 2 s on the demon and on you in plate: the demon loses far more."
+    SECONDS = 10.0
+    FAST_SECONDS = 4.5
+
+    def setup(self, level):
+        wear(level, FULL_PLATE)
+        self.demon = spawn_at(level, "demon", 420, 0)
+        self.demon.health = 5000
+        self.demon_lost = self.hero_lost = 0
+        self.bolts = 0
+
+    def tick(self, level, dt):
+        if self.t >= 2.0 * self.bolts:
+            self.demon_lost += _strike(level, self.demon, "sun_bolt", team="player")
+            self.hero_lost += _strike(level, level.player, "sun_bolt")
+            self.bolts += 1
+        self.lines = [f"bolts {self.bolts}", f"demon lost {self.demon_lost:g}", f"you lost {self.hero_lost:g}"]
+
+    def decide(self, level):
+        return "probe", f"bolts {self.bolts} demon lost {self.demon_lost:g} you lost {self.hero_lost:g}"
+
+
+def _venom_lines(hero):
+    rows = []
+    for name, held in sorted((getattr(hero, "venoms", None) or {}).items()):
+        defn = venom_module.VENOMS[name]
+        t = held.paid_ms - held.start_ms
+        edge, phase = 0.0, len(defn.phases)
+        for i, (ms, _dps, _debuffs) in enumerate(defn.phases):
+            if t < edge + ms:
+                phase = i
+                break
+            edge += ms
+        left = max(0.0, (defn.length_ms - t) / 1000.0)
+        rows.append(f"{name}: phase {phase + 1}/{len(defn.phases)} strength {held.strength:.2f} {left:.0f}s left")
+    return rows or ["no venom"]
+
+
+class Venom(Scene):
+    """Plate, a snake bites and darts fly: no venom. Then naked with a belt holding the antivenom
+    (snake class): the bites and darts take, the lines show each venom; 1 drinks the potion."""
+
+    NAME = "venom"
+    WATCH = "Plate: no venom. Then naked: snake and frog venom run. Press 1: the antivenom cuts the snake's, not the frog's."
+    SECONDS = 40.0
+    FAST_SECONDS = 8.0
+
+    def setup(self, level):
+        hero = level.player
+        self.recovery = hero.health_recovery
+        hero.health_recovery = lambda: None
+        venom_module.forget(hero)
+        wear(level, FULL_PLATE)
+        self.snake = spawn_at(level, "tribey_snake", 50, 0)
+        self.half = (self.FAST_SECONDS if RUNTIME.fast_mode else self.SECONDS) * 0.3
+        self.naked = False
+        self.darts = 0
+        self.plate_venom = None
+        self.drunk = False
+        self.start = hero.health
+
+    def tick(self, level, dt):
+        hero = level.player
+        if not self.naked and self.t >= self.half:
+            self.plate_venom = sorted(getattr(hero, "venoms", None) or {})
+            self.naked = True
+            wear(level, ("simple_belt",))
+            potion = level.item_spawner.create_item(copy.deepcopy(level.item_spawner.item_mapping["antivenom"]), [0, 0])
+            slot = hero.inventory.slots[hero.inventory.belt_start_index]
+            slot.item, slot.quantity = potion, 3
+        if self.t >= 3.0 * (self.darts + 1):
+            _strike(level, hero, "blowgun_dart")
+            self.darts += 1
+        if RUNTIME.fast_mode and self.naked and not self.drunk and self.t >= self.half + 3.0:
+            hero.inventory.use_belt_slot(0)          # headless drinks it; the window leaves it to you
+            self.drunk = True
+        self.lines = [("naked + belt (1: antivenom)" if self.naked else "full plate"),
+                      f"health {hero.health:.0f} (lost {self.start - hero.health:.0f})  speed {speed_of(hero):g}"]
+        self.lines += _venom_lines(hero)
+
+    def decide(self, level):
+        hero = level.player
+        slot = hero.inventory.slots[hero.inventory.belt_start_index]
+        return "probe", (f"plate venom {self.plate_venom or 'none'}; now " + "; ".join(_venom_lines(hero))
+                         + f"; lost {self.start - hero.health:.0f}; potions left {slot.quantity}")
+
+    def teardown(self, level):
+        hero = level.player
+        hero.health_recovery = self.recovery
+        venom_module.forget(hero)
+
+
+class StuckArrows(Scene):
+    """Archers round the barb in half plate (chest, legs) over the loincloth; head and arms bare.
+    Arrows that go in stay; plate glances. Walk and turn: they move with him, the ones behind hide."""
+
+    NAME = "stuck_arrows"
+    WATCH = "Arrows stay in skin and cloth, none on the plate. Walk and turn: they move with you; ones behind hide."
+    SECONDS = 30.0
+    FAST_SECONDS = 8.0
+
+    def setup(self, level):
+        hero = level.player
+        wear(level, ("barb_fullplate_chest", "barb_fullplate_pants_l", "barb_fullplate_pants_r",
+                     "barb_loincloth_loincloth"))
+        hero.health = 100000
+        stuck_arrows.forget(hero)
+        ring(level, ARCHER, 6, 185)
+        self.log = HitLog(level)
+        self.shown = 0
+
+    def tick(self, level, dt):
+        hero = level.player
+        hero.health = max(hero.health, 50000)
+        self.shown = len(stuck_arrows.placed(hero, pygame.time.get_ticks()))
+        kept = len(getattr(hero, "stuck_arrows", None) or [])
+        self.lines = [f"arrows landed {len(self.log.arrows())}   stuck {kept}   drawn now {self.shown}"]
+
+    def decide(self, level):
+        hero = level.player
+        kept = len(getattr(hero, "stuck_arrows", None) or [])
+        on = sorted({kind for _ctx, landed, kind in self.log.arrows() if landed and kind})
+        return "probe", f"landed {len(self.log.arrows())} on {on}, stuck {kept}, drawn {self.shown}"
+
+    def teardown(self, level):
+        self.log.remove()
+        stuck_arrows.forget(level.player)
+
+
 SCENARIOS = (KnockbackMass, ArrowsStop, PlateShove, ArrowsWhereDrawn, PointsVsCapsules, PlateStops,
-             Haste, Fire, Ice, IceNaked, Desert, Lava)
+             Haste, Fire, Ice, IceNaked, Desert, Lava, Holy, Venom, StuckArrows)
 # Named only. A full combat run does not dig a hole.
 EXTRA_SCENARIOS = (WaterHole,)
 
@@ -617,7 +762,7 @@ def clear_scene_conditions(level, saved):
 
 # --- the driver ----------------------------------------------------------------------------------
 
-class CombatValidationDriver:
+class TestSuiteDriver:
     """Level4 calls tick(level, dt) every frame; True when every scene is done."""
 
     def __init__(self):
@@ -640,7 +785,7 @@ class CombatValidationDriver:
 
     def _overlay(self, phase, extra=()):
         index = self.total - len(self.queue)
-        lines = ["COMBAT VALIDATION", f"{index}/{self.total}  {self.scene.NAME}", self.scene.WATCH,
+        lines = ["TEST SUITE", f"{index}/{self.total}  {self.scene.NAME}", self.scene.WATCH,
                  f"t = {self.scene.t:4.1f} s"]
         lines += list(self.scene.lines) + list(extra)
         RUNTIME.set_overlay(lines, phase)
