@@ -160,6 +160,7 @@ record.
 | `parts` | `parts.py` (2026-11-23, plan 7) | body part capsules from skin weights: hand = hand bone + fingers to the fingertips, head to its mesh top, radius = 95th percentile |
 | `keep_out` | `keep_out.py` (2026-11-23, plan 7) | `body_parts: weights`: hand segment out of the body, hands out of each other (never wider than the stick's), elbow turned clear (≤ 45°), all blurred over `keep_out_smooth` 0.03 s. Two passes: all frames collected, smoothed, then posed |
 | `mesh_check` | `blender/mesh_check.py` (2026-11-23) | info: skin crossing skin per frame on the real mesh (welded, thinned to 60k vertices), per clip in run.json and on the page; same frames as the full-detail mesh on shield, roll, overhead |
+| `source_check` | `rigging/source_check.py` (2026-11-23) | the clip's own motion, before mapping: arm within 7 cm of its head line or 6 cm of its torso line (head lengths 0.43 / 0.37) = impossible; the page marks the clip "!" and IMPOSSIBLE SOURCE; cache `anim_library/source_check.json`. Pure numpy, 0.1 s a clip |
 | `frame_time` | `skeleton.py` | the BVH `Frame Time:` line; `blender/pose_io.py` `read_clip` calls it |
 
 `retarget_bvh.py` is a driver: `blender/pose_io.py` reads matrices, `map/` computes, `pose_io` writes.
@@ -414,6 +415,21 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   chain per hand (3 bones under the hand bone), undriven: a mitten. Nothing in the mapping fixes this.
   Ideas, none built: (a) a small library of hand shapes + wrist angles (block, fist, cast, grip) laid over
   parts of a clip; (b) generate with a hand-aware source; (c) more finger bones on his rig.
+- 2026-11-23: source check built (f79dc79f). Matches the Blender numbers (roll_back_00 f18-19, forearm 0.18,
+  hand 0.16 head lengths). Library: 58 of 312 clips flagged (51 hand in head, 9 forearm in head; greatsword_sweep,
+  parry_v1_00 / 02, sword_combo, sword_slash and wz_death_00 hand in torso). Rolls: 5 of 9 flagged; clean:
+  dodge_roll_v1_00 / 02, roll_side_00 / 01. Casts 0 of 21, walks 0 of 9.
+- 2026-11-23: 6.3 barb. Snapshot `before` (his ik 0.35, bone_y bakes), then body, joint, bind root + neck,
+  body_parts weights (icewiz's). 7 clips: 4 minus roll_back_00, plus dodge_roll_v1_00 and roll_side_00 and two
+  random clean ones (ma_combo_00, idle_v1_02, seed 63). Thinned-mesh crossing frames, old -> new:
+  shield 38 forearm.L/torso, 8 hand.L/head -> 3 hand.L/torso, **20 arms (forearm / forearm, f14 worst; old 1)**;
+  overhead 47 forearm.R/torso, 8 hands, 8 hand / head -> 13 forearm.R/torso, 1 hand.R/torso; dodge_roll 9
+  hand.L/head, 2 forearm.L/torso -> 6 hand.L/head; roll_side 12 hand / head, 9 torso -> 2 hand.R/torso; ma_combo
+  75 hand / head and many torso -> 0; walk, idle 0 -> 0. 0 pops on all 7. Angle check over 40: overhead
+  43.6, ma_combo 43.9 (info in body mode). icewiz dodge_roll_v1_00: hands 4 frames, hand.L/head 10;
+  roll_side_00: none. Replacement for roll_back_00: roll_side_00.
+  Not done in 6.3: settings fingerprint for map all; the demon (no neck role, so body mode refuses him; keeps his
+  settings); forearm / forearm keep-out (the hand pair does not cover it). Not graded by the user yet.
 
 ## Tried and dropped
 
