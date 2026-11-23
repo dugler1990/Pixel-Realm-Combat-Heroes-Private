@@ -1,8 +1,6 @@
 """Motion and number locks: the mapped motion and every check's numbers stay exactly as recorded (rig_bakes.py)."""
 from __future__ import annotations
 
-import json
-
 import numpy as np
 import pytest
 
@@ -12,7 +10,7 @@ TOL = 1e-9
 
 
 def _lock(name):
-    return dict(np.load(RB.LOCKS / f"{name}.npz")), json.loads((RB.LOCKS / f"{name}.json").read_text(encoding="utf-8"))
+    return dict(np.load(RB.LOCKS / f"{name}.npz")), RB.locked_numbers(name)
 
 
 @pytest.mark.parametrize("name", list(RB.CASES))

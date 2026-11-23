@@ -64,6 +64,10 @@ def limb_lift(pose, group: str):
     return ratio, lift
 
 
+def noted(sizes: dict) -> dict:
+    return {k: round(v, 4) for k, v in sizes.items()}
+
+
 def travel(pose) -> float:
     return pose.body.height / max(pose.source.body.height, SMALL)
 
@@ -72,10 +76,15 @@ def root(pose, s, on):
     if pose.root not in pose.bone_of:
         return
     rest = pose.body.rest[pose.bone_of[pose.root]][:3, 3]
+    if on["way"] == "root_limb":
+        ratio, lift = limb_lift(pose, on["limbs"])
+        pose.lengths = {"stick": noted(pose.source_sizes), "his": noted(pose.his_sizes), f"{on['limbs']}_ratio": round(ratio, 4),
+                        "floor_lift": round(float(lift[2]), 4)}
+    else:
+        ratio, lift = travel(pose), 0
     if not s["follow"]:
         pose.set_root(np.tile(rest, (pose.n, 1)))
         return
-    ratio, lift = limb_lift(pose, on["limbs"]) if on["way"] == "root_limb" else (travel(pose), 0)
     at = pose.source_at(pose.root)
     pose.set_root(rest + (at - at[0]) * ratio + lift)
 

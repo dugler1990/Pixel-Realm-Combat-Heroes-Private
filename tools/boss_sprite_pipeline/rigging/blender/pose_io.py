@@ -1,6 +1,6 @@
 """Blender in and out for the bake: read the target rig and a clip's matrices, write the pose keys.
 
-No maths here; rigging.map.transfer does that on plain numpy arrays.
+No maths here; rigging.map does that on plain numpy arrays.
 """
 from __future__ import annotations
 
@@ -106,24 +106,23 @@ def read_clip(bvh_path: str) -> dict:
     return out
 
 
-def write_action(tgt, clip: str, result: dict):
-    """Key the pose basis values from transfer() onto the armature as one action on a muted NLA track."""
+def write_action(tgt, clip: str, frames: list, rot: dict, loc: dict, held: dict):
+    """Key a mapped pose (Pose.keys) onto the armature as one action on a muted NLA track. held: {bone: quaternion}."""
     tgt.animation_data_clear()
-    frames = result["frames"]
-    for t, qs in result["rot"].items():
+    for t, qs in rot.items():
         pb = tgt.pose.bones[t]
         for i, f in enumerate(frames):
             pb.rotation_quaternion = tuple(qs[i])
             pb.keyframe_insert("rotation_quaternion", frame=f)
-    for t, ls in result["loc"].items():
+    for t, ls in loc.items():
         pb = tgt.pose.bones[t]
         for i, f in enumerate(frames):
             pb.location = tuple(ls[i])
             pb.keyframe_insert("location", frame=f)
-    if result.get("jaw"):
-        pb = tgt.pose.bones[result["jaw"]["bone"]]
+    for t, q in held.items():
+        pb = tgt.pose.bones[t]
         for f in frames:
-            pb.rotation_quaternion = tuple(result["jaw"]["quat"])
+            pb.rotation_quaternion = tuple(q)
             pb.keyframe_insert("rotation_quaternion", frame=f)
     action = tgt.animation_data.action
     action.name = clip

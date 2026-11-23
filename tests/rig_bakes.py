@@ -19,7 +19,8 @@ sys.path.insert(0, str(HERE.parent))
 
 from tools.boss_sprite_pipeline.rigging.map import character as C  # noqa: E402
 from tools.boss_sprite_pipeline.rigging.body.body import Body  # noqa: E402
-from tools.boss_sprite_pipeline.rigging.map import mapped  # noqa: E402
+from tools.boss_sprite_pipeline.rigging.bake.compare import new_names  # noqa: E402
+from tools.boss_sprite_pipeline.rigging.map import checks  # noqa: E402
 from tools.boss_sprite_pipeline.rigging.map.match import pose_for  # noqa: E402
 
 FIX = HERE / "fixtures"
@@ -141,7 +142,11 @@ def bake(case):
     measured = {"tubes": rig["parts"], "tops": {"head": rig["head_top"]} if rig["head_top"] else {}}
     body = Body.from_rig(rig, parts, template.kind, measured)
     pose, _ = pose_for(src, source, body, idle_rots(src) if case.get("idle") else None)
-    return mapped.run(template, pose, char.values(source), char.off)
+    template.run(pose, char.values(source), char.off)
+    rot, loc = pose.keys()
+    held = next(iter(pose.held.items()), None)
+    return {"rot": rot, "loc": loc, "jaw": held and {"bone": body.bones[held[0]], "quat": held[1]}, "pose": pose,
+            "checks": checks.measure(pose)}
 
 
 def motion(res):
@@ -154,7 +159,12 @@ def motion(res):
 
 
 def numbers(res):
-    return json.loads(json.dumps({k: res[k] for k in ("pose_check", "proportions", "body_check", "lengths")}))
+    return json.loads(json.dumps(res["checks"]))
+
+
+def locked_numbers(name):
+    """A lock's numbers, under today's check names (the locks were recorded with the old ones)."""
+    return new_names(json.loads((LOCKS / f"{name}.json").read_text(encoding="utf-8")))
 
 
 def record(names):

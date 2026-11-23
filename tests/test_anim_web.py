@@ -129,7 +129,7 @@ def test_bake_report_flags_a_stale_bake(server, tmp_path):
         "pose_check": {"worst": None}, "proportions": {}}}}), encoding="utf-8")
     r = json.loads(get(base + "/api/bake?clip=walk_v1_00&character=barb")[1])
     assert r["baked"] and r["stale"] and not r["older_rig"]
-    assert r["snapshots"] == [] and r["body_check"] is None
+    assert r["snapshots"] == [] and r["gap"] is None and r["pose"] == {"worst": None}     # a bake with the old names
 
 
 def test_a_snapshot_keeps_the_bake_and_the_report_lists_it_with_its_settings(server):
@@ -147,7 +147,7 @@ def test_a_snapshot_keeps_the_bake_and_the_report_lists_it_with_its_settings(ser
     with pytest.raises(FileExistsError):
         aw.snapshot("barb", "rot_before", ["walk_v1_00"])
     r = json.loads(get(base + "/api/bake?clip=walk_v1_00&character=barb")[1])
-    assert r["body_check"] == {"gap": {}} and r["bones"] == ["bone_0"] and r["points"]["head_bone"] == "bone_5"
+    assert r["gap"] == {} and r["bones"] == ["bone_0"] and r["points"]["head_bone"] == "bone_5"
     snap = r["snapshots"][0]
     assert snap["name"] == "rot_before" and snap["settings"] == {"mode": "rot", "bind_axis": "joint"}
     assert snap["glb"].endswith("characters/barb/snapshots/rot_before/walk_v1_00/walk_v1_00.glb")

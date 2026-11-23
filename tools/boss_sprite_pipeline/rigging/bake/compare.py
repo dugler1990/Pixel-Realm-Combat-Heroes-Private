@@ -86,9 +86,36 @@ def numbers(a: dict, b: dict) -> list:
     return [(k, x.get(k), y.get(k)) for k in sorted(set(x) | set(y)) if x.get(k) != y.get(k)]
 
 
+# a check's entry today -> where a bake from before 2026-11-23 has it (pose_check, body_check, mesh_check)
+OLD_ENTRIES = {"bend": "joint_bend", "reach": "placement", "gap": "gap", "mirror": "left_right", "jolt": "pops",
+               "slide": "foot_slide", "loop": "loop_seam"}
+OLD_PLAIN = ("frame_time", "height", "head_end")
+
+
+def new_names(entry: dict) -> dict:
+    """One clip's entry of a run.json with one entry per check, whatever its age."""
+    if not set(entry) & {"pose_check", "body_check", "mesh_check"}:
+        return entry
+    body = entry.get("body_check") or {}
+    off = {"skipped": body["skipped"]} if "skipped" in body else None
+    out = {k: entry[k] for k in ("frames", "proportions", "lengths") if k in entry}
+    if "pose_check" in entry:
+        out["pose"] = entry["pose_check"]
+    out.update({new: off or body[old] for new, old in OLD_ENTRIES.items() if off or old in body})
+    out.update({k: body[k] for k in OLD_PLAIN if k in body})
+    cross = {}
+    if off or "inside" in body:
+        cross["tubes"] = off or body["inside"]
+    if entry.get("mesh_check") is not None:
+        cross["skin"] = entry["mesh_check"]
+    if cross:
+        out["crossing"] = cross
+    return out
+
+
 def clip_entry(path) -> dict:
     run = json.loads(Path(path).read_text(encoding="utf-8"))
-    return next(iter(run.get("clips", {}).values()), {})
+    return new_names(next(iter(run.get("clips", {}).values()), {}))
 
 
 def files(cid: str, clip: str, snapshot: str) -> tuple:

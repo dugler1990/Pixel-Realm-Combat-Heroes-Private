@@ -9,7 +9,7 @@ CONVERTER = None          # already BVH
 REST = "along +X; use the reference pose"
 STATIC = {"jaw", "eye.L", "eye.R"}
 
-# end points for the body check (map/body_check.py): the far end of the head and of each hand.
+# end points for the body check (map/checks): the far end of the head and of each hand.
 # Hand end = middle fingertip: wrist to it is 0.71 of the forearm, as a UniRig hand bone (icewiz 0.71).
 ENDS = {"head_end": "HeadEnd", "hand_end.L": "LeftHandMiddleEnd", "hand_end.R": "RightHandMiddleEnd"}
 

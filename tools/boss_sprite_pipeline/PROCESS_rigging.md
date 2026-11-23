@@ -462,6 +462,9 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   5772d567), every number the same. Rig steps equal the old scripts (6 humans' parts, weights 0.0). Page bakes equal pre_refactor
   (0.0000 deg, 0 numbers; scratch bakes of icewiz shield, barb walk). Data: body.json x7, character.json x7 (old: .old.json).
   `map/mapped.py` goes in step 6.
+- 2026-11-23: refactor step 6, map/checks. Number locks the same on 47 cases; 58 of 312 clips flagged as before; skin crossings (counted in
+  Blender on the fixtures, no bake) equal pre_refactor on icewiz shield, roll and barb shield. run.json: one entry per check; old bakes
+  read through `bake/compare.new_names`. `map/mapped.py` gone.
 
 ## Tried and dropped
 

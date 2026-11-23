@@ -57,6 +57,7 @@ class Pose:
     copied: dict = field(default_factory=dict)          # part -> rotations as copied, before any limb is bent
     rot: dict = field(default_factory=dict)             # part -> rotations now
     root_at: np.ndarray | None = None                   # the root's place
+    lengths: dict | None = None                         # body sizes and lift the root was placed by (place)
     held: dict = field(default_factory=dict)            # part -> quaternion it is kept at, on top of rest
 
     def __post_init__(self):

@@ -199,7 +199,7 @@ async function showStick(id) {
   wrap.scale.setScalar(0.01);
   const rootBone = parsed.skeleton.bones[0];
   mannequin(rootBone);
-  // head point: halfway from Head to HeadEnd (rigging/map/body_check.py)
+  // head point: halfway from Head to HeadEnd (rigging/map/checks/gap.py)
   let head = null, headEnd = null;
   rootBone.traverse((b) => { if (b.name === "Head") head = b; if (b.name === "HeadEnd") headEnd = b; });
   if (head && headEnd) {
@@ -405,33 +405,33 @@ async function showBefore(b) {
   frame(before, root, 0.55);
 }
 
-function bodyLines(bc, line) {
-  if (!bc) return;
-  if (bc.skipped) { line("body check: skipped (" + bc.skipped + ")"); return; }
-  const g = bc.gap || {};
+function checkLines(b, line) {
+  if (!b.gap) return;
+  if (b.gap.skipped && b.jolt && b.jolt.skipped) { line("body checks: skipped (" + b.gap.skipped + ")"); return; }
+  const g = b.gap;
   if (g.skipped) line("gap: skipped (" + g.skipped + ")");
   else {
     const worst = Object.entries(g).sort((a, b) => a[1].closest - b[1].closest).slice(0, 4)
       .map(([k, d]) => k + " " + d.closest + " (stick " + d.stick + ", f" + d.frame + ")");
     line("closest to his body, % height (0 = touching): " + worst.join(" · "));
   }
-  const lr = bc.left_right || {};
+  const lr = b.mirror || {};
   line(lr.skipped ? "left / right: skipped" : !lr.frames ? "left / right: the stick's hands never mirror"
     : "left / right: worst " + lr.worst + " % height (f" + lr.frame + "), mean " + lr.mean + " over " + lr.frames + " mirrored frames");
-  const fs = bc.foot_slide || {};
+  const fs = b.slide || {};
   if (fs.skipped) line("foot slide: skipped (" + fs.skipped + ")");
   else line("foot slide, % leg (stick beside): " + Object.entries(fs)
     .map(([k, d]) => k + " " + d.worst + " (stick " + d.stick_worst + ", " + d.plants + " plants)").join(" · "));
-  const pp = bc.pops || {};
+  const pp = b.jolt || {};
   line("pops, joints accelerating over 2× the stick's peak: " + ((pp.flagged || []).length
     ? pp.flagged.map((k) => k + " ×" + pp.by_joint[k].ratio + " (f" + pp.by_joint[k].frame + ")").join(" · ") : "none"));
-  const jb = bc.joint_bend || {};
+  const jb = b.bend || {};
   if (Object.keys(jb).length) line("joint bend, his worst ° (stick's worst): " + Object.entries(jb)
     .map(([k, d]) => k + " " + d.his + " (" + d.stick + ")" + (d.past > 0 ? " PAST " + d.limit + " by " + d.past : "")).join(" · "));
-  const pl = bc.placement || {};
+  const pl = b.reach || {};
   if (!pl.skipped) line("placement error, limb lengths (where it landed vs where it was sent): " + Object.entries(pl)
     .map(([k, d]) => k + " " + d.worst + " (f" + d.frame + ")").join(" · "));
-  const ls = bc.loop_seam || {};
+  const ls = b.loop || {};
   if (ls.loop) line("loop seam: his first vs last frame " + ls.worst + " % height (" + ls.joint + "), stick " + ls.stick);
 }
 
@@ -460,7 +460,7 @@ async function loadBake() {
   } catch (err) { lastBake = null; }
   const b = lastBake;
   if (!b || !b.baked) { $("bake").textContent = "not baked on " + ch.id; hideBefore(); return; }
-  const pc = b.pose_check || {};
+  const pc = b.pose || {};
   const w = pc.worst;
   const p = b.proportions || {};
   $("bake").innerHTML = "";
@@ -470,8 +470,8 @@ async function loadBake() {
   if (w) line("pose check " + (pc.fail && pc.fail.length ? "FAIL" : "ok") + ": worst " + w.bone + " " + w.deg + "° (frame " + w.frame + ")",
     pc.fail && pc.fail.length ? "bad" : "");
   if (p.arm_ratio != null) line("proportions: shoulders " + p.shoulder_ratio + " · arms " + p.arm_ratio + " · legs " + p.leg_ratio + " (target / source, over height)");
-  bodyLines(b.body_check, line);
-  meshLines(b.mesh_check, line);
+  checkLines(b, line);
+  meshLines((b.crossing || {}).skin, line);
   line(b.when || "");
   if (!mesh.dotted) { addDots(mesh, b, pristine); mesh.dotted = true; }
   const snaps = b.snapshots || [];
@@ -527,7 +527,7 @@ function drawForm() {
     $("form").appendChild(field(s, draft.values[s.name]));
   }
   drawUses(ch);
-  const angles = (lastBake && lastBake.baked && lastBake.pose_check && lastBake.pose_check.by_role) || {};
+  const angles = (lastBake && lastBake.baked && lastBake.pose && lastBake.pose.by_role) || {};
   const roles = lastMatch ? lastMatch.roles : ch.roles;
   for (const role of roles) {
     const tr = document.createElement("tr");

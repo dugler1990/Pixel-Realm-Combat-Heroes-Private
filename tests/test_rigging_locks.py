@@ -30,7 +30,7 @@ def _lock(name):
 
 def _same(got, lock):
     for role, deg in lock["by_role"].items():
-        assert abs(got["pose_check"]["by_role"][role] - deg) <= TOL, (role, got["pose_check"]["by_role"][role], deg)
+        assert abs(got["checks"]["pose"]["by_role"][role] - deg) <= TOL, (role, got["checks"]["pose"]["by_role"][role], deg)
 
 
 HUMAN = RB.HUMAN
@@ -50,26 +50,26 @@ def test_barb_locks(lock, mp):
 
 def test_known_failures_stay_failures():
     hips, _ = _bake("barb_hit", "barb", dict(HUMAN, mode="rot", bind={"neck": False}))
-    assert hips["pose_check"]["worst"]["bone"] == "Hips>bone_0" and hips["pose_check"]["worst"]["deg"] == 149.3
+    assert hips["checks"]["pose"]["worst"]["bone"] == "Hips>bone_0" and hips["checks"]["pose"]["worst"]["deg"] == 149.3
     off, _ = _bake("barb_hit", "barb", dict(HUMAN, mode="rot", bind_default=False, bind={}))
-    assert off["pose_check"]["worst"]["bone"] == "RightForeArm>bone_15"
+    assert off["checks"]["pose"]["worst"]["bone"] == "RightForeArm>bone_15"
 
 
 def test_human_template_passes_and_binding_the_neck_reaches_the_bake():
     skip, _ = _bake("barb_hit", "barb", HUMAN)
     bound, _ = _bake("barb_hit", "barb", dict(HUMAN, bind={"root": False}))
-    assert skip["pose_check"]["worst"]["deg"] == 29.4 and not skip["pose_check"]["fail"]
-    assert abs(skip["pose_check"]["by_role"]["neck"] - bound["pose_check"]["by_role"]["neck"]) > 10
+    assert skip["checks"]["pose"]["worst"]["deg"] == 29.4 and not skip["checks"]["pose"]["fail"]
+    assert abs(skip["checks"]["pose"]["by_role"]["neck"] - bound["checks"]["pose"]["by_role"]["neck"]) > 10
 
 
 def test_joint_bind_binds_the_hips_without_folding_them():
     """Experiment 1 (2026-11-21): every role bound, bind_axis joint. Not the default; twist unmeasured."""
     got, _ = _bake("barb_hit", "barb", dict(HUMAN, bind={}, bind_axis="joint"))
-    br = got["pose_check"]["by_role"]
+    br = got["checks"]["pose"]["by_role"]
     assert br["root"] <= 0.1 and br["neck"] <= 0.3 and br["chest"] <= 0.1
-    assert abs(got["pose_check"]["worst"]["deg"] - 22.2) <= TOL and not got["pose_check"]["fail"]
+    assert abs(got["checks"]["pose"]["worst"]["deg"] - 22.2) <= TOL and not got["checks"]["pose"]["fail"]
     folded, _ = _bake("barb_hit", "barb", dict(HUMAN, bind={}))
-    assert folded["pose_check"]["by_role"]["root"] == 149.3
+    assert folded["checks"]["pose"]["by_role"]["root"] == 149.3
 
 
 def test_demon_lock():

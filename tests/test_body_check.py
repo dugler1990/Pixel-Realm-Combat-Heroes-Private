@@ -1,4 +1,4 @@
-"""Body checks (rigging/map/body_check.py, plan order 6 step 6.1): synthetic bodies, then the icewiz fixtures."""
+"""The map checks (rigging/map/checks): synthetic bodies, then the icewiz fixtures."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,9 @@ from pathlib import Path
 import numpy as np
 
 import rig_bakes as RB
-from tools.boss_sprite_pipeline.rigging.map import body_check as BC
+from tools.boss_sprite_pipeline.rigging.body.types import HUMAN as HUMAN_TYPE
+from tools.boss_sprite_pipeline.rigging.blocks.settings import defaults
+from tools.boss_sprite_pipeline.rigging.map.checks import bend, gap, jolt, loop, mirror, slide
 from tools.boss_sprite_pipeline.rigging.sources.bvh import frame_time
 
 FIX = Path(__file__).parent / "fixtures"
@@ -43,27 +45,44 @@ def test_frame_time_is_read_from_the_motion_block():
     assert frame_time("HIERARCHY\n") is None
 
 
+def measured(his, stick):
+    fr = frames()
+    return {"gap": gap.measure(his, fr, HUMAN_TYPE, stick), "mirror": mirror.measure(his, fr, HUMAN_TYPE, stick),
+            "slide": slide.measure(his, fr, DT, HUMAN_TYPE, stick), "jolt": jolt.measure(his, fr, DT, stick),
+            "loop": loop.measure(his, HUMAN_TYPE, stick), "bend": bend.measure(his, fr, HUMAN_TYPE, stick)}
+
+
+def test_the_checks_that_make_sense_on_one_motion_run_on_one():
+    his, fr = body(), frames()
+    both = measured(his, his)
+    alone = bend.measure(his, fr, HUMAN_TYPE)["elbow.L"]
+    assert alone == {k: v for k, v in both["bend"]["elbow.L"].items() if k != "stick"}
+    assert slide.measure(his, fr, DT, HUMAN_TYPE)["ankle.L"]["worst"] == 0.0
+    assert jolt.measure(his, fr, DT)["by_joint"]["hand.L"]["acc"] == both["jolt"]["by_joint"]["hand.L"]["acc"][:1]
+    assert loop.measure(his, HUMAN_TYPE) == both["loop"]
+
+
 def test_the_same_body_scores_zero():
-    r = BC.measure(body(), body(), frames(), DT)
+    r = measured(body(), body())
     assert all(abs(d["diff"]) < 1e-9 for d in r["gap"].values())
-    assert r["left_right"]["frames"] == N and r["left_right"]["worst"] < 1e-6
-    assert all(d["worst"] == d["stick_worst"] == 0.0 for d in r["foot_slide"].values())
-    assert r["pops"]["flagged"] == []
+    assert r["mirror"]["frames"] == N and r["mirror"]["worst"] < 1e-6
+    assert all(d["worst"] == d["stick_worst"] == 0.0 for d in r["slide"].values())
+    assert r["jolt"]["flagged"] == []
 
 
 def test_a_scaled_copy_scores_zero_since_every_number_is_relative_to_its_own_body():
-    r = BC.measure(body(0.6), body(), frames(), DT)
+    r = measured(body(0.6), body())
     assert all(abs(d["diff"]) < 1e-6 for d in r["gap"].values())
-    assert r["left_right"]["worst"] < 1e-6
-    assert all(abs(d["ratio"] - 1.0) < 1e-6 or d["acc"][1] < BC.ACC_FLOOR for d in r["pops"]["by_joint"].values())
-    assert r["pops"]["flagged"] == []
+    assert r["mirror"]["worst"] < 1e-6
+    assert all(abs(d["ratio"] - 1.0) < 1e-6 or d["acc"][1] < defaults(jolt.SETTINGS)["floor"] for d in r["jolt"]["by_joint"].values())
+    assert r["jolt"]["flagged"] == []
 
 
 def test_a_hand_in_the_face_is_a_negative_gap_at_that_frame():
     his = body()
     hp = (his["head"][20] + his["head_end"][20]) / 2
     his["hand.L"][20] = hp
-    r = BC.measure(his, body(), frames(), DT)
+    r = measured(his, body())
     assert r["gap"]["hand.L"]["frame"] == 21 and r["gap"]["hand.L"]["closest"] == 0.0
     assert r["gap"]["hand.L"]["diff"] < -10.0        # % of height
 
@@ -71,17 +90,17 @@ def test_a_hand_in_the_face_is_a_negative_gap_at_that_frame():
 def test_hands_out_of_mirror_are_measured_only_on_frames_where_the_stick_mirrors():
     his = body()
     his["hand.R"][:, 2] += 0.1
-    r = BC.measure(his, body(), frames(), DT)
-    assert r["left_right"]["worst"] > 5.0
+    r = measured(his, body())
+    assert r["mirror"]["worst"] > 5.0
     stick = body()
     stick["hand.R"][:, 2] += 0.5
-    assert BC.measure(his, stick, frames(), DT)["left_right"] == {"frames": 0}
+    assert measured(his, stick)["mirror"] == {"frames": 0}
 
 
 def test_his_foot_sliding_under_a_planted_stick_foot_is_measured_and_the_stick_skate_beside_it():
     his = body()
     his["ankle.L"][:, 0] += np.arange(N) * 0.002
-    r = BC.measure(his, body(), frames(), DT)["foot_slide"]
+    r = measured(his, body())["slide"]
     leg = 0.45 + 0.45
     assert abs(r["ankle.L"]["worst"] - (N - 1) * 0.002 / leg * 100) < 0.05
     assert r["ankle.L"]["stick_worst"] == 0.0 and r["ankle.R"]["worst"] == 0.0
@@ -90,8 +109,8 @@ def test_his_foot_sliding_under_a_planted_stick_foot_is_measured_and_the_stick_s
 def test_a_one_frame_jump_is_a_pop_the_stick_does_not_have():
     his = body()
     his["hand.L"][15] += (0.0, 0.0, 0.08)
-    r = BC.measure(his, body(), frames(), DT)
-    assert "hand.L" in r["pops"]["flagged"] and "hand.R" not in r["pops"]["flagged"]
+    r = measured(his, body())
+    assert "hand.L" in r["jolt"]["flagged"] and "hand.R" not in r["jolt"]["flagged"]
 
 
 def _bake(name, mp, cid="icewiz"):
@@ -103,17 +122,17 @@ ICEWIZ_ROT = dict(RB.BOUND, mode="rot")
 
 def test_icewiz_fixtures_carry_frame_time_and_ends_and_every_check_reports():
     for name in ("icewiz_shield", "icewiz_walk"):
-        bc = _bake(name, ICEWIZ_ROT)["body_check"]
+        bc = _bake(name, ICEWIZ_ROT)["checks"]
         assert abs(bc["frame_time"] - 1 / 30) < 1e-6
         assert bc["head_end"] == "mesh top"
         assert {"hand.L", "hand.R", "forearm.L", "arms"} <= set(bc["gap"])
-        assert "skipped" not in bc["left_right"] and "skipped" not in bc["foot_slide"]
-        assert {"hand.L", "hand_end.L", "head_end", "ankle.R"} <= set(bc["pops"]["by_joint"])
+        assert "skipped" not in bc["mirror"] and "skipped" not in bc["slide"]
+        assert {"hand.L", "hand_end.L", "head_end", "ankle.R"} <= set(bc["jolt"]["by_joint"])
 
 
 def test_a_fixture_without_frame_time_skips_the_body_check():
     assert "frame_time" not in json.loads(str(np.load(FIX / "rig_barb_hit.npz")["meta"]))
-    assert _bake("barb_hit", RB.HUMAN, "barb")["body_check"] == {"skipped": "clip has no frame time"}
+    assert _bake("barb_hit", RB.HUMAN, "barb")["checks"]["gap"] == {"skipped": "clip has no frame time"}
 
 
 # ---- body mode (plan 6.2) -------------------------------------------------------------------------
@@ -122,7 +141,6 @@ from tools.boss_sprite_pipeline.rigging.blocks.vectors import frame
 from tools.boss_sprite_pipeline.rigging.map.steps import place as PL
 from tools.boss_sprite_pipeline.rigging.map.templates.human import BACK
 from tools.boss_sprite_pipeline.rigging.body.measure import sizes
-from tools.boss_sprite_pipeline.rigging.body.types import HUMAN as HUMAN_TYPE
 from tools.boss_sprite_pipeline.rigging.blocks.smoothing import soft_reach
 
 ICEWIZ_BODY = dict(ICEWIZ_ROT, mode="body")
@@ -166,17 +184,17 @@ def test_soft_reach_is_smooth_and_never_past_full_reach():
 def test_body_mode_on_icewiz_keeps_the_stick_wrist_bend_and_pops_nothing():
     for name in ("icewiz_shield", "icewiz_walk"):
         r = _bake(name, ICEWIZ_BODY)
-        bc = r["body_check"]
-        assert bc["pops"]["flagged"] == [], (name, bc["pops"]["flagged"])
+        bc = r["checks"]
+        assert bc["jolt"]["flagged"] == [], (name, bc["jolt"]["flagged"])
         for side in (".L", ".R"):
-            jb = bc["joint_bend"]["wrist" + side]
+            jb = bc["bend"]["wrist" + side]
             assert abs(jb["his"] - jb["stick"]) < 7.0, (name, side, jb)
-        assert r["lengths"]["leg_ratio"] > 0
+        assert r["checks"]["lengths"]["leg_ratio"] > 0
 
 
 def test_hand_rotation_zero_in_body_mode_is_the_world_kept_palm_and_bends_the_wrist_more():
-    one = _bake("icewiz_shield", ICEWIZ_BODY)["body_check"]["joint_bend"]
-    zero = _bake("icewiz_shield", dict(ICEWIZ_BODY, hand_rotation=0.0))["body_check"]["joint_bend"]
+    one = _bake("icewiz_shield", ICEWIZ_BODY)["checks"]["bend"]
+    zero = _bake("icewiz_shield", dict(ICEWIZ_BODY, hand_rotation=0.0))["checks"]["bend"]
     assert zero["wrist.L"]["his"] != one["wrist.L"]["his"]
 
 
@@ -191,7 +209,6 @@ def test_body_placement_without_the_trunk_parts_says_so(monkeypatch):
 # ---- order 7 keep-out ------------------------------------------------------------------------------
 
 from tools.boss_sprite_pipeline.rigging.blocks import shapes as SH
-from tools.boss_sprite_pipeline.rigging.blocks.settings import defaults
 from tools.boss_sprite_pipeline.rigging.map.steps import push, swivel
 from tools.boss_sprite_pipeline.rigging.body.label import from_skin
 from tools.boss_sprite_pipeline.rigging.body.measure import thickness
@@ -250,16 +267,16 @@ def test_the_hand_part_reaches_past_the_hand_bone_to_the_fingertips():
 
 def test_keep_out_on_icewiz_takes_his_hands_out_of_his_head_and_each_other_and_pops_nothing():
     for name in ("icewiz_shield", "icewiz_walk", "icewiz_overhead", "icewiz_roll"):
-        off, on = _bake(name, ICEWIZ_BODY)["body_check"], _bake(name, ICEWIZ_KEEP)["body_check"]
-        assert on["pops"]["flagged"] == [], (name, on["pops"]["flagged"])
+        off, on = _bake(name, ICEWIZ_BODY)["checks"], _bake(name, ICEWIZ_KEEP)["checks"]
+        assert on["jolt"]["flagged"] == [], (name, on["jolt"]["flagged"])
         for h in ("hand.L", "hand.R"):
-            assert on["inside"][h]["cm"] <= max(off["inside"][h]["cm"], 1.5), (name, h, on["inside"][h])
-    off, on = (_bake("icewiz_shield", m)["body_check"]["inside"] for m in (ICEWIZ_BODY, ICEWIZ_KEEP))
+            assert on["crossing"]["tubes"][h]["cm"] <= max(off["crossing"]["tubes"][h]["cm"], 1.5), (name, h, on["crossing"]["tubes"][h])
+    off, on = (_bake("icewiz_shield", m)["checks"]["crossing"]["tubes"] for m in (ICEWIZ_BODY, ICEWIZ_KEEP))
     assert off["hand.L"]["into"] == "head" and off["hand.L"]["cm"] > 2.0
     assert on["hand.L"]["cm"] < 0.5
 
 
 def test_body_mode_without_keep_out_is_not_moved_by_part_sizes():
     with_parts = _bake("icewiz_shield", ICEWIZ_BODY)
-    assert with_parts["body_check"]["inside"]["hand.L"]["cm"] > 0
-    assert with_parts["world"].keys() == set(with_parts["frames"])
+    assert with_parts["checks"]["crossing"]["tubes"]["hand.L"]["cm"] > 0
+    assert set(with_parts["pose"].world()) == set(with_parts["pose"].body.rest)

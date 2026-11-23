@@ -14,8 +14,7 @@ Facts the method rests on (measured, see NOTES_retarget_kimodo.md):
     pose (frame 1 by default), never an absolute copy.
 
 Writes <out_dir>/animated.blend (+ animated.glb unless SKIP_GLB=1) with one action per clip, and
-<out_dir>/run.json: rig version, resolved settings with sources, pairs, pose check, proportions,
-body check (map/body_check.py, info only), mesh check (blender/mesh_check.py: real-mesh crossings, info).
+<out_dir>/run.json: rig version, resolved settings with sources, pairs, and per clip one entry per check (map/checks).
 Logs one line per clip: POSE_CHECK <clip> ok|FAIL worst <src>><bone> <deg> deg at frame <f>.
 """
 from __future__ import annotations
@@ -34,7 +33,7 @@ if REPO not in sys.path:
 
 from tools.boss_sprite_pipeline.rigging.map import character as C  # noqa: E402
 from tools.boss_sprite_pipeline.rigging.body.body import Body  # noqa: E402
-from tools.boss_sprite_pipeline.rigging.map import mapped  # noqa: E402
+from tools.boss_sprite_pipeline.rigging.map import checks  # noqa: E402
 from tools.boss_sprite_pipeline.rigging.map.match import pose_for  # noqa: E402
 from tools.boss_sprite_pipeline.rigging.rig import glb as G  # noqa: E402
 from tools.boss_sprite_pipeline.rigging.rig import version as V  # noqa: E402
@@ -88,7 +87,7 @@ def main(argv):
     template = char.steps()
 
     import bpy  # noqa: F401 - only after argument errors, so --help works without Blender
-    from tools.boss_sprite_pipeline.rigging.blender import mesh_check, pose_io
+    from tools.boss_sprite_pipeline.rigging.blender import pose_io, skin
 
     idle_rots = None
     if vals["reference_pose"] not in ("frame1", "tpose"):
@@ -98,7 +97,7 @@ def main(argv):
 
     tgt, mesh, rig = pose_io.load_target(rig_glb)
     body = Body.from_rig(rig, roles, template.kind, measured)
-    geo = mesh_check.read(tgt, mesh, roles)
+    geo = skin.thinned(tgt, mesh, roles, template.kind)
     log(f"rig {os.path.basename(rig_glb)} height {rig['height']:.3f}, source {source}, template {template.name}")
 
     results = {}
@@ -106,24 +105,20 @@ def main(argv):
     for bvh in sorted(glob.glob(os.path.join(bvh_dir, "*.bvh"))):
         clip = pose_io.read_clip(bvh)
         pose, pairs_report = pose_for(clip, source, body, idle_rots)
-        res = mapped.run(template, pose, vals, char.off)
-        for line in res["info"]:
-            log(" ", clip["name"], line)
-        pose_io.write_action(tgt, clip["name"], res)
-        pc = res["pose_check"]
-        w = pc["worst"]
+        template.run(pose, vals, char.off)
+        log(" ", clip["name"], f"driving {len(pose.pairs)} bones")
+        rot, loc = pose.keys()
+        pose_io.write_action(tgt, clip["name"], pose.source.frames, rot, loc, {body.bones[p]: q for p, q in pose.held.items()})
+        res = checks.measure(pose, skin.crossings(geo, body.rest, pose.world(), template.kind, pose.n))
+        pc, w = res["pose"], res["pose"]["worst"]
         if w:
             log("POSE_CHECK %s %s worst %s %.1f deg at frame %d (%d segments)%s"
                 % (clip["name"], "FAIL" if pc["fail"] else "ok", w["bone"], w["deg"], w["frame"],
-                   res["segments"], (" over %d: %s" % (pc["limit"], ", ".join(pc["fail"]))) if pc["fail"] else ""))
-        crossings = mesh_check.measure(geo, res["rest_world"], res["world"], res["frames"])
-        for what, c in crossings.items():
+                   len(pose.lines), (" over %d: %s" % (pc["limit"], ", ".join(pc["fail"]))) if pc["fail"] else ""))
+        for what, c in res["crossing"]["skin"].items():
             log("MESH_CHECK %s %s crosses on %d frames, worst %d" % (clip["name"], what, c["count"], c["worst"]))
-        results[clip["name"]] = {"frames": len(res["frames"]), "pose_check": pc,
-                                 "proportions": res["proportions"], "body_check": res["body_check"],
-                                 "mesh_check": crossings,
-                                 "lengths": res.get("lengths")}
-        log("retargeted", clip["name"], len(res["frames"]), "frames")
+        results[clip["name"]] = {"frames": pose.n, **res}
+        log("retargeted", clip["name"], pose.n, "frames")
 
     try:
         sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,

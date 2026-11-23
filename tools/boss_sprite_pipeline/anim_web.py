@@ -19,7 +19,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from tools.boss_sprite_pipeline.rigging import source_check as SC, sources
+from tools.boss_sprite_pipeline.rigging import sources
+from tools.boss_sprite_pipeline.rigging.bake import all as BA
+from tools.boss_sprite_pipeline.rigging.bake.compare import new_names
 from tools.boss_sprite_pipeline.rigging.blocks import commands, paths
 from tools.boss_sprite_pipeline.rigging.map import character as C
 from tools.boss_sprite_pipeline.rigging.map.match import match
@@ -34,6 +36,7 @@ REPO = PIPE.parents[1]
 WEB = PIPE / "web" / "anim.html"
 NAME = __import__("re").compile(r"^[A-Za-z0-9_\-]+$")
 LOG_KEEP = 400
+CHECKS = ("pose", "bend", "reach", "gap", "crossing", "mirror", "jolt", "slide", "loop")
 CHUNK = 20          # clips per Blender run in map-all: a stop keeps every finished chunk
 
 
@@ -115,7 +118,7 @@ _SOURCE = {"at": None, "found": {}}
 
 
 def clips_state() -> list:
-    """The index rows, each with `source_problems` (rigging/source_check.py) when its own motion is impossible."""
+    """The index rows, each with `source_problems` (rigging/bake/all.py) when its own motion is impossible."""
     rows = load_index()
     index = library() / "index.json"
     at = index.stat().st_mtime if index.is_file() else None
@@ -126,7 +129,7 @@ def clips_state() -> list:
         except (ValueError, KeyError):
             continue
     if at != _SOURCE["at"]:
-        _SOURCE.update(at=at, found=SC.check_all(todo, library() / "source_check.json"))
+        _SOURCE.update(at=at, found=BA.check_all(todo, library() / "source_check.json"))
     found = _SOURCE["found"]
     for c in rows:
         if found.get(c["id"]):
@@ -382,7 +385,7 @@ def record_batch(character_id: str, n: int, rec: dict, run: dict, clips_dir: Pat
                  "bake": paths.rel(bake_dir(character_id, cid) / "run.json")}
         record_map(cid, character_id, entry)
         out_all[cid] = entry
-        pc = run["clips"][cid].get("pose_check") or {}
+        pc = new_names(run["clips"][cid]).get("pose") or {}
         if pc.get("fail"):
             fails.append(f"{cid}: {pc['worst']['bone']} {pc['worst']['deg']}")
 
@@ -435,14 +438,13 @@ def bake_report(clip_id: str, cid: str) -> dict:
     run = read_json(bake_dir(cid, clip_id) / "run.json", None)
     if run is None:
         return {"baked": False}
-    clip = next(iter(run.get("clips", {}).values()), {})
+    clip = new_names(next(iter(run.get("clips", {}).values()), {}))
     cur = V.load(cid, int(char.rig))
     rig = run.get("rig") or {}
     return {"baked": True, "rig": rig.get("version"), "current_rig": char.rig,
             "stale": rig.get("bone_hash") != cur["bone_hash"] or rig.get("roles_hash") != cur["roles_hash"],
             "older_rig": rig.get("version") != char.rig,
-            "pose_check": clip.get("pose_check"), "proportions": clip.get("proportions"),
-            "body_check": clip.get("body_check"), "mesh_check": clip.get("mesh_check"), "lengths": clip.get("lengths"),
+            **{k: clip.get(k) for k in CHECKS}, "proportions": clip.get("proportions"), "lengths": clip.get("lengths"),
             "settings": run.get("settings"), "template": run.get("template"), "off": run.get("off"), "bind_flags": run.get("bind_flags"), "when": run.get("when"),
             "bones": [p[2] for p in ((run.get("pairs") or {}).get("paired") or [])],
             "points": run.get("points"),

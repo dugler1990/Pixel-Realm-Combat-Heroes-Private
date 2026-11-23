@@ -40,6 +40,7 @@ class BodyType:
     ends: tuple = ()                    # (end point, part) beyond a part's joint: head_end...
     widths: dict = field(default_factory=dict)   # width -> pairs of parts, first found wins
     torso: tuple = ()                   # the trunk's line: from, to
+    checks: dict = field(default_factory=dict)   # check -> the parts it looks at
     old_names: dict = field(default_factory=dict)      # part -> key in the old roles files
     old_limb_names: dict = field(default_factory=dict)  # "arm" -> {old key: part}
 
