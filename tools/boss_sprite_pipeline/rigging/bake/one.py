@@ -1,9 +1,8 @@
-"""Bake BVH clips onto a character's rig version. Runs under .venv-bpy. A thin driver:
-blender/pose_io reads matrices, rigging.map computes (the character's template), pose_io writes the keys.
-Every setting comes from the character file and its template; nothing has a default here.
+"""One bake: BVH clips onto a character's rig version. Runs under .venv-bpy, in the repo's folder. blender/read_write reads and writes,
+rigging.map computes (the character's template). Every setting comes from the character file and its template.
 
-    retarget_bvh.py --character <id> [--version N] [--source soma] <bvh_dir> <out_dir>
-    retarget_bvh.py --rig <rig.glb> --roles <canonical roles.json> --char <character.json> --body <body.json>
+    -m tools.boss_sprite_pipeline.rigging.bake.one --character <id> [--version N] [--source soma] <bvh_dir> <out_dir>
+    -m tools.boss_sprite_pipeline.rigging.bake.one --rig <rig.glb> --roles <roles.json> --char <character.json> --body <body.json>
                     [--source soma] [--pair-id <character id>] <bvh_dir> <out_dir>
 
 The second form is for scratch runs and the pod: roles are {part: bone}, --char is a character file.
@@ -26,17 +25,20 @@ import os
 import subprocess
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
-if REPO not in sys.path:
-    sys.path.insert(0, REPO)
+from ..blocks import paths
+from ..body.body import Body
+from ..map import character as C
+from ..map import checks
+from ..map.match import pose_for
+from ..rig import glb as G
+from ..rig import version as V
 
-from tools.boss_sprite_pipeline.rigging.map import character as C  # noqa: E402
-from tools.boss_sprite_pipeline.rigging.body.body import Body  # noqa: E402
-from tools.boss_sprite_pipeline.rigging.map import checks  # noqa: E402
-from tools.boss_sprite_pipeline.rigging.map.match import pose_for  # noqa: E402
-from tools.boss_sprite_pipeline.rigging.rig import glb as G  # noqa: E402
-from tools.boss_sprite_pipeline.rigging.rig import version as V  # noqa: E402
+MODULE = "tools.boss_sprite_pipeline.rigging.bake.one"
+
+
+def command(py, *args) -> list:
+    """The command that bakes, to be run in paths.REPO under Blender's python."""
+    return [str(py), "-m", MODULE, *(str(a) for a in args)]
 
 
 def log(*a):
@@ -86,8 +88,7 @@ def main(argv):
     vals = {k: v["value"] for k, v in settings.items()}
     template = char.steps()
 
-    import bpy  # noqa: F401 - only after argument errors, so --help works without Blender
-    from tools.boss_sprite_pipeline.rigging.blender import pose_io, skin
+    from ..blender import read_write, skin      # only after argument errors, so they show without Blender
 
     idle_rots = None
     if vals["reference_pose"] not in ("frame1", "tpose"):
@@ -95,7 +96,7 @@ def main(argv):
         data = json.load(open(vals["reference_pose"]))
         idle_rots = {k: np.array(v)[:3, :3] for k, v in data["rots"].items()}
 
-    tgt, mesh, rig = pose_io.load_target(rig_glb)
+    tgt, mesh, rig = read_write.load_target(rig_glb)
     body = Body.from_rig(rig, roles, template.kind, measured)
     geo = skin.thinned(tgt, mesh, roles, template.kind)
     log(f"rig {os.path.basename(rig_glb)} height {rig['height']:.3f}, source {source}, template {template.name}")
@@ -103,12 +104,12 @@ def main(argv):
     results = {}
     pairs_report = None
     for bvh in sorted(glob.glob(os.path.join(bvh_dir, "*.bvh"))):
-        clip = pose_io.read_clip(bvh)
+        clip = read_write.read_clip(bvh)
         pose, pairs_report = pose_for(clip, source, body, idle_rots)
         template.run(pose, vals, char.off)
         log(" ", clip["name"], f"driving {len(pose.pairs)} bones")
         rot, loc = pose.keys()
-        pose_io.write_action(tgt, clip["name"], pose.source.frames, rot, loc, {body.bones[p]: q for p, q in pose.held.items()})
+        read_write.write_action(tgt, clip["name"], pose.source.frames, rot, loc, {body.bones[p]: q for p, q in pose.held.items()})
         res = checks.measure(pose, template, skin.crossings(geo, body.rest, pose.world(), template.kind, pose.n))
         pc, w = res["pose"], res["pose"]["worst"]
         if w:
@@ -122,7 +123,7 @@ def main(argv):
 
     try:
         sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
-                             cwd=HERE).stdout.strip()
+                             cwd=paths.REPO).stdout.strip()
     except Exception:  # noqa: BLE001
         sha = "?"
     run = {
@@ -143,7 +144,7 @@ def main(argv):
     }
     with open(os.path.join(out_dir, "run.json"), "w") as f:
         json.dump(run, f, indent=1)
-    pose_io.finish(tgt, mesh, out_dir, skip_glb=bool(os.environ.get("SKIP_GLB")), log=log)
+    read_write.finish(tgt, mesh, out_dir, skip_glb=bool(os.environ.get("SKIP_GLB")), log=log)
     log("DONE")
 
 

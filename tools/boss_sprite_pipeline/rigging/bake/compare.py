@@ -16,24 +16,28 @@ from pathlib import Path
 import numpy as np
 
 from ..blocks import paths
+from ..blocks.settings import Setting, defaults
+from ..rig.glb import CHUNK, HEADER
 
-COMPONENT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
-WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+SETTINGS = [Setting("show", "int", "rows printed of each list", default=5, min=1)]
+SNAPSHOT_ARGS = ("character", "clip", "snapshot")
+FILE_ARGS = ("a glb", "b glb", "a run.json", "b run.json")
 
 
 def read_clip(path) -> dict:
     """{(node, "rotation" | "translation"): (times, values)} of a clip glb's one animation."""
     raw = Path(path).read_bytes()
-    size = struct.unpack("<I", raw[12:16])[0]
-    g = json.loads(raw[20:20 + size])
-    blob = raw[20 + size + 8:]
+    head, chunk = struct.calcsize(HEADER), struct.calcsize(CHUNK)
+    size = struct.unpack(CHUNK, raw[head:head + chunk])[0]
+    g = json.loads(raw[head + chunk:head + chunk + size])
+    blob = raw[head + chunk + size + chunk:]
 
     def accessor(i):
         a = g["accessors"][i]
         v = g["bufferViews"][a["bufferView"]]
         at = v.get("byteOffset", 0) + a.get("byteOffset", 0)
-        w = WIDTH[a["type"]]
-        return np.frombuffer(blob, COMPONENT[a["componentType"]], a["count"] * w, at).reshape(a["count"], w).astype(float)
+        w = 1 if a["type"] == "SCALAR" else int(a["type"][-1])
+        return np.frombuffer(blob, np.float32, a["count"] * w, at).reshape(a["count"], w).astype(float)     # animations are floats
 
     anims = g.get("animations") or []
     if len(anims) != 1:
@@ -62,7 +66,7 @@ def motion(a: dict, b: dict) -> dict:
             x, y = (q / np.linalg.norm(q, axis=1, keepdims=True) for q in (x, y))
             x = np.where((x * y).sum(axis=1, keepdims=True) < 0, -x, x)
             half = np.linalg.norm(x - y, axis=1) / 2             # accurate near zero, unlike acos of the dot
-            off, out = np.degrees(4 * np.arcsin(np.clip(half, 0, 1))), deg
+            off, out = np.degrees(2 * 2 * np.arcsin(np.clip(half, 0, 1))), deg
         else:
             off, out = np.linalg.norm(x - y, axis=1), met
         i = int(off.argmax())
@@ -127,10 +131,10 @@ def files(cid: str, clip: str, snapshot: str) -> tuple:
             s / "bake" / "run.json", d / "bakes" / clip / "run.json")
 
 
-def report(a_glb, b_glb, a_run=None, b_run=None, show=5) -> list[str]:
+def report(a_glb, b_glb, a_run=None, b_run=None, show=defaults(SETTINGS)["show"]) -> list[str]:
     m = motion(read_clip(a_glb), read_clip(b_glb))
     lines = ["worst rotation: " + ", ".join(f"{b} {v:.4f} deg at {t:.2f} s" for b, v, t in m["deg"][:show]),
-             "worst position: " + ", ".join(f"{b} {v * 1000:.4f} mm at {t:.2f} s" for b, v, t in m["m"][:show])]
+             "worst position: " + ", ".join(f"{b} {v:.7f} m at {t:.2f} s" for b, v, t in m["m"][:show])]
     if m["only"]:
         lines.append(f"in one bake only: {m['only'][:show]}")
     if a_run and b_run:
@@ -141,9 +145,9 @@ def report(a_glb, b_glb, a_run=None, b_run=None, show=5) -> list[str]:
 
 
 def main(argv):
-    if len(argv) == 3:
+    if len(argv) == len(SNAPSHOT_ARGS):
         argv = [str(p) for p in files(*argv)]
-    if len(argv) not in (2, 4):
+    if len(argv) not in (2, len(FILE_ARGS)):
         raise SystemExit(__doc__)
     print("\n".join(report(*argv)))
 

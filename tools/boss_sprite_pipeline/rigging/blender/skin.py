@@ -30,8 +30,8 @@ def read(mesh):
 
 def measure(glb: str, bones: dict, kind: str) -> dict:
     """The body.json of a rig file: tubes and tops, from its skin."""
-    from . import pose_io
-    tgt, mesh, rig = pose_io.load_target(glb)
+    from . import read_write
+    tgt, mesh, rig = read_write.load_target(glb)
     co, owner = read(mesh)
     aw = tgt.matrix_world
     lines = {b.name: (np.array(aw @ b.head_local), np.array(aw @ b.tail_local)) for b in tgt.data.bones}

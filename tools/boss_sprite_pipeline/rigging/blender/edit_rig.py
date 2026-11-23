@@ -14,7 +14,7 @@ import numpy as np
 from mathutils import Vector
 
 from ..blocks.shapes import weld
-from ..blocks.vectors import PERCENT
+from ..blocks.vectors import FINE, LEAST_BONE, PERCENT, SMALL
 from ..rig.checks.weights import PARKED
 
 
@@ -68,7 +68,7 @@ def move_joint(glb, p, out):
         if not len(pts):
             raise ValueError(f"no vertices weighted enough to {bone}")
         q = float(p["percentile"])
-        z = np.percentile(pts[:, 2], q if p["target"] == "geometry_top" else 100 - q)
+        z = np.percentile(pts[:, 2], q if p["target"] == "geometry_top" else PERCENT - q)
         new_world = Vector((was.x, was.y, float(z)))
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode="EDIT")
@@ -86,8 +86,8 @@ def move_joint(glb, p, out):
 
 def add_bone(glb, p, out):
     """p: name, parent (bone), parent_joint, joint (source joint names), bvh, length_frac."""
-    from . import pose_io
-    clip = pose_io.read_clip(p["bvh"])
+    from . import read_write
+    clip = read_write.read_clip(p["bvh"])
     f0 = clip["frames"][0]
     W = clip["world"][f0]
     for j in (p["parent_joint"], p["joint"]):
@@ -97,14 +97,12 @@ def add_bone(glb, p, out):
     arm, mesh = _open(glb)
     if p["name"] in arm.data.bones:
         raise ValueError(f"{p['name']} exists")
-    verts = mesh.data.vertices
-    zs = [(mesh.matrix_world @ verts[i].co).z for i in range(0, len(verts), 50)]
-    scale = (max(zs) - min(zs)) / max(clip["height_f0"], 1e-6)
+    scale = read_write.mesh_height(mesh) / max(clip["height_f0"], SMALL)
     parent_head = arm.matrix_world @ arm.data.bones[p["parent"]].head_local
     head = parent_head + Vector((off * scale).tolist())
     d = Vector((off * scale).tolist())
-    length = max(d.length * float(p["length_frac"]), 1e-3)
-    tail = head + (d.normalized() if d.length > 1e-6 else Vector((0, -1, 0))) * length
+    length = max(d.length * float(p["length_frac"]), LEAST_BONE)
+    tail = head + (d.normalized() if d.length > SMALL else Vector((0, -1, 0))) * length
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode="EDIT")
     eb = arm.data.edit_bones.new(p["name"])
@@ -135,7 +133,7 @@ def _write_weights(o, names, w, p):
     keep = np.zeros_like(w, bool)
     np.put_along_axis(keep, top, True, 1)
     w[~keep] = 0
-    w /= np.maximum(w.sum(1, keepdims=True), 1e-9)
+    w /= np.maximum(w.sum(1, keepdims=True), FINE)
     for g in list(o.vertex_groups):
         o.vertex_groups.remove(g)
     for gi, name in enumerate(names):

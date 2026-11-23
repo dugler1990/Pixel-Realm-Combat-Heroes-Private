@@ -1,9 +1,18 @@
-"""Objaverse winged gargoyle (3ds Max Biped names). Converted by rigfix/gargoyle_to_bvh.py.
+"""Objaverse winged gargoyle (3ds Max Biped names). Converted by blender/read_write.gargoyle_to_bvh.
 
 Drives wings and jaw, which SOMA cannot. Its pelvis hangs on a large offset: bake with root_loc off.
 """
+from __future__ import annotations
+
+from ..blocks.settings import Setting
+
 NAME = "gargoyle"
-CONVERTER = "rigfix/gargoyle_to_bvh.py"
+CONVERTER = "blender/read_write.py"
+VARIANT = "Daedalus"            # one creature variant is enough; the other is the same motion on the same rig
+SETTINGS = [
+    Setting("shortest", "int", "shortest clip exported, frames", default=8, min=0),
+    Setting("limit", "int", "most clips exported", default=12, min=1),
+]
 REST = "Biped"
 STATIC = set()
 
@@ -29,3 +38,9 @@ JOINTS = {
     "Bone_Rwing001_036": "wing.R",
     "Bone_Rwing002_037": "wing.R.tip",
 }
+
+
+def clip_name(action: str):
+    """An action's clip name; None when it is the other variant's."""
+    short = action.split("|")[-1]
+    return short.replace(f"F_{VARIANT}_", "gar_").split("_F_")[0] if VARIANT in short else None

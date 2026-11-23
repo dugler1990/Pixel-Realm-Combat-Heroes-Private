@@ -43,7 +43,7 @@ class Body:
 
     @classmethod
     def from_rig(cls, rig: dict, bones: dict, kind: BodyType, measured: dict | None = None) -> "Body":
-        """rig: blender/pose_io's rig. measured: a rig version's body.json."""
+        """rig: blender/read_write's rig. measured: a rig version's body.json."""
         frame = np.asarray(rig["tw"], float)
         m = measured or {}
         return cls(kind, dict(bones), {b: frame @ np.asarray(x, float) for b, x in rig["rest_arm"].items()},
@@ -52,7 +52,7 @@ class Body:
 
     @classmethod
     def from_source(cls, clip: dict, joints: dict, kind: BodyType, ends: dict | None = None) -> "Body":
-        """clip: blender/pose_io's clip; joints: {joint: part}. Rest = the clip's first frame, where it is measured."""
+        """clip: blender/read_write's clip; joints: {joint: part}. Rest = the clip's first frame, where it is measured."""
         first = clip["world"][clip["frames"][0]]
         bones = {}
         for j, p in joints.items():

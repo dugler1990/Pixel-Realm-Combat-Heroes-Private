@@ -226,10 +226,8 @@ def test_real_roles_files_and_a_real_walk():
 def test_pod_packages_carry_the_bake_code_and_the_job():
     import io
     import tarfile
-    from tools.boss_sprite_pipeline.rigging.pod import bake as PB
+    from tools.boss_sprite_pipeline.rigging.bake import pod as PB
     names = tarfile.open(fileobj=io.BytesIO(PB.pack_code())).getnames()
-    for need in ("tools/boss_sprite_pipeline/retarget_bvh.py", "tools/boss_sprite_pipeline/viewer/export_split.py",
-                 "tools/boss_sprite_pipeline/rigging/map/template.py", "tools/boss_sprite_pipeline/rigging/pod/pod_side.py",
-                 "tools/boss_sprite_pipeline/rigging/blender/pose_io.py"):
-        assert need in names, need
+    for need in ("bake/one.py", "bake/pod.py", "map/template.py", "blender/read_write.py", "blender/runner.py", "sources/g1_skel.json"):
+        assert "tools/boss_sprite_pipeline/rigging/" + need in names, need
     assert not any("__pycache__" in n for n in names)

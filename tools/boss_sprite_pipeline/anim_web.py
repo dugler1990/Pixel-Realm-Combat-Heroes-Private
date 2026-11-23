@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, urlparse
 
 from tools.boss_sprite_pipeline.rigging import sources
 from tools.boss_sprite_pipeline.rigging.bake import all as BA
+from tools.boss_sprite_pipeline.rigging.bake import one
 from tools.boss_sprite_pipeline.rigging.bake.compare import new_names
 from tools.boss_sprite_pipeline.rigging.blocks import commands, paths
 from tools.boss_sprite_pipeline.rigging.map import character as C
@@ -37,7 +38,6 @@ WEB = PIPE / "web" / "anim.html"
 NAME = __import__("re").compile(r"^[A-Za-z0-9_\-]+$")
 LOG_KEEP = 400
 CHECKS = ("pose", "bend", "reach", "gap", "crossing", "mirror", "jolt", "slide", "loop")
-CHUNK = 20          # clips per Blender run in map-all: a stop keeps every finished chunk
 
 
 def data_root() -> Path:
@@ -158,8 +158,7 @@ def clip_source(clip: dict) -> str:
     return clip.get("source") or "soma"
 
 
-def bake_dir(cid: str, clip_id: str) -> Path:
-    return paths.character_dir(cid) / "bakes" / clip_id
+bake_dir = BA.bake_dir
 
 
 def template_uses(template) -> list:
@@ -297,16 +296,12 @@ def run_map(clip_id: str, character_id: str, lines: list) -> dict:
         shutil.rmtree(out)
     out.mkdir(parents=True)
     py = str(bpy_python())
-    cmd = [py, str(PIPE / "retarget_bvh.py"), "--character", character_id, "--version", str(n),
-           "--source", clip_source(clip), str(stage), str(out)]
-    _run(cmd, lines, env={"ANIM_DATA_ROOT": str(data_root())}, cwd=str(PIPE))
+    cmd = one.command(py, "--character", character_id, "--version", n, "--source", clip_source(clip), stage, out)
+    _run(cmd, lines, env={"ANIM_DATA_ROOT": str(data_root())}, cwd=str(REPO))
     checks = ["pose check: " + line.split("POSE_CHECK", 1)[1].strip() for line in lines if "POSE_CHECK" in line]
     view = paths.character_dir(character_id) / "view" / f"v{n}"
     view.mkdir(parents=True, exist_ok=True)
-    split = [py, str(PIPE / "viewer" / "export_split.py"), str(out / "animated.blend"), str(view)]
-    if (view / "base.glb").is_file():
-        split.append("--clips-only")
-    _run(split, lines, cwd=str(PIPE))
+    _run(BA.split_command(py, out / "animated.blend", view), lines, cwd=str(REPO))
     glb = view / "clips" / f"{clip_id}.glb"
     if not glb.is_file():
         raise FileNotFoundError(f"no {glb.name} in {view / 'clips'}")
@@ -316,84 +311,18 @@ def run_map(clip_id: str, character_id: str, lines: list) -> dict:
 
 
 def run_map_many(clip_ids: list, character_id: str, lines: list) -> dict:
-    """Bake many clips in one Blender run and one export. Writes each clip's own run.json and index entry.
-    Returns {clip: entry}. The 68 MB animated.glb is skipped (SKIP_GLB): the page plays the split clips."""
-    char = find_character(character_id)
-    n = int(char.rig)
-    rec = V.load(character_id, n)
+    """Bake many clips (rigging/bake/all.py) and index them."""
+    find_character(character_id)
     clips = [find_clip(c) for c in clip_ids]
-    by_source = {}
-    for c in clips:
-        by_source.setdefault(clip_source(c), []).append(c)
-    out_all, fails = {}, []
-    py = str(bpy_python())
-    view = paths.character_dir(character_id) / "view" / f"v{n}"
-    view.mkdir(parents=True, exist_ok=True)
-    chunks = []
-    for src, group in by_source.items():
-        chunks += [(src, group[i:i + CHUNK]) for i in range(0, len(group), CHUNK)]
-    for k, (src, group) in enumerate(chunks, 1):
-        commands.check()
-        _log(lines, f"chunk {k}/{len(chunks)}")
-        stage = library() / "stage" / f"{character_id}_batch"
-        if stage.exists():
-            shutil.rmtree(stage)
-        stage.mkdir(parents=True)
-        for c in group:
-            shutil.copy(resolve_rel(c["bvh"]), stage / f"{c['id']}.bvh")
-        out = paths.character_dir(character_id) / "bakes" / "_batch"
-        if out.exists():
-            shutil.rmtree(out)
-        out.mkdir(parents=True)
-        _log(lines, f"baking {len(group)} clips onto {character_id} v{n} ({src})")
-        _run([py, str(PIPE / "retarget_bvh.py"), "--character", character_id, "--version", str(n), "--source", src,
-              str(stage), str(out)], lines, env={"ANIM_DATA_ROOT": str(data_root()), "SKIP_GLB": "1"}, cwd=str(PIPE))
-        split = [py, str(PIPE / "viewer" / "export_split.py"), str(out / "animated.blend"), str(view)]
-        if (view / "base.glb").is_file():
-            split.append("--clips-only")
-        _run(split, lines, cwd=str(PIPE))
-        record_batch(character_id, n, rec, read_json(out / "run.json", {}), view / "clips",
-                     [c["id"] for c in group], lines, fails, out_all)
-        shutil.rmtree(out, ignore_errors=True)
-    for f in fails:
-        lines.append("pose check FAIL " + f)
-    lines.append(f"MAP_ALL_DONE {len(out_all)} of {len(clip_ids)} baked, pose check FAIL on {len(fails)}")
-    return out_all
-
-
-def record_batch(character_id: str, n: int, rec: dict, run: dict, clips_dir: Path, ids: list, lines: list,
-                 fails: list, out_all: dict) -> None:
-    """One batch run.json -> each clip's own run.json + index entry. Clip glbs found elsewhere (a pod's
-    result) are copied into view/v<N>/clips. The rig block names this character's version."""
-    view_clips = paths.character_dir(character_id) / "view" / f"v{n}" / "clips"
-    view_clips.mkdir(parents=True, exist_ok=True)
-    rig = {"character": character_id, "version": n, "bone_hash": rec["bone_hash"], "roles_hash": rec["roles_hash"]}
-    got = (run.get("rig") or {})
-    if got.get("bone_hash") and got["bone_hash"] != rec["bone_hash"]:
-        _log(lines, f"WARNING bake rig hash {got['bone_hash']} is not v{n}'s {rec['bone_hash']}")
-    for cid in ids:
-        src = Path(clips_dir) / f"{cid}.glb"
-        if cid not in run.get("clips", {}) or not src.is_file():
-            _log(lines, f"MISSING {cid}")
-            continue
-        glb = view_clips / f"{cid}.glb"
-        if src.resolve() != glb.resolve():
-            shutil.copy(src, glb)
-        one = dict(run, rig=rig, clips={cid: run["clips"][cid]})
-        write_json(bake_dir(character_id, cid) / "run.json", one)
-        entry = {"glb": paths.rel(glb), "rig": n, "bone_hash": rec["bone_hash"], "roles_hash": rec["roles_hash"],
-                 "bake": paths.rel(bake_dir(character_id, cid) / "run.json")}
-        record_map(cid, character_id, entry)
-        out_all[cid] = entry
-        pc = new_names(run["clips"][cid]).get("pose") or {}
-        if pc.get("fail"):
-            fails.append(f"{cid}: {pc['worst']['bone']} {pc['worst']['deg']}")
+    return BA.run_map_many([(c["id"], resolve_rel(c["bvh"]), clip_source(c)) for c in clips], character_id,
+                           library() / "stage" / f"{character_id}_batch",
+                           lambda clip, entry: record_map(clip, character_id, entry), lines)
 
 
 def run_map_pod(clip_ids: list, character_id: str, host: str, port: str, parallel: int, lines: list) -> dict:
-    """map-all on a pod (rigging/pod/bake.py): many Blender processes in parallel there, results recorded here."""
+    """map-all on a pod (rigging/bake/pod.py): many Blender processes in parallel there, results recorded here."""
     from tools.boss_sprite_pipeline.gpu_box.pod import MAIN_KEY, Pod
-    from tools.boss_sprite_pipeline.rigging.pod import bake as PB
+    from tools.boss_sprite_pipeline.rigging.bake import pod as PB
     char = find_character(character_id)
     n = int(char.rig)
     rec = V.load(character_id, n)
@@ -414,8 +343,8 @@ def run_map_pod(clip_ids: list, character_id: str, host: str, port: str, paralle
     out_all, fails = {}, []
     for part in sorted(result.glob("part_*")):
         run = read_json(part / "run.json", {})
-        record_batch(character_id, n, rec, run, part / "view" / "clips", list(run.get("clips", {})), lines,
-                     fails, out_all)
+        BA.record_batch(character_id, n, rec, run, part / "view" / "clips", list(run.get("clips", {})),
+                        lambda clip, entry: record_map(clip, character_id, entry), lines, fails, out_all)
     for f in fails:
         lines.append("pose check FAIL " + f)
     lines.append(f"MAP_ALL_DONE {len(out_all)} of {len(clip_ids)} baked on the pod, pose check FAIL on {len(fails)}")

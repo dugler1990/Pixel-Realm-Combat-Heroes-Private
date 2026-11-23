@@ -6,6 +6,8 @@ process that did not make it - NOTES_rig_jaw_sam3.md).
     .venv-bpy/Scripts/python.exe runner.py shape <glb> <least weight> <out.json>
     .venv-bpy/Scripts/python.exe runner.py op <name> <in.glb> <params> <out.glb>     (numbers -> out.glb.json)
     .venv-bpy/Scripts/python.exe runner.py old_roles <glb> <out.json>                 (find_parts, old shape, for outfits)
+    .venv-bpy/Scripts/python.exe runner.py export_split <animated.blend> <clips only 0|1> <out_dir>
+    .venv-bpy/Scripts/python.exe runner.py gargoyle_to_bvh <source.glb> <out_dir>
 
 <params>: a json file, or the json itself; a step's settings not given take their defaults. Prints RUNNER_OK <out> last.
 """
@@ -39,7 +41,7 @@ def body(glb, parts, kind, out):
 
 
 def shape(glb, least_weight, out):
-    return importlib.import_module(f"{LIB}.blender.pose_io").shape(glb, float(least_weight))
+    return importlib.import_module(f"{LIB}.blender.read_write").shape(glb, float(least_weight))
 
 
 def op(name, glb, params, out):
@@ -52,12 +54,20 @@ def op(name, glb, params, out):
 def old_roles(glb, out):
     find_parts = importlib.import_module(f"{LIB}.rig.steps.skeleton.find_parts")
     least = next(s.default for s in find_parts.SETTINGS if s.name == "least_weight")
-    parts = find_parts.find(importlib.import_module(f"{LIB}.blender.pose_io").shape(glb, least))
+    parts = find_parts.find(importlib.import_module(f"{LIB}.blender.read_write").shape(glb, least))
     note = "%s - UniRig, parts found by find_parts. 'l' = his left = +X (he faces -Y)." % os.path.basename(glb)
     return {"_source": note, **find_parts.HUMAN.to_old(parts)}
 
 
-JOBS = {f.__name__: f for f in (check, body, shape, op, old_roles)}
+def export_split(blend, clips_only, out):
+    importlib.import_module(f"{LIB}.blender.read_write").export_split(os.path.abspath(blend), os.path.abspath(out), clips_only == "1")
+
+
+def gargoyle_to_bvh(glb, out):
+    importlib.import_module(f"{LIB}.blender.read_write").gargoyle_to_bvh(os.path.abspath(glb), os.path.abspath(out))
+
+
+JOBS = {f.__name__: f for f in (check, body, shape, op, old_roles, export_split, gargoyle_to_bvh)}
 
 
 def main(argv):
@@ -66,8 +76,9 @@ def main(argv):
         raise SystemExit(__doc__)
     out = argv[-1]
     result = job(*argv[1:])
-    with open(out + ".json" if job is op else out, "w") as f:
-        json.dump(result, f, indent=1)
+    if result is not None:
+        with open(out + ".json" if job is op else out, "w") as f:
+            json.dump(result, f, indent=1)
     print("RUNNER_OK", out, flush=True)
 
 

@@ -11,6 +11,7 @@ import numpy as np
 TINY = 1e-12            # shorter than this is no direction at all
 FINE = 1e-9             # a difference this small is none
 SMALL = 1e-6            # metres or sines: too short to take a direction from
+LEAST_BONE = 1e-3       # metres: a bone is never made shorter
 LEAST_HEIGHT = 1e-8     # metres: shorter bodies are not measured
 CM = 0.01               # metres
 PERCENT = 100.0

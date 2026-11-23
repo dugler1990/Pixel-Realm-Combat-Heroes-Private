@@ -13,7 +13,7 @@ and render them all. Pick by eye, then pass the winner's index back as PICK=<n> 
 idle_pose.json - the reference for every clip's bind, and the basis for the Kimodo constraint.
 
 The demon's pose at the reference is exactly "his bones aimed along the source's directions",
-which is what retarget_bvh.py's bind_rot computes, so this previews the real thing.
+which is what rigging/map/steps/align.py computes, so this previews the real thing.
 """
 import glob
 import json
@@ -31,14 +31,8 @@ PICK = os.environ.get("PICK")
 PX = 330
 os.makedirs(OUT, exist_ok=True)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.argv = sys.argv[:1]                       # retarget_bvh reads argv at import; keep it quiet
-import importlib.util
-spec = importlib.util.spec_from_file_location(
-    "rb", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                       "retarget_bvh.py"))
 
 R = json.load(open(ROLES))
-# the same table retarget_bvh.py uses, inlined so this script does not need its argv
 MAP = {
     "Hips": ("root",), "Spine1": ("spine",), "Chest": ("chest",), "Head": ("neck",),
     "LeftShoulder": ("arm_l", "shoulder"), "LeftArm": ("arm_l", "elbow"),

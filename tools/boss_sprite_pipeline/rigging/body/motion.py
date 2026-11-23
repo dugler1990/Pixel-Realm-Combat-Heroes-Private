@@ -17,7 +17,7 @@ class Motion:
 
     @classmethod
     def from_clip(cls, clip: dict, body: Body) -> "Motion":
-        """clip: {"frames", "world": {frame: {bone: 4x4}}, "frame_time"} (blender/pose_io, or a fixture)."""
+        """clip: {"frames", "world": {frame: {bone: 4x4}}, "frame_time"} (blender/read_write, or a fixture)."""
         frames = list(clip["frames"])
         first = clip["world"][frames[0]]
         world = {b: np.stack([clip["world"][f][b] for f in frames]) for b in first}
