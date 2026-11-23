@@ -134,7 +134,9 @@ Not in STRUCTURE_rigging.md yet. After the ok they go there first, then into the
 
 1. **Working pose: `map/pose.py`.** What the map steps hand to each other; steps read and change only this.
    - per frame: every part's position and rotation
-   - per limb, per frame: placed target (never overwritten), current target, bend direction, limb end's direction, push, swing
+   - per limb, per frame: placed target (never overwritten), current target, eased target, bend direction, limb end's
+     direction, push, swing
+   - a limb is a list of parts, not always two bones (the demon's legs have three); `solve` stays two-bone in this plan
    - `Motion` stays the finished result. Without this file 5b-5d have nowhere to keep these, and the steps tangle again.
 2. **The human template's order** (the one in STRUCTURE does not give today's motion):
    ```
@@ -143,17 +145,22 @@ Not in STRUCTURE_rigging.md yet. After the ok they go there first, then into the
    place   root, limb ends (with their starting direction)
    repeat  3x, arms only, every round from the placed target
            push    hands out of core, then out of each other
+           limit   reach
            solve   arms
            swivel  arms clear of core
            orient  hands
    smooth  pushes and swings, whole clip
+   limit   reach
    solve   arms, then turn the elbow by the smoothed swing
-   limit   arm raise, on the target
+   limit   arm raise, on the target; then reach
    solve   all limbs, with that elbow as the bend direction
    orient  hands only (feet stay as copied)
    ```
    Measured on icewiz shield, worst bone, if left out: the solve + swing after `smooth` 4.1°; the starting hand direction
    (round 1 takes it from the stick's hand through the chest, later rounds from the solved arm) 2.7°.
+   `limit` reach (`reach_soft`) writes the eased target and leaves the target alone: `solve` bends to the eased one and aims the
+   lower bone at the real one, `swivel` turns about the eased one, as today. Measured on icewiz's 4 clips, `body` without tubes:
+   that way 4e-15 off at most; moving the target itself 0.65-0.76° off.
 3. **Rule 2**: `rig/steps/skeleton/find_parts` and `rig/checks/parts_found` may name parts; finding them is their job.
 4. **Rule 5 is tested too**: every check declares its limit and whether it blocks (rule 6 says 1 to 4 today).
 5. **Homes for loose files** (proposed): `g1_skel.json` beside `sources/g1.py`; `sources.label` / `get` in
@@ -208,9 +215,11 @@ what changed" in `bake/all`. Eleven of these are files: no stubs, a file appears
   degrees; then the smoothed pushes and swings. A mismatch in 5d shows where it starts.
 - **Number locks**: every check's output on the same bakes. `barb_hit` and demon walk have no frame time or ends, so the body
   checks skip them. The real-skin numbers need Blender: locked on the page bakes, not on fixtures.
-- **Page bakes**: bake icewiz's 6 and barb's 7 clips again on today's code, then snapshot `pre_refactor`
-  (`characters/<id>/snapshots/`). 4 of icewiz's (shield, walk, roll_back, overhead) are stamped 6c9e0484, before the hand
-  split changed (0.01 -> 0.0005), so they may not be today's motion. `bake/compare` against the snapshot at the end.
+- **Page bakes**: snapshot `pre_refactor` (`characters/<id>/snapshots/`) of the 13 bakes there are: icewiz wz_cast_shield_01,
+  walk_v1_00, roll_back_00, cast_overhead_v1_00, dodge_roll_v1_00, roll_side_00; barb the same without roll_back_00, plus
+  ma_combo_00, idle_v1_02. No new bakes needed: icewiz's first 4 (stamped 6c9e0484, made 5 minutes before the
+  0.0005 hand split was committed) give today's pose and body check numbers exactly (0 of 1,299 differ); the other 9 are
+  stamped f79dc79f, the last change to the code (not rerun). `bake/compare` against the snapshot at the end.
 - Converters: one G1 and one gargoyle clip, BVH saved before and after (inputs: decision 5).
 - Pure locks run on the fixtures (no Blender). Fixtures, page bakes and converters need the Boss `.venv-bpy`.
 
@@ -251,6 +260,7 @@ Done: one copy of each formula; rules on for `blocks/`.
 | his matrices per frame, the stick's matrices per frame | `Motion`; the stick is a `Body` |
 
 - Tubes are saved with the rig version (`body.json`) instead of being computed in each bake (agreed 2026-11-22). Same values.
+  `body.json` also says which label made the tubes (`skin` now, `sam` later), so both can be kept side by side.
 - `blender/skin` is built here (the Blender half of `from_skin`: read the skin, hand it in), not in step 7.
 - Data: `body.json` for the 7 existing rig versions, written by a script after the user's go. `rig/run_step` writes it for
   new versions; `pod/bake.py` sends it (today: rig, roles, map only); the `--rig --roles --map` form takes it too.
@@ -296,7 +306,7 @@ and the `repeat`; steps never call steps). Until 5d `mode` stays in the characte
 |---|---|---|---|
 | 5a | `align` (`bind.py`), `copy`, `hold`, `limit` (arm raise on the bone), root by `place` | `human_rot`, `demon` | the `rot` branch |
 | 5b | `place` (source limb / hips blend), `limit` (arm raise on the target), `solve` | `human_ik` | the `ik` branch, `placement.ik` |
-| 5c | `place` (body sizes, floor height), `solve` (bend direction, eased reach), `orient` | `human`, tubes off | the rest of `placement.py` |
+| 5c | `place` (body sizes, floor height), `limit` (eased reach), `solve` (bend direction), `orient` | `human`, tubes off | the rest of `placement.py` |
 | 5d | `push`, `swivel`, `smooth`, and the `repeat` in the template | `human` | `keep_out.py`, `transfer.py` |
 
 - 5d is the hard one. Today, in one frame: both hands pushed out of the body, then out of each other, arms bent, elbows
@@ -306,6 +316,8 @@ and the `repeat`; steps never call steps). Until 5d `mode` stays in the characte
   0b; checked against the dump.
 - `orient` copies the wrist bend for hands only. Feet keep their copied rotation (turning them tilts planted feet).
 - `limit` (arm raise): in `body` it already runs after the smoothing and before the last solve, as in the template.
+- `place` gets the parts it measures from (chest, neck, head, hips) from the template, none is built in, so a source without a
+  neck (G1) can be handled later. Today's refusal stays: a template whose part is missing raises.
 - Parts named in code today (hands, forearms, upper arm against the head only, last 15 % of the forearm) become
   template data.
 - `character.py`: `mode` becomes a template name; only differences from the template stay in a character file (decision 6).
@@ -333,6 +345,9 @@ and the `repeat`; steps never call steps). Until 5d `mode` stays in the characte
 | `body_check` joint bend, placement error, gap, left / right, pops, foot slide, loop seam | `bend`, `reach`, `gap`, `mirror`, `jolt`, `slide`, `loop` |
 | `body_check` inside, `mesh_check`, `source_check` | `crossing` (tubes; real skin; the clip's own body) |
 
+- A check that makes sense on one motion takes one (`bend`, `jolt`, `slide`, `loop`, tube `crossing`); comparing with the source is
+  a second, optional motion. Same numbers as today. The check on a clip alone (PLAN_rigging_unfinished.md, 1) then
+  reuses them.
 - Every limit declared (table below), all "only reports" as today, except where a check blocks today.
 - Real skin: the bake calls `blender/skin`, which finds the crossings, and hands them to `crossing`. `map/` never calls Blender.
 - Which parts are tested (hand / hand, forearm / torso, upper arm / head...) comes from the body type, also for `blender/skin`.
@@ -407,7 +422,7 @@ Already declared, unchanged: `contact_near`, `contact_far`, `elbow_straight`, `h
 - `gpu_box/par_retarget.sh` uses the old command line (`--source anunaki --target barb`): already broken.
 - `characters.retarget_target` describes rows in `retarget_bvh.TARGETS`, which no longer exist.
 - `pose_io` takes the first mesh in a file, `ops` and `checks/weights` the biggest. Kept as two rules when they move.
-- The forearm aims at the raw target; `_solve` (used for the elbow turn) assumes the softened one. Kept.
+- The forearm aims at the raw target; `_solve` (used for the elbow turn) assumes the softened one. Kept (0.65-0.76° if not).
 - Head pitch (PLAN_rigging_unfinished.md, 2), a lead, not proven: the stick head's Blender axis is 37.5° off its head -> HeadEnd line
   (Blender averages jaw, eyes and head end), icewiz's 13.4° off his own. `align` lines those axes up; the 24° between them is close to
   the extra 21° measured on barb's head. Kept.
