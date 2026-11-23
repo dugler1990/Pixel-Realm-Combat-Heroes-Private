@@ -4,6 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 from ...body import measure as sizes
+from ...body.measure.lengths import limb_lift, tall
 from . import bend, crossing, gap, jolt, loop, mirror, pose, reach, slide
 
 
@@ -28,13 +29,24 @@ def points(mapped) -> tuple[dict, dict, bool]:
     return his, source, top
 
 
-def measure(mapped, skin: tuple | None = None) -> dict:
-    """One entry per check of a mapped pose. skin: (pairs, rest) counted by blender/skin."""
+def lengths(mapped, template) -> dict | None:
+    """Body sizes and lift, when the template places the root by a limb group's length."""
+    group = next((u.on["limbs"] for u in template.flat() if u.on.get("way") == "root_limb"), None)
+    if group is None:
+        return None
+    ratio, lift = limb_lift(mapped.source_joints(), mapped.his_joints(), mapped.body.kind, group)
+    noted = lambda d: {k: round(v, 4) for k, v in d.items()}
+    return {"stick": noted(mapped.source_sizes), "his": noted(mapped.his_sizes), f"{group}_ratio": round(ratio, 4),
+            "floor_lift": round(float(lift[2]), 4)}
+
+
+def measure(mapped, template, skin: tuple | None = None) -> dict:
+    """One entry per check of a pose mapped by a template. skin: (pairs, rest) counted by blender/skin."""
     frames, dt, kind = mapped.source.frames, mapped.source.dt, mapped.body.kind
     his, source, top = points(mapped)
     paired = {p: (j, b) for p, j, b in mapped.pairs}
     out = {"pose": pose.measure(mapped.lines, paired, his, source, frames),
-           "proportions": sizes.ratios(mapped.source_joints(), mapped.his_joints(), kind), "lengths": mapped.lengths}
+           "proportions": sizes.ratios(mapped.source_joints(), mapped.his_joints(), kind), "lengths": lengths(mapped, template)}
     cross = {} if skin is None else {"skin": crossing.skin(*skin, frames)}
     if not dt:
         off = {"skipped": "clip has no frame time"}
@@ -52,7 +64,7 @@ def measure(mapped, skin: tuple | None = None) -> dict:
         slide=slide.measure(his, frames, dt, kind, source),
         loop=loop.measure(his, kind, source),
         frame_time=dt,
-        height={"his": round(gap.tall(his), 4), "stick": round(gap.tall(source), 4)},
+        height={"his": round(tall(his), 4), "stick": round(tall(source), 4)},
         head_end="mesh top" if top else "bone tail",
     )
     return out

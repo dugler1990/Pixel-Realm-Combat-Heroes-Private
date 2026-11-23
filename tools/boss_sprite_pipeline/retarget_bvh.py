@@ -109,7 +109,7 @@ def main(argv):
         log(" ", clip["name"], f"driving {len(pose.pairs)} bones")
         rot, loc = pose.keys()
         pose_io.write_action(tgt, clip["name"], pose.source.frames, rot, loc, {body.bones[p]: q for p, q in pose.held.items()})
-        res = checks.measure(pose, skin.crossings(geo, body.rest, pose.world(), template.kind, pose.n))
+        res = checks.measure(pose, template, skin.crossings(geo, body.rest, pose.world(), template.kind, pose.n))
         pc, w = res["pose"], res["pose"]["worst"]
         if w:
             log("POSE_CHECK %s %s worst %s %.1f deg at frame %d (%d segments)%s"

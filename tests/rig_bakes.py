@@ -146,7 +146,7 @@ def bake(case):
     rot, loc = pose.keys()
     held = next(iter(pose.held.items()), None)
     return {"rot": rot, "loc": loc, "jaw": held and {"bone": body.bones[held[0]], "quat": held[1]}, "pose": pose,
-            "checks": checks.measure(pose)}
+            "checks": checks.measure(pose, template)}
 
 
 def motion(res):

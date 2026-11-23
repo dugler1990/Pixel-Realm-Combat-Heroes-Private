@@ -21,6 +21,7 @@ from ...blocks.shapes import point_line
 from ...blocks.smoothing import smoothstep
 from ...blocks.step import Step
 from ...blocks.vectors import FINE, SMALL, frames, unit_or_zero
+from ...body.measure.lengths import limb_lift
 
 SETTINGS = [
     Setting("follow", "bool", "the root follows the clip's travel; off pins it and takes rotation only", default=True),
@@ -51,23 +52,6 @@ def directions(at, on) -> np.ndarray:
     return frames(at(on["up"][1]) - at(on["up"][0]), at(on["across"][0]) - at(on["across"][1]))
 
 
-def limb_lift(pose, group: str):
-    """(limb length ratio, lift): the floor offset that puts his lowest limb end, at rest, where the source's scaled one is."""
-    kind, root = pose.body.kind, pose.root
-    ratio = pose.his_sizes[group] / pose.source_sizes[group]
-    ends = [e for e in (kind.limbs[x][-1] for x in kind.limb_groups[group]) if e in pose.bone_of]
-    lift = np.zeros(3)
-    if ends:
-        rest = lambda p: pose.body.rest[pose.bone_of[p]][2, 3]
-        low = min(pose.source_at(e)[0, 2] for e in ends)
-        lift[2] = min(rest(e) for e in ends) - (rest(root) + (low - pose.source_at(root)[0, 2]) * ratio)
-    return ratio, lift
-
-
-def noted(sizes: dict) -> dict:
-    return {k: round(v, 4) for k, v in sizes.items()}
-
-
 def travel(pose) -> float:
     return pose.body.height / max(pose.source.body.height, SMALL)
 
@@ -77,9 +61,7 @@ def root(pose, s, on):
         return
     rest = pose.body.rest[pose.bone_of[pose.root]][:3, 3]
     if on["way"] == "root_limb":
-        ratio, lift = limb_lift(pose, on["limbs"])
-        pose.lengths = {"stick": noted(pose.source_sizes), "his": noted(pose.his_sizes), f"{on['limbs']}_ratio": round(ratio, 4),
-                        "floor_lift": round(float(lift[2]), 4)}
+        ratio, lift = limb_lift(pose.source_joints(), pose.his_joints(), pose.body.kind, on["limbs"])
     else:
         ratio, lift = travel(pose), 0
     if not s["follow"]:
@@ -161,7 +143,7 @@ def contact(pose, s, on):
 def floor(pose, s, on):
     need(pose, (*on["up"], *on["across"]))
     f_s, f_h = directions(pose.source_at, on), directions(pose.at, on)
-    ratio, lift = limb_lift(pose, on["limbs"])
+    ratio, lift = limb_lift(pose.source_joints(), pose.his_joints(), pose.body.kind, on["limbs"])
     base = pose.body.rest[pose.bone_of[pose.root]][:3, 3] + lift
     for limb in pose.group(on["limbs"]):
         target = base + (pose.source_at(limb.end) - pose.source_at(pose.root)[0]) * ratio

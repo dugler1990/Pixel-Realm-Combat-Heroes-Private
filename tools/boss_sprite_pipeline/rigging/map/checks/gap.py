@@ -10,15 +10,10 @@ import numpy as np
 from ...blocks.shapes import line_line, point_line
 from ...blocks.vectors import PERCENT
 from ...body.body_type import SIDES, BodyType
-from ...body.measure.lengths import height
+from ...body.measure.lengths import tall
 
 LIMITS = {}                         # none set yet
 BLOCKS = False
-
-
-def tall(points: dict) -> float:
-    """Skeleton height at the first frame (not the mesh: a hat would count)."""
-    return height({k: v[0] for k, v in points.items()})
 
 
 def gaps(points: dict, kind: BodyType):

@@ -7,7 +7,7 @@ import numpy as np
 from ...blocks.settings import Setting, defaults
 from ...blocks.vectors import PERCENT, TINY
 from ...body.body_type import BodyType
-from .gap import tall
+from ...body.measure.lengths import tall
 
 SETTINGS = [Setting("near", "float", "the source's limb ends count as mirrored within this, of height", default=0.05)]
 LIMITS = {}                         # none set yet

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from ...blocks.vectors import LEAST_HEIGHT
 from ..body_type import BodyType
 
@@ -34,3 +36,19 @@ def height(joints: dict) -> float:
 
 def measurable(*heights) -> bool:
     return all(h >= LEAST_HEIGHT for h in heights)
+
+
+def tall(points: dict) -> float:
+    """Skeleton height at the first frame, {name: (n, 3)} (not the mesh: a hat would count)."""
+    return height({k: v[0] for k, v in points.items()})
+
+
+def limb_lift(source: dict, his: dict, kind: BodyType, group: str) -> tuple:
+    """(limb length ratio, lift): the floor offset that puts his lowest limb end, at rest, where the source's scaled one is."""
+    root = kind.core[0]
+    ratio = limb(his, kind, group) / limb(source, kind, group)
+    ends = [e for e in (kind.limbs[x][-1] for x in kind.limb_groups[group]) if e in his]
+    lift = np.zeros(3)
+    if ends:
+        lift[2] = min(his[e][2] for e in ends) - (his[root][2] + (min(source[e][2] for e in ends) - source[root][2]) * ratio)
+    return ratio, lift

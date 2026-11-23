@@ -7,7 +7,7 @@ import numpy as np
 from ...blocks.settings import Setting, defaults
 from ...blocks.vectors import PERCENT
 from ...body.body_type import BodyType
-from .gap import tall
+from ...body.measure.lengths import tall
 
 SETTINGS = [Setting("near", "float", "first and last frames count as matching within this, of height", default=0.03)]
 LIMITS = {}                         # none set yet

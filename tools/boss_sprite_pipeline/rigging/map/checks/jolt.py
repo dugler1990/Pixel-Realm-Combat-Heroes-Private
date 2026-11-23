@@ -6,20 +6,12 @@ import numpy as np
 
 from ...blocks.check import Check
 from ...blocks.settings import Setting, defaults
-from .gap import tall
+from ...blocks.smoothing import speed
+from ...body.measure.lengths import tall
 
 SETTINGS = [Setting("floor", "float", "a source peak below this counts as this (heights / s^2; no divide by ~0)", default=2.0, min=1e-9)]
 LIMITS = {"ratio": Check("ratio", "<=", 2.0, False)}
 BLOCKS = False
-
-
-def speed(p, dt):
-    v = np.zeros(len(p))
-    if len(p) > 1:
-        d = np.linalg.norm(np.diff(p, axis=0), axis=1) / dt
-        v[0], v[-1] = d[0], d[-1]
-        v[1:-1] = (d[:-1] + d[1:]) / 2
-    return v
 
 
 def acceleration(p, dt):

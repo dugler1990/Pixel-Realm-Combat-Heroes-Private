@@ -5,10 +5,10 @@ from __future__ import annotations
 import numpy as np
 
 from ...blocks.settings import Setting, defaults
+from ...blocks.smoothing import speed
 from ...blocks.vectors import PERCENT
 from ...body.body_type import BodyType
 from ...body.measure import lengths
-from .jolt import speed
 
 SETTINGS = [
     Setting("speed", "float", "planted below this, limb lengths a second", default=0.3),

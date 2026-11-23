@@ -41,3 +41,13 @@ def soft_reach(d, reach, soft):
 def smoothstep(x):
     x = min(1.0, max(0.0, x))
     return x * x * (3.0 - 2.0 * x)
+
+
+def speed(p, dt):
+    """Speed of a point every frame, (n, 3) -> (n,): the mean of the steps before and after."""
+    v = np.zeros(len(p))
+    if len(p) > 1:
+        d = np.linalg.norm(np.diff(p, axis=0), axis=1) / dt
+        v[0], v[-1] = d[0], d[-1]
+        v[1:-1] = (d[:-1] + d[1:]) / 2
+    return v

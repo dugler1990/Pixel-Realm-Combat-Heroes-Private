@@ -16,7 +16,7 @@ from ...blocks.check import Check
 from ...blocks.shapes import line_line
 from ...blocks.vectors import CM, PERCENT
 from ...body.body_type import SIDES, BodyType
-from .gap import tall
+from ...body.measure.lengths import tall
 
 LIMITS = {"pairs": Check("pairs", "<", 2, False),            # fewer pairs than this above rest are a graze
           "own_top": Check("head_lengths", ">=", 0.43, False),
