@@ -7,8 +7,8 @@ from typing import NamedTuple
 OPS = {"==": operator.eq, "<=": operator.le, ">=": operator.ge, "<": operator.lt, ">": operator.gt}
 
 
-class Rule(NamedTuple):
-    """One limit on one number a check returns."""
+class Check(NamedTuple):
+    """One number with a limit; blocks, or only reports."""
     metric: str
     op: str
     value: float
@@ -16,7 +16,7 @@ class Rule(NamedTuple):
 
 
 def evaluate(checks: dict, measured: dict) -> dict:
-    """checks: {check: [Rule...]}; measured: {check: numbers}. A check passes when its blocking rules do."""
+    """checks: {check: [Check...]}; measured: {check: numbers}. A check passes when its blocking rules do."""
     out = {}
     for name, rules in checks.items():
         nums = measured.get(name)

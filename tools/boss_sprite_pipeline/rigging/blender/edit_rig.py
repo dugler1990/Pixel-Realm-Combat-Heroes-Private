@@ -152,7 +152,7 @@ def _coords(mesh):
 
 
 def bind_skin(glb, p, out):
-    """p: voxel (% of height), strongest, least, levels."""
+    """p: cube_size (% of height), strongest, least, levels."""
     arm, body = _open(glb)
     names = [g.name for g in body.vertex_groups]
     h = float(np.ptp(_coords(body)[:, 2]))
@@ -168,7 +168,7 @@ def bind_skin(glb, p, out):
     proxy.matrix_world = body.matrix_world.copy()
     rm = proxy.modifiers.new("remesh", "REMESH")
     rm.mode = "VOXEL"
-    rm.voxel_size = p["voxel"] / PERCENT * h
+    rm.voxel_size = p["cube_size"] / PERCENT * h
     bpy.context.view_layer.objects.active = proxy
     bpy.ops.object.select_all(action="DESELECT")
     proxy.select_set(True)

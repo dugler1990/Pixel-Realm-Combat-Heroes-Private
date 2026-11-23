@@ -10,8 +10,8 @@ class Step:
     """A module holds one as STEP. settings: [Setting], the page builds the form from them.
 
     Rig steps: run(ctx) -> {"glb": Path | None (None = the input's), "roles": {role: bone}}; kind "weights" | "bone_set"
-    | "auto" (decided by comparing bone sets); lane "local" | "pod"; checks {check: [Rule...]} on the numbers it returns.
-    Map steps: run(pose, settings) changes the working pose."""
+    | "auto" (decided by comparing bone sets); lane "local" | "pod"; checks {check: [Check...]} on the numbers it returns.
+    Map steps: run(pose, values, on) changes the working pose; on names the parts or groups it works on (template data)."""
     name: str
     doc: str
     run: Callable
@@ -19,6 +19,7 @@ class Step:
     kind: str = ""
     lane: str = "local"
     checks: dict = field(default_factory=dict)
+    ways: dict = field(default_factory=dict)        # way -> the settings it reads; empty = every way reads all
 
 
 def registry(modules) -> dict[str, Step]:

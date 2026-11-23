@@ -9,8 +9,8 @@ from ....blocks.step import Step
 from ...checks import weights
 
 SETTINGS = [
-    Setting("parked_below", "float", "a vertex with less weight than this on neutral_bone can be a neighbour", default=1e-6, min=0.0, max=0.1),
-    Setting("least", "float", "least weight handed over", default=1e-4, min=0.0, max=0.1),
+    Setting("parked_below", "float", "a vertex with less weight than this on neutral_bone can be a neighbour", default=1e-6),
+    Setting("least", "float", "least weight handed over", default=1e-4),
 ]
 LIMITS = ("parked", "loose")
 

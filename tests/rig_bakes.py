@@ -17,10 +17,10 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from tools.boss_sprite_pipeline.rigging import sources  # noqa: E402
 from tools.boss_sprite_pipeline.rigging.map import character as C  # noqa: E402
-from tools.boss_sprite_pipeline.rigging.map.match import match  # noqa: E402
-from tools.boss_sprite_pipeline.rigging.map.transfer import transfer  # noqa: E402
+from tools.boss_sprite_pipeline.rigging.body.body import Body  # noqa: E402
+from tools.boss_sprite_pipeline.rigging.map import mapped  # noqa: E402
+from tools.boss_sprite_pipeline.rigging.map.match import pose_for  # noqa: E402
 
 FIX = HERE / "fixtures"
 LOCKS = FIX / "rig_locks" / "motion"
@@ -75,6 +75,30 @@ _setting("keep_out_margin", "icewiz_shield_tubes", keep_out_margin=0.0)
 _setting("jaw_closed", "demon_walk_rot", jaw_closed=0.0)
 
 
+def _ankle_missing(src, rig, parts):
+    return src, rig, {k: v for k, v in parts.items() if k != "ankle.R"}
+
+
+def _arm_straight_up(src, rig, parts):
+    """The stick's left arm exactly up on one frame, a hair off on the next."""
+    for i, off in ((10, 0.0), (11, 1e-3)):
+        w = dict(src["world"][src["frames"][i]])
+        a = w["LeftArm"][:3, 3]
+        for j, h in (("LeftForeArm", 0.25), ("LeftHand", 0.45)):
+            m = w[j].copy()
+            m[:3, 3] = a + np.array([off * (h / 0.45), 0.0, h])
+            w[j] = m
+        src["world"][src["frames"][i]] = w
+    return src, rig, parts
+
+
+# recorded on the code before the steps (commit 5772d567), like the rest
+CASES["edge_ankle_missing_body"] = dict(fixture="icewiz_walk", cid="icewiz", map=dict(ICEWIZ, mode="body"), edit=_ankle_missing)
+CASES["edge_ankle_missing_ik"] = dict(fixture="icewiz_walk", cid="icewiz", map=dict(ICEWIZ, mode="ik"), edit=_ankle_missing)
+CASES["edge_arm_straight_up_ik"] = dict(fixture="icewiz_shield", cid="icewiz", edit=_arm_straight_up,
+                                        map=dict(ICEWIZ, mode="ik", ik_body=0.0, arm_cap=35.0))
+
+
 def load(name):
     """(source clip, rig, roles, source name) of one fixture."""
     z = np.load(FIX / f"rig_{name}.npz")
@@ -96,17 +120,28 @@ def idle_rots(src):
     return {j: m[:3, :3] for j, m in src["world"][f].items()}
 
 
+def character(cid, old):
+    """A character file of today that maps as an old map block did (mode, body_parts and all). Its own frozen values."""
+    old = dict(old)
+    mode, tubes = old.pop("mode"), old.pop("body_parts", "off")
+    template = "demon" if cid == "demon" else {"rot": "human_rot", "ik": "human_ik", "body": "human"}[mode]
+    off = ["keep_out"] if template == "human" and tubes == "off" else []
+    char = C.Character(cid, "demon" if cid == "demon" else "human", 1, template, off=off).frozen()
+    char.map.update({k: v for k, v in old.items() if k in char.map})
+    return char
+
+
 def bake(case):
     """One case through the library, as the bake does it."""
-    src, rig, roles, source = load(case["fixture"])
-    mod = sources.get(source)
-    m = match(sources.label(list(src["world"][src["frames"][0]]), source), roles, rig["order"], static=mod.STATIC)
-    depth = lambda b: 0 if not rig["parent"].get(b) else 1 + depth(rig["parent"][b])
-    use = sorted([(p["role"], p["source"], p["target"]) for p in m["paired"]], key=lambda u: depth(u[2]))
-    s = C.resolve({"id": case["cid"], "map": case["map"]}, source)
-    vals = {k: v["value"] for k, v in s.items()}
-    vals["flags"] = C.bind_flags(s, [u[0] for u in use])
-    return transfer(src, rig, roles, use, vals, idle_rots(src) if case.get("idle") else None)
+    src, rig, parts, source = load(case["fixture"])
+    if case.get("edit"):
+        src, rig, parts = case["edit"](src, rig, parts)
+    char = character(case["cid"], case["map"])
+    template = char.steps()
+    measured = {"tubes": rig["parts"], "tops": {"head": rig["head_top"]} if rig["head_top"] else {}}
+    body = Body.from_rig(rig, parts, template.kind, measured)
+    pose, _ = pose_for(src, source, body, idle_rots(src) if case.get("idle") else None)
+    return mapped.run(template, pose, char.values(source), char.off)
 
 
 def motion(res):

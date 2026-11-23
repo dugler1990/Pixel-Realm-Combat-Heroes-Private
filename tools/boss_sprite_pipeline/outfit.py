@@ -270,9 +270,9 @@ def s_rig(ctx: Ctx, a) -> None:
 
 
 def s_reweight(ctx: Ctx, a) -> None:
-    """Bone-heat weights (rigging bind_skin, voxel 0.5, the barb's best: PROCESS_rigfix.md)."""
+    """Bone-heat weights (rigging bind_skin, cube size 0.5, the barb's best: PROCESS_rigfix.md)."""
     out = ctx.work / "rig" / "reweighted.glb"
-    call([ctx.bpy, RIG_RUNNER, "op", "bind_skin", ctx.out("rig", "rigged"), '{"voxel": 0.5}', out], ok="RUNNER_OK")
+    call([ctx.bpy, RIG_RUNNER, "op", "bind_skin", ctx.out("rig", "rigged"), '{"cube_size": 0.5}', out], ok="RUNNER_OK")
     if not out.is_file():
         raise Stop(f"bind_skin wrote no {out}")
     ctx.record("reweight", status="done", outputs={"rigged": str(out)})

@@ -18,7 +18,7 @@ SETTINGS = [
     # 100 reproduces the demon hinge fix (0.1922 vs the hand value 0.193; 97 gave 0.181)
     Setting("percentile", "float", "how far into its skin's span counts as the top / bottom", default=100.0,
             min=50.0, max=100.0),
-    Setting("weight_share", "float", "least weight of skin that counts as the bone's own", default=0.5, min=0.0, max=1.0),
+    Setting("weight_share", "float", "least weight of skin that counts as the bone's own", default=0.5),
     Setting("point", "str", "x,y,z world, for target point", default="", required=False),
 ]
 

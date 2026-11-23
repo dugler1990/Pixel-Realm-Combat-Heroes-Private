@@ -14,7 +14,9 @@ SMALL = 1e-6            # metres or sines: too short to take a direction from
 LEAST_HEIGHT = 1e-8     # metres: shorter bodies are not measured
 CM = 0.01               # metres
 PERCENT = 100.0
+STRAIGHT = 1e-5         # metres off a limb's line: no side to turn from
 
+X = np.array([1.0, 0.0, 0.0])
 Y = np.array([0.0, 1.0, 0.0])
 Z = np.array([0.0, 0.0, 1.0])
 
@@ -148,3 +150,16 @@ def euler_zyx(m: np.ndarray) -> np.ndarray:
         x = np.arctan2(-m[1, 2], m[1, 1])
         z = 0.0
     return np.degrees([z, y, x])
+
+
+def frame(up, across) -> np.ndarray:
+    """3x3, columns across, up, forward (across x up): up kept, across made square to it."""
+    u = unit_or_zero(np.asarray(up, float))
+    a = np.asarray(across, float)
+    a = unit_or_zero(a - u * float(a @ u))
+    return np.column_stack([a, u, np.cross(a, u)])
+
+
+def frames(up, across) -> np.ndarray:
+    """frame() of every row."""
+    return np.array([frame(u, a) for u, a in zip(up, across)])

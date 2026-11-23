@@ -44,11 +44,11 @@ def pack_code() -> bytes:
     return buf.getvalue()
 
 
-def pack_job(rig_glb: str, roles: dict, map_block: dict, body: dict, bvhs: list[Path]) -> bytes:
+def pack_job(rig_glb: str, roles: dict, char: dict, body: dict, bvhs: list[Path]) -> bytes:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         tar.add(rig_glb, arcname="rig.glb")
-        for name, obj in (("roles.json", roles), ("map.json", map_block), ("body.json", body)):
+        for name, obj in (("roles.json", roles), ("character.json", char), ("body.json", body)):
             data = json.dumps(obj).encode()
             info = tarfile.TarInfo(name)
             info.size = len(data)
@@ -107,8 +107,8 @@ def run(pod, cid: str, n: int, rec: dict, bvhs: list[Path], source: str, paralle
     _follow(pod, f"{R}/logs/setup.log", "BPY_OK", (), lines)
     lines.append(f"uploading code and {len(bvhs)} clips + rig")
     _put_bytes(pod, pack_code(), f"{R}/code.tgz", work / "code.tgz")
-    char = C.load(cid)
-    _put_bytes(pod, pack_job(rec["glb_path"], rec["roles"], char["map"], rec["body"], bvhs), f"{R}/job.tgz", work / "job.tgz")
+    char = C.Character.load(cid).to_json()
+    _put_bytes(pod, pack_job(rec["glb_path"], rec["roles"], char, rec["body"], bvhs), f"{R}/job.tgz", work / "job.tgz")
     _call(pod.ssh, f"rm -rf {R}/repo {R}/job {R}/out && mkdir -p {R}/repo {R}/job {R}/out && "
                    f"tar xzf {R}/code.tgz -C {R}/repo && tar xzf {R}/job.tgz -C {R}/job")
     if parallel <= 0:

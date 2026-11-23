@@ -6,45 +6,22 @@ the pose check started measuring chest -> neck instead of whichever child came f
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
-import numpy as np
 import pytest
 
-from tools.boss_sprite_pipeline.rigging import sources
-from tools.boss_sprite_pipeline.rigging.map import character as C
+import rig_bakes as RB
 from tools.boss_sprite_pipeline.rigging.map import templates
-from tools.boss_sprite_pipeline.rigging.map.match import match
-from tools.boss_sprite_pipeline.rigging.map.transfer import transfer
 
 FIX = Path(__file__).parent / "fixtures"
 TOL = 0.1
 
 
-def _load(name):
-    z = np.load(FIX / f"rig_{name}.npz")
-    meta = json.loads(str(z["meta"]))
-    joints, frames = meta["joints"], meta["frames"]
-    world = {f: {j: z["world"][i, k] for k, j in enumerate(joints)} for i, f in enumerate(frames)}
-    src = {"frames": frames, "world": world, "rest_world": {j: z["rest"][k] for k, j in enumerate(joints)},
-           "parent": meta["src_parent"], "height_f0": meta["height_f0"]}
-    rig = {"tw": z["tw"], "rest_arm": {b: z["rest_arm"][i] for i, b in enumerate(meta["rig_order"])},
-           "parent": meta["rig_parent"], "length": meta["rig_length"], "height": meta["rig_height"],
-           "order": meta["rig_order"]}
-    return src, rig, meta["roles"]
-
-
 def _bake(name, cid, mp):
-    src, rig, roles = _load(name)
-    m = match(sources.label(list(src["world"][src["frames"][0]]), "soma"), roles, rig["order"],
-              static=sources.soma.STATIC)
-    depth = lambda b: 0 if not rig["parent"].get(b) else 1 + depth(rig["parent"][b])
-    use = sorted([(p["role"], p["source"], p["target"]) for p in m["paired"]], key=lambda u: depth(u[2]))
-    s = C.resolve({"id": cid, "map": mp}, "soma")
-    vals = {k: v["value"] for k, v in s.items()}
-    vals["flags"] = C.bind_flags(s, [u[0] for u in use])
-    return transfer(src, rig, roles, use, vals), len(use)
+    got = RB.bake(dict(fixture=name, cid=cid, map=mp))
+    return got, len(got["rot"])
 
 
 def _lock(name):
@@ -56,7 +33,7 @@ def _same(got, lock):
         assert abs(got["pose_check"]["by_role"][role] - deg) <= TOL, (role, got["pose_check"]["by_role"][role], deg)
 
 
-HUMAN = templates.get("human")["map"]
+HUMAN = RB.HUMAN
 
 
 @pytest.mark.parametrize("lock,mp", [
@@ -96,15 +73,24 @@ def test_joint_bind_binds_the_hips_without_folding_them():
 
 
 def test_demon_lock():
-    got, n = _bake("demon_walk", "demon", templates.get("demon")["map"])
+    got, n = _bake("demon_walk", "demon", RB.DEMON)
     assert n == 20
     _same(got, _lock("demon_walk"))
 
 
-def test_transfer_without_a_setting_raises():
-    src, rig, roles = _load("barb_hit")
-    with pytest.raises(ValueError):
-        transfer(src, rig, roles, [], {"mode": "ik"})
+def test_a_value_the_template_does_not_know_or_a_missing_one_raises():
+    char = RB.character("barb", HUMAN)
+    with pytest.raises(RB.C.SettingError):
+        dataclasses.replace(char, map={**char.map, "typo": 1}).values()
+    with pytest.raises(RB.C.SettingError):
+        dataclasses.replace(char, map={k: v for k, v in char.map.items() if k != "arm_cap"}).values()
+
+
+def test_human_ik_template_holds_the_locked_values():
+    got = {s.name: s.default for s in templates.get("human_ik").settings}
+    assert got == {k: v for k, v in HUMAN.items() if k != "mode"}
+    demon = {s.name: s.default for s in templates.get("demon").settings}
+    assert demon == {k: v for k, v in RB.DEMON.items() if k not in ("mode", "ik_body")}
 
 
 def test_human_template_is_the_graded_ik2_bake():

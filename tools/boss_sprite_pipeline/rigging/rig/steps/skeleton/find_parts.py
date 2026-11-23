@@ -17,10 +17,10 @@ from ...checks import parts_found
 
 SETTINGS = [
     Setting("overrides", "roles_map", "part -> bone name, applied after the walk", default={}, required=False),
-    Setting("leg_below", "float", "a child of the root this far above it, or lower, is a leg", default=0.02, min=0.0, max=1.0, unit="m"),
-    Setting("least_weight", "float", "least skin weight that counts toward a bone's mass", default=0.01, min=0.0, max=1.0),
-    Setting("limb_bones", "int", "most bones followed down a limb", default=5, min=1, max=20),
-    Setting("neck_bones", "int", "most bones followed up the neck", default=3, min=1, max=20),
+    Setting("leg_below", "float", "a child of the root this far above it, or lower, is a leg", default=0.02, unit="m"),
+    Setting("least_weight", "float", "least skin weight that counts toward a bone's mass", default=0.01),
+    Setting("limb_bones", "int", "most bones followed down a limb", default=5, min=1),
+    Setting("neck_bones", "int", "most bones followed up the neck", default=3, min=1),
 ]
 FORK = len(("neck",) + HUMAN.collars)        # the chest's children
 

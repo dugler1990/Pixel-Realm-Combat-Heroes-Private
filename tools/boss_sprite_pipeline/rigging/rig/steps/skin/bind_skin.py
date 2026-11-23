@@ -12,10 +12,10 @@ from ....blocks.step import Step
 from ...checks import weights
 
 SETTINGS = [
-    Setting("voxel", "float", "voxel size, % of height (0.5 picked; 2.0 for armour)", default=0.5, min=0.1, max=10.0),
-    Setting("strongest", "int", "bones kept per vertex", default=4, min=1, max=8),
-    Setting("least", "float", "least weight kept", default=1e-3, min=0.0, max=0.1),
-    Setting("levels", "int", "weights are rounded to this many levels", default=1000, min=10, max=100000),
+    Setting("cube_size", "float", "size of the cubes the solid copy is made of, % of height (0.5 picked; 2.0 for armour)", default=0.5, min=0.1, max=500.0),
+    Setting("strongest", "int", "bones kept per vertex", default=4, min=1),
+    Setting("least", "float", "least weight kept", default=1e-3),
+    Setting("levels", "int", "weights are rounded to this many levels", default=1000, min=1),
 ]
 LIMITS = ("loose", "jumps", "parked_reported")
 

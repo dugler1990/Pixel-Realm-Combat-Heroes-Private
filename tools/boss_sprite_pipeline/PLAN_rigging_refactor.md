@@ -253,7 +253,7 @@ Done: one copy of each formula; rules on for `blocks/`.
 ### 2. `body/`
 | From | To |
 |---|---|
-| `roles.py` (parts, chains) | `part`, `body_type`, `types/human`, `types/demon`; the old-name translation goes to `find_parts` |
+| `roles.py` (parts, chains) | `part`, `body_type` (with the old-name translation), `types/human`, `types/demon` |
 | `map/limits.py` | joint limits on `Part` |
 | `sources/gargoyle.py` joints | `types/gargoyle` (parts) |
 | `proportions.py` | `measure/lengths`, `measure/widths` (the copies in `body_check` deleted) |
@@ -441,3 +441,21 @@ Already declared, unchanged: `contact_near`, `contact_far`, `elbow_straight`, `h
 6. Templates: per character, follow live (default) or keep own values.
 7. Old scripts (`bake_all.sh`, `wire_picks.sh`, `par_retarget.sh` + `pod_go.sh`, `barb_unchanged.py`,
    `characters.retarget_target`): not decided, so left.
+
+## Made while building, not in the plan (user's "go" 2026-11-23 on keeping these)
+
+1. Newly declared numbers have no min / max but where the maths needs one (a 1e-9 floor on divisors, 0-100 %, at least 1).
+2. Nearly every number that was hidden in the mapping can be changed per character, as `<step>.<setting>` (`swivel.span`); the Map
+   panel has an on/off box per step.
+3. Character files: `body`, `follow`, `off` (steps or blocks switched off; tubes off = `keep_out` off).
+4. The old roles translation stays in `body/body_type` (`from_old`, `to_old`), not `find_parts`: `import_rig` needs it too.
+5. Settings: `role` -> `part`, `parent_role` -> `parent_part` (empty = where the face hangs), `reweight`'s `param` -> `cube_size` (bind_skin)
+   and `passes` (smooth_skin, no default). Check record: `roles` -> `parts`, `missing_roles` -> `missing_parts`. Bake: `--map` -> `--char`.
+6. Functions and constants inside the files renamed; extra classes `Tube`, `Joint`, `Limb`, `Use`, `Block`, `Ask`, `Bvh` and 3 errors.
+7. `limit`: straight up is judged on the direction, not in metres. Locked by `edge_arm_straight_up_ik`.
+8. `rig/run_step` measures the part sizes after every step; a bake stops without `body.json`.
+9. Rule 3's test skips setting, check and joint declarations, templates and body types.
+10. Outfit steps: weights and parts equal the old scripts'; textures and a whole outfit run not compared.
+11. `add_bone`'s check sets its own number to 1, so it always passes. Not touched.
+
+No bakes without asking (user 2026-11-23).

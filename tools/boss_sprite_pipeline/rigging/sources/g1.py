@@ -21,8 +21,8 @@ NAME = "g1"
 CONVERTER = "sources/g1.py"
 SKELETON = Path(__file__).with_name("g1_skel.json")
 SETTINGS = [
-    Setting("fps", "float", "frames a second of the motion", default=30.0, min=1.0, max=240.0),
-    Setting("end_site", "float", "length of the end every last joint gets (a BVH must have one)", default=5.0, min=0.1, max=50.0, unit="cm"),
+    Setting("fps", "float", "frames a second of the motion", default=30.0, min=1e-9),
+    Setting("end_site", "float", "length of the end every last joint gets (a BVH must have one)", default=5.0, unit="cm"),
 ]
 REST = "g1_skel.json"
 STATIC = set()

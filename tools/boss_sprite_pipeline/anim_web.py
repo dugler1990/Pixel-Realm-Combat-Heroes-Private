@@ -148,7 +148,7 @@ def find_clip(clip_id: str) -> dict:
 def find_character(cid: str) -> dict:
     if not NAME.match(cid) or not C.exists(cid):
         raise KeyError(cid)
-    return C.load(cid)
+    return C.Character.load(cid)
 
 
 def clip_source(clip: dict) -> str:
@@ -159,18 +159,34 @@ def bake_dir(cid: str, clip_id: str) -> Path:
     return paths.character_dir(cid) / "bakes" / clip_id
 
 
+def template_uses(template) -> list:
+    """What the panel lists and may switch off: every block and step, in order."""
+    out = []
+
+    def add(uses, inside):
+        for u in uses:
+            block = hasattr(u, "uses")
+            out.append({"name": u.name, "step": None if block else u.step, "in": inside, "times": u.times if block else 1})
+            if block:
+                add(u.uses, u.name)
+
+    add(template.uses, None)
+    return out
+
+
 def characters_state() -> list:
     """Each character: its decisions, the resolved settings for a soma clip, its rig versions."""
     out = []
     for cid in C.all_ids():
-        char = C.load(cid)
-        row = {"id": cid, "template": char["template"], "rig": char["rig"], "map": char["map"],
-               "view": paths.rel(paths.character_dir(cid) / "view" / f"v{char['rig']}"),
-               "note": char.get("note", "")}
         try:
-            row["settings"] = C.resolve(char, "soma")
-        except SettingError as exc:
-            row["settings_error"] = str(exc)
+            char = C.Character.load(cid)
+            char.validate()
+        except (SettingError, ValueError) as exc:
+            out.append({"id": cid, "settings_error": str(exc), "template": None, "rig": None, "map": {}, "versions": [], "roles": []})
+            continue
+        row = {"id": cid, "template": char.template, "rig": char.rig, "map": char.map, "follow": char.follow, "off": char.off,
+               "view": paths.rel(paths.character_dir(cid) / "view" / f"v{char.rig}"), "note": char.note,
+               "settings": char.resolve("soma"), "schema": schema(char.declared()), "uses": template_uses(char.steps())}
         vers = []
         for n in V.versions(cid):
             rec = V.load(cid, n)
@@ -179,9 +195,9 @@ def characters_state() -> list:
                          "note": rec.get("note", ""), "checks": rec.get("checks", {}),
                          "roles": sorted(rec["roles"])})
         row["versions"] = vers
-        cur = next((v for v in vers if v["version"] == char["rig"]), None)
+        cur = next((v for v in vers if v["version"] == char.rig), None)
         row["bone_hash"] = cur["bone_hash"] if cur else None
-        row["roles_hash"] = V.load(cid, char["rig"])["roles_hash"] if cur else None
+        row["roles_hash"] = V.load(cid, char.rig)["roles_hash"] if cur else None
         row["roles"] = cur["roles"] if cur else []
         out.append(row)
     return out
@@ -263,7 +279,7 @@ def run_map(clip_id: str, character_id: str, lines: list) -> dict:
     """Bake one clip onto the character's current rig version. Returns the index entry."""
     clip = find_clip(clip_id)
     char = find_character(character_id)
-    n = int(char["rig"])
+    n = int(char.rig)
     rec = V.load(character_id, n)
     bvh = resolve_rel(clip["bvh"])
     if not bvh.is_file():
@@ -300,7 +316,7 @@ def run_map_many(clip_ids: list, character_id: str, lines: list) -> dict:
     """Bake many clips in one Blender run and one export. Writes each clip's own run.json and index entry.
     Returns {clip: entry}. The 68 MB animated.glb is skipped (SKIP_GLB): the page plays the split clips."""
     char = find_character(character_id)
-    n = int(char["rig"])
+    n = int(char.rig)
     rec = V.load(character_id, n)
     clips = [find_clip(c) for c in clip_ids]
     by_source = {}
@@ -376,7 +392,7 @@ def run_map_pod(clip_ids: list, character_id: str, host: str, port: str, paralle
     from tools.boss_sprite_pipeline.gpu_box.pod import MAIN_KEY, Pod
     from tools.boss_sprite_pipeline.rigging.pod import bake as PB
     char = find_character(character_id)
-    n = int(char["rig"])
+    n = int(char.rig)
     rec = V.load(character_id, n)
     clips = [find_clip(c) for c in clip_ids]
     sources_used = {clip_source(c) for c in clips}
@@ -420,14 +436,14 @@ def bake_report(clip_id: str, cid: str) -> dict:
     if run is None:
         return {"baked": False}
     clip = next(iter(run.get("clips", {}).values()), {})
-    cur = V.load(cid, int(char["rig"]))
+    cur = V.load(cid, int(char.rig))
     rig = run.get("rig") or {}
-    return {"baked": True, "rig": rig.get("version"), "current_rig": char["rig"],
+    return {"baked": True, "rig": rig.get("version"), "current_rig": char.rig,
             "stale": rig.get("bone_hash") != cur["bone_hash"] or rig.get("roles_hash") != cur["roles_hash"],
-            "older_rig": rig.get("version") != char["rig"],
+            "older_rig": rig.get("version") != char.rig,
             "pose_check": clip.get("pose_check"), "proportions": clip.get("proportions"),
             "body_check": clip.get("body_check"), "mesh_check": clip.get("mesh_check"), "lengths": clip.get("lengths"),
-            "settings": run.get("settings"), "bind_flags": run.get("bind_flags"), "when": run.get("when"),
+            "settings": run.get("settings"), "template": run.get("template"), "off": run.get("off"), "bind_flags": run.get("bind_flags"), "when": run.get("when"),
             "bones": [p[2] for p in ((run.get("pairs") or {}).get("paired") or [])],
             "points": run.get("points"),
             "snapshots": snapshot_report(cid, clip_id)}
@@ -452,7 +468,8 @@ def snapshot_report(cid: str, clip_id: str) -> list[dict]:
         run = read_json(d / clip_id / "bake" / "run.json", {}) or {}
         s = {k: v.get("value") for k, v in (run.get("settings") or {}).items() if isinstance(v, dict)}
         out.append({"name": d.name, "glb": paths.rel(glb), "when": run.get("when"),
-                    "settings": {k: s.get(k) for k in ("mode", "ik_body", "bind_axis") if k in s}})
+                    "settings": {k: s.get(k) for k in ("mode", "ik_body", "bind_axis") if k in s}
+                    | ({"template": run["template"]} if run.get("template") else {})})
     return out
 
 
@@ -463,10 +480,10 @@ def snapshot(cid: str, name: str, clip_ids: list[str]) -> list[str]:
     char = find_character(cid)
     d = snapshot_dir(cid) / name
     d.mkdir(parents=True, exist_ok=True)
-    (d / "character.json").write_text(json.dumps(char, indent=1), encoding="utf-8")
+    (d / "character.json").write_text(json.dumps(char.to_json(), indent=1), encoding="utf-8")
     done = []
     for c in clip_ids:
-        src_glb = paths.character_dir(cid) / "view" / f"v{char['rig']}" / "clips" / f"{c}.glb"
+        src_glb = paths.character_dir(cid) / "view" / f"v{char.rig}" / "clips" / f"{c}.glb"
         if (d / c).exists():
             raise FileExistsError(d / c)
         if not src_glb.is_file() or not bake_dir(cid, c).is_dir():
@@ -480,14 +497,14 @@ def snapshot(cid: str, name: str, clip_ids: list[str]) -> list[str]:
 def match_report(clip_id: str, cid: str) -> dict:
     clip = find_clip(clip_id)
     char = find_character(cid)
-    rec = V.load(cid, int(char["rig"]))
+    rec = V.load(cid, int(char.rig))
     sk = BVH.read(resolve_rel(clip["bvh"]).read_text(encoding="utf-8", errors="replace"))
     src = clip_source(clip)
     got = match(sources.label(sk.names, src), rec["roles"], [b["name"] for b in rec["bones"]],
                 static=sources.get(src).STATIC)
     return {"paired": len(got["roles"]), "roles": got["roles"], "missing": got["missing"],
             "missing_required": got["missing_required"], "static": got["static"],
-            "unmapped": got["unmapped"][:24], "rig": char["rig"], "source": src}
+            "unmapped": got["unmapped"][:24], "rig": char.rig, "source": src}
 
 
 def execute_prompt(cell_path: Path, dest_dir: Path, host: str, port: str) -> None:
@@ -588,7 +605,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if url.path == "/api/state":
                 return self._json({"clips": clips_state(), "characters": characters_state(),
-                                   "schema": schema(C.MAP_SETTINGS), "steps": rig_steps(), "jobs": JOBS.snapshot(),
+                                   "steps": rig_steps(), "jobs": JOBS.snapshot(),
                                    "root": str(data_root())})
             if url.path == "/api/match":
                 return self._json(match_report(arg("clip"), arg("character")))
@@ -658,7 +675,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/character":
                 cid = str(body.get("character") or "")
                 find_character(cid)
-                char = C.set_map(cid, body.get("patch") or {})
+                char = C.Character.load(cid).set_map(body.get("patch") or {})
                 clip = body.get("clip")
                 if clip:
                     if not NAME.match(str(clip)):
@@ -670,12 +687,12 @@ class Handler(BaseHTTPRequestHandler):
                         lines.append("MAP_DONE " + entry["glb"])
 
                     JOBS.start("local", f"rebake {clip} → {cid}", work)
-                return self._json({"map": char["map"], "rebake": bool(clip)})
+                return self._json({"map": char.map, "rebake": bool(clip)})
             if url.path == "/api/rig/run":
                 cid, name = str(body.get("character") or ""), str(body.get("step") or "")
                 char = find_character(cid)
                 step = RIG_STEPS.get(name)
-                inp = int(body.get("input") or char["rig"])
+                inp = int(body.get("input") or char.rig)
                 V.load(cid, inp)
 
                 def work(lines, cid=cid, name=name, inp=inp, settings=body.get("settings") or {}):
@@ -686,8 +703,8 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/rig/use":
                 cid = str(body.get("character") or "")
                 find_character(cid)
-                char = C.set_rig(cid, int(body.get("version")))
-                return self._json({"rig": char["rig"]})
+                char = C.Character.load(cid).set_rig(int(body.get("version")))
+                return self._json({"rig": char.rig})
             if url.path == "/api/prompt":
                 host = str(body.get("host") or "")
                 port = str(body.get("port") or "")

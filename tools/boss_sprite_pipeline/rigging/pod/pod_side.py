@@ -2,7 +2,7 @@
 
     python pod_side.py <job_dir> <out_dir> <bpy_python> <parallel> <pair_id> <source> <need_base 0|1>
 
-<job_dir>: rig.glb, roles.json (canonical), map.json (the character's map block), body.json (the rig version's), bvh/*.bvh.
+<job_dir>: rig.glb, roles.json (canonical), character.json, body.json (the rig version's), bvh/*.bvh.
 Splits the clips round-robin into <parallel> parts; each part is one retarget_bvh.py run (SKIP_GLB)
 and one export_split.py run. Part 0 also writes base.glb when need_base is 1. Stdlib only.
 Writes <out_dir>/part_<i>/run.json and <out_dir>/part_<i>/view/clips/*.glb; prints POD_BAKE_DONE last.
@@ -35,7 +35,7 @@ def main(argv):
         for f in files:
             shutil.copy(os.path.join(job, "bvh", f), stage)
         bake = [py, os.path.join(PIPE, "retarget_bvh.py"), "--rig", os.path.join(job, "rig.glb"),
-                "--roles", os.path.join(job, "roles.json"), "--map", os.path.join(job, "map.json"), "--body", os.path.join(job, "body.json"),
+                "--roles", os.path.join(job, "roles.json"), "--char", os.path.join(job, "character.json"), "--body", os.path.join(job, "body.json"),
                 "--source", source, "--pair-id", pair_id, stage, d]
         split = [py, os.path.join(PIPE, "viewer", "export_split.py"), os.path.join(d, "animated.blend"),
                  os.path.join(d, "view")] + ([] if (i == 0 and need_base) else ["--clips-only"])

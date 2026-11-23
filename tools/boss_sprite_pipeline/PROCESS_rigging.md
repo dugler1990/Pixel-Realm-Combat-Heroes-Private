@@ -458,6 +458,10 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
 - 2026-11-23: refactor step 0b, arm loop as separate whole-clip steps (scratch, not kept), template order of STRUCTURE: icewiz 4
   clips, barb 2, arm cap 35, hand_rotation 0.5: arms' final rotations off by 4e-15 at most, every round's trace 9e-16.
   The stick's copied matrices are not exactly orthonormal (1e-6): keep the order of the products or the locks fail.
+- 2026-11-23: refactor steps 1-5. Every motion lock within 9e-15 (47 cases now: + ankle missing x2, arm straight up, recorded on
+  5772d567), every number the same. Rig steps equal the old scripts (6 humans' parts, weights 0.0). Page bakes equal pre_refactor
+  (0.0000 deg, 0 numbers; scratch bakes of icewiz shield, barb walk). Data: body.json x7, character.json x7 (old: .old.json).
+  `map/mapped.py` goes in step 6.
 
 ## Tried and dropped
 

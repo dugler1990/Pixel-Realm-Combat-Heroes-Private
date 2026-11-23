@@ -69,17 +69,17 @@ def run() -> list[str]:
             roles = TYPES[r["template"]].from_old(json.loads(roles_file.read_text(encoding="utf-8")))
             V.import_v1(cid, r["glb"], roles, r["history"])
         if not C.exists(cid):
-            char = C.create(cid, r["template"], rig=1, note=f"migrated 2026-11-21 from {r['roles']}")
+            char = C.Character.create(cid, r["template"], rig=1, note=f"migrated 2026-11-21 from {r['roles']}")
             patch = _old_panel(cid)
             if patch:
-                C.set_map(cid, patch)
+                char.set_map(patch)
         if r["base"]:
             src = paths.resolve(r["base"])
             dst = paths.character_dir(cid) / "view" / "v1" / "base.glb"
             if src.is_file() and not dst.is_file():
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(src, dst)
-        done.append(f"{cid}: v{C.load(cid)['rig']} {C.load(cid)['template']}")
+        done.append(f"{cid}: v{C.Character.load(cid).rig} {C.Character.load(cid).template}")
     return done
 
 

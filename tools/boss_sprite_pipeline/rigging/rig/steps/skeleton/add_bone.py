@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from .... import sources
 from ....blocks import paths
-from ....blocks.check import Rule
+from ....blocks.check import Check
 from ....blocks.settings import Setting
 from ....blocks.step import Step
 from ....body.types import HUMAN
@@ -31,7 +31,7 @@ SETTINGS = [
     Setting("length_frac", "float", "bone length as a share of the parent-to-joint offset", default=0.3,
             min=0.05, max=2.0),
 ]
-CHECKS = {"bone": [Rule("added", "==", 1, True)]}
+CHECKS = {"bone": [Check("added", "==", 1, True)]}
 
 
 def run(ctx) -> dict:

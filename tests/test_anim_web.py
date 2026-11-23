@@ -31,7 +31,7 @@ def server(tmp_path, monkeypatch):
     ]), encoding="utf-8")
     glb = _tiny_glb(bosses / "barb" / "rig.glb", ["bone_0", "bone_5"])
     V.import_v1("barb", str(glb), {"root": "bone_0", "head": "bone_5"}, "test")
-    C.create("barb", "human", rig=1)
+    C.Character.create("barb", "human", rig=1)
     aw.JOBS = aw.Jobs()
     srv = aw.make_server(0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -67,8 +67,10 @@ def test_state_lists_characters_from_their_files_with_versions_and_schema(server
     barb = state["characters"][0]
     assert barb["id"] == "barb" and barb["rig"] == 1 and barb["template"] == "human"
     assert barb["versions"][0]["step"] == "import" and barb["versions"][0]["accepted"]
-    assert barb["settings"]["mode"] == {"value": "ik", "from": "character"}
-    assert {s["name"] for s in state["schema"]} >= {"mode", "bind", "arm_cap", "jaw_closed"}
+    assert barb["settings"]["arm_cap"] == {"value": 90.0, "from": "template"} and barb["follow"] is True
+    assert {s["name"] for s in barb["schema"]} >= {"bind", "arm_cap", "jaw_closed", "swivel.span"}
+    assert {"name": "keep_out", "step": None, "in": None, "times": 1} in barb["uses"]
+    assert {"name": "swivel", "step": "swivel", "in": "repeat", "times": 1} in barb["uses"]
 
 
 def test_list_and_bvh_and_the_path_jail(server, tmp_path):
@@ -108,7 +110,7 @@ def test_panel_edits_are_decisions_in_the_character_file(server, monkeypatch):
     code, r = post(base + "/api/character", {"character": "barb",
                                             "patch": {"arm_cap": 80, "bind": {"neck": True, "root": None}}})
     assert code == 200, r
-    m = C.load("barb")["map"]
+    m = C.Character.load("barb").map
     assert m["arm_cap"] == 80 and m["bind"] == {"neck": True}
     code, r = post(base + "/api/character", {"character": "barb", "patch": {"arm_cap": 500}})
     assert code == 400

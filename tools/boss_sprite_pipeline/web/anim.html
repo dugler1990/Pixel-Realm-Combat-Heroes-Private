@@ -389,7 +389,7 @@ async function showBefore(b) {
   before.el.style.display = "";
   $("views").classList.add("three");
   const s = b.settings || {};
-  $("beforetag").textContent = b.name + ": " + [s.mode, s.mode === "ik" ? "ik_body " + s.ik_body : "", s.bind_axis ? "bind " + s.bind_axis : ""]
+  $("beforetag").textContent = b.name + ": " + [s.template, s.mode, s.mode === "ik" ? "ik_body " + s.ik_body : "", s.bind_axis ? "bind " + s.bind_axis : ""]
     .filter(Boolean).join(" · ");
   resizeAll();
   const clipFile = await gltfLoader.loadAsync("/glb?path=" + encodeURIComponent(b.glb));
@@ -501,7 +501,7 @@ function field(s, value) {
     input.value = value;
   }
   input.onchange = () => {
-    draft[s.name] = s.type === "bool" ? input.checked : (input.type === "number" ? Number(input.value) : input.value);
+    draft.values[s.name] = s.type === "bool" ? input.checked : (input.type === "number" ? Number(input.value) : input.value);
     drawForm();
   };
   wrap.appendChild(input);
@@ -512,19 +512,29 @@ function drawForm() {
   const ch = character();
   $("form").innerHTML = ""; $("bindtab").innerHTML = ""; $("rig").innerHTML = "";
   if (!ch) return;
-  if (!draft || draft._for !== ch.id) draft = Object.assign(JSON.parse(JSON.stringify(ch.map)), { _for: ch.id });
-  $("tmpl").textContent = "(from template " + ch.template + ", now this character's own)";
-  for (const s of state.schema || []) {
-    if (s.type === "roles_bool") continue;
-    $("form").appendChild(field(s, draft[s.name]));
+  if (!ch.settings) { $("tmpl").textContent = ch.settings_error || ""; return; }
+  if (!draft || draft._for !== ch.id) draft = freshDraft(ch);
+  $("tmpl").textContent = "(template " + ch.template + (draft.follow ? ", followed live)" : ", own frozen values)");
+  const follow = document.createElement("label");
+  follow.title = "on: a template edit reaches this character, only its differences are its own; off: it keeps its own copy of every value";
+  follow.append("follow template");
+  const fbox = document.createElement("input"); fbox.type = "checkbox"; fbox.checked = draft.follow;
+  fbox.onchange = () => { draft.follow = fbox.checked; drawForm(); };
+  follow.appendChild(fbox);
+  $("form").appendChild(follow);
+  for (const s of ch.schema || []) {
+    if (s.type === "roles_bool" || s.name.includes(".")) continue;
+    $("form").appendChild(field(s, draft.values[s.name]));
   }
+  drawUses(ch);
   const angles = (lastBake && lastBake.baked && lastBake.pose_check && lastBake.pose_check.by_role) || {};
   const roles = lastMatch ? lastMatch.roles : ch.roles;
   for (const role of roles) {
     const tr = document.createElement("tr");
     const own = draft.bind && Object.prototype.hasOwnProperty.call(draft.bind, role);
     if (!own) tr.className = "inherit";
-    const on = own ? draft.bind[role] : draft.bind_default;
+    const tb = templateBind(ch);
+    const on = own ? draft.bind[role] : (role in tb ? tb[role] : draft.values.bind_default);
     const a = angles[role];
     tr.innerHTML = "<td></td><td><input type=checkbox></td><td></td><td><button title='follow bind default'>×</button></td>";
     tr.children[0].textContent = role;
@@ -626,15 +636,57 @@ function drawStepForm(ch) {
   $("rig").appendChild(box);
 }
 
+function templateBind(ch) {
+  const s = (ch.schema || []).find((x) => x.name === "bind");
+  return draft.follow && s ? (s.default || {}) : {};
+}
+
+function freshDraft(ch) {
+  const values = {};
+  for (const s of ch.schema || []) values[s.name] = ch.settings[s.name].value;
+  return { _for: ch.id, values, bind: Object.assign({}, ch.map.bind || {}), follow: ch.follow, off: [...(ch.off || [])] };
+}
+
+// the template's steps in order; a box switches one off for this character, its own settings beside it
+function drawUses(ch) {
+  const box = document.createElement("details");
+  const head = document.createElement("summary");
+  head.textContent = "steps (" + ch.uses.length + (draft.off.length ? ", " + draft.off.length + " off" : "") + ")";
+  box.appendChild(head);
+  box.open = draft.open;
+  box.ontoggle = () => { draft.open = box.open; };
+  for (const u of ch.uses) {
+    const row = document.createElement("div");
+    row.style.marginLeft = u.in ? (u.in === "repeat" ? "28px" : "14px") : "0";
+    const on = document.createElement("input"); on.type = "checkbox"; on.checked = !draft.off.includes(u.name);
+    on.onchange = () => { draft.off = on.checked ? draft.off.filter((n) => n !== u.name) : [...draft.off, u.name]; drawForm(); };
+    const name = document.createElement("span");
+    name.textContent = " " + u.name + (u.step ? (u.step === u.name ? "" : " (" + u.step + ")") : " block" + (u.times > 1 ? " ×" + u.times : ""));
+    row.append(on, name);
+    for (const s of (ch.schema || []).filter((x) => x.name.startsWith(u.name + "."))) {
+      const f = field(s, draft.values[s.name]);
+      f.firstChild.textContent = " " + s.name.slice(u.name.length + 1) + " ";
+      row.appendChild(f);
+    }
+    box.appendChild(row);
+  }
+  $("form").appendChild(box);
+}
+
 function patchFromDraft() {
-  const p = {};
-  for (const s of state.schema || []) if (s.name in draft) p[s.name] = draft[s.name];
-  // bind is replaced whole: roles missing from the draft go back to following bind_default
-  const ch = character();
+  const ch = character(), p = {};
+  for (const s of ch.schema || []) {
+    if (s.type === "roles_bool") continue;
+    const v = draft.values[s.name];
+    if (v !== ch.settings[s.name].value) p[s.name] = draft.follow && v === s.default ? null : v;
+  }
+  // bind: parts missing from the draft go back to following the template / bind_default
   const bind = {};
   for (const r of Object.keys(ch.map.bind || {})) bind[r] = null;
   Object.assign(bind, draft.bind || {});
   p.bind = bind;
+  p.off = draft.off;
+  p.follow = draft.follow;
   return p;
 }
 

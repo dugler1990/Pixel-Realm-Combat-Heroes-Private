@@ -10,8 +10,8 @@ from ..part import Tube
 
 SETTINGS = [
     Setting("percentile", "float", "radius: this percentile of the skin's distances to the part's line (80 let the nose and "
-            "palms through)", default=95.0, min=1.0, max=100.0, unit="%"),
-    Setting("tip_reach", "float", "share of a hand's skin inside its tube's length", default=0.98, min=0.5, max=1.0),
+            "palms through)", default=95.0, min=0.0, max=100.0, unit="%"),
+    Setting("tip_reach", "float", "share of a hand's skin inside its tube's length", default=0.98, min=0.0, max=1.0),
 ]
 
 

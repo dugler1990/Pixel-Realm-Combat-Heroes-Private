@@ -6,13 +6,9 @@ from pathlib import Path
 
 import numpy as np
 
-from tools.boss_sprite_pipeline.rigging import sources
+import rig_bakes as RB
 from tools.boss_sprite_pipeline.rigging.map import body_check as BC
-from tools.boss_sprite_pipeline.rigging.map import character as C
-from tools.boss_sprite_pipeline.rigging.map import templates
-from tools.boss_sprite_pipeline.rigging.map.match import match
 from tools.boss_sprite_pipeline.rigging.sources.bvh import frame_time
-from tools.boss_sprite_pipeline.rigging.map.transfer import transfer
 
 FIX = Path(__file__).parent / "fixtures"
 DT = 1.0 / 30.0
@@ -98,33 +94,11 @@ def test_a_one_frame_jump_is_a_pop_the_stick_does_not_have():
     assert "hand.L" in r["pops"]["flagged"] and "hand.R" not in r["pops"]["flagged"]
 
 
-def _load(name):
-    z = np.load(FIX / f"rig_{name}.npz")
-    meta = json.loads(str(z["meta"]))
-    joints, fr = meta["joints"], meta["frames"]
-    world = {f: {j: z["world"][i, k] for k, j in enumerate(joints)} for i, f in enumerate(fr)}
-    src = {"frames": fr, "world": world, "rest_world": {j: z["rest"][k] for k, j in enumerate(joints)},
-           "parent": meta["src_parent"], "height_f0": meta["height_f0"],
-           "frame_time": meta.get("frame_time"), "ends": meta.get("ends")}
-    rig = {"tw": z["tw"], "rest_arm": {b: z["rest_arm"][i] for i, b in enumerate(meta["rig_order"])},
-           "parent": meta["rig_parent"], "length": meta["rig_length"], "height": meta["rig_height"],
-           "order": meta["rig_order"], "head_top": meta.get("rig_head_top"), "parts": meta.get("rig_parts")}
-    return src, rig, meta["roles"]
+def _bake(name, mp, cid="icewiz"):
+    return RB.bake(dict(fixture=name, cid=cid, map=mp))
 
 
-def _bake(name, mp):
-    src, rig, roles = _load(name)
-    m = match(sources.label(list(src["world"][src["frames"][0]]), "soma"), roles, rig["order"],
-              static=sources.soma.STATIC)
-    depth = lambda b: 0 if not rig["parent"].get(b) else 1 + depth(rig["parent"][b])
-    use = sorted([(p["role"], p["source"], p["target"]) for p in m["paired"]], key=lambda u: depth(u[2]))
-    s = C.resolve({"id": "icewiz", "map": mp}, "soma")
-    vals = {k: v["value"] for k, v in s.items()}
-    vals["flags"] = C.bind_flags(s, [u[0] for u in use])
-    return transfer(src, rig, roles, use, vals)
-
-
-ICEWIZ_ROT = dict(templates.get("human")["map"], mode="rot", bind_axis="joint", bind={"root": True, "neck": True})
+ICEWIZ_ROT = dict(RB.BOUND, mode="rot")
 
 
 def test_icewiz_fixtures_carry_frame_time_and_ends_and_every_check_reports():
@@ -138,21 +112,15 @@ def test_icewiz_fixtures_carry_frame_time_and_ends_and_every_check_reports():
 
 
 def test_a_fixture_without_frame_time_skips_the_body_check():
-    src, rig, roles = _load("barb_hit")
     assert "frame_time" not in json.loads(str(np.load(FIX / "rig_barb_hit.npz")["meta"]))
-    m = match(sources.label(list(src["world"][src["frames"][0]]), "soma"), roles, rig["order"],
-              static=sources.soma.STATIC)
-    depth = lambda b: 0 if not rig["parent"].get(b) else 1 + depth(rig["parent"][b])
-    use = sorted([(p["role"], p["source"], p["target"]) for p in m["paired"]], key=lambda u: depth(u[2]))
-    s = C.resolve({"id": "barb", "map": templates.get("human")["map"]}, "soma")
-    vals = {k: v["value"] for k, v in s.items()}
-    vals["flags"] = C.bind_flags(s, [u[0] for u in use])
-    assert transfer(src, rig, roles, use, vals)["body_check"] == {"skipped": "clip has no frame time"}
+    assert _bake("barb_hit", RB.HUMAN, "barb")["body_check"] == {"skipped": "clip has no frame time"}
 
 
 # ---- body mode (plan 6.2) -------------------------------------------------------------------------
 
-from tools.boss_sprite_pipeline.rigging.map import placement as PL
+from tools.boss_sprite_pipeline.rigging.blocks.vectors import frame
+from tools.boss_sprite_pipeline.rigging.map.steps import place as PL
+from tools.boss_sprite_pipeline.rigging.map.templates.human import BACK
 from tools.boss_sprite_pipeline.rigging.body.measure import sizes
 from tools.boss_sprite_pipeline.rigging.body.types import HUMAN as HUMAN_TYPE
 from tools.boss_sprite_pipeline.rigging.blocks.smoothing import soft_reach
@@ -164,23 +132,24 @@ def test_a_scaled_copy_of_the_body_places_the_hand_at_the_scaled_place_near_and_
     w = {k: np.array(v, float) for k, v in REST.items()}
     small = {k: v * 0.6 for k, v in w.items()}
     L_s, L_h = sizes(w, HUMAN_TYPE), sizes(small, HUMAN_TYPE)
-    F = PL.frame(w["neck"] - w["root"], w["upper_arm.L"] - w["upper_arm.R"])
+    F = frame(w["neck"] - w["root"], w["upper_arm.L"] - w["upper_arm.R"])
     mid_s = (w["upper_arm.L"] + w["upper_arm.R"]) / 2
     for hand in (np.array([0.1, -0.15, 1.4]), np.array([0.7, -0.4, 1.6])):        # near the chest, reaching out
         for d in (0.0, 1.0):
-            t, _ = PL.hand(hand, w["upper_arm.L"], mid_s, d * L_s["arm"], small["upper_arm.L"], mid_s * 0.6,
-                           F, F, L_s, L_h, 0.25, 0.6)
+            scale = np.array([L_h[k] / L_s[k] for k in ("half_shoulder", "torso", "arm")])
+            t = PL.near_or_far(hand, w["upper_arm.L"], mid_s, d, small["upper_arm.L"], mid_s * 0.6,
+                               F, F, scale, L_h["arm"] / L_s["arm"], 0.25, 0.6)
             assert np.allclose(t, hand * 0.6, atol=1e-9)
 
 
 def test_elbow_direction_follows_a_bent_stick_and_falls_back_when_straight():
     F = np.eye(3)
     s, e, h = np.zeros(3), np.array([0.25, 0.0, -0.1]), np.array([0.5, 0.0, 0.0])
-    assert np.allclose(PL.pole(s, e, h, F, F, PL.ELBOW_FALLBACK, 0.1, 0.5), [0, 0, -1])
+    assert np.allclose(PL.bend_side(s, e, h, F, F, BACK, 0.1, 0.5), [0, 0, -1])
     e_up = np.array([0.25, 0.0, 0.1])
-    assert np.allclose(PL.pole(s, e_up, h, F, F, PL.ELBOW_FALLBACK, 0.1, 0.5), [0, 0, 1])     # bent the other way
-    straight = PL.pole(s, np.array([0.25, 0.0, 0.0]), h, F, F, PL.ELBOW_FALLBACK, 0.1, 0.5)
-    assert np.allclose(straight, F @ np.array(PL.ELBOW_FALLBACK))
+    assert np.allclose(PL.bend_side(s, e_up, h, F, F, BACK, 0.1, 0.5), [0, 0, 1])     # bent the other way
+    straight = PL.bend_side(s, np.array([0.25, 0.0, 0.0]), h, F, F, BACK, 0.1, 0.5)
+    assert np.allclose(straight, F @ np.array(BACK))
 
 
 def test_soft_reach_is_smooth_and_never_past_full_reach():
@@ -211,30 +180,25 @@ def test_hand_rotation_zero_in_body_mode_is_the_world_kept_palm_and_bends_the_wr
     assert zero["wrist.L"]["his"] != one["wrist.L"]["his"]
 
 
-def test_body_mode_without_the_torso_roles_says_so():
+def test_body_placement_without_the_trunk_parts_says_so(monkeypatch):
     import pytest
-    src, rig, roles = _load("icewiz_walk")
-    roles = {k: v for k, v in roles.items() if k != "spine"}
-    with pytest.raises(ValueError, match="body mode needs roles"):
-        from tools.boss_sprite_pipeline.rigging.map.match import match as _m
-        m = _m(sources.label(list(src["world"][src["frames"][0]]), "soma"), roles, rig["order"],
-               static=sources.soma.STATIC)
-        use = [(p["role"], p["source"], p["target"]) for p in m["paired"]]
-        s = C.resolve({"id": "icewiz", "map": ICEWIZ_BODY}, "soma")
-        vals = {k: v["value"] for k, v in s.items()}
-        vals["flags"] = C.bind_flags(s, [u[0] for u in use])
-        transfer(src, rig, roles, use, vals)
+    src, rig, parts, source = RB.load("icewiz_walk")
+    monkeypatch.setattr(RB, "load", lambda name: (src, rig, {k: v for k, v in parts.items() if k != "spine"}, source))
+    with pytest.raises(ValueError, match="place needs parts"):
+        _bake("icewiz_walk", ICEWIZ_BODY)
 
 
 # ---- order 7 keep-out ------------------------------------------------------------------------------
 
 from tools.boss_sprite_pipeline.rigging.blocks import shapes as SH
-from tools.boss_sprite_pipeline.rigging.map import keep_out as KO
+from tools.boss_sprite_pipeline.rigging.blocks.settings import defaults
+from tools.boss_sprite_pipeline.rigging.map.steps import push, swivel
 from tools.boss_sprite_pipeline.rigging.body.label import from_skin
 from tools.boss_sprite_pipeline.rigging.body.measure import thickness
 
 ICEWIZ_KEEP = dict(ICEWIZ_BODY, body_parts="weights")
 Z = np.array([0.0, 0.0, 1.0])
+SW = defaults(swivel.SETTINGS)
 
 
 def test_push_takes_a_hand_onto_the_surface_smoothly_and_leaves_far_hands_alone():
@@ -259,21 +223,21 @@ def test_the_fingertips_count_not_only_the_wrist():
 
 def test_separate_moves_the_hand_the_body_did_not_push_and_never_opens_a_grip():
     l, r = (np.zeros(3), np.array([0.0, 0.1, 0.0])), (np.array([0.02, 0.0, 0.0]), np.array([0.02, 0.1, 0.0]))
-    ml, mr = SH.push_apart(l, r, 0.06, np.array([1.0, 0.0, 0.0]), 1.0, 0.05, 0.0, 0.0, KO.EVEN)
+    ml, mr = SH.push_apart(l, r, 0.06, np.array([1.0, 0.0, 0.0]), 1.0, 0.05, 0.0, 0.0, defaults(push.SETTINGS)["even"])
     assert abs((0.02 + mr[0] - ml[0]) - 0.06) < 1e-9
     assert np.linalg.norm(mr) > 3 * np.linalg.norm(ml)
-    ml, mr = SH.push_apart(l, r, 0.06, np.array([1.0, 0.0, 0.0]), 0.02, 0.0, 0.0, 0.0, KO.EVEN)          # the stick: a grip
+    ml, mr = SH.push_apart(l, r, 0.06, np.array([1.0, 0.0, 0.0]), 0.02, 0.0, 0.0, 0.0, defaults(push.SETTINGS)["even"])          # the stick: a grip
     assert np.allclose(ml, 0) and np.allclose(mr, 0)
 
 
 def test_swivel_turns_the_elbow_out_of_a_part_and_is_zero_when_clear():
     a, target, mid = np.zeros(3), np.array([0.4, 0.0, 0.0]), np.array([0.2, 0.0, 0.1])
     cap = [(np.array([0.3, -0.2, 0.08]), np.array([0.3, 0.0, 0.08]), 0.03)]
-    deg = KO.swivel(a, target, mid, cap, [], 0.03, 0.03)
+    deg = swivel.swing(a, target, mid, cap, [], 0.03, 0.03, SW)
     assert abs(deg) > 5
     turned = SH.around(a, target, mid, deg)
     assert abs(np.linalg.norm(turned - a) - np.linalg.norm(mid - a)) < 1e-9
-    assert KO.swivel(a, target, mid, [(np.array([0, 0, 9.0]), np.array([0, 0, 9.5]), 0.1)], [], 0.03, 0.03) == 0.0
+    assert swivel.swing(a, target, mid, [(np.array([0, 0, 9.0]), np.array([0, 0, 9.5]), 0.1)], [], 0.03, 0.03, SW) == 0.0
 
 
 def test_the_hand_part_reaches_past_the_hand_bone_to_the_fingertips():

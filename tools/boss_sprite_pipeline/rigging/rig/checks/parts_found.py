@@ -1,10 +1,10 @@
 """Does every required part have a bone."""
 from __future__ import annotations
 
-from ...blocks.check import Rule
+from ...blocks.check import Check
 from ...body.body_type import BodyType
 
-LIMITS = {"missing": Rule("missing", "==", 0, True)}
+LIMITS = {"missing": Check("missing", "==", 0, True)}
 BLOCKS = True
 
 

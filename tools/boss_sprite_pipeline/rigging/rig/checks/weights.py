@@ -7,22 +7,22 @@ from __future__ import annotations
 
 import numpy as np
 
-from ...blocks.check import Rule
+from ...blocks.check import Check
 from ...blocks.settings import Setting, defaults
 from ...blocks.vectors import FINE, PERCENT
 
 SETTINGS = [
-    Setting("jump", "float", "a weight change across an edge bigger than this is a sudden jump", default=0.3, min=0.0, max=2.0),
-    Setting("weld", "float", "positions closer than this share of the height are one", default=1e-6, min=0.0, max=0.01),
-    Setting("influence", "float", "least normalised weight that counts as following a bone", default=1e-3, min=0.0, max=1.0),
-    Setting("loose", "float", "total weight this small is no weight", default=1e-6, min=0.0, max=0.01),
+    Setting("jump", "float", "a weight change across an edge bigger than this is a sudden jump", default=0.3),
+    Setting("weld", "float", "positions closer than this share of the height are one", default=1e-6, min=1e-9),
+    Setting("influence", "float", "least normalised weight that counts as following a bone", default=1e-3),
+    Setting("loose", "float", "total weight this small is no weight", default=1e-6),
     Setting("worst", "float", "share of edges below the reported worst jump", default=0.99, min=0.0, max=1.0),
 ]
 LIMITS = {
-    "loose": Rule("unweighted_verts", "==", 0, True),
-    "parked": Rule("neutral_bone_verts", "==", 0, True),         # glTF's bone for skin that follows nothing
-    "parked_reported": Rule("neutral_bone_verts", "==", 0, False),
-    "jumps": Rule("edges_jump_over_0_3_pct", "<=", 1.95, False),
+    "loose": Check("unweighted_verts", "==", 0, True),
+    "parked": Check("neutral_bone_verts", "==", 0, True),         # glTF's bone for skin that follows nothing
+    "parked_reported": Check("neutral_bone_verts", "==", 0, False),
+    "jumps": Check("edges_jump_over_0_3_pct", "<=", 1.95, False),
 }
 BLOCKS = True
 PARKED = "neutral_bone"
