@@ -33,7 +33,7 @@ REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
-from tools.boss_sprite_pipeline.rigging import paths, sources  # noqa: E402
+from tools.boss_sprite_pipeline.rigging import sources  # noqa: E402
 from tools.boss_sprite_pipeline.rigging.map import character as C  # noqa: E402
 from tools.boss_sprite_pipeline.rigging.map.match import match  # noqa: E402
 from tools.boss_sprite_pipeline.rigging.map.transfer import transfer  # noqa: E402

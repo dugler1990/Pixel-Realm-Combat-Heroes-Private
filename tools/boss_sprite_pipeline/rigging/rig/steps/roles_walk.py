@@ -7,16 +7,14 @@ from __future__ import annotations
 import json
 
 from ... import roles as R
-from ...settings import Setting
+from ...blocks.check import Rule
+from ...blocks.settings import Setting
+from ...blocks.step import Step
 
-NAME = "roles_walk"
-DOC = "label bones by walking the skeleton (anun_roles.py); overrides patch single roles"
-KIND = "bone_set"          # roles change what a bake drives
-LANE = "local"
 SETTINGS = [
     Setting("overrides", "roles_map", "role -> bone name, applied after the walk", default={}, required=False),
 ]
-CHECKS = {"required_roles": [("missing", "==", 0, True)]}
+CHECKS = {"required_roles": [Rule("missing", "==", 0, True)]}
 
 
 def run(ctx) -> dict:
@@ -28,3 +26,7 @@ def run(ctx) -> dict:
     missing = [r for r in R.ROLES if r not in roles and r not in R.FACE]
     ctx.check("required_roles", {"missing": len(missing), "roles": sorted(roles), "missing_roles": missing})
     return {"glb": None, "roles": roles}
+
+
+STEP = Step(name="roles_walk", doc="label bones by walking the skeleton (anun_roles.py); overrides patch single roles", run=run,
+            settings=tuple(SETTINGS), kind="bone_set", lane="local", checks=CHECKS)   # roles change what a bake drives

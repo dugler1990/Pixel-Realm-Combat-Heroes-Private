@@ -154,7 +154,7 @@ def test_a_fixture_without_frame_time_skips_the_body_check():
 
 from tools.boss_sprite_pipeline.rigging.map import placement as PL
 from tools.boss_sprite_pipeline.rigging.map import proportions
-from tools.boss_sprite_pipeline.rigging.map.transfer import soft_reach
+from tools.boss_sprite_pipeline.rigging.blocks.smoothing import soft_reach
 
 ICEWIZ_BODY = dict(ICEWIZ_ROT, mode="body")
 
@@ -227,6 +227,7 @@ def test_body_mode_without_the_torso_roles_says_so():
 
 # ---- order 7 keep-out ------------------------------------------------------------------------------
 
+from tools.boss_sprite_pipeline.rigging.blocks import shapes as SH
 from tools.boss_sprite_pipeline.rigging.map import keep_out as KO
 from tools.boss_sprite_pipeline.rigging.map import parts as PT
 
@@ -236,7 +237,7 @@ Z = np.array([0.0, 0.0, 1.0])
 
 def test_push_takes_a_hand_onto_the_surface_smoothly_and_leaves_far_hands_alone():
     cap = [(np.zeros(3), Z, 0.1)]
-    at = lambda x: np.array([x, 0.0, 0.5]) + KO.push_segment(np.array([x, 0.0, 0.5]), np.array([x, 0.001, 0.5]),
+    at = lambda x: np.array([x, 0.0, 0.5]) + SH.push_out(np.array([x, 0.0, 0.5]), np.array([x, 0.001, 0.5]),
                                                             0.03, cap, 0.25, (1, 0, 0))
     assert abs(np.hypot(*at(0.05)[:2]) - 0.13) < 1e-3
     assert np.allclose(at(0.5), [0.5, 0.0, 0.5])
@@ -250,16 +251,16 @@ def test_push_takes_a_hand_onto_the_surface_smoothly_and_leaves_far_hands_alone(
 def test_the_fingertips_count_not_only_the_wrist():
     cap = [(np.zeros(3), Z, 0.1)]
     wrist, tip = np.array([0.3, 0.0, 0.5]), np.array([0.1, 0.0, 0.5])
-    move = KO.push_segment(wrist, tip, 0.03, cap, 0.0, (1, 0, 0))
+    move = SH.push_out(wrist, tip, 0.03, cap, 0.0, (1, 0, 0))
     assert abs((tip + move)[0] - 0.13) < 1e-9
 
 
 def test_separate_moves_the_hand_the_body_did_not_push_and_never_opens_a_grip():
     l, r = (np.zeros(3), np.array([0.0, 0.1, 0.0])), (np.array([0.02, 0.0, 0.0]), np.array([0.02, 0.1, 0.0]))
-    ml, mr = KO.separate(l, r, 0.06, np.array([1.0, 0.0, 0.0]), 1.0, 0.05, 0.0, 0.0)
+    ml, mr = SH.push_apart(l, r, 0.06, np.array([1.0, 0.0, 0.0]), 1.0, 0.05, 0.0, 0.0, KO.EVEN)
     assert abs((0.02 + mr[0] - ml[0]) - 0.06) < 1e-9
     assert np.linalg.norm(mr) > 3 * np.linalg.norm(ml)
-    ml, mr = KO.separate(l, r, 0.06, np.array([1.0, 0.0, 0.0]), 0.02, 0.0, 0.0, 0.0)          # the stick: a grip
+    ml, mr = SH.push_apart(l, r, 0.06, np.array([1.0, 0.0, 0.0]), 0.02, 0.0, 0.0, 0.0, KO.EVEN)          # the stick: a grip
     assert np.allclose(ml, 0) and np.allclose(mr, 0)
 
 
@@ -268,7 +269,7 @@ def test_swivel_turns_the_elbow_out_of_a_part_and_is_zero_when_clear():
     cap = [(np.array([0.3, -0.2, 0.08]), np.array([0.3, 0.0, 0.08]), 0.03)]
     deg = KO.swivel(a, target, mid, cap, [], 0.03, 0.03)
     assert abs(deg) > 5
-    turned = KO.turned(a, target, mid, deg)
+    turned = SH.around(a, target, mid, deg)
     assert abs(np.linalg.norm(turned - a) - np.linalg.norm(mid - a)) < 1e-9
     assert KO.swivel(a, target, mid, [(np.array([0, 0, 9.0]), np.array([0, 0, 9.5]), 0.1)], [], 0.03, 0.03) == 0.0
 

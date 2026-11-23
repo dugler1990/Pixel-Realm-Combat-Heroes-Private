@@ -9,21 +9,19 @@ import json
 import shutil
 from pathlib import Path
 
-from ... import paths
+from ...blocks import paths
 from ... import roles as R
-from ...settings import Setting
+from ...blocks.check import Rule
+from ...blocks.settings import Setting
+from ...blocks.step import Step
 
-NAME = "manual"
-DOC = "import a hand-edited glb, with who made it and why"
-KIND = "auto"
-LANE = "local"
 SETTINGS = [
     Setting("glb", "path", "the hand-made rigged glb (generated-relative or absolute)"),
     Setting("reason", "str", "who made it and why"),
     Setting("roles_file", "path", "optional anun_roles-style roles file; empty = keep the input's roles",
             default="", required=False),
 ]
-CHECKS = {"weights": [("unweighted_verts", "==", 0, True)]}
+CHECKS = {"weights": [Rule("unweighted_verts", "==", 0, True)]}
 
 
 def run(ctx) -> dict:
@@ -38,3 +36,7 @@ def run(ctx) -> dict:
                             "anun")
     ctx.check("weights", ctx.measure("weights", out))
     return {"glb": out, "roles": roles}
+
+
+STEP = Step(name="manual", doc="import a hand-edited glb, with who made it and why", run=run,
+            settings=tuple(SETTINGS), kind="auto", lane="local", checks=CHECKS)

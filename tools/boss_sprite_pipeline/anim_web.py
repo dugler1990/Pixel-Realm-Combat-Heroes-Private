@@ -3,7 +3,7 @@
     python -m tools.boss_sprite_pipeline.anim_web [--port 8768] [--no-browser]
 
 Listens on 127.0.0.1 only. Data root: ANIM_DATA_ROOT, else OUTFIT_DATA_ROOT, else the Boss worktree
-(rigging/paths.py). Characters are generated/bosses/characters/<id>/character.json (decisions) with rig
+(rigging/blocks/paths.py). Characters are generated/bosses/characters/<id>/character.json (decisions) with rig
 versions under rig/v<N>/; bakes write characters/<id>/bakes/<clip>/run.json. The clip index stays
 generated/bosses/anim_library/index.json. See PLAN_rig_library.md.
 """
@@ -19,14 +19,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from tools.boss_sprite_pipeline.rigging import paths, proc, source_check as SC, sources
+from tools.boss_sprite_pipeline.rigging import source_check as SC, sources
+from tools.boss_sprite_pipeline.rigging.blocks import commands, paths
 from tools.boss_sprite_pipeline.rigging.map import character as C
 from tools.boss_sprite_pipeline.rigging.map.match import match
 from tools.boss_sprite_pipeline.rigging.map.skeleton import load_bvh
 from tools.boss_sprite_pipeline.rigging.rig import steps as RIG_STEPS
 from tools.boss_sprite_pipeline.rigging.rig import version as V
 from tools.boss_sprite_pipeline.rigging.rig.run_step import run_step
-from tools.boss_sprite_pipeline.rigging.settings import SettingError, schema
+from tools.boss_sprite_pipeline.rigging.blocks.settings import SettingError, schema
 
 PIPE = Path(__file__).resolve().parent
 REPO = PIPE.parents[1]
@@ -187,8 +188,8 @@ def characters_state() -> list:
 
 
 def rig_steps() -> list:
-    return [{"name": m.NAME, "doc": m.DOC, "kind": m.KIND, "lane": m.LANE, "settings": schema(m.SETTINGS),
-             "checks": {k: [list(r) for r in v] for k, v in m.CHECKS.items()}} for m in RIG_STEPS.STEPS.values()]
+    return [{"name": m.name, "doc": m.doc, "kind": m.kind, "lane": m.lane, "settings": schema(m.settings),
+             "checks": {k: [list(r) for r in v] for k, v in m.checks.items()}} for m in RIG_STEPS.STEPS.values()]
 
 
 class Jobs:
@@ -218,11 +219,11 @@ class Jobs:
 
         def run():
             rc = 1
-            proc.current.job = job
+            commands.current.job = job
             try:
                 work(job["lines"])
                 rc = 0
-            except proc.Stopped:
+            except commands.Stopped:
                 job["lines"].append("STOPPED by the stop button")
                 rc = 2
             except Exception as exc:
@@ -240,7 +241,7 @@ class Jobs:
         with self.lock:
             jobs = [j for name, j in self.lanes.items() if j and (lane is None or name == lane)]
         for j in jobs:
-            proc.kill(j)
+            commands.kill(j)
         return [j["label"] for j in jobs]
 
 
@@ -254,8 +255,8 @@ def _log(lines, text: str) -> None:
 
 
 def _run(cmd, lines, env=None, cwd=None) -> str:
-    """Streams into the job log; the stop button kills it (rigging/proc.py)."""
-    return proc.run(cmd, lines, env=env, cwd=cwd, keep=LOG_KEEP)
+    """Streams into the job log; the stop button kills it (rigging/blocks/commands.py)."""
+    return commands.run(cmd, lines, env=env, cwd=cwd, keep=LOG_KEEP)
 
 
 def run_map(clip_id: str, character_id: str, lines: list) -> dict:
@@ -313,7 +314,7 @@ def run_map_many(clip_ids: list, character_id: str, lines: list) -> dict:
     for src, group in by_source.items():
         chunks += [(src, group[i:i + CHUNK]) for i in range(0, len(group), CHUNK)]
     for k, (src, group) in enumerate(chunks, 1):
-        proc.check()
+        commands.check()
         _log(lines, f"chunk {k}/{len(chunks)}")
         stage = library() / "stage" / f"{character_id}_batch"
         if stage.exists():
@@ -680,7 +681,7 @@ class Handler(BaseHTTPRequestHandler):
                 def work(lines, cid=cid, name=name, inp=inp, settings=body.get("settings") or {}):
                     run_step(cid, name, settings, inp, lines)
 
-                JOBS.start(step.LANE, f"rig {name} on {cid} v{inp}", work)
+                JOBS.start(step.lane, f"rig {name} on {cid} v{inp}", work)
                 return self._json({"started": True})
             if url.path == "/api/rig/use":
                 cid = str(body.get("character") or "")

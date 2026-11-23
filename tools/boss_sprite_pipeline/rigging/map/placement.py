@@ -16,29 +16,17 @@ from __future__ import annotations
 
 import numpy as np
 
-
-def _unit(v):
-    n = float(np.linalg.norm(v))
-    return v / n if n > 1e-12 else v * 0.0
+from ..blocks.shapes import point_line
+from ..blocks.smoothing import smoothstep
+from ..blocks.vectors import unit_or_zero
 
 
 def frame(up, across):
     """3x3, columns across, up, forward: up kept, across made square to it."""
-    u = _unit(np.asarray(up, float))
+    u = unit_or_zero(np.asarray(up, float))
     a = np.asarray(across, float)
-    a = _unit(a - u * float(a @ u))
+    a = unit_or_zero(a - u * float(a @ u))
     return np.column_stack([a, u, np.cross(a, u)])
-
-
-def _smooth(x):
-    x = min(1.0, max(0.0, x))
-    return x * x * (3.0 - 2.0 * x)
-
-
-def _point_seg(p, a, b):
-    ab = b - a
-    t = min(1.0, max(0.0, float((p - a) @ ab) / max(float(ab @ ab), 1e-12)))
-    return float(np.linalg.norm(p - (a + ab * t)))
 
 
 def hand(s_hand, s_shoulder, s_mid, s_body, h_shoulder, h_mid, F_s, F_h, L_s, L_h, near, far):
@@ -57,13 +45,13 @@ def hand(s_hand, s_shoulder, s_mid, s_body, h_shoulder, h_mid, F_s, F_h, L_s, L_
     near_t = h_mid + F_h @ c
     far_t = h_shoulder + F_h @ (F_s.T @ (s_hand - s_shoulder)) * (L_h["arm"] / L_s["arm"])
     d = s_body / L_s["arm"]
-    w = 1.0 if far <= near else _smooth((far - d) / (far - near))
+    w = 1.0 if far <= near else smoothstep((far - d) / (far - near))
     return far_t + (near_t - far_t) * w, w
 
 
 def body_distance(p, root, neck, head_point=None):
     """Distance from a stick point to its body: the torso line, or the head point when given."""
-    d = _point_seg(p, root, neck)
+    d = float(point_line(p, root, neck))
     if head_point is not None:
         d = min(d, float(np.linalg.norm(p - head_point)))
     return d
@@ -75,12 +63,12 @@ def pole(s_root, s_mid, s_end, F_s, F_h, fallback, straight, limb_s):
     The stick's middle joint offset square to its root -> end line, in the stick's body directions,
     rebuilt in his. Blended toward `fallback` (a direction in body directions) by how straight the
     stick's limb is: w = min(1, |offset| / (straight x limb length)). No memory, no flip."""
-    u = _unit(s_end - s_root)
+    u = unit_or_zero(s_end - s_root)
     off = (s_mid - s_root) - u * float((s_mid - s_root) @ u)
     n = float(np.linalg.norm(off))
     w = min(1.0, n / max(straight * limb_s, 1e-9))
     d_stick = F_h @ (F_s.T @ (off / n)) if n > 1e-9 else np.zeros(3)
-    return _unit(w * d_stick + (1.0 - w) * (F_h @ np.asarray(fallback, float)))
+    return unit_or_zero(w * d_stick + (1.0 - w) * (F_h @ np.asarray(fallback, float)))
 
 
 ELBOW_FALLBACK = (0.0, 0.0, -1.0)    # backward, chest directions

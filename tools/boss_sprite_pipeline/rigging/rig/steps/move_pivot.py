@@ -6,12 +6,10 @@ of the z of the vertices weighted >= 0.5 to the bone. geometry_bottom: the sole 
 """
 from __future__ import annotations
 
-from ...settings import Setting
+from ...blocks.check import Rule
+from ...blocks.settings import Setting
+from ...blocks.step import Step
 
-NAME = "move_pivot"
-DOC = "move one bone's pivot; direction, length and weights unchanged"
-KIND = "bone_set"
-LANE = "local"
 SETTINGS = [
     Setting("role", "str", "the bone's role, e.g. jaw, ankle.L"),
     Setting("target", "choice", "geometry_top: top of its own vertices; geometry_bottom: their bottom (a sole); "
@@ -22,7 +20,7 @@ SETTINGS = [
             min=50.0, max=100.0),
     Setting("point", "str", "x,y,z world, for target point", default="", required=False),
 ]
-CHECKS = {"pivot": [("moved", ">", 0.0, True)]}
+CHECKS = {"pivot": [Rule("moved", ">", 0.0, True)]}
 
 
 def run(ctx) -> dict:
@@ -36,3 +34,7 @@ def run(ctx) -> dict:
     out, numbers = ctx.op("move_pivot", params)
     ctx.check("pivot", numbers)
     return {"glb": out, "roles": ctx.input_roles}
+
+
+STEP = Step(name="move_pivot", doc="move one bone's pivot; direction, length and weights unchanged", run=run,
+            settings=tuple(SETTINGS), kind="bone_set", lane="local", checks=CHECKS)

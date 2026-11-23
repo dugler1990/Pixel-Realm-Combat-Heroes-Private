@@ -9,8 +9,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .. import paths
-from ..settings import Setting, SettingError, resolve as _resolve
+from ..blocks import paths
+from ..blocks.settings import Setting, SettingError, resolve as _resolve
 from . import pairs, templates
 
 MAP_SETTINGS = [

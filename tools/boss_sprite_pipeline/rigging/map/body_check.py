@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..blocks.shapes import line_line, point_line
 from . import limits
 
 MIRROR_NEAR = 0.05      # of height: the stick's hands count as mirrored within this
@@ -60,43 +61,6 @@ PARTS = {
     "foot": ("ankle", "foot", ("torso",)),
 }
 ARMS = ("forearm", "hand")
-
-
-def _point_seg(p, a, b):
-    """Distance from points p to segments a-b, per frame. (n,3) each -> (n,)."""
-    ab = b - a
-    t = np.einsum("ij,ij->i", p - a, ab) / np.maximum(np.einsum("ij,ij->i", ab, ab), 1e-12)
-    t = np.clip(t, 0.0, 1.0)
-    return np.linalg.norm(p - (a + ab * t[:, None]), axis=1)
-
-
-def _seg_seg(a0, a1, b0, b1):
-    """Closest distance between segments a0-a1 and b0-b1, per frame."""
-    out = np.empty(len(a0))
-    for i in range(len(a0)):
-        p, q, r, s = a0[i], a1[i], b0[i], b1[i]
-        d1, d2, w = q - p, s - r, p - r
-        a, e, f = d1 @ d1, d2 @ d2, d2 @ w
-        if a < 1e-12 and e < 1e-12:
-            out[i] = np.linalg.norm(w)
-            continue
-        if a < 1e-12:
-            sc, tc = 0.0, np.clip(f / e, 0.0, 1.0)
-        else:
-            c = d1 @ w
-            if e < 1e-12:
-                sc, tc = np.clip(-c / a, 0.0, 1.0), 0.0
-            else:
-                b = d1 @ d2
-                den = a * e - b * b
-                sc = np.clip((b * f - c * e) / den, 0.0, 1.0) if den > 1e-12 else 0.0
-                tc = (b * sc + f) / e
-                if tc < 0.0:
-                    tc, sc = 0.0, np.clip(-c / a, 0.0, 1.0)
-                elif tc > 1.0:
-                    tc, sc = 1.0, np.clip((b - c) / a, 0.0, 1.0)
-        out[i] = np.linalg.norm(p + d1 * sc - (r + d2 * tc))
-    return out
 
 
 def _height(pos):
@@ -127,14 +91,14 @@ def _gaps(pos):
                 continue
             d = []
             if "head" in against:
-                d.append(_point_seg(hp, pos[na], pos[nb]))
+                d.append(point_line(hp, pos[na], pos[nb]))
             if "torso" in against:
-                d.append(_seg_seg(pos[na], pos[nb], pos["root"], pos["neck"]))
+                d.append(line_line(pos[na], pos[nb], pos["root"], pos["neck"]))
             out[part + s] = np.min(d, axis=0) / unit
     segs = {s: [(pos[p + s], pos[q + s]) for p, q, _ in (PARTS[k] for k in ARMS)
                 if p + s in pos and q + s in pos] for s in SIDES}
     if segs[".L"] and segs[".R"]:
-        out["arms"] = np.min([_seg_seg(a0, a1, b0, b1) for a0, a1 in segs[".L"] for b0, b1 in segs[".R"]],
+        out["arms"] = np.min([line_line(a0, a1, b0, b1) for a0, a1 in segs[".L"] for b0, b1 in segs[".R"]],
                              axis=0) / unit
     return out
 
@@ -318,7 +282,7 @@ def inside(parts, his, frames):
     def depth(x, y):
         a0, a1, ra = seg[x]
         b0, b1, rb = seg[y]
-        return (ra + rb) - _seg_seg(a0, a1, b0, b1)
+        return (ra + rb) - line_line(a0, a1, b0, b1)
 
     for part, against in INSIDE_ARM.items():
         for side in SIDES:

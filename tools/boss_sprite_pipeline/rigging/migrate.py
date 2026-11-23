@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import shutil
 
-from . import paths
+from .blocks import paths
 from . import roles as R
 from .map import character as C
 from .rig import version as V

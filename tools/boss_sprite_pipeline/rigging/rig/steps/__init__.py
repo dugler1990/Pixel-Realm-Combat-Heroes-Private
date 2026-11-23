@@ -1,17 +1,10 @@
-"""Rig-step registry. A step module declares:
-
-  NAME, DOC, KIND ("weights" | "bone_set" | "auto": decided by comparing bone sets), LANE ("local" | "pod"),
-  SETTINGS  [Setting]            the page builds the form from these
-  CHECKS    {check: [rule...]}   rule = (metric, op, value, gate) on the numbers the check returns
-  run(ctx) -> {"glb": Path | None (None = same glb as the input), "roles": {role: bone}}
-
-A new technique is a new module here; nothing else changes.
-"""
+"""The rig steps. A new technique is a new module with a STEP (blocks/step.py); nothing else changes."""
 from __future__ import annotations
 
+from ...blocks.step import registry
 from . import add_bone, manual, move_pivot, rehome_orphans, reweight, roles_walk
 
-STEPS = {m.NAME: m for m in (roles_walk, reweight, rehome_orphans, move_pivot, add_bone, manual)}
+STEPS = registry((roles_walk, reweight, rehome_orphans, move_pivot, add_bone, manual))
 
 
 def get(name: str):

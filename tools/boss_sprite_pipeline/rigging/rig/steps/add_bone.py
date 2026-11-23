@@ -13,13 +13,12 @@ Kimodo never moves Jaw or the eyes (<= 1.1 / 3.7 deg over 40 clips), so a bone p
 """
 from __future__ import annotations
 
-from ... import paths, sources
-from ...settings import Setting
+from ... import sources
+from ...blocks import paths
+from ...blocks.check import Rule
+from ...blocks.settings import Setting
+from ...blocks.step import Step
 
-NAME = "add_bone"
-DOC = "add a bone the rig lacks (jaw, eyes, wings): placement joint / geometry / sam"
-KIND = "bone_set"
-LANE = "local"
 SETTINGS = [
     Setting("role", "str", "role of the new bone, e.g. jaw, eye.L"),
     Setting("parent_role", "str", "role of its parent", default="head"),
@@ -31,7 +30,7 @@ SETTINGS = [
     Setting("length_frac", "float", "bone length as a share of the parent-to-joint offset", default=0.3,
             min=0.05, max=2.0),
 ]
-CHECKS = {"bone": [("added", "==", 1, True)]}
+CHECKS = {"bone": [Rule("added", "==", 1, True)]}
 
 
 def run(ctx) -> dict:
@@ -55,3 +54,7 @@ def run(ctx) -> dict:
     roles = dict(ctx.input_roles)
     roles[s["role"]] = name
     return {"glb": out, "roles": roles}
+
+
+STEP = Step(name="add_bone", doc="add a bone the rig lacks (jaw, eyes, wings): placement joint / geometry / sam", run=run,
+            settings=tuple(SETTINGS), kind="bone_set", lane="local", checks=CHECKS)

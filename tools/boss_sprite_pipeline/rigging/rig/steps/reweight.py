@@ -7,12 +7,10 @@ picked (clean in 6 poses, 33-43 s); smooth 150 a close second (4.6 min); UniRig'
 """
 from __future__ import annotations
 
-from ...settings import Setting
+from ...blocks.check import Rule
+from ...blocks.settings import Setting
+from ...blocks.step import Step
 
-NAME = "reweight"
-DOC = "new skin weights on the same skeleton: bone heat on a voxel proxy, or smoothing"
-KIND = "weights"
-LANE = "local"
 SETTINGS = [
     Setting("method", "choice", "heat: bone heat on a voxel proxy; smooth: diffuse the current weights",
             default="heat", choices=("heat", "smooth")),
@@ -21,8 +19,8 @@ SETTINGS = [
 ]
 # neutral_bone_verts is info: rehome_orphans follows a reweight. 2026-11-21, heat 0.5 on barb v1
 # (barb_final_nb): 146,277 verts on neutral_bone; the original heat run on the painted barb left 752.
-CHECKS = {"weights": [("unweighted_verts", "==", 0, True), ("edges_jump_over_0_3_pct", "<=", 1.95, False),
-                      ("neutral_bone_verts", "==", 0, False)]}
+CHECKS = {"weights": [Rule("unweighted_verts", "==", 0, True), Rule("edges_jump_over_0_3_pct", "<=", 1.95, False),
+                      Rule("neutral_bone_verts", "==", 0, False)]}
 
 
 def run(ctx) -> dict:
@@ -31,3 +29,7 @@ def run(ctx) -> dict:
                  str(ctx.settings["param"])], expect="REWEIGHT_OK")
     ctx.check("weights", ctx.measure("weights", out))
     return {"glb": out, "roles": ctx.input_roles}
+
+
+STEP = Step(name="reweight", doc="new skin weights on the same skeleton: bone heat on a voxel proxy, or smoothing", run=run,
+            settings=tuple(SETTINGS), kind="weights", lane="local", checks=CHECKS)

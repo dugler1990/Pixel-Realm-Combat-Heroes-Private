@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .linalg import Y, ncols, rot_between, unit
+from ..blocks.vectors import Y, ncols, rot_between, unit
 
 
 def bind(use: list[tuple[str, str, str]], src_ref_world: dict, src_rest_world: dict,

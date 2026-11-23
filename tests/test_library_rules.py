@@ -17,7 +17,7 @@ LIB = Path(__file__).resolve().parents[1] / "tools" / "boss_sprite_pipeline" / "
 ORDER = ["blocks", "body", "sources", "rig", "map", "blender", "bake"]
 BLENDER = {"bpy", "bmesh", "mathutils"}
 
-ON = {1: [], 2: [], 3: [], 4: [], 5: []}         # rule -> folders it is on for
+ON = {1: ["blocks"], 2: [], 3: [], 4: [], 5: []}         # rule -> folders it is on for
 
 NAMES = {"root", "spine", "spine2", "chest", "neck", "neck2", "head", "head_end", "jaw", "eye", "snout", "clavicle", "upper_arm",
          "forearm", "hand", "hand_end", "fingers", "thigh", "shin", "ankle", "foot", "toe", "wing", "tail", "torso"}

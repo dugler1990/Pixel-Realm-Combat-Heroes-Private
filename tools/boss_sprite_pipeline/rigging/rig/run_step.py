@@ -7,18 +7,15 @@ subprocess of the Boss .venv-bpy python.
 from __future__ import annotations
 
 import json
-import operator
 import shutil
 from pathlib import Path
 
-from .. import paths
-from ..settings import resolve
+from ..blocks import commands, paths
+from ..blocks.check import evaluate
+from ..blocks.settings import resolve
 from . import glb as G
 from . import steps as S
 from . import version as V
-
-OPS = {"==": operator.eq, "<=": operator.le, ">=": operator.ge, "<": operator.lt, ">": operator.gt}
-
 
 class Ctx:
     def __init__(self, cid, n, folder, input_rec, settings, lines):
@@ -37,8 +34,7 @@ class Ctx:
         del self.lines[:-400]
 
     def blender(self, args, expect=None):
-        from .. import proc
-        out = proc.run([str(paths.bpy_python())] + [str(a) for a in args], self.lines,
+        out = commands.run([str(paths.bpy_python())] + [str(a) for a in args], self.lines,
                        env={"ANIM_DATA_ROOT": str(paths.data_root())}, cwd=str(self.pipe))
         if expect and expect not in out:
             raise RuntimeError(f"{Path(args[0]).name}: no {expect} in its output")
@@ -63,27 +59,9 @@ class Ctx:
         return out, json.loads(Path(str(out) + ".json").read_text(encoding="utf-8"))
 
 
-def evaluate(step, measured: dict) -> dict:
-    out = {}
-    for name, rules in step.CHECKS.items():
-        nums = measured.get(name)
-        if nums is None:
-            out[name] = {"pass": False, "gate": any(r[3] for r in rules), "error": "not measured"}
-            continue
-        results = []
-        for metric, op, value, gate in rules:
-            got = nums.get(metric)
-            ok = got is not None and OPS[op](got, value)
-            results.append({"metric": metric, "got": got, "rule": f"{op} {value}", "pass": ok, "gate": gate})
-        gate_rules = [r for r in results if r["gate"]]
-        out[name] = {"pass": all(r["pass"] for r in gate_rules) if gate_rules else True,
-                     "gate": bool(gate_rules), "rules": results, "numbers": nums}
-    return out
-
-
 def run_step(cid: str, step_name: str, settings: dict, input_n: int, lines: list) -> dict:
     step = S.get(step_name)
-    resolved = resolve(step.SETTINGS, [("step", settings or {})])
+    resolved = resolve(step.settings, [("step", settings or {})])
     vals = {k: v["value"] for k, v in resolved.items()}
     inp = V.load(cid, input_n)
     n, folder = V.begin(cid)
@@ -91,9 +69,9 @@ def run_step(cid: str, step_name: str, settings: dict, input_n: int, lines: list
     ctx.log(f"{step_name}: v{input_n} -> v{n}")
     try:
         result = step.run(ctx)
-        checks = evaluate(step, ctx.measured)
+        checks = evaluate(step.checks, ctx.measured)
         glb = result["glb"]
-        kind = step.KIND
+        kind = step.kind
         if kind == "auto":
             new_hash = G.bone_hash(G.skeleton(glb if glb else inp["glb_path"]))
             kind = "weights" if new_hash == inp["bone_hash"] else "bone_set"

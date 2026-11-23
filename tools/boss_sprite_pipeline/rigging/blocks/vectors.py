@@ -1,4 +1,4 @@
-"""The few rotation helpers the bake needs, in numpy, matching mathutils' conventions.
+"""Directions and rotations, in numpy, matching mathutils' conventions.
 
 Matrices are 3x3 / 4x4 column-vector (v' = M @ v), right-handed, as in Blender. Quaternions (w, x, y, z).
 """
@@ -8,6 +8,10 @@ import math
 
 import numpy as np
 
+TINY = 1e-12            # shorter than this is no direction at all
+FINE = 1e-9             # a difference this small is none
+SMALL = 1e-6            # metres or sines: too short to take a direction from
+
 Y = np.array([0.0, 1.0, 0.0])
 Z = np.array([0.0, 0.0, 1.0])
 
@@ -15,13 +19,19 @@ Z = np.array([0.0, 0.0, 1.0])
 def ncols(m3: np.ndarray) -> np.ndarray:
     """mathutils Matrix.normalized(): each column scaled to unit length."""
     n = np.linalg.norm(m3, axis=0)
-    n[n < 1e-12] = 1.0
+    n[n < TINY] = 1.0
     return m3 / n
 
 
 def unit(v: np.ndarray) -> np.ndarray:
     n = float(np.linalg.norm(v))
-    return v / n if n > 1e-12 else v.copy()
+    return v / n if n > TINY else v.copy()
+
+
+def unit_or_zero(v: np.ndarray) -> np.ndarray:
+    """unit(), but no direction gives zero (unit() gives the vector back)."""
+    n = float(np.linalg.norm(v))
+    return v / n if n > TINY else v * 0.0
 
 
 def axis_angle(axis: np.ndarray, angle: float) -> np.ndarray:
@@ -42,11 +52,11 @@ def rot_between(u: np.ndarray, v: np.ndarray) -> np.ndarray:
     axis = np.cross(u, v)
     s = float(np.linalg.norm(axis))
     c = float(np.dot(u, v))
-    if s < 1e-12:
+    if s < TINY:
         if c > 0:
             return np.eye(3)
         ortho = np.cross(u, [1.0, 0.0, 0.0])
-        if np.linalg.norm(ortho) < 1e-6:
+        if np.linalg.norm(ortho) < SMALL:
             ortho = np.cross(u, [0.0, 1.0, 0.0])
         return axis_angle(ortho, math.pi)
     return axis_angle(axis / s, math.atan2(s, c))

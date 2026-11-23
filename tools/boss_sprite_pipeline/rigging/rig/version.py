@@ -14,7 +14,7 @@ import datetime as _dt
 import json
 from pathlib import Path
 
-from .. import paths
+from ..blocks import paths
 from . import glb as _glb
 
 KINDS = ("weights", "bone_set")

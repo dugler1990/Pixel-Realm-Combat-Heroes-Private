@@ -4,12 +4,11 @@ travelled (run, backstep).
 """
 from __future__ import annotations
 
-NAME = "rehome_orphans"
-DOC = "move vertices off glTF's neutral_bone onto their nearest weighted neighbours"
-KIND = "weights"
-LANE = "local"
+from ...blocks.check import Rule
+from ...blocks.step import Step
+
 SETTINGS = []
-CHECKS = {"weights": [("neutral_bone_verts", "==", 0, True), ("unweighted_verts", "==", 0, True)]}
+CHECKS = {"weights": [Rule("neutral_bone_verts", "==", 0, True), Rule("unweighted_verts", "==", 0, True)]}
 
 
 def run(ctx) -> dict:
@@ -17,3 +16,7 @@ def run(ctx) -> dict:
     ctx.blender([str(ctx.pipe / "explode2" / "fix_neutral_bone.py"), ctx.input_glb, str(out)], expect="FIX_OK")
     ctx.check("weights", ctx.measure("weights", out))
     return {"glb": out, "roles": ctx.input_roles}
+
+
+STEP = Step(name="rehome_orphans", doc="move vertices off glTF's neutral_bone onto their nearest weighted neighbours", run=run,
+            settings=tuple(SETTINGS), kind="weights", lane="local", checks=CHECKS)

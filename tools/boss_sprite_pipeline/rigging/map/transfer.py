@@ -32,12 +32,16 @@ import math
 import numpy as np
 
 from .. import roles as R
+from ..blocks import shapes
+from ..blocks.limb_bend import two_bone
+from ..blocks.smoothing import blur, soft_reach
+from ..blocks.vectors import (Y, Z, aim_dir, axis_angle, mat_to_quat, ncols, quat_axis_angle, quat_to_mat,
+                              slerp_from_identity, translate, unit, unit_or_zero)
 from . import body_check, keep_out, placement
 from . import pose_check as PC
 from . import proportions
 from .bind import bind
-from .linalg import (Y, Z, aim_dir, axis_angle, mat_to_quat, ncols, quat_axis_angle, quat_to_mat,
-                     slerp_from_identity, translate, unit)
+
 
 REQUIRED = ("mode", "ik_body", "root_loc", "reference_pose", "arm_cap", "clavicle_damp",
             "jaw_closed", "bind_axis", "flags")
@@ -61,37 +65,6 @@ def cap_elevation(m3, max_deg):
         return m3, None
     r = axis_angle(unit(axis), -math.radians(elev - max_deg))
     return r @ m3, r
-
-
-def soft_reach(d, reach, soft):
-    """Distance the limb is sent: d itself up to reach x (1 - soft), then easing toward the full reach
-    instead of stopping dead at it (a hard stop is a kink: a pop the stick does not have)."""
-    knee = reach * (1.0 - soft)
-    if soft <= 0.0 or d <= knee:
-        return d
-    span = reach * soft
-    return knee + span * (1.0 - math.exp(-(d - knee) / span))
-
-
-def two_bone_ik(a, target, pole, l1, l2, soft=0.0):
-    """Closed-form two-link IK; returns the middle joint. soft > 0: soft reach (body mode)."""
-    to = target - a
-    d = float(np.linalg.norm(to))
-    if d < 1e-6:
-        return a + np.array([0.0, 0.0, -l1])
-    d = soft_reach(d, l1 + l2, soft)
-    d = max(abs(l1 - l2) + 1e-4, min(l1 + l2 - 1e-4, d))
-    n = unit(to)
-    u = pole - a
-    u = u - n * float(np.dot(u, n))
-    if np.linalg.norm(u) < 1e-6:
-        u = np.cross(n, Z)
-        if np.linalg.norm(u) < 1e-6:
-            u = np.cross(n, [1.0, 0.0, 0.0])
-    u = unit(u)
-    cos_a = max(-1.0, min(1.0, (l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d)))
-    ang = math.acos(cos_a)
-    return a + l1 * (math.cos(ang) * n + math.sin(ang) * u)
 
 
 def _body_target(chain, a, P, Q, Wf, s, bx, lens):
@@ -123,13 +96,17 @@ def _chest_frames(P, Q):
             placement.frame(P("neck") - P("chest"), P("upper_arm.L") - P("upper_arm.R")))
 
 
+def eased(a, target, reach, soft):
+    """The target brought within reach, easing in over the last share of it."""
+    to = target - a
+    return a + unit_or_zero(to) * min(soft_reach(float(np.linalg.norm(to)), reach, soft), reach)
+
+
 def _solve(arm, s):
     """(elbow, where the wrist really lands) for an arm's target."""
     l1, l2 = arm["lens"]
-    mid = two_bone_ik(arm["a"], arm["target"], arm["pole"], l1, l2, s["reach_soft"])
-    to = arm["target"] - arm["a"]
-    d = soft_reach(float(np.linalg.norm(to)), l1 + l2, s["reach_soft"])
-    return mid, arm["a"] + placement._unit(to) * min(d, l1 + l2)
+    reach = eased(arm["a"], arm["target"], l1 + l2, s["reach_soft"])
+    return two_bone(arm["a"], reach, arm["pole"], l1, l2), reach
 
 
 KEEP_OUT_ROUNDS = 3     # the hand's direction depends on the forearm, which depends on the target: fixed rounds
@@ -150,34 +127,34 @@ def _arms_clear(arms, P, Q, Wf, s, bx):
         end = bx["s_hand_end"].get("hand" + x)
         tip = Wf[end][:3, 3] if end in Wf else Q("hand" + x)
         up_s[x] = (Q("hand" + x), tip)
-        arm["hdir"] = F_h @ (F_s.T @ placement._unit(tip - Q("hand" + x)))
+        arm["hdir"] = F_h @ (F_s.T @ unit_or_zero(tip - Q("hand" + x)))
     for _ in range(KEEP_OUT_ROUNDS):
         for x, arm in arms.items():
             L = bx["hand_len"]["hand" + x]
             p = arm["target0"]
-            arm["push"] = keep_out.push_segment(p, p + arm["hdir"] * L, bx["hand_r"]["hand" + x], caps, margin, F_h[:, 2])
+            arm["push"] = shapes.push_out(p, p + arm["hdir"] * L, bx["hand_r"]["hand" + x], caps, margin, F_h[:, 2])
             arm["target"] = p + arm["push"]
         if len(arms) == 2:
             l, r = arms[".L"], arms[".R"]
             seg = lambda x: (arms[x]["target"], arms[x]["target"] + arms[x]["hdir"] * bx["hand_len"]["hand" + x])
             mid = lambda x: (up_s[x][0] + up_s[x][1]) * 0.5
-            x_s, y_s = keep_out.closest(*up_s[".L"], *up_s[".R"])
-            apart = F_h @ (F_s.T @ placement._unit(mid(".R") - mid(".L")))
+            x_s, y_s = shapes.closest(*up_s[".L"], *up_s[".R"])
+            apart = F_h @ (F_s.T @ unit_or_zero(mid(".R") - mid(".L")))
             if np.linalg.norm(apart) > 0.5:
-                ml, mr = keep_out.separate(seg(".L"), seg(".R"), bx["hand_r"]["hand.L"] + bx["hand_r"]["hand.R"], apart,
+                ml, mr = shapes.push_apart(seg(".L"), seg(".R"), bx["hand_r"]["hand.L"] + bx["hand_r"]["hand.R"], apart,
                                            float(np.linalg.norm(y_s - x_s)) * ratio, float(np.linalg.norm(l["push"])),
-                                           float(np.linalg.norm(r["push"])), margin)
+                                           float(np.linalg.norm(r["push"])), margin, keep_out.EVEN)
                 l["target"], r["target"] = l["target"] + ml, r["target"] + mr
         for x, arm in arms.items():
             l1, l2 = arm["lens"]
             mid, reach = _solve(arm, s)
             arm["deg"] = keep_out.swivel(arm["a"], reach, mid, caps, head, bx["part_r"].get("forearm" + x, 0.0),
                                          bx["part_r"].get("upper_arm" + x, 0.0))
-            arm["mid"] = keep_out.turned(arm["a"], reach, mid, arm["deg"])
+            arm["mid"] = shapes.around(arm["a"], reach, mid, arm["deg"])
             fix = aim_dir(arm["fore"], arm["target"] - arm["mid"]) @ arm["fore"].T
             if s["hand_rotation"] < 1.0:
                 fix = quat_to_mat(slerp_from_identity(mat_to_quat(fix), s["hand_rotation"]))
-            arm["hdir"] = placement._unit(fix @ arm["hand"] @ Y)
+            arm["hdir"] = unit_or_zero(fix @ arm["hand"] @ Y)
     return arms
 
 
@@ -376,7 +353,7 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
                         off, deg = plan[x]
                         arm = {"a": a, "target": target + off, "pole": pole, "lens": chain_len[t]}
                         mid, reach = _solve(arm, s)
-                        target, pole = arm["target"], keep_out.turned(a, reach, mid, deg)
+                        target, pole = arm["target"], shapes.around(a, reach, mid, deg)
                 else:
                     hips = fk(root_t)[:3, 3] if root_t else a
                     sh = Wf[root_src][:3, 3] if root_src else np.zeros(3)
@@ -393,7 +370,7 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
                                 to = axis_angle(unit(ax), -math.radians(elev - s["arm_cap"])) @ to
                                 target = a + to
                 l1, l2 = chain_len[t]
-                mid = two_bone_ik(a, target, pole, l1, l2, s["reach_soft"] if body else 0.0)
+                mid = two_bone(a, eased(a, target, l1 + l2, s["reach_soft"]) if body else target, pole, l1, l2)
                 want = aim_dir(want, mid - a)
                 aim_at[lo] = (mid, target)
                 targets.setdefault(chain_role[t][2], []).append(target.copy())
@@ -466,7 +443,7 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
         raw = [one_frame(f, "collect") for f in frames]
         sigma = s["keep_out_smooth"] / float(src.get("frame_time") or 1.0 / 30.0)
         if all(raw):
-            got = {x: keep_out.smooth([[*(r[x]["target"] - r[x]["target0"]), r[x]["deg"]] for r in raw], sigma)
+            got = {x: blur([[*(r[x]["target"] - r[x]["target0"]), r[x]["deg"]] for r in raw], sigma)
                    for x in R.SIDES}
             plans = [{x: (got[x][i][:3], float(got[x][i][3])) for x in R.SIDES} for i in range(len(frames))]
     for frame, plan in zip(frames, plans):

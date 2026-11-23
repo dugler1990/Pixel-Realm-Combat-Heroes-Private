@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from . import sources
-from .map.keep_out import closest
+from .blocks.shapes import closest
 
 HEAD, TORSO = 0.43, 0.37
 VERSION = 1

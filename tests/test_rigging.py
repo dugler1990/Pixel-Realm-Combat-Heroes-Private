@@ -12,7 +12,7 @@ from tools.boss_sprite_pipeline.rigging.map import character as C
 from tools.boss_sprite_pipeline.rigging.map import pose_check as PC
 from tools.boss_sprite_pipeline.rigging.map import proportions, templates
 from tools.boss_sprite_pipeline.rigging.map.match import match
-from tools.boss_sprite_pipeline.rigging.settings import Setting, SettingError, resolve
+from tools.boss_sprite_pipeline.rigging.blocks.settings import Setting, SettingError, resolve
 
 BOSS = Path(r"C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss\generated")
 SOMA_NAMES = list(sources.soma.JOINTS) + ["Root", "LeftHandThumb1"]
@@ -143,7 +143,9 @@ def test_rig_versions_number_link_and_gate(tmp_path, monkeypatch):
 
 
 def test_a_step_makes_an_unaccepted_version_with_evaluated_checks(tmp_path, monkeypatch):
-    import types
+    import dataclasses
+    from tools.boss_sprite_pipeline.rigging.blocks.check import Rule
+    from tools.boss_sprite_pipeline.rigging.blocks.step import Step
     from tools.boss_sprite_pipeline.rigging.rig import run_step as RS
     from tools.boss_sprite_pipeline.rigging.rig import steps as S
     from tools.boss_sprite_pipeline.rigging.rig import version as V
@@ -156,9 +158,8 @@ def test_a_step_makes_an_unaccepted_version_with_evaluated_checks(tmp_path, monk
         ctx.check("weights", {"unweighted_verts": ctx.settings["bad"]})
         return {"glb": out, "roles": ctx.input_roles}
 
-    fake = types.SimpleNamespace(NAME="fake", KIND="auto", LANE="local", DOC="",
-                                 SETTINGS=[Setting("bad", "int", "x", default=0)],
-                                 CHECKS={"weights": [("unweighted_verts", "==", 0, True)]}, run=run)
+    fake = Step(name="fake", doc="", run=run, kind="auto", settings=(Setting("bad", "int", "x", default=0),),
+                checks={"weights": [Rule("unweighted_verts", "==", 0, True)]})
     monkeypatch.setitem(S.STEPS, "fake", fake)
     rec = RS.run_step("x", "fake", {"bad": 3}, 1, [])
     assert rec["version"] == 2 and rec["kind"] == "weights" and not rec["accepted"]
@@ -168,7 +169,7 @@ def test_a_step_makes_an_unaccepted_version_with_evaluated_checks(tmp_path, monk
 
     def boom(ctx):
         raise RuntimeError("blender died")
-    monkeypatch.setitem(S.STEPS, "fake", types.SimpleNamespace(**{**fake.__dict__, "run": boom}))
+    monkeypatch.setitem(S.STEPS, "fake", dataclasses.replace(fake, run=boom))
     with pytest.raises(RuntimeError):
         RS.run_step("x", "fake", {}, 1, [])
     assert V.versions("x") == [1, 2]               # the failed step left no half version

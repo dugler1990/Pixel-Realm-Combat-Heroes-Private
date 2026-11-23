@@ -15,7 +15,7 @@ import tarfile
 import time
 from pathlib import Path
 
-from .. import paths, proc
+from ..blocks import commands, paths
 from ..map import character as C
 
 R = "/workspace/rb"
@@ -73,10 +73,10 @@ def _call(fn, *a, **k):
 def _follow(pod, log: str, ok: str, bad: tuple, lines: list, poll: float = 10.0, kill: str = "") -> str:
     seen = 0
     while True:
-        if proc.stopped():
+        if commands.stopped():
             if kill:
                 _call(pod.ssh, kill, check=False)
-            proc.check()
+            commands.check()
         text = _call(pod.ssh, f"cat {log} 2>/dev/null || true", check=False)
         new = text.splitlines()[seen:]
         seen += len(new)
