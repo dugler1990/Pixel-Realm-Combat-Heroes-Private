@@ -1,0 +1,628 @@
+{
+ "pose_check": {
+  "bones": {
+   "RightArm>bone_14": [
+    27.4,
+    76
+   ],
+   "RightForeArm>bone_15": [
+    24.2,
+    76
+   ],
+   "LeftArm>bone_7": [
+    22.7,
+    46
+   ],
+   "RightShin>bone_25": [
+    19.8,
+    41
+   ],
+   "LeftForeArm>bone_8": [
+    18.8,
+    46
+   ],
+   "RightLeg>bone_24": [
+    18.0,
+    41
+   ],
+   "LeftShin>bone_21": [
+    17.4,
+    1
+   ],
+   "LeftLeg>bone_20": [
+    16.7,
+    1
+   ],
+   "Neck1>bone_4": [
+    14.8,
+    16
+   ],
+   "Hips>bone_0": [
+    11.1,
+    86
+   ],
+   "Chest>bone_3": [
+    9.7,
+    90
+   ],
+   "Spine1>bone_1": [
+    0.0,
+    71
+   ],
+   "Spine2>bone_2": [
+    0.0,
+    86
+   ],
+   "RightShoulder>bone_13": [
+    0.0,
+    81
+   ],
+   "LeftShoulder>bone_6": [
+    0.0,
+    90
+   ],
+   "RightFoot>bone_26": [
+    0.0,
+    81
+   ],
+   "LeftFoot>bone_22": [
+    0.0,
+    81
+   ]
+  },
+  "by_role": {
+   "upper_arm.R": 27.4,
+   "forearm.R": 24.2,
+   "upper_arm.L": 22.7,
+   "shin.R": 19.8,
+   "forearm.L": 18.8,
+   "thigh.R": 18.0,
+   "shin.L": 17.4,
+   "thigh.L": 16.7,
+   "neck": 14.8,
+   "root": 11.1,
+   "chest": 9.7,
+   "spine": 0.0,
+   "spine2": 0.0,
+   "clavicle.R": 0.0,
+   "clavicle.L": 0.0,
+   "ankle.R": 0.0,
+   "ankle.L": 0.0
+  },
+  "limit": 40.0,
+  "fail": [],
+  "worst": {
+   "bone": "RightArm>bone_14",
+   "deg": 27.4,
+   "frame": 76
+  }
+ },
+ "proportions": {
+  "source_height": 1.4808,
+  "target_height": 0.8479,
+  "shoulder_ratio": 1.2024,
+  "arm_ratio": 0.8584,
+  "leg_ratio": 0.9079
+ },
+ "body_check": {
+  "placement": {
+   "ankle.L": {
+    "worst": 0.063,
+    "frame": 8,
+    "mean": 0.034
+   },
+   "ankle.R": {
+    "worst": 0.078,
+    "frame": 36,
+    "mean": 0.04
+   },
+   "hand.L": {
+    "worst": 0.078,
+    "frame": 1,
+    "mean": 0.03
+   },
+   "hand.R": {
+    "worst": 0.083,
+    "frame": 3,
+    "mean": 0.05
+   }
+  },
+  "joint_bend": {
+   "elbow.L": {
+    "his": 53.1,
+    "frame": 15,
+    "stick": 70.3,
+    "limit": 150.0,
+    "past": 0.0
+   },
+   "elbow.R": {
+    "his": 26.8,
+    "frame": 78,
+    "stick": 60.6,
+    "limit": 150.0,
+    "past": 0.0
+   },
+   "wrist.L": {
+    "his": 40.2,
+    "frame": 18,
+    "stick": 16.3,
+    "limit": 80.0,
+    "past": 0.0
+   },
+   "wrist.R": {
+    "his": 40.4,
+    "frame": 30,
+    "stick": 24.0,
+    "limit": 80.0,
+    "past": 0.0
+   },
+   "knee.L": {
+    "his": 57.0,
+    "frame": 44,
+    "stick": 68.5,
+    "limit": 150.0,
+    "past": 0.0
+   },
+   "knee.R": {
+    "his": 55.3,
+    "frame": 80,
+    "stick": 67.5,
+    "limit": 150.0,
+    "past": 0.0
+   }
+  },
+  "loop_seam": {
+   "loop": false,
+   "stick": 64.29
+  },
+  "inside": {
+   "upper_arm.L": {
+    "cm": 3.6,
+    "pct": 3.83,
+    "frame": 85,
+    "into": "head"
+   },
+   "upper_arm.R": {
+    "cm": 4.4,
+    "pct": 4.65,
+    "frame": 7,
+    "into": "head"
+   },
+   "forearm.L": {
+    "cm": 4.5,
+    "pct": 4.79,
+    "frame": 1,
+    "into": "spine2"
+   },
+   "forearm.R": {
+    "cm": 3.1,
+    "pct": 3.24,
+    "frame": 33,
+    "into": "spine2"
+   },
+   "hand.L": {
+    "cm": 0.0,
+    "pct": 0.0,
+    "frame": null,
+    "into": null
+   },
+   "hand.R": {
+    "cm": 0.0,
+    "pct": 0.0,
+    "frame": null,
+    "into": null
+   },
+   "arms": {
+    "cm": 0.0,
+    "pct": 0.0,
+    "frame": null,
+    "into": null
+   }
+  },
+  "frame_time": 0.03333333333333333,
+  "height": {
+   "his": 0.9487,
+   "stick": 1.6314
+  },
+  "gap": {
+   "upper_arm.L": {
+    "closest": 16.97,
+    "frame": 67,
+    "stick": 16.9,
+    "diff": 0.06
+   },
+   "upper_arm.R": {
+    "closest": 15.25,
+    "frame": 8,
+    "stick": 16.41,
+    "diff": -1.16
+   },
+   "forearm.L": {
+    "closest": 13.62,
+    "frame": 1,
+    "stick": 11.26,
+    "diff": 2.36
+   },
+   "forearm.R": {
+    "closest": 15.13,
+    "frame": 33,
+    "stick": 14.48,
+    "diff": 0.65
+   },
+   "hand.L": {
+    "closest": 15.82,
+    "frame": 1,
+    "stick": 16.52,
+    "diff": -0.69
+   },
+   "hand.R": {
+    "closest": 16.28,
+    "frame": 82,
+    "stick": 17.45,
+    "diff": -1.17
+   },
+   "shin.L": {
+    "closest": 27.91,
+    "frame": 60,
+    "stick": 30.79,
+    "diff": -2.88
+   },
+   "shin.R": {
+    "closest": 27.64,
+    "frame": 24,
+    "stick": 31.46,
+    "diff": -3.82
+   },
+   "foot.L": {
+    "closest": 46.04,
+    "frame": 44,
+    "stick": 48.64,
+    "diff": -2.6
+   },
+   "foot.R": {
+    "closest": 45.27,
+    "frame": 81,
+    "stick": 48.31,
+    "diff": -3.04
+   },
+   "arms": {
+    "closest": 29.68,
+    "frame": 1,
+    "stick": 27.68,
+    "diff": 2.0
+   }
+  },
+  "left_right": {
+   "frames": 6,
+   "worst": 5.49,
+   "frame": 3,
+   "mean": 3.14
+  },
+  "foot_slide": {
+   "ankle.L": {
+    "plants": 4,
+    "worst": 10.38,
+    "frame": 86,
+    "stick_worst": 1.14
+   },
+   "ankle.R": {
+    "plants": 3,
+    "worst": 9.92,
+    "frame": 72,
+    "stick_worst": 0.48
+   }
+  },
+  "pops": {
+   "flagged": [
+    "forearm.L",
+    "forearm.R",
+    "shin.L",
+    "shin.R"
+   ],
+   "by_joint": {
+    "ankle.L": {
+     "speed": [
+      3.97,
+      4.12
+     ],
+     "acc": [
+      43.4,
+      49.5
+     ],
+     "ratio": 0.88,
+     "frame": 49
+    },
+    "ankle.R": {
+     "speed": [
+      3.8,
+      3.99
+     ],
+     "acc": [
+      35.9,
+      41.7
+     ],
+     "ratio": 0.86,
+     "frame": 11
+    },
+    "chest": {
+     "speed": [
+      1.52,
+      1.46
+     ],
+     "acc": [
+      8.6,
+      8.2
+     ],
+     "ratio": 1.05,
+     "frame": 56
+    },
+    "clavicle.L": {
+     "speed": [
+      1.54,
+      1.45
+     ],
+     "acc": [
+      8.6,
+      7.9
+     ],
+     "ratio": 1.09,
+     "frame": 56
+    },
+    "clavicle.R": {
+     "speed": [
+      1.52,
+      1.45
+     ],
+     "acc": [
+      8.3,
+      7.9
+     ],
+     "ratio": 1.06,
+     "frame": 89
+    },
+    "foot.L": {
+     "speed": [
+      4.82,
+      4.66
+     ],
+     "acc": [
+      63.4,
+      59.2
+     ],
+     "ratio": 1.07,
+     "frame": 49
+    },
+    "foot.R": {
+     "speed": [
+      4.48,
+      4.39
+     ],
+     "acc": [
+      61.1,
+      48.0
+     ],
+     "ratio": 1.27,
+     "frame": 52
+    },
+    "forearm.L": {
+     "speed": [
+      2.27,
+      2.07
+     ],
+     "acc": [
+      35.8,
+      11.8
+     ],
+     "ratio": 3.04,
+     "frame": 18
+    },
+    "forearm.R": {
+     "speed": [
+      2.41,
+      2.38
+     ],
+     "acc": [
+      29.8,
+      14.4
+     ],
+     "ratio": 2.07,
+     "frame": 76
+    },
+    "hand.L": {
+     "speed": [
+      2.99,
+      3.28
+     ],
+     "acc": [
+      17.0,
+      18.8
+     ],
+     "ratio": 0.91,
+     "frame": 18
+    },
+    "hand.R": {
+     "speed": [
+      2.98,
+      3.11
+     ],
+     "acc": [
+      18.2,
+      18.8
+     ],
+     "ratio": 0.97,
+     "frame": 51
+    },
+    "hand_end.L": {
+     "speed": [
+      3.71,
+      3.97
+     ],
+     "acc": [
+      27.5,
+      29.2
+     ],
+     "ratio": 0.94,
+     "frame": 50
+    },
+    "hand_end.R": {
+     "speed": [
+      3.55,
+      3.79
+     ],
+     "acc": [
+      22.7,
+      24.8
+     ],
+     "ratio": 0.92,
+     "frame": 37
+    },
+    "head": {
+     "speed": [
+      1.53,
+      1.43
+     ],
+     "acc": [
+      8.3,
+      7.6
+     ],
+     "ratio": 1.1,
+     "frame": 89
+    },
+    "head_end": {
+     "speed": [
+      1.57,
+      1.52
+     ],
+     "acc": [
+      10.0,
+      8.4
+     ],
+     "ratio": 1.18,
+     "frame": 51
+    },
+    "neck": {
+     "speed": [
+      1.54,
+      1.45
+     ],
+     "acc": [
+      8.4,
+      7.9
+     ],
+     "ratio": 1.07,
+     "frame": 89
+    },
+    "root": {
+     "speed": [
+      1.57,
+      1.51
+     ],
+     "acc": [
+      8.7,
+      8.4
+     ],
+     "ratio": 1.04,
+     "frame": 56
+    },
+    "shin.L": {
+     "speed": [
+      2.98,
+      2.8
+     ],
+     "acc": [
+      51.1,
+      22.6
+     ],
+     "ratio": 2.27,
+     "frame": 16
+    },
+    "shin.R": {
+     "speed": [
+      2.93,
+      2.47
+     ],
+     "acc": [
+      68.4,
+      20.4
+     ],
+     "ratio": 3.35,
+     "frame": 52
+    },
+    "spine": {
+     "speed": [
+      1.57,
+      1.51
+     ],
+     "acc": [
+      8.8,
+      8.4
+     ],
+     "ratio": 1.04,
+     "frame": 56
+    },
+    "spine2": {
+     "speed": [
+      1.54,
+      1.49
+     ],
+     "acc": [
+      8.7,
+      8.3
+     ],
+     "ratio": 1.05,
+     "frame": 56
+    },
+    "thigh.L": {
+     "speed": [
+      1.63,
+      1.57
+     ],
+     "acc": [
+      8.6,
+      8.3
+     ],
+     "ratio": 1.03,
+     "frame": 56
+    },
+    "thigh.R": {
+     "speed": [
+      1.62,
+      1.55
+     ],
+     "acc": [
+      9.3,
+      9.0
+     ],
+     "ratio": 1.04,
+     "frame": 56
+    },
+    "upper_arm.L": {
+     "speed": [
+      1.67,
+      1.55
+     ],
+     "acc": [
+      10.3,
+      10.2
+     ],
+     "ratio": 1.01,
+     "frame": 89
+    },
+    "upper_arm.R": {
+     "speed": [
+      1.81,
+      1.7
+     ],
+     "acc": [
+      9.5,
+      10.1
+     ],
+     "ratio": 0.94,
+     "frame": 32
+    }
+   }
+  },
+  "head_end": "mesh top"
+ },
+ "lengths": null
+}

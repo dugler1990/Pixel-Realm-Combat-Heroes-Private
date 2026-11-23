@@ -450,6 +450,14 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   reweighted) 1.639 % (p99 0.373); barb UniRig 1.949 % (0.401); barb now (heat 0.5 + rehome) 0.24 % (0.163). Loose verts
   0 on all three (barb's 752 came from the heat run, not UniRig). icewiz was never run through this check or a pose
   sheet. The `reweight` check's limit, 1.95 %, is barb's bad number, so icewiz passes it; it is info only.
+- 2026-11-23: refactor step 0. Motion and number locks: `tests/rig_bakes.py` (44 cases, 2.9 MB, 138 s to run; record with
+  `python tests/rig_bakes.py record`, never overwrites), `test_rigging_motion_locks.py` (1e-9). New fixtures: barb walk, shield;
+  anun2 walk; demon with a G1 and a gargoyle clip (`make_rig_fixture.py ... [source]`). Arm loop dump
+  `rig_locks/arm_loop_icewiz_shield.npz`. `bake/compare`. Snapshot `pre_refactor` on icewiz (6) and barb (7). Rules test
+  `test_library_rules.py`, no folder on yet.
+- 2026-11-23: refactor step 0b, arm loop as separate whole-clip steps (scratch, not kept), template order of STRUCTURE: icewiz 4
+  clips, barb 2, arm cap 35, hand_rotation 0.5: arms' final rotations off by 4e-15 at most, every round's trace 9e-16.
+  The stick's copied matrices are not exactly orthonormal (1e-6): keep the order of the products or the locks fail.
 
 ## Tried and dropped
 
