@@ -23,7 +23,7 @@ Fixtures (tests/fixtures): `rig_barb_hit.npz`, `rig_demon_walk.npz`, `rig_locks/
 `make_rig_fixture.py <rig.glb> <roles.json> <clip.bvh> <out.npz>` (forward slashes in bash). The icewiz
 ones also hold frame time and the source's ENDS joints; barb and demon have neither (body check skipped).
 
-### Library layout
+### Library layout (today's code; the target is STRUCTURE_rigging.md)
 
 ```
 tools/boss_sprite_pipeline/rigging/      (was rigmap/)            as built 2026-11-22

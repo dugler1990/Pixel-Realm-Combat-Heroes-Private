@@ -1,5 +1,8 @@
 # Plan: rigging library (what is left)
 
+**Target structure: STRUCTURE_rigging.md (agreed 2026-11-23, replaces the layout this plan was written for). The
+sprint plan for it is not written yet; orders 8-11 below still use the old names.**
+
 Written 2026-11-21; trimmed 2026-11-22 to the work left. The finished design (layout, rig versions,
 character file, settings, rig steps, map functions, locks, rig histories) and its method are in
 PROCESS_rigging.md.
