@@ -446,3 +446,118 @@ def test_padding_routes_answer_on_the_studio_too(tmp_path):
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+# -- colours: drift, safe align, lasso areas (PLAN_colour_control.md) ----------------------------
+
+
+
+@pytest.fixture
+def small_padding(monkeypatch):
+    """The fixture's cells are tiny: let their few padding pixels be enough to learn from."""
+    from tools.painted_map_pipeline.world_levels import colour_align, colour_reference
+
+    monkeypatch.setattr(colour_reference, "MIN_BIN", 1)
+    monkeypatch.setattr(colour_align, "MIN_PAIRS", 1)
+    monkeypatch.setattr(colour_align, "MIN_BIN_SAMPLES", 1)
+
+
+AREA = [[2, 2], [30, 2], [30, 30], [2, 30]]
+
+
+def test_place_passes_the_safe_settings_and_the_lasso_areas(tmp_path):
+    page = _page(tmp_path, call := FakeCall())
+    body = {"attempt": 1, "align": True, "colour_method": "safe", "colour_strength": 0.5,
+            "colour_reach": 20, "colour_learn": "map"}
+    page.place("02", body)
+    _wait(page)
+    args = call.calls[-1]
+    text = " ".join(str(a) for a in args[0])
+    assert "--colour-method safe --colour-strength 0.5 --colour-reach 20.0 --colour-learn map" in text
+    assert "--colour-regions" not in text
+    saved = page.save_regions("02", {"attempt": 1, "regions": [{"polygon": AREA, "mode": "leave"}]})
+    assert saved["regions"][0]["strength"] == 1.0
+    assert page.level_info("02", 1)["regions"] == saved["regions"]
+    page.place("02", body)
+    _wait(page)
+    assert "--colour-regions" in " ".join(str(a) for a in call.calls[-1][0])
+    assert page.level_info("02", 1)["settings"]["colour_learn"] == "map"
+
+
+def test_a_bad_area_or_setting_is_refused(tmp_path):
+    page = _page(tmp_path)
+    for region in ({"polygon": AREA[:2], "mode": "leave"}, {"polygon": AREA, "mode": "paint"},
+                   {"polygon": AREA, "mode": "cell", "cell": "01"}):
+        with pytest.raises(ValueError):
+            page.save_regions("02", {"attempt": 1, "regions": [region]})
+    with pytest.raises(ValueError, match="learn from"):
+        page.place("02", {"attempt": 1, "align": True, "colour_method": "safe", "colour_learn": "moon"})
+
+
+def test_safe_places_for_real_with_padding_map_and_areas(tmp_path, small_padding):
+    root, attempt = _padded_run(tmp_path)
+    page = ReviewPage(root, ["01", "02"])
+    page.save_regions("02", {"attempt": attempt, "regions": [
+        {"polygon": AREA, "mode": "leave"},
+        {"polygon": AREA, "mode": "cell", "cell": "01",
+         "cell_polygon": [[0, 0], [10000, 0], [10000, 10000], [0, 10000]]}]})
+    generated = root / "levels" / "02" / "jobs" / f"attempt_{attempt:03d}" / "generated.png"
+    regions = root / "levels" / "02" / "attempts" / f"attempt_{attempt:03d}" / "colour_regions.json"
+    for learn in ("padding", "both", "map"):
+        ingest_result(root, "02", generated, attempt=attempt, align_colours=True, colour_method="safe",
+                      colour_learn=learn, colour_regions=regions)
+        job = read_json(root / "levels" / "02" / "jobs" / f"attempt_{attempt:03d}" / "job.json")
+        done = job["placement_colour_alignment"]
+        assert done["method"] == "safe" and done["learn"] == learn and len(done["regions"]) == 2
+    assert page.level_info("02", attempt)["settings"]["colour_learn"] == "map"
+
+
+def test_colour_routes_answer_on_both_servers(tmp_path, small_padding):
+    from tools.painted_map_pipeline.world_levels.review_web import make_handler
+    from tools.painted_map_pipeline.world_levels.studio import Studio, make_handler as studio_handler
+
+    root, attempt = _padded_run(tmp_path)
+    ingest_result(root, "02", root / "levels" / "02" / "jobs" / f"attempt_{attempt:03d}" / "generated.png",
+                  attempt=attempt)
+    page = ReviewPage(root, ["01", "02"], call=FakeCall())
+    studio = Studio(tmp_path)
+    studio.review = page
+    for handler in (make_handler(page), studio_handler(studio)):
+        httpd = _OwnPortServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        base = f"http://127.0.0.1:{httpd.server_address[1]}/api/level/02"
+        ask = f"attempt={attempt}&offset=0,0"
+        try:
+            for path in (f"/colours?{ask}&which=raw", f"/colours?{ask}&which=result",
+                         f"/image/colour_heat?{ask}&which=result",
+                         f"/colour_shares?{ask}&reach=32&learn=padding",
+                         f"/image/colour_preview?{ask}&reach=32&learn=both"):
+                status, _, _ = _get(base + path)
+                assert status == 200, path
+            status, _, _ = _get(base.replace("/02", "/01") + "/image/accepted")
+            assert status == 200
+            for action, body in (("reference", {"use": False}), ("reference", {"use": True}),
+                                 ("colour_regions", {"attempt": attempt, "regions": []})):
+                status, _, _ = _get(f"{base}/{action}", body)
+                assert status == 200, action
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+
+def test_drift_is_small_for_the_original_and_an_unticked_cell_does_not_teach(tmp_path):
+    from tools.painted_map_pipeline.world_levels.colour_reference import ColourReference
+
+    root, _ = _padded_run(tmp_path)
+    reference = ColourReference(root)
+    assert reference.teachers() == ["01"] and reference.teachers(but="01") == []
+    original = Image.open(root / "levels" / "02" / "dense_template.png").convert("RGBA")
+    score = reference.score("02", original)
+    assert score["from_original"] == 0.0 and score["from_original_words"] == "no overall shift"
+    assert score["from_map"] is None and score["cells"] == 1   # 3 accepted cells needed
+    lighter = original.point(lambda v: min(255, int(v * 1.0) + 25))
+    assert "lighter" in reference.score("02", lighter)["from_original_words"]
+    reference.set_excluded("01", True)
+    assert reference.teachers() == [] and reference.table().empty
+    reference.set_excluded("01", False)
+    assert reference.teachers() == ["01"]

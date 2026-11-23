@@ -26,6 +26,9 @@
   - Recorded as `placement_padding_offset` in job.json and `padding_offset` in ingest output.
 - CLI: write a negative DX as `--padding-offset=-3,2` (one token; argparse reads `-3,2` as an option).
 - Tests: `Code\sprite_venv\Scripts\python.exe -m pytest tests/painted_map_pipeline/test_review_web.py tests/painted_map_pipeline/test_colour_align.py tests/painted_map_pipeline/test_world_levels.py`
+- Colours panel: distance from the original, distance from the map (what the other accepted cells turned these colours into; "unusual" above the 90th percentile of the accepted cells; needs 3), main colours original / on map / here, tint of where colours are off, "use this cell as a colour reference" on accepted cells (`colour_reference.json`). Align view scores the raw picture, Result the placed one.
+- Safe align (dropdown "safe", or the Align safe button; Align colours stays match): learn from, strength, reach, "show what gets aligned" (blue padding, green map or another cell, orange left). A cell with no padding starts on map.
+- Lasso: Draw area (Result view; click points, Enter closes, Backspace back, Esc cancels), then leave / align to the padding / align to another cell (Pick area opens that cell). Saved in `attempts/attempt_NNN/colour_regions.json`, copied into job.json on Re-place. Only used by safe.
 
 ## Known errors
 - Page and `review_run` on the same run at once: both write run.json / job.json. Use one at a time.

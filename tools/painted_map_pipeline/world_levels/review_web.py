@@ -50,7 +50,7 @@ from .review_run import (
     reingest_args,
 )
 from .padding_sources import PaddingSources
-from .state_store import read_json
+from .state_store import atomic_write_json, read_json
 
 Image.MAX_IMAGE_PIXELS = None
 
@@ -64,6 +64,8 @@ STATIC = {
 REPO = Path(__file__).resolve().parents[3]
 IMAGE_KINDS = ("raw", "padding", "result", "overlay")
 FIT_IMAGES = ("outline", "holes")  # drawn from the masks, not files: no version of their own
+COLOUR_IMAGES = ("colour_preview", "colour_heat")  # worked out, not files (colour_align, colour_reference)
+REGIONS_FILE = "colour_regions.json"
 SOURCE_IMAGES = ("padding_map",)  # where each neighbour's padding comes from (padding_sources.py)
 # LevelSelection.grid_rows / grid_columns. A card exists only inside this grid.
 MENU_ROWS, MENU_COLS = 3, 4
@@ -250,6 +252,9 @@ class ReviewPage:
         self._padding_cache: dict[tuple[str, int, int], bytes] = {}
         self._fit_cache: dict[str, Any] = {}
         self._sources: PaddingSources | None = None
+        self._reference: Any = None
+        self._colour_lock = threading.Lock()
+        self._colour_cache: dict[str, tuple[Any, Any]] = {}  # what -> (key, value), newest only
 
     # -- files ----------------------------------------------------------------------------
 
@@ -393,6 +398,133 @@ class ReviewPage:
     def best_next(self) -> dict[str, Any]:
         return self._padding().best_next(self.levels)
 
+    # -- colours (PLAN_colour_control.md) -----------------------------------------------------
+
+    def _colours(self):
+        from .colour_reference import ColourReference
+
+        if self._reference is None:
+            self._reference = ColourReference(self.root)
+        return self._reference
+
+    def _once(self, what: str, key: Any, work: Callable[[], Any]) -> Any:
+        """Work out once and keep the newest: the picture and its numbers are asked for together."""
+        with self._colour_lock:
+            kept = self._colour_cache.get(what)
+            if kept is None or kept[0] != key:
+                self._colour_cache[what] = kept = (key, work())
+            return kept[1]
+
+    def _regions_path(self, level_id: str, attempt: int) -> Path:
+        return self._attempt_dir(level_id, attempt) / REGIONS_FILE
+
+    def regions(self, level_id: str, attempt: int) -> list[dict[str, Any]]:
+        path = self._regions_path(level_id, attempt)
+        return read_json(path).get("regions", []) if path.is_file() else []
+
+    def save_regions(self, level_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        from .colour_reference import check_regions
+
+        level_id = self._level(level_id)
+        attempt = int(body["attempt"])
+        if attempt not in self.attempts(level_id):
+            raise KeyError(f"level {level_id} has no attempt {attempt}")
+        regions = check_regions(body.get("regions"))
+        path = self._regions_path(level_id, attempt)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(path, {"regions": regions})
+        return {"regions": regions}
+
+    def use_as_reference(self, level_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        level_id = self._level(level_id)
+        excluded = self._colours().set_excluded(level_id, not bool(body.get("use", True)))
+        return {"level": level_id, "excluded": sorted(excluded)}
+
+    def _picture(self, level_id: str, attempt: int, which: str, offset: str | None) -> tuple[Image.Image, Any]:
+        """The raw picture moved by the offset, or the placed one; and what identifies it."""
+        from .result_ingest import _shift_black
+
+        if which not in ("raw", "result"):
+            raise ValueError("which picture: raw or result")
+        path = self._image_path(level_id, attempt, which)
+        if path is None or not path.is_file():
+            raise KeyError(f"no {which} picture for level {level_id} attempt {attempt}")
+        dx, dy = _parse_offset(offset) if which == "raw" else (0, 0)
+        with Image.open(path) as opened:
+            picture = opened.convert("RGBA")
+        if which == "raw":
+            picture = _shift_black(picture, -dx, -dy)
+        return picture, (str(path), _version(path), dx, dy)
+
+    def _score(self, level_id: str, attempt: int, which: str, offset: str | None) -> dict[str, Any]:
+        path = self._image_path(level_id, attempt, which) if which in ("raw", "result") else None
+        reference = self._colours()
+        key = (level_id, attempt, which, offset if which == "raw" else None, _version(path),
+               tuple(reference.teachers()))
+        return self._once("score", key, lambda: reference.score(
+            level_id, self._picture(level_id, attempt, which, offset)[0]))
+
+    def colours(self, level_id: str, attempt: int, which: str, offset: str | None) -> dict[str, Any]:
+        """How far the cell's colours are from its original and from the map; its main colours."""
+        score = self._score(level_id, attempt, which, offset)
+        out = {k: v for k, v in score.items() if not k.startswith("_")}
+        reference = self._colours()
+        accepted = reference.accepted()
+        out.update({"level": level_id, "which": which, "accepted": accepted,
+                    "is_accepted": level_id in accepted,
+                    "teaches": level_id in reference.teachers()})
+        return out
+
+    def _preview(self, level_id: str, attempt: int, offset: str | None, reach: float, learn: str):
+        from .colour_align import safe_preview
+        from .colour_reference import with_tables
+
+        reference, job_dir = self._colours(), self._job_dir(level_id, attempt)
+        regions = self.regions(level_id, attempt)
+        key = (level_id, attempt, offset, reach, learn, json.dumps(regions), tuple(reference.teachers()),
+               _version(self._image_path(level_id, attempt, "raw")))
+
+        def work():
+            assets = {name: Image.open(canvas_asset(job_dir, name))
+                      for name in ("locked_pixels", "locked_mask", "pending_mask")}
+            original = table = None
+            if learn != "padding":
+                table = reference.table(but=level_id)
+            if learn != "padding" or any(r["mode"] == "cell" for r in regions):
+                original = Image.open(self._level_dir(level_id) / "dense_template.png")
+            return safe_preview(
+                self._picture(level_id, attempt, "raw", offset)[0], assets["locked_pixels"],
+                assets["locked_mask"], assets["pending_mask"], reach=reach, learn=learn,
+                original=original, table=table, regions=with_tables(reference, regions))
+
+        return self._once("preview", key, work)
+
+    def colour_shares(self, level_id: str, attempt: int, offset: str | None, reach: float, learn: str) -> dict[str, Any]:
+        return self._preview(level_id, attempt, offset, reach, learn)[3]
+
+    def colour_preview_png(self, level_id: str, attempt: int, offset: str | None, reach: float, learn: str) -> bytes:
+        """Blue = aligned to the padding, green = to the map or another cell, orange = left alone."""
+        import numpy as np
+
+        padding, from_map, drawn, _ = self._preview(level_id, attempt, offset, reach, learn)
+        left = np.clip(1.0 - padding - from_map, 0.0, 1.0)
+        rgba = np.zeros(drawn.shape + (4,), dtype=np.uint8)
+        for weight, colour in ((padding, (40, 120, 255)), (from_map, (40, 220, 90)), (left, (255, 140, 0))):
+            rgba[..., :3] += (weight[..., None] * np.asarray(colour, np.float32)).astype(np.uint8)
+        rgba[..., 3] = drawn * 120
+        return self._png(rgba)
+
+    def colour_heat_png(self, level_id: str, attempt: int, which: str, offset: str | None) -> bytes:
+        from .colour_reference import heat_png
+
+        return heat_png(self._score(level_id, attempt, which, offset)["_heat"])
+
+    def accepted_image(self, level_id: str) -> Path:
+        path = self._level_dir(level_id) / "accepted" / "image.png"
+        if not path.is_file():
+            raise KeyError(f"cell {level_id} is not accepted")
+        return path
+
     def image(self, level_id: str, kind: str, attempt: int, offset: str | None = None) -> Path | bytes:
         if kind == "padding_map":
             return self._padding().map_png(level_id)
@@ -439,9 +571,19 @@ class ReviewPage:
             # methods existed was the swap, but carrying that over made the next Align colours
             # silently repeat the old method.
             "colour_method": (job.get("placement_colour_alignment") or {}).get("method", "match"),
+            **self._safe_settings(job),
         }
         self.settings[level_id] = settings
         return settings
+
+    @staticmethod
+    def _safe_settings(job: dict[str, Any]) -> dict[str, Any]:
+        """Safe align's settings, as the attempt was last placed with it, else the defaults."""
+        done = job.get("placement_colour_alignment") or {}
+        done = done if done.get("method") == "safe" else {}
+        return {"colour_strength": float(done.get("strength", 1.0)),
+                "colour_reach": float(done.get("reach", 32.0)),
+                "colour_learn": done.get("learn")}
 
     def level_info(self, level_id: str, attempt: Any = None) -> dict[str, Any]:
         level_id = self._level(level_id)
@@ -485,6 +627,7 @@ class ReviewPage:
             "images": {kind: _version(self._image_path(level_id, attempt, kind))
                        for kind in IMAGE_KINDS},
             "report": self.reports.get((level_id, attempt)),
+            "regions": self.regions(level_id, attempt),
         })
         return info
 
@@ -532,15 +675,25 @@ class ReviewPage:
             "padding": bool(body.get("padding", True)),
             "offset": offset,
             "colour_method": body.get("colour_method", "match"),
+            "colour_strength": min(1.0, max(0.0, float(body.get("colour_strength", 1.0)))),
+            "colour_reach": max(1.0, float(body.get("colour_reach", 32.0))),
+            "colour_learn": body.get("colour_learn") or "padding",
         }
-        if settings["colour_method"] not in ("match", "swap"):
-            raise ValueError("the colour method is 'match' or 'swap'")
+        from .colour_align import COLOUR_METHODS, LEARN_FROM
+
+        if settings["colour_method"] not in COLOUR_METHODS:
+            raise ValueError(f"the colour method is one of {', '.join(COLOUR_METHODS)}")
+        if settings["colour_learn"] not in LEARN_FROM:
+            raise ValueError(f"learn from is one of {', '.join(LEARN_FROM)}")
+        regions = self._regions_path(level_id, attempt) if self.regions(level_id, attempt) else None
         args = reingest_args(
             self.root, level_id,
             image=self._image_path(level_id, attempt, "raw"), attempt=attempt,
             feather=settings["feather"], fit=settings["warp"], cut=settings["cut"],
             align=settings["align"], padding=settings["padding"], offset=tuple(offset),
-            colour_method=settings["colour_method"],
+            colour_method=settings["colour_method"], colour_strength=settings["colour_strength"],
+            colour_reach=settings["colour_reach"], colour_learn=settings["colour_learn"],
+            colour_regions=regions,
         )
 
         def work() -> str:
@@ -829,6 +982,22 @@ def dispatch(
                 return page.level_info(level_id, attempt)
             if action == "padding_sources":
                 return page.padding_sources(level_id, attempt)
+            if action == "image" and len(parts) == 4 and parts[3] == "accepted":
+                return page.accepted_image(level_id)
+            if action in ("colours", "colour_shares") or (action == "image" and parts[3:] and parts[3] in COLOUR_IMAGES):
+                if attempt in (None, ""):
+                    raise ValueError("colours need ?attempt=")
+                one = lambda name, default=None: (query.get(name) or [default])[0]  # noqa: E731
+                where = (level_id, int(attempt))
+                which, offset = one("which", "raw"), one("offset")
+                reach, learn = float(one("reach", 32.0)), one("learn", "padding")
+                if action == "colours":
+                    return page.colours(*where, which, offset)
+                if action == "colour_shares":
+                    return page.colour_shares(*where, offset, reach, learn)
+                if parts[3] == "colour_heat":
+                    return page.colour_heat_png(*where, which, offset)
+                return page.colour_preview_png(*where, offset, reach, learn)
             if action == "image" and len(parts) == 4 and parts[3] in SOURCE_IMAGES:
                 return page.image(level_id, parts[3], 0)
             if action == "image" and len(parts) == 4 and parts[3] in IMAGE_KINDS + FIT_IMAGES:
@@ -852,6 +1021,10 @@ def dispatch(
                 return page.accept(level_id, body)
             if action == "postpone":
                 return page.postpone(level_id, body)
+            if action == "colour_regions":
+                return page.save_regions(level_id, body)
+            if action == "reference":
+                return page.use_as_reference(level_id, body)
     raise KeyError("/".join(parts))
 
 

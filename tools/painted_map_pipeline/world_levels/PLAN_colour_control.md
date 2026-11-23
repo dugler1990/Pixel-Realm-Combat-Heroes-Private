@@ -1,9 +1,14 @@
 # Plan: colour control on the review page
 
-Written 2026-11-23, branch `feat/level-studio-source`. Stage 1: 1a (the function) and its tests built,
-then stopped at check 1e: the "land it does not know" test failed (numbers in `PROCESS_world_levels.md`).
-"safe" is not reachable from the page or the command line. 1b and 1c not built. Stages 2 and 3 not built. No model calls in any
-stage. Every number marked (start) is a first guess, set by the stage's check.
+Written 2026-11-23, branch `feat/level-studio-source`. All three stages built the same day. What was built
+differently from the text below:
+- Trust: also never more than the pixel's own (smoothed 3 px), so scattered unknown pixels stay unknown.
+- "padding, then map": the padding's say also fades over 600 px from it. By colour alone it would never
+  hand over: on real cells 99.9 % of pixels have a colour the padding has.
+- Map align is "by colour" only ("by place" was worse on all 38 cells).
+- The map and real-cell pass marks were not met (numbers in `PROCESS_world_levels.md`); kept as choices on
+  the page by the user's go-ahead. match stays the default.
+- Lasso areas are drawn on the Result view. Preview and drift assume no warp.
 
 ## Problem
 

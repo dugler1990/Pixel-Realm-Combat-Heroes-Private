@@ -155,6 +155,28 @@ def _next_placement(
     return attempt_dir / f"{stem}_{len(existing) + 1:03d}.png"
 
 
+def _align_safe(root, level_id, paths, normalized, locked_pixels, locked_mask, pending_mask,
+                raw_generation, *, strength, reach, learn, regions_path):
+    """Method "safe": padding, the accepted cells and the lasso areas as references. The areas go
+    into the result's record, so the placement can be made again."""
+    from .colour_align import align_safe
+    from .colour_reference import ColourReference, check_regions, with_tables
+
+    regions = check_regions(read_json(Path(regions_path)).get("regions")) if regions_path else []
+    reference = ColourReference(root)
+    from_map = learn != "padding"
+    original = None
+    if from_map or any(r["mode"] == "cell" for r in regions):
+        original = load_image(paths["dense_template"], "RGB")
+    out, info = align_safe(
+        normalized, locked_pixels, locked_mask, pending_mask, raw=raw_generation,
+        strength=strength, reach=reach, learn=learn, original=original,
+        table=reference.table(but=level_id) if from_map else None,
+        regions=with_tables(reference, regions),
+    )
+    return out, {**info, "regions": regions}
+
+
 def ingest_result(
     root: str | Path,
     level_id: str,
@@ -167,6 +189,10 @@ def ingest_result(
     cut_to_mask: bool = False,
     align_colours: bool = False,
     colour_method: str = "match",
+    colour_strength: float = 1.0,
+    colour_reach: float = 32.0,
+    colour_learn: str = "padding",
+    colour_regions: str | Path | None = None,
     padding: str = "all",
     padding_offset: tuple[int, int] = (0, 0),
 ) -> dict[str, Any]:
@@ -268,16 +294,23 @@ def ingest_result(
     if align_colours:
         if pending_mask_image is None:
             raise ValueError("paired colour alignment requires a pending mask")
-        from .colour_align import align_to_paired_padding
+        if colour_method == "safe":
+            normalized, colour_alignment = _align_safe(
+                root_path, level_id, paths, normalized, locked_pixels, locked_mask,
+                pending_mask_image, raw_generation, strength=colour_strength, reach=colour_reach,
+                learn=colour_learn, regions_path=colour_regions,
+            )
+        else:
+            from .colour_align import align_to_paired_padding
 
-        normalized, colour_alignment = align_to_paired_padding(
-            normalized,
-            locked_pixels,
-            locked_mask,
-            pending_mask_image,
-            raw=raw_generation,
-            method=colour_method,
-        )
+            normalized, colour_alignment = align_to_paired_padding(
+                normalized,
+                locked_pixels,
+                locked_mask,
+                pending_mask_image,
+                raw=raw_generation,
+                method=colour_method,
+            )
 
     # The one guarantee both renderers share, and the reason levels tile at all: the padding
     # comes back byte-identical from this job's own snapshot, whatever the model did to it.

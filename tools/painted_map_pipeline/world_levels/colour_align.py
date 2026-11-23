@@ -33,6 +33,7 @@ from PIL import Image
 
 CONTENT_MIN_RGB_SUM = 20
 LAB_BIN_SIZE = 8
+MIN_PAIRS = 1_000
 MIN_BIN_SAMPLES = 20
 MAX_PAIR_SAMPLES = 250_000
 LUT_NEIGHBOURS = 8
@@ -48,7 +49,11 @@ COLOUR_METHODS = ("match", "safe", "swap")
 TRUST_NEAR = 12
 DEFAULT_REACH = 32
 TRUST_SIGMA = 24  # trust is smoothed over this many px, so a texture is not half aligned
+OWN_SIGMA = 3
 CURVE_STEPS = 256
+LEARN_FROM = ("padding", "both", "map")
+PADDING_FADE = 600  # "both": the padding's say fades over this many px from it, then the map's
+AREA_FEATHER = 40  # px inside a lasso's edge over which it comes in
 
 
 def _painted(rgb: np.ndarray, within: np.ndarray | None = None) -> np.ndarray:
@@ -73,9 +78,9 @@ def _paired_delta_lut(
     Lab distance to the nearest group learned from."""
     source = source_rgb[pairs]
     target = accepted_rgb[pairs]
-    if len(source) < 1_000:
+    if len(source) < MIN_PAIRS:
         raise ValueError(
-            f"paired colour alignment needs at least 1000 painted padding pixels, got {len(source)}"
+            f"paired colour alignment needs at least {MIN_PAIRS} painted padding pixels, got {len(source)}"
         )
     if len(source) > MAX_PAIR_SAMPLES:
         indices = np.linspace(0, len(source) - 1, MAX_PAIR_SAMPLES, dtype=np.int64)
@@ -220,7 +225,10 @@ def _trust(
 
     smooth = blur(trust * drawn) / np.maximum(blur(drawn), 1e-6)
     smooth = cv2.resize(smooth, (width, height), interpolation=cv2.INTER_LINEAR)
-    return np.clip(smooth, 0.0, 1.0) * drawn
+    # Never more than its own (lightly smoothed): an unknown pixel among known ones stays unknown.
+    own = cv2.GaussianBlur(trust * drawn, (0, 0), OWN_SIGMA) / np.maximum(
+        cv2.GaussianBlur(drawn, (0, 0), OWN_SIGMA), 1e-6)
+    return np.clip(np.minimum(smooth, own), 0.0, 1.0) * drawn
 
 
 def _lightness_shift(lightness: np.ndarray, copy: np.ndarray, target: np.ndarray) -> np.ndarray:
@@ -326,6 +334,9 @@ def align_to_paired_padding(
         raise ValueError("paired colour alignment strength must be non-negative")
     if method not in COLOUR_METHODS:
         raise ValueError(f"colour method must be one of {COLOUR_METHODS}, got {method!r}")
+    if method == "safe":
+        return align_safe(image, accepted_padding, locked_mask, pending_mask, raw=raw,
+                          strength=strength, reach=reach)
     rgba = np.asarray(image.convert("RGBA")).copy()
     accepted = np.asarray(accepted_padding.convert("RGB"))
     locked = np.asarray(locked_mask.convert("L")) > 0
@@ -349,21 +360,8 @@ def align_to_paired_padding(
     painted_under = locked & write
     accepted_art = locked & _painted(accepted, locked)
     painted_locked = accepted_art & _painted(pair_rgb)
-    lookup, populated_bins, reference_distance = _paired_delta_lut(pair_rgb, accepted, painted_locked)
-    trust_info: dict = {}
-    if method == "safe":
-        drawn_rgb = rgb.astype(np.float32)
-        trust = _trust(rgb, reference_distance, write, reach)
-        trust_info = {"reach": float(reach), **trust_shares(trust, painted_pending)}
-    corrected = _apply_lookup(rgb, lookup, 1.0 if method == "safe" else strength)
-    if method == "safe":
-        accepted_lab = _lab(accepted)
-        model_copy = _apply_lookup(pair_rgb, lookup, 1.0)
-        copy_lightness = model_copy[..., 0][painted_locked]
-        target_lightness = accepted_lab[..., 0][painted_locked]
-        for picture in (corrected, model_copy):
-            picture[..., 0] += _lightness_shift(picture[..., 0], copy_lightness, target_lightness)
-        corrected = corrected + _join_correction(accepted_lab - model_copy, painted_locked, locked)
+    lookup, populated_bins, _ = _paired_delta_lut(pair_rgb, accepted, painted_locked)
+    corrected = _apply_lookup(rgb, lookup, strength)
     if method == "match":
         accepted_lab = _lab(accepted)
         corrected = _match_lightness(
@@ -375,12 +373,7 @@ def align_to_paired_padding(
     rgb[write] = corrected_rgb[write]
     palette = _padding_palette(accepted, accepted_art)
     _snap_to_palette(rgb, write, palette)
-    if method == "safe":
-        mix = (trust * float(strength))[..., None]
-        blended = drawn_rgb + mix * (rgb.astype(np.float32) - drawn_rgb)
-        rgb[write] = np.clip(np.rint(blended), 0, 255).astype(np.uint8)[write]
     return Image.fromarray(rgba), {
-        **trust_info,
         "method": method,
         "strength": float(strength),
         "paired_pixels": int(locked.sum()),
@@ -392,32 +385,220 @@ def align_to_paired_padding(
     }
 
 
-def trust_shares(trust: np.ndarray, cell: np.ndarray) -> dict:
-    """Share of the new cell's drawn pixels that are mostly aligned, and mostly left alone."""
-    aligned = float((trust[cell] >= 0.5).mean()) if cell.any() else 0.0
-    return {"aligned_share": round(aligned, 4), "left_share": round(1.0 - aligned, 4)}
+
+def _areas(regions, shape: tuple[int, int]):
+    """Each lasso area with how much it counts per pixel: 0 outside, 1 from ``AREA_FEATHER`` px in."""
+    for region in regions:
+        mask = np.zeros(shape, np.uint8)
+        points = np.rint(np.asarray(region["polygon"], dtype=np.float32)).astype(np.int32)
+        cv2.fillPoly(mask, [points], 1)
+        yield region, np.clip(cv2.distanceTransform(mask, cv2.DIST_L2, 5) / AREA_FEATHER, 0.0, 1.0)
 
 
-def colour_trust(
+def _map_shift(rgb: np.ndarray, original: np.ndarray, write: np.ndarray, table,
+               sure: bool = False) -> tuple[np.ndarray, np.ndarray]:
+    """Lab shift per pixel that brings the picture's average colours to what ``table``
+    (``colour_reference.Table``) says the original's become on the map, and how well the table
+    knows the place. One shift per colour of the picture, so the same land moves the same way
+    everywhere and no halo forms where land changes. ``sure``: a lasso, taken at its word."""
+    from . import colour_reference as reference
+
+    height, width = write.shape
+    both = write & _painted(original)
+    low_new, _ = reference.painted_low(rgb, both)
+    low_original, has = reference.painted_low(original, both)
+    shift = np.zeros(low_new.shape, np.float32)
+    trust = np.zeros(has.shape, np.float32)
+    if has.any() and not table.empty:
+        new = low_new[has]
+        expected, distance = table.expected(low_original[has])
+        sureness = np.ones(len(new), np.float32) if sure else reference.known(distance)
+        wanted = (expected - new) * sureness[:, None]
+        keys = reference._groups(new)
+        count = np.maximum(np.bincount(keys, minlength=reference._GROUPS), 1)
+        for k in range(3):
+            shift[..., k][has] = (np.bincount(keys, weights=wanted[:, k], minlength=len(count)) / count)[keys]
+        trust[has] = sureness
+        weight = cv2.GaussianBlur(has.astype(np.float32), (0, 0), 4)
+        shift = cv2.GaussianBlur(shift, (0, 0), 4) / np.maximum(weight, 1e-4)[..., None]
+        trust = cv2.GaussianBlur(trust, (0, 0), 4) / np.maximum(weight, 1e-4)
+    up = lambda x: cv2.resize(x, (width, height), interpolation=cv2.INTER_LINEAR)  # noqa: E731
+    return up(shift), np.clip(up(trust), 0.0, 1.0)
+
+
+def _safe_weights(rgb, locked, write, reference_distance, reach, learn, map_trust):
+    """Per pixel: how much the padding's answer counts, how much the map's."""
+    nothing = np.zeros(write.shape, np.float32)
+    padding = nothing
+    if learn != "map":
+        padding = _trust(rgb, reference_distance, write, reach)
+        if learn == "both":
+            away = cv2.distanceTransform((~locked).astype(np.uint8), cv2.DIST_L2, 5)
+            padding = padding * np.exp(-away / PADDING_FADE)
+    if map_trust is None:
+        return padding, nothing
+    return padding, (1.0 - padding) * map_trust * write
+
+
+def _safe_inputs(image, accepted_padding, locked_mask, raw, learn, original, regions):
+    if learn not in LEARN_FROM:
+        raise ValueError(f"learn from must be one of {LEARN_FROM}, got {learn!r}")
+    rgb = np.asarray(image.convert("RGB"))
+    accepted = np.asarray(accepted_padding.convert("RGB"))
+    locked = np.asarray(locked_mask.convert("L")) > 0
+    pair_rgb = rgb if raw is None else np.asarray(raw.convert("RGB"))
+    if rgb.shape != accepted.shape or pair_rgb.shape != rgb.shape:
+        raise ValueError("paired colour alignment inputs must share one canvas size")
+    uses_padding = learn != "map" or any(r["mode"] == "padding" for r in regions)
+    if learn == "both" and not locked.any():
+        learn, uses_padding = "map", any(r["mode"] == "padding" for r in regions)
+    if uses_padding and not locked.any():
+        raise ValueError("paired colour alignment requires accepted padding")
+    uses_map = learn != "padding" or any(r["mode"] == "cell" for r in regions)
+    if uses_map and original is None:
+        raise ValueError("aligning to the map needs the cell's original")
+    original_rgb = None if original is None else np.asarray(original.convert("RGB"))
+    return rgb, pair_rgb, accepted, locked, learn, uses_padding, original_rgb
+
+
+def _learn_padding(pair_rgb, accepted, locked):
+    art = locked & _painted(accepted, locked)
+    pairs = art & _painted(pair_rgb)
+    lookup, groups, distance = _paired_delta_lut(pair_rgb, accepted, pairs)
+    return art, pairs, lookup, groups, distance
+
+
+def align_safe(
+    image: Image.Image,
+    accepted_padding: Image.Image,
+    locked_mask: Image.Image,
+    pending_mask: Image.Image,
+    *,
+    raw: Image.Image | None = None,
+    strength: float = 1.0,
+    reach: float = DEFAULT_REACH,
+    learn: str = "padding",
+    original: Image.Image | None = None,
+    table=None,
+    regions: tuple | list = (),
+) -> tuple[Image.Image, dict]:
+    """Align only what there is a reference for (method "safe").
+
+    ``learn``: "padding"; "both" (the padding near it, the map further in; the map alone when
+    there is no padding); "map". ``table``: the map's ``colour_reference.Table``, with
+    ``original`` the cell's own original. ``regions``: lasso areas, later ones on top, each
+    {"polygon", "mode": "leave" | "padding" | "cell", "strength", and for "cell" its "table"}.
+    Strength 0 = untouched. Background black is never written.
+    """
+    if strength < 0:
+        raise ValueError("paired colour alignment strength must be non-negative")
+    rgba = np.asarray(image.convert("RGBA")).copy()
+    rgb, pair_rgb, accepted, locked, learn, uses_padding, original_rgb = _safe_inputs(
+        image, accepted_padding, locked_mask, raw, learn, original, regions)
+    pending = np.asarray(pending_mask.convert("L")) > 0
+    if learn != "padding" and (table is None or table.empty):
+        raise ValueError("no accepted cell to learn the map's colours from yet")
+    write = _painted(rgb)
+    drawn = rgb.astype(np.float32)
+    groups, colours, distance, from_padding = 0, 0, None, drawn
+    if uses_padding:
+        art, pairs, lookup, groups, distance = _learn_padding(pair_rgb, accepted, locked)
+        corrected = _apply_lookup(rgb, lookup, 1.0)
+        accepted_lab, model_copy = _lab(accepted), _apply_lookup(pair_rgb, lookup, 1.0)
+        copy_lightness = model_copy[..., 0][pairs]
+        target_lightness = accepted_lab[..., 0][pairs]
+        for picture in (corrected, model_copy):
+            picture[..., 0] += _lightness_shift(picture[..., 0], copy_lightness, target_lightness)
+        corrected = corrected + _join_correction(accepted_lab - model_copy, pairs, locked)
+        snapped = cv2.cvtColor(np.clip(corrected, 0, 255).astype(np.uint8), cv2.COLOR_LAB2RGB)
+        palette = _padding_palette(accepted, art)
+        colours = len(palette)
+        _snap_to_palette(snapped, write, palette)
+        from_padding = snapped.astype(np.float32)
+
+    def shifted(shift: np.ndarray) -> np.ndarray:
+        lab = _lab(rgb)
+        to_rgb = lambda x: cv2.cvtColor(  # noqa: E731
+            np.rint(np.clip(x, 0, 255)).astype(np.uint8), cv2.COLOR_LAB2RGB).astype(np.float32)
+        # Added as a difference, so Lab's rounding does not move pixels the shift leaves alone.
+        return np.clip(drawn + to_rgb(lab + shift) - to_rgb(lab), 0, 255)
+
+    from_map, map_trust = drawn, None
+    if learn != "padding":
+        shift, map_trust = _map_shift(rgb, original_rgb, write, table)
+        from_map = shifted(shift)  # the shift already holds the table's sureness
+    padding_weight, map_weight = _safe_weights(rgb, locked, write, distance, reach, learn, map_trust)
+    s = float(strength)
+    rest = 1.0 - padding_weight if map_trust is not None else 0.0 * padding_weight
+    out = (drawn + (s * padding_weight)[..., None] * (from_padding - drawn)
+           + (s * rest)[..., None] * (from_map - drawn))
+    for region, inside in _areas(regions, write.shape):
+        mode, own = region["mode"], float(region.get("strength", 1.0))
+        if mode == "leave":
+            target = drawn
+        elif mode == "padding":
+            target = drawn + own * (from_padding - drawn)
+        else:
+            shift, _ = _map_shift(rgb, original_rgb, write & (inside > 0), region["table"], sure=True)
+            target = drawn + own * (shifted(shift) - drawn)
+        out = out + inside[..., None] * (target - out)
+        padding_weight = padding_weight * (1 - inside) + inside * (own if mode == "padding" else 0)
+        map_weight = map_weight * (1 - inside) + inside * (own if mode == "cell" else 0)
+    rgba[..., :3][write] = np.clip(np.rint(out), 0, 255).astype(np.uint8)[write]
+    cell = pending & write
+    return Image.fromarray(rgba), {
+        "method": "safe",
+        "strength": s,
+        "reach": float(reach),
+        "learn": learn,
+        "map_cells": int(table.cells) if learn != "padding" else 0,
+        "areas": len(regions),
+        "paired_pixels": int(locked.sum()),
+        "corrected_pixels": int(cell.sum()),
+        "corrected_total": int(write.sum()),
+        "populated_colour_bins": int(groups),
+        "palette_colours": int(colours),
+        **_shares(padding_weight, map_weight, cell),
+    }
+
+
+def _shares(padding: np.ndarray, from_map: np.ndarray, cell: np.ndarray) -> dict:
+    """Of the new cell's drawn pixels: how much is aligned to the padding, to the map (or another
+    cell), and left as drawn."""
+    if not cell.any():
+        return {"padding_share": 0.0, "map_share": 0.0, "left_share": 1.0}
+    by_padding, by_map = float(padding[cell].mean()), float(from_map[cell].mean())
+    return {"padding_share": round(by_padding, 3), "map_share": round(by_map, 3),
+            "left_share": round(max(0.0, 1.0 - by_padding - by_map), 3)}
+
+
+def safe_preview(
     image: Image.Image,
     accepted_padding: Image.Image,
     locked_mask: Image.Image,
     pending_mask: Image.Image,
     *,
     reach: float = DEFAULT_REACH,
-) -> tuple[np.ndarray, np.ndarray, dict]:
-    """What "safe" would align, without aligning: trust per pixel, where the picture is drawn,
-    and the shares. ``image``: the model output, already moved by the padding offset."""
-    rgb = np.asarray(image.convert("RGB"))
-    accepted = np.asarray(accepted_padding.convert("RGB"))
-    locked = np.asarray(locked_mask.convert("L")) > 0
+    learn: str = "padding",
+    original: Image.Image | None = None,
+    table=None,
+    regions: tuple | list = (),
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict]:
+    """What "safe" would align, without aligning: the padding's and the map's weight per pixel,
+    where the picture is drawn, and the shares. ``image``: the model output, moved by the offset."""
+    rgb, _, accepted, locked, learn, _, original_rgb = _safe_inputs(
+        image, accepted_padding, locked_mask, None, learn, original, regions)
     pending = np.asarray(pending_mask.convert("L")) > 0
-    if not locked.any():
-        raise ValueError("paired colour alignment requires accepted padding")
-    if rgb.shape != accepted.shape:
-        raise ValueError("paired colour alignment inputs must share one canvas size")
     write = _painted(rgb)
-    pairs = locked & _painted(accepted, locked) & write
-    _, _, reference_distance = _paired_delta_lut(rgb, accepted, pairs)
-    trust = _trust(rgb, reference_distance, write, reach)
-    return trust, write, trust_shares(trust, pending & write)
+    distance = _learn_padding(rgb, accepted, locked)[4] if learn != "map" else None
+    map_trust = None
+    if learn != "padding":
+        if table is None or table.empty:
+            raise ValueError("no accepted cell to learn the map's colours from yet")
+        map_trust = _map_shift(rgb, original_rgb, write, table)[1]
+    padding, from_map = _safe_weights(rgb, locked, write, distance, reach, learn, map_trust)
+    for region, inside in _areas(regions, write.shape):
+        own = float(region.get("strength", 1.0))
+        padding = padding * (1 - inside) + inside * (own if region["mode"] == "padding" else 0)
+        from_map = from_map * (1 - inside) + inside * (own if region["mode"] == "cell" else 0)
+    return padding, from_map, write, _shares(padding, from_map, pending & write)

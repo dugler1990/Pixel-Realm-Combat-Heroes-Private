@@ -55,6 +55,12 @@
   .help { margin-top: 20px; color: #888; font-size: 12px; line-height: 1.5; }
 .srcrow { display: flex; gap: 6px; align-items: center; width: 100%; text-align: left; margin: 2px 0; }
 .swatch { width: 14px; height: 14px; border: 1px solid #000; display: inline-block; flex: none; }
+.swrow { display: flex; gap: 4px; align-items: center; margin: 2px 0; color: #aaa; font-size: 12px; }
+.swrow span.sw { width: 46px; height: 18px; border: 1px solid #000; flex: none; text-align: center; color: #777; }
+.warn { color: #ffb347; }
+#safebox { border-left: 2px solid #2d4a6a; padding-left: 8px; margin-top: 6px; }
+.area { border: 1px solid #444; padding: 4px 6px; margin: 4px 0; }
+#map.drawing { cursor: crosshair; }
 .later { background: #5a4a1a; color: #fc6; padding: 0 4px; border-radius: 3px; }
 </style>
 </head>
@@ -109,17 +115,39 @@
       <button id="bestnext" title="Open the cell not accepted yet with the most accepted neighbours: the one that would get the most padding now.">Best next</button>
     </div>
 
+    <h3 title="How far this cell's colours are from its piece of the composed map, and from what the accepted cells turned the same colours into.">Colours</h3>
+    <div id="colnums" style="color:#ccc">-</div>
+    <label class="row" title="Tint the places whose colour is off: yellow a little, red a lot. Against the map where accepted cells know the colour, else against the original."><input id="showheat" type="checkbox"> show where colours are off</label>
+    <label class="row" id="teachrow" style="display:none" title="On: this accepted cell teaches the others what the map's colours are. Untick a cell whose colours you regret."><input id="teaches" type="checkbox"> use this cell as a colour reference</label>
+    <div id="swatches"></div>
+
     <h3>Placement (no API call)</h3>
     <div class="row">feather <input id="feather" type="number" min="0" step="1"> px</div>
     <label class="row"><input id="warp" type="checkbox"> warp onto the mask</label>
     <label class="row"><input id="cut" type="checkbox"> cut to the polygon</label>
     <label class="row"><input id="alignon" type="checkbox"> align colours:
-      <select id="colourmethod" title="match = colour swap + brightness mix + join fix; swap = the earlier colour swap only">
-        <option value="match">match</option><option value="swap">swap (old)</option></select></label>
+      <select id="colourmethod" title="match = colour swap + brightness mix + join fix, learned from the padding, over the whole cell. safe = only what there is a reference for, with the controls below. swap = the earlier colour swap only.">
+        <option value="match">match</option><option value="safe">safe</option><option value="swap">swap (old)</option></select></label>
+    <div id="safebox">
+      <label class="row" title="padding: the neighbours' finished strips. padding, then map: the padding near it, further in what the accepted cells say. map: the accepted cells only; works with no padding.">learn from
+        <select id="colourlearn"><option value="padding">padding</option><option value="both">padding, then map</option><option value="map">map (accepted cells)</option></select></label>
+      <label title="0 = colours as the model drew them, 100 = fully aligned.">Strength: <b id="strv"></b></label>
+      <input id="colourstrength" type="range" min="0" max="100" step="5">
+      <label title="How different from a padding colour one may be and still be aligned to it. Low: only near-identical colours. Padding only.">Reach: <b id="reachv"></b></label>
+      <input id="colourreach" type="range" min="13" max="80" step="1">
+      <label class="row" title="Tint the picture: blue = aligned to the padding, green = to the map or another cell, orange = left as drawn."><input id="showpreview" type="checkbox"> show what gets aligned</label>
+      <div id="shares" style="color:#aaa"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="drawarea" title="Lasso: click points on the Result picture, Enter closes the area, Backspace removes the last point, Esc cancels. Then choose what happens inside it.">Draw area</button>
+        <span id="drawhint" class="warn"></span>
+      </div>
+      <div id="areas"></div>
+    </div>
     <label class="row"><input id="padding" type="checkbox"> paste the padding</label>
     <div class="row" style="margin-top:10px">
       <button id="replace">Re-place</button>
       <button id="align" title="Align colours on (match method), with this offset">Align colours</button>
+      <button id="alignsafe" title="Align colours on (safe method), with the safe controls above and this offset">Align safe</button>
     </div>
     <div class="row" style="margin-top:10px">
       <button id="checks" title="Same as t in review_run">Run tests</button>
@@ -196,6 +224,7 @@ const map = L.map('map', { crs: CRS, minZoom: -6, maxZoom: 4, zoomSnap: 0.25, at
                           dragging: false, boxZoom: false, keyboard: false });
 const S = { levels: [], index: 0, info: null, view: 'align', top: 'padding', busy: false,
             layers: {}, offset: [0, 0], drag: null, dragWhat: 'padding', fitTimer: null, fitToken: 0,
+            draw: null, colToken: 0, shareToken: 0, shareTimer: null, pendingCell: {},
             upPhase: 'idle', upFiles: null, up2x: false };
 
 async function api(path, body) {
@@ -259,7 +288,7 @@ function paddingBounds() {
 function placeLayers() {
   if (S.layers.raw) S.layers.raw.setBounds(rawBounds());
   for (const name of ['padding', 'outline', 'holes']) if (S.layers[name]) S.layers[name].setBounds(paddingBounds());
-  if (S.layers.sources && S.view === 'align') S.layers.sources.setBounds(paddingBounds());
+  if (S.view === 'align') for (const name of ['sources', 'preview', 'heat']) if (S.layers[name]) S.layers[name].setBounds(paddingBounds());
 }
 
 function clearLayers() {
@@ -282,12 +311,15 @@ function drawLayers(fit) {
       S.layers.holes = L.imageOverlay(holesUrl(), paddingBounds()).addTo(map);
     }
     if ($('showsrc').checked) S.layers.sources = L.imageOverlay(sourcesUrl(), paddingBounds()).addTo(map);
+    addColourLayers(paddingBounds());
     stackLayers();
     scheduleFit(0);
   } else if (S.view === 'result') {
     if (i.images.result) S.layers.result = L.imageOverlay(imageUrl('result'), full).addTo(map);
     else say('No placed image for this attempt yet.');
     if ($('showsrc').checked) S.layers.sources = L.imageOverlay(sourcesUrl(), full).addTo(map);
+    addColourLayers(full);
+    drawAreas();
   } else if (S.view === 'checks') {
     if (i.images.overlay) S.layers.overlay = L.imageOverlay(imageUrl('overlay'), full).addTo(map);
     else say('No shape overlay yet: press Run tests.');
@@ -306,7 +338,7 @@ function stackLayers() {
   const [over, under] = S.top === 'padding' ? [padding, raw] : [raw, padding];
   under.setOpacity(1); under.bringToBack();
   over.setOpacity(opacity); over.bringToFront();
-  for (const name of ['outline', 'holes', 'sources']) if (S.layers[name]) S.layers[name].bringToFront();
+  for (const name of ['outline', 'holes', 'sources', 'preview', 'heat']) if (S.layers[name]) S.layers[name].bringToFront();
 }
 
 // Settings on the page that the placed image (and so the tests) does not have yet.
@@ -321,6 +353,7 @@ function setOffset(dx, dy) {
   $('dx').value = S.offset[0]; $('dy').value = S.offset[1];
   placeLayers();
   scheduleFit(250);
+  scheduleShares(600);
   const applied = info() && info().settings && info().settings.offset;
   if (applied && warpJob() && (applied[0] !== S.offset[0] || applied[1] !== S.offset[1])) markPending();
 }
@@ -368,7 +401,8 @@ map.on('mousedown', e => {
   if (S.busy || !info() || info().attempt === null) return;
   const ev = e.originalEvent;
   if (ev.button !== 0) return;
-  if (ev.ctrlKey || S.view !== 'align' || !canMove()) {
+  if (S.draw) S.draw.down = e.containerPoint;
+  if (S.draw || ev.ctrlKey || S.view !== 'align' || !canMove()) {
     S.drag = { pan: true, last: e.containerPoint };
     $('map').classList.add('panning');
   } else {
@@ -386,6 +420,13 @@ map.on('mousemove', e => {
   const sign = S.dragWhat === 'picture' ? -1 : 1;
   setOffset(S.drag.offset[0] + sign * (e.latlng.lng - S.drag.start.lng),
             S.drag.offset[1] + sign * (e.latlng.lat - S.drag.start.lat));
+});
+map.on('mouseup', e => {
+  const d = S.draw;
+  if (!d || !d.down) return;
+  const moved = d.down.distanceTo(e.containerPoint);
+  d.down = null;
+  if (moved < 4) { d.points.push([e.latlng.lng, e.latlng.lat]); showDraw(); }
 });
 const endDrag = () => { S.drag = null; $('map').classList.remove('panning'); };
 map.on('mouseup', endDrag);
@@ -430,6 +471,12 @@ function fillControls() {
   $('feather').value = s.feather;
   $('warp').checked = s.warp; $('cut').checked = s.cut; $('alignon').checked = s.align; $('padding').checked = s.padding;
   $('colourmethod').value = s.colour_method || 'match';
+  $('colourlearn').value = s.colour_learn || (info().has_padding ? 'padding' : 'map');
+  $('colourstrength').value = Math.round((s.colour_strength == null ? 1 : s.colour_strength) * 100);
+  $('colourreach').value = s.colour_reach || 32;
+  S.pendingCell = {};
+  showSafe();
+  renderAreas();
   setOffset(s.offset[0], s.offset[1]);
   const report = info().report;
   $('report').textContent = report || '';
@@ -440,6 +487,7 @@ function fillControls() {
 function applyEnabled() {
   const i = info(), has = i && i.attempt !== null;
   for (const id of ['attempt', 'feather', 'warp', 'cut', 'alignon', 'colourmethod', 'padding', 'replace', 'align', 'checks', 'accept',
+                    'colourlearn', 'colourstrength', 'colourreach', 'showpreview', 'showheat', 'drawarea', 'alignsafe',
                     'dx', 'dy', 'reset', 'swap', 'opacity', 'retry', 'r1'])
     $(id).disabled = !has;
   $('upsend').disabled = S.upPhase !== 'ready';
@@ -447,10 +495,11 @@ function applyEnabled() {
   for (const id of ['dx', 'dy', 'reset', 'dragmode', 'showfit', 'fitbest']) $(id).disabled = !offsetOk;
   $('offnote').style.display = has && !warpJob() ? 'block' : 'none';
   $('offnote').textContent = has && !warpJob() ? `This attempt used the ${i.renderer} renderer: it undoes its own drift, so no offset.` : '';
-  if (has && !i.has_padding) say('No padding on this attempt (no accepted neighbour yet).');
+  if (has && !i.has_padding) say('No padding on this attempt (no accepted neighbour yet): align with safe, learn from map.');
 }
 
 async function openLevel(index, attempt, fit) {
+  stopDraw();
   S.index = (index + S.levels.length) % S.levels.length;
   const lv = level();
   const before = S.info && { id: S.info.id, attempt: S.info.attempt, offset: S.offset.slice() };
@@ -461,7 +510,7 @@ async function openLevel(index, attempt, fit) {
   });
   if (!S.info || S.info.id !== lv.id) return;
   renderLevelName();
-  if (S.info.attempt === null) { clearLayers(); say(`Level ${lv.id} has no generation yet: Generate.`); applyEnabled(); loadSources(); return; }
+  if (S.info.attempt === null) { clearLayers(); say(`Level ${lv.id} has no generation yet: Generate.`); applyEnabled(); loadSources(); loadColours(); return; }
   fillControls();
   // Same attempt reloaded (after checks, or a refused re-place): keep the padding where it was
   // dragged to. The toggles still show what is actually applied.
@@ -469,7 +518,189 @@ async function openLevel(index, attempt, fit) {
   applyEnabled();
   drawLayers(fit !== false);
   loadSources();
+  loadColours();
+  scheduleShares(0);
 }
+
+// -- colours: drift, safe align, lasso areas (PLAN_colour_control.md) --------------------------
+
+const pictureShown = () => (S.view === 'align' ? 'raw' : 'result');
+function previewQuery() {
+  return `attempt=${info().attempt}&offset=${S.offset.join(',')}&reach=${$('colourreach').value}&learn=${$('colourlearn').value}`;
+}
+function previewUrl() {
+  return `/api/level/${info().id}/image/colour_preview?${previewQuery()}&v=${encodeURIComponent(S.areaVersion || 0)}`;
+}
+function heatUrl() {
+  const i = info(), which = pictureShown();
+  return `/api/level/${i.id}/image/colour_heat?attempt=${i.attempt}&which=${which}&offset=${S.offset.join(',')}&v=${i.images[which] || 0}`;
+}
+function addColourLayers(bounds) {
+  if ($('showpreview').checked && $('colourmethod').value === 'safe') S.layers.preview = L.imageOverlay(previewUrl(), bounds).addTo(map);
+  if ($('showheat').checked) S.layers.heat = L.imageOverlay(heatUrl(), bounds).addTo(map);
+}
+
+async function loadColours() {
+  const i = info(), token = ++S.colToken;
+  $('swatches').innerHTML = ''; $('teachrow').style.display = 'none';
+  if (!i || i.attempt === null) { $('colnums').textContent = 'No picture yet.'; return; }
+  const which = pictureShown();
+  if (!i.images[which]) { $('colnums').textContent = 'No picture yet.'; return; }
+  $('colnums').textContent = 'working out the colours... (the first time reads every accepted cell)';
+  let d;
+  try { d = await api(`level/${i.id}/colours?attempt=${i.attempt}&which=${which}&offset=${S.offset.join(',')}`); }
+  catch (err) { if (token === S.colToken) $('colnums').textContent = err.message; return; }
+  if (token !== S.colToken) return;
+  const what = which === 'raw' ? 'As generated' : 'As placed';
+  const lines = [`${what}, from its original: <b>${d.from_original}</b> (${d.from_original_words})`];
+  if (d.from_map === null) lines.push(`From the map: not enough accepted cells know these colours (${d.cells} used, 3 needed).`);
+  else lines.push(`From the map: <b class="${d.unusual ? 'warn' : ''}">${d.from_map}</b> (${d.from_map_words})` +
+    (d.limit === null ? '' : `; accepted cells are usually under ${d.limit}`) + (d.unusual ? ' <b class="warn">unusual</b>' : '') +
+    `. Colours the map knows: ${Math.round(d.known_share * 100)}%.`);
+  $('colnums').innerHTML = lines.join('<br>');
+  $('teachrow').style.display = d.is_accepted ? '' : 'none';
+  $('teaches').checked = d.teaches;
+  const sw = c => `<span class="sw" style="background:${c || '#222'}">${c ? '' : 'none'}</span>`;
+  $('swatches').innerHTML = '<div class="swrow"><span style="width:48px">original</span><span style="width:48px">on map</span><span style="width:48px">here</span></div>' +
+    d.swatches.map(r => `<div class="swrow" title="One main colour of this cell: in the composed map, what accepted cells turned it into (none = no reference yet), and here.">${sw(r.original)}${sw(r.usual)}${sw(r.here)} ${Math.round(r.share * 100)}%</div>`).join('');
+}
+
+function showSafe() {
+  $('safebox').style.display = $('colourmethod').value === 'safe' ? '' : 'none';
+  $('strv').textContent = $('colourstrength').value + '%';
+  $('reachv').textContent = $('colourreach').value;
+}
+
+function scheduleShares(delay) {
+  clearTimeout(S.shareTimer);
+  $('shares').textContent = '';
+  if ($('colourmethod').value !== 'safe' || !$('showpreview').checked || !info() || info().attempt === null) return;
+  $('shares').textContent = 'working out what gets aligned...';
+  S.shareTimer = setTimeout(refreshShares, delay);
+}
+async function refreshShares() {
+  const i = info(), token = ++S.shareToken;
+  if (S.layers.preview) S.layers.preview.setUrl(previewUrl());
+  try {
+    const s = await api(`level/${i.id}/colour_shares?${previewQuery()}`);
+    if (token !== S.shareToken) return;
+    const pc = v => Math.round(v * 100) + '%';
+    $('shares').textContent = `To the padding ${pc(s.padding_share)}, to the map ${pc(s.map_share)}, left as drawn ${pc(s.left_share)}.`;
+  } catch (err) { if (token === S.shareToken) $('shares').textContent = err.message; }
+}
+function safeChanged(redraw) {
+  showSafe();
+  if (redraw) drawLayers(false);
+  scheduleShares(400);
+}
+
+// Drawing an area: clicks add points, Enter closes, Backspace takes one back, Esc cancels.
+function startDraw(hint, done) {
+  stopDraw();
+  S.draw = { points: [], down: null, shape: null, done };
+  $('map').classList.add('drawing');
+  $('drawhint').textContent = hint;
+  if (document.activeElement) document.activeElement.blur();
+}
+function showDraw() {
+  const d = S.draw;
+  if (d.shape) d.shape.remove();
+  d.shape = L.polygon(d.points.map(([x, y]) => [y, x]), { color: '#ffd36b', weight: 2, fillOpacity: 0.15, interactive: false }).addTo(map);
+}
+function stopDraw() {
+  if (S.draw && S.draw.shape) S.draw.shape.remove();
+  S.draw = null;
+  $('map').classList.remove('drawing');
+  $('drawhint').textContent = '';
+}
+document.addEventListener('keydown', e => {
+  if (!S.draw) return;
+  const d = S.draw;
+  if (e.key === 'Enter') {
+    if (d.points.length < 3) { say('An area needs at least 3 points.', true); }
+    else { const points = d.points.map(([x, y]) => [Math.round(x), Math.round(y)]); stopDraw(); d.done(points); }
+  } else if (e.key === 'Escape') { stopDraw(); if (d.cancel) d.cancel(); drawLayers(false); }
+  else if (e.key === 'Backspace') { d.points.pop(); showDraw(); }
+  else return;
+  e.preventDefault(); e.stopPropagation();
+}, true);
+
+const AREA_COLOURS = ['#ffd36b', '#6bd3ff', '#ff8ad8', '#8aff9c', '#c9a0ff', '#ff9c6b'];
+function drawAreas() {
+  (info().regions || []).forEach((r, n) => {
+    S.layers['area' + n] = L.polygon(r.polygon.map(([x, y]) => [y, x]),
+      { color: AREA_COLOURS[n % AREA_COLOURS.length], weight: 2, fill: false, interactive: false }).addTo(map);
+  });
+}
+async function saveAreas(regions) {
+  const i = info();
+  try { i.regions = (await api(`level/${i.id}/colour_regions`, { attempt: i.attempt, regions })).regions; }
+  catch (err) { say(err.message, true); renderAreas(); return; }
+  S.areaVersion = Date.now();
+  markPending();
+  renderAreas();
+  drawLayers(false);
+  scheduleShares(0);
+}
+function renderAreas() {
+  const box = $('areas'), regions = (info() && info().regions) || [];
+  box.innerHTML = '';
+  regions.forEach((r, n) => {
+    const el = document.createElement('div');
+    el.className = 'area';
+    const cellMode = S.pendingCell[n] !== undefined || r.mode === 'cell';
+    const cell = S.pendingCell[n] !== undefined ? S.pendingCell[n] : r.cell;
+    const others = S.levels.filter(l => l.state === 'accepted' && l.id !== info().id);
+    el.innerHTML = `<div class="row"><span class="swatch" style="background:${AREA_COLOURS[n % AREA_COLOURS.length]}"></span><b>${n + 1}</b>
+      <select class="mode" title="What happens inside this area">
+        <option value="leave">leave as drawn</option><option value="padding">align to the padding</option><option value="cell">align to another cell</option></select>
+      <button class="del" title="Remove this area">x</button></div>
+      <div class="row cellrow" style="margin-top:4px"><select class="cell" title="The accepted cell to take colours from">${others.map(l => `<option>${l.id}</option>`).join('')}</select>
+      <button class="pick" title="Opens that cell: draw the area whose colours this one should follow">Pick area</button>
+      <span style="color:#aaa">${r.mode === 'cell' ? `area in ${r.cell} picked` : ''}</span></div>
+      <div class="row strrow" title="How strongly this area is aligned">strength <input class="str" type="range" min="0" max="100" step="5" value="${Math.round(r.strength * 100)}"></div>`;
+    el.querySelector('.mode').value = cellMode ? 'cell' : r.mode;
+    el.querySelector('.cellrow').style.display = cellMode ? '' : 'none';
+    el.querySelector('.strrow').style.display = cellMode || r.mode === 'padding' ? '' : 'none';
+    if (cell) el.querySelector('.cell').value = cell;
+    const change = values => saveAreas(regions.map((x, k) => (k === n ? Object.assign({}, x, values) : x)));
+    el.querySelector('.mode').onchange = e => {
+      if (e.target.value === 'cell') { S.pendingCell[n] = r.cell || (others[0] && others[0].id); renderAreas(); return; }
+      delete S.pendingCell[n];
+      change({ mode: e.target.value });
+    };
+    el.querySelector('.cell').onchange = e => { S.pendingCell[n] = e.target.value; };
+    el.querySelector('.str').onchange = e => change({ strength: Number(e.target.value) / 100 });
+    el.querySelector('.del').onclick = () => { S.pendingCell = {}; saveAreas(regions.filter((_, k) => k !== n)); };
+    el.querySelector('.pick').onclick = () => {
+      const from = el.querySelector('.cell').value, i = info();
+      if (!from) { say('No other accepted cell to pick from.', true); return; }
+      clearLayers();
+      S.layers.picked = L.imageOverlay(`/api/level/${from}/image/accepted`, [[0, 0], [i.height, i.width]]).addTo(map);
+      map.fitBounds([[0, 0], [i.height, i.width]]);
+      startDraw(`Cell ${from}: draw the area to follow, then Enter (Esc cancels)`, points => {
+        delete S.pendingCell[n];
+        change({ mode: 'cell', cell: from, cell_polygon: points });
+      });
+    };
+    box.appendChild(el);
+  });
+}
+$('drawarea').onclick = () => {
+  S.view = 'result'; renderLevelName(); drawLayers(false); loadColours();
+  startDraw('Click points, Enter closes, Esc cancels', points =>
+    saveAreas([...(info().regions || []), { polygon: points, mode: 'leave', strength: 1 }]));
+};
+$('showheat').onchange = () => drawLayers(false);
+$('showpreview').onchange = () => safeChanged(true);
+$('colourmethod').addEventListener('change', () => safeChanged(true));
+$('colourlearn').addEventListener('change', () => safeChanged(false));
+$('colourstrength').addEventListener('input', showSafe);
+$('colourreach').addEventListener('input', () => safeChanged(false));
+$('teaches').onchange = async () => {
+  try { await api(`level/${level().id}/reference`, { use: $('teaches').checked }); } catch (err) { say(err.message, true); }
+  loadColours();
+};
 
 // -- padding sources and postpone (PLAN_review_padding.md) -------------------------------------
 
@@ -516,7 +747,8 @@ function placeBody(overrides) {
     attempt: info().attempt,
     feather: Number($('feather').value) || 0,
     warp: $('warp').checked, cut: $('cut').checked, align: $('alignon').checked, padding: $('padding').checked,
-    colour_method: $('colourmethod').value,
+    colour_method: $('colourmethod').value, colour_learn: $('colourlearn').value,
+    colour_strength: Number($('colourstrength').value) / 100, colour_reach: Number($('colourreach').value),
     offset: warpJob() ? S.offset.slice() : [0, 0],
   }, overrides || {});
 }
@@ -593,7 +825,9 @@ async function refreshUpscale() {
 }
 
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  stopDraw();
   S.view = b.dataset.view; say(''); renderLevelName(); drawLayers(false);
+  if (S.view === 'align' || S.view === 'result') loadColours();
   if (S.view === 'upscale') refreshUpscale().catch(err => say(err.message, true));
 });
 $('dx').onchange = $('dy').onchange = () => setOffset(Number($('dx').value) || 0, Number($('dy').value) || 0);
@@ -633,11 +867,11 @@ $('fitbest').onclick = () => run('finding the offset with the fewest holes...', 
 });
 setDragWhat('padding');
 // Feather and the toggles only take effect on a re-place, and only show in the Result view.
-for (const id of ['feather', 'warp', 'cut', 'alignon', 'colourmethod', 'padding'])
+for (const id of ['feather', 'warp', 'cut', 'alignon', 'colourmethod', 'padding', 'colourlearn', 'colourstrength', 'colourreach'])
   $(id).addEventListener('input', markPending);
 async function place(overrides) {
   const p = await command(`level/${level().id}/place`, placeBody(overrides));
-  if (p && !p.error && info() && info().images.result) { S.view = 'result'; renderLevelName(); drawLayers(false); }
+  if (p && !p.error && info() && info().images.result) { S.view = 'result'; renderLevelName(); drawLayers(false); loadColours(); }
 }
 $('replace').onclick = () => place();
 // The button is always the current method; the old swap is picked in the dropdown + Re-place.
@@ -645,6 +879,12 @@ $('align').onclick = () => {
   $('alignon').checked = true;
   $('colourmethod').value = 'match';
   place({ align: true, colour_method: 'match' });
+};
+$('alignsafe').onclick = () => {
+  $('alignon').checked = true;
+  $('colourmethod').value = 'safe';
+  showSafe();
+  place({ align: true, colour_method: 'safe' });
 };
 $('checks').onclick = async () => {
   if ($('replace').classList.contains('pending') &&
