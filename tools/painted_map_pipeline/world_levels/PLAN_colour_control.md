@@ -1,0 +1,217 @@
+# Plan: colour control on the review page
+
+Written 2026-11-23, branch `feat/level-studio-source`. Nothing built yet. No model calls in any
+stage. Every number marked (start) is a first guess, set by the stage's check.
+
+## Problem
+
+- A cell with no padding has nothing to align to: `align_to_paired_padding` refuses it.
+- A cell with land its padding does not have is aligned anyway, and damaged.
+- Nothing shows how far a cell's colours are from the original or from the rest of the map.
+
+## Why align damages land it has no reference for (`colour_align.py`, read, not measured)
+
+| Step | What it does | What goes wrong |
+|---|---|---|
+| Swap (`_paired_delta_lut`) | a colour the padding lacks takes a weighted mix of the 8 nearest learned shifts | no limit on how far "nearest" is |
+| Brightness (`_match_lightness`) | the whole new cell's light/dark proportions are made equal to the padding's | snow beside dark forest is darkened: different land, different proportions |
+| Join fix (`_join_correction`) | the difference at the join is carried to the nearest pixel, faded over 200 px | a distinct patch near the join takes another land's shift |
+| Snap (`_snap_to_palette`) | every pixel becomes one of 256 padding colours | no red in the padding = no red in the cell |
+
+## Terms
+
+- **Original**: the cell's piece of the composed map on its canvas, before any padding
+  (`levels/<id>/dense_template.png`). Same size and position as the generated cell.
+- **Reference**: pixels whose right colour is known. Padding now; accepted cells in stage 2.
+- **Trust**: 0 to 1 per pixel, how well the reference covers that pixel's colour.
+
+## Order
+
+Stage 1, then you look. Stage 2, then you look. Stage 3 only if 1 and 2 leave cases you want to
+fix by hand. Each stage is its own commits and usable alone.
+
+---
+
+## Stage 1: align only what has a reference (method "safe")
+
+`match` and `swap` are not edited: old placements re-place exactly the same.
+
+### 1a. `colour_align.py`
+
+Same signature plus `reach`. New method `"safe"` in `COLOUR_METHODS`.
+
+1. **Trust per colour.** For each colour group in the 32x32x32 lookup: Lab distance to the nearest
+   learned group (already worked out inside `_paired_delta_lut`, not kept today). Distance
+   <= `NEAR` 12 (start): 1. >= `reach` 32 (start): 0. Smooth between.
+2. **Trust per pixel.** Look the model's own colour up, then smooth (Gaussian 24 px at 1/4 size, as
+   the join fix), counting drawn pixels only. Without this, neighbouring pixels of one texture
+   would flip between aligned and not, and speckle.
+3. **Swap.** As now.
+4. **Brightness, learned like for like.** Curve from the model's swapped copy of the padding to the
+   real padding (same spots, so same land on both sides), applied to the new cell. Beyond the
+   lightest and darkest value seen, the last shift is held, not clamped: a clamp would flatten snow
+   brighter than any in the padding.
+5. **Join fix.** As now.
+6. **Blend.** result = model colour + strength x trust x (corrected - model colour), in Lab.
+7. **Snap.** Mixed in by the same strength x trust. Trust 1 = exactly a padding colour. Trust 0 =
+   untouched.
+
+Reported and saved in `job.json` (`placement_colour_alignment`): method, strength, reach, share
+aligned, share left alone.
+
+Padding is still required in this stage.
+
+Known limit: trust is by colour, not by land. Grey rock and grey dirty snow look the same to it.
+Stage 3 is the answer to that.
+
+### 1b. Passing it through
+
+- `ingest_result`: `colour_strength` (1.0), `colour_reach` (32).
+- `orchestrate.py ingest`: `--colour-strength`, `--colour-reach`; "safe" in `--colour-method`.
+- `reingest_args`, `review_web.place`, `review_web._settings`: same two values. The method list is
+  written out by hand in `orchestrate.py` and `review_web.py`; both use `COLOUR_METHODS` instead.
+- `review_run` (console `a`) stays on match.
+
+### 1c. Page (`review.html`)
+
+- Dropdown: match / safe / swap (old).
+- **Strength** 0-100 % and **Reach** sliders, active only for safe. A change turns Re-place amber,
+  as feather does.
+- Tick box **show what gets aligned**: blue tint = aligned, orange = left alone, see-through in
+  between. Align and Result views. One line: "aligned 62 %, left alone 38 %".
+  - Server: image kind `colour_trust`, for the attempt, offset and reach on screen, before any
+    Re-place. Served inside `dispatch` (the black page came from a route outside it). Cached.
+- The **Align colours** button stays on match until you say otherwise.
+- Tooltips on all of it.
+- Wording fix (mine): the padding tick box says "Same side = same colour on every cell", and so
+  does a comment in `padding_sources.py`. Wrong: colours are one per neighbour.
+
+### 1d. Tests (`test_colour_align.py`, `test_review_web.py`)
+
+- A colour far from all padding colours comes back unchanged (safe) and changed (match).
+- Known colours: safe is within the existing 0.35 x error limit.
+- Snow beside dark padding is not darkened; a highlight brighter than the padding is not flattened.
+- Strength 0: pixel for pixel the input. Background black stays black.
+- match and swap: output identical to before (hash of the test scenes, taken before the change).
+- Settings survive Re-place and reopening; the trust image is answered through both servers.
+
+### 1e. Check on real cells
+
+Script in scratch, not kept. Reads job folders and calls the function directly: writes nothing to
+any run. Cells: 07/02 08 (attempt 2, aligned with match) and 09; Bitter Floe 06, 14, 19, 21, 22.
+
+| Test | How | Pass |
+|---|---|---|
+| Land it knows | learn on half the padding (64 px checkerboard), score the other half (16 px chunk Lab error, the existing method) | safe no more than 5 % worse than match |
+| Land it does not know | split the padding into 6 colour families, hide one family from learning, score align on it against the real padding | safe beats match, and is no more than 2 % worse than not aligning |
+| By eye | model / match / safe side by side, joins at 100 % | yours |
+
+If the unknown test fails at every reach between 16 and 64: stop and tell you. Numbers go in
+`PROCESS_world_levels.md`, pass or fail.
+
+**You decide:** does safe replace match on the Align colours button.
+
+---
+
+## Stage 2: drift, and learning from the whole map
+
+### 2a. Drift from the original
+
+- Generated cell against its original, both blurred (32 px, at 1/8 size) so sharpening does not
+  count. Own area only (core mask), painted in both.
+- But accepted cells all drift a bit the same way (the model has habits), and the map's real
+  colours are the accepted ones. So two numbers:
+  - **From original**: plain distance, and in words: darker 6, less blue 3.
+  - **From the map**: after removing the shift accepted cells normally have for that colour (2b).
+    This is the one that says "this cell will look odd".
+- Amber above the 90th percentile of the accepted cells' own scores, each scored with itself left
+  out. No fixed limit. Under 3 accepted cells: shows "not enough accepted cells".
+- Page, **Colours** panel:
+  - both numbers;
+  - tick box: heat map of drift on the picture;
+  - up to 8 swatch rows, one per main colour of the original: original / usual on the map / here.
+    "No reference yet" when no accepted cell has that colour.
+- Works without padding. Shown as soon as a cell is generated, for the raw picture and the placed one.
+
+### 2b. Map table: "this original colour became this colour"
+
+- New `colour_reference.py`. Pairs (original, accepted) at the same spots from every accepted cell,
+  blurred as above, own area only so shared strips count once.
+- Per original colour group: median shift, how many cells and pixels, how much they disagree.
+  Each cell has equal weight, so one large cell does not decide.
+- Cached; rebuilt when a cell is accepted or reopened. Runs of any age work: both images are always
+  there.
+- **Use as reference** tick per accepted cell (default on), so a cell you regret does not teach the
+  rest. Saved in `colour_reference.json` in the run (own file: `set_later` rewrites
+  `review_marks.json` whole).
+
+### 2c. Align with it
+
+- Dropdown **learn from**: padding / padding, then map / map.
+- Where the padding covers a colour: stage 1. Where it does not, and the map does: the map's answer,
+  scaled by its own trust (distance, cell count, agreement). Neither: left alone.
+- Only average colour moves, never contrast or detail (the pairs are blurred). No snap on these.
+- Two ways to apply, both tried, one kept:
+  - **by place**: blurred correction across the picture. Risk: halo where land changes sharply.
+  - **by colour**: one shift per colour group. No halo, coarser.
+- "Map" needs no padding, so Align works on a disconnected cell. `ingest_result` currently requires
+  padding for any align; only padding modes keep that.
+
+### 2d. Tests and check
+
+- Tests: drift 0 on an identical pair; known shift recovered; leave-one-out never reads its own
+  cell; unticked cells not used; no-padding cell aligns with map and is refused with padding.
+- Real check, read only: hide each accepted cell in turn (7 in 07/02, 31 in Bitter Floe), predict
+  its colours from the others, compare with its accepted colours.
+  - Pass: closer than the unaligned raw in at least 2 of 3 cells, and no cell more than 10 % worse.
+  - Bias to know about: accepted cells were themselves aligned to their neighbours, so the test
+    partly measures that. Cells accepted without align are reported separately.
+- Fail: 2c is dropped and logged in Tried; 2a stays, it is only a measure.
+
+---
+
+## Stage 3: lasso
+
+- Draw an area on the cell: click points, Enter closes, Esc cancels, Del removes. Leaflet polygons
+  (the page has Leaflet, no drawing plugin).
+- Per area, one choice:
+  - **leave alone**: trust 0;
+  - **align to padding**: trust 1 (you say the land matches);
+  - **align to an area in another cell**: opens that accepted cell in a picker, you lasso there.
+    This is the 2b table learned only from that area, so no new colour method. Needs 2b.
+- Strength per area; edge faded 40 px (start).
+- Areas override trust; outside them everything is as stages 1 and 2.
+- Saved as `colour_regions.json` next to the attempt, and copied into `job.json` on each Re-place,
+  so a placement can be repeated. `ingest --colour-regions <file>`.
+- Tests: pixels outside the area and its fade unchanged by it; leave alone = model's pixels;
+  overlapping areas: last drawn wins; saved areas reload; old attempts without the file work.
+
+---
+
+## What stays open
+
+- **First cell of a new kind of land** has no reference. Drift from the original is shown, you judge
+  it by eye, and once accepted it is the reference for the next ones. So: do that cell carefully,
+  or Postpone it until something beside it is accepted.
+- The original is one picture, so its colours agree with each other. If the compose itself has a
+  colour you do not want, none of this fixes it; that is fixed in Compose.
+
+## Not in this plan
+
+- References from other levels or other runs (other compose = other starting colours).
+- Hand sliders for hue, brightness, saturation.
+- Sending a palette to the model with the generation.
+- Re-aligning cells already accepted.
+- Any change to padding, match or swap.
+
+## Already tried (`PROCESS_world_levels.md`), and what differs
+
+- Single Lab offset and full-palette quantile match, whole cell: dropped. Here nothing is applied to
+  a whole cell; every shift is per colour and limited by trust.
+- Clean pairs (9x9 lightness correlation): no gain. Trust does not filter pairs, it limits where the
+  result is applied.
+
+## Docs to update as built
+
+`PROCESS_world_levels.md` (method, numbers, Tried), `PROCESS_level_review_page.md` (panel, controls),
+this file's status line. No server or port change, so no `DEV_SERVERS.md`.
