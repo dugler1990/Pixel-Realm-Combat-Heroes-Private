@@ -446,6 +446,10 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   - legs never straight: least knee bend walk L 4 / 2 / 17°, R 3 / 2 / 15°, shield L 5 / 2 / 18°. Suspect
     `reach_soft` 0.05 (a leg at full reach is pulled to ~98 %); not proven. Elbows do extend (ma_combo least bend L
     25 / 3 / 28°, R 73 / 47 / 70°).
+- 2026-11-23: skin weights check (`rig/checks/weights`) on both, edges with a weight jump > 0.3: icewiz v1 (UniRig, never
+  reweighted) 1.639 % (p99 0.373); barb UniRig 1.949 % (0.401); barb now (heat 0.5 + rehome) 0.24 % (0.163). Loose verts
+  0 on all three (barb's 752 came from the heat run, not UniRig). icewiz was never run through this check or a pose
+  sheet. The `reweight` check's limit, 1.95 %, is barb's bad number, so icewiz passes it; it is info only.
 
 ## Tried and dropped
 
