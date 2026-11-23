@@ -3,7 +3,7 @@ blender/pose_io reads matrices, rigging.map computes (match, bind, transfer, pos
 writes the keys. Every setting comes from the character file; nothing has a default here.
 
     retarget_bvh.py --character <id> [--version N] [--source soma] <bvh_dir> <out_dir>
-    retarget_bvh.py --rig <rig.glb> --roles <canonical roles.json> --map <map.json>
+    retarget_bvh.py --rig <rig.glb> --roles <canonical roles.json> --map <map.json> --body <body.json>
                     [--source soma] [--pair-id <character id>] <bvh_dir> <out_dir>
 
 The second form is for scratch runs and locks: roles are canonical (rigging.roles), map.json is the
@@ -66,7 +66,7 @@ def main(argv):
     cid = _opt(argv, "--character")
     vnum = _opt(argv, "--version")
     source = _opt(argv, "--source") or "soma"
-    rig_glb, roles_path, map_path = _opt(argv, "--rig"), _opt(argv, "--roles"), _opt(argv, "--map")
+    rig_glb, roles_path, map_path, body_path = (_opt(argv, k) for k in ("--rig", "--roles", "--map", "--body"))
     pair_id = _opt(argv, "--pair-id") or ""
     if len(argv) != 2:
         raise SystemExit(__doc__)
@@ -77,12 +77,14 @@ def main(argv):
         char = C.load(cid)
         n = int(vnum) if vnum else int(char["rig"])
         rec = V.load(cid, n)
-        rig_glb, roles = rec["glb_path"], rec["roles"]
+        rig_glb, roles, measured = rec["glb_path"], rec["roles"], rec["body"]
+        if measured is None:
+            raise SystemExit(f"{cid} v{n} has no body.json: rigging.rig.run_step.measure_body writes it")
         rig_id = {"character": cid, "version": n, "bone_hash": rec["bone_hash"], "roles_hash": rec["roles_hash"]}
     else:
-        if not (rig_glb and roles_path and map_path):
-            raise SystemExit("--character, or all of --rig --roles --map")
-        roles = json.load(open(roles_path))
+        if not (rig_glb and roles_path and map_path and body_path):
+            raise SystemExit("--character, or all of --rig --roles --map --body")
+        roles, measured = json.load(open(roles_path)), json.load(open(body_path))
         char = {"id": pair_id, "map": json.load(open(map_path))}
         bones = G.skeleton(rig_glb)
         rig_id = {"character": pair_id or None, "version": None, "glb": rig_glb,
@@ -101,8 +103,7 @@ def main(argv):
         idle_rots = {k: np.array(v)[:3, :3] for k, v in data["rots"].items()}
 
     tgt, mesh, rig = pose_io.load_target(rig_glb)
-    rig["head_top"] = pose_io.owned_top(mesh, roles["head"]) if roles.get("head") else None
-    rig["parts"] = pose_io.part_sizes(tgt, mesh, roles, rig["head_top"])
+    rig["head_top"], rig["parts"] = measured["tops"].get("head"), measured["tubes"]
     geo = mesh_check.read(tgt, mesh, roles)
     log(f"rig {os.path.basename(rig_glb)} height {rig['height']:.3f}, source {source}, head top {rig['head_top']}")
 

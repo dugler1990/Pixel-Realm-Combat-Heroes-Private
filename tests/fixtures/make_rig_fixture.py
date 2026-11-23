@@ -15,15 +15,15 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, REPO)
 
 from tools.boss_sprite_pipeline.rigging import sources  # noqa: E402
-from tools.boss_sprite_pipeline.rigging.blender import pose_io  # noqa: E402
+from tools.boss_sprite_pipeline.rigging.blender import pose_io, skin  # noqa: E402
 from tools.boss_sprite_pipeline.rigging.map.match import match  # noqa: E402
 
 rig_glb, roles_path, bvh, out = sys.argv[1:5]
 source = sys.argv[5] if len(sys.argv) > 5 else "soma"
 roles = json.load(open(roles_path))
+measured = skin.measure(rig_glb, roles, "human")
+head_top, parts = measured["tops"].get("head"), measured["tubes"]
 _tgt, mesh, rig = pose_io.load_target(rig_glb)
-head_top = pose_io.owned_top(mesh, roles["head"]) if roles.get("head") else None
-parts = pose_io.part_sizes(_tgt, mesh, roles, head_top)
 clip = pose_io.read_clip(bvh)
 m = match(sources.label(clip["names"], source), roles, rig["order"], static=sources.get(source).STATIC)
 ends = {k: j for k, j in getattr(sources.get(source), "ENDS", {}).items() if j in clip["names"]}

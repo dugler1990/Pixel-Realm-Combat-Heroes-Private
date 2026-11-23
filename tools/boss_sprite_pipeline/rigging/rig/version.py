@@ -1,7 +1,7 @@
 """Rig versions: where rigging and mapping meet.
 
-A version is generated/bosses/characters/<id>/rig/v<N>/ holding record.json, roles.json (canonical
-role -> bone) and, for anything but an imported v1, rig.glb. Nothing is overwritten. This module is
+A version is generated/bosses/characters/<id>/rig/v<N>/ holding record.json, roles.json (part -> bone),
+body.json (its part sizes: tubes and tops, which label made them, the body type) and, for anything but an imported v1, rig.glb. Nothing is overwritten. This module is
 the only code that assigns N: the directory is created with mkdir, which fails if another writer got
 there first, so a local and a pod step cannot take the same number.
 
@@ -94,8 +94,22 @@ def load(cid: str, n: int) -> dict:
     rec = json.loads((d / "record.json").read_text(encoding="utf-8"))
     rec["roles"] = json.loads((d / "roles.json").read_text(encoding="utf-8"))
     rec["glb_path"] = str(paths.resolve(rec["glb"]))
+    body = body_file(cid, n)
+    rec["body"] = json.loads(body.read_text(encoding="utf-8")) if body.is_file() else None
     rec.setdefault("roles_hash", roles_hash(rec["roles"]))
     return rec
+
+
+def body_file(cid: str, n: int) -> Path:
+    return vdir(cid, n) / "body.json"
+
+
+def save_body(cid: str, n: int, body: dict) -> Path:
+    p = body_file(cid, n)
+    if p.exists():
+        raise FileExistsError(p)
+    p.write_text(json.dumps(body, indent=1), encoding="utf-8")
+    return p
 
 
 def roles_hash(roles: dict) -> str:

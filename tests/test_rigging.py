@@ -6,11 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from tools.boss_sprite_pipeline.rigging import roles as R
 from tools.boss_sprite_pipeline.rigging import sources
 from tools.boss_sprite_pipeline.rigging.map import character as C
 from tools.boss_sprite_pipeline.rigging.map import pose_check as PC
-from tools.boss_sprite_pipeline.rigging.map import proportions, templates
+from tools.boss_sprite_pipeline.rigging.body import measure
+from tools.boss_sprite_pipeline.rigging.body.body_type import SIDES
+from tools.boss_sprite_pipeline.rigging.body.types import DEMON as DEMON_TYPE, HUMAN as HUMAN_TYPE
+from tools.boss_sprite_pipeline.rigging.body.types.human import LIMB_PARTS
+from tools.boss_sprite_pipeline.rigging.map import templates
 from tools.boss_sprite_pipeline.rigging.map.match import match
 from tools.boss_sprite_pipeline.rigging.blocks.settings import Setting, SettingError, resolve
 
@@ -34,29 +37,27 @@ BARB = {
     "leg_l": {"hip": "bone_20", "knee": "bone_21", "ankle": "bone_22", "foot": "bone_23"},
     "leg_r": {"hip": "bone_24", "knee": "bone_25", "ankle": "bone_26", "foot": "bone_27"},
 }
-DEMON_20 = {"root", "spine", "chest", "head"} | {p + s for p in R.LIMB for s in R.SIDES}
+DEMON_20 = {"root", "spine", "chest", "head"} | {p + s for p in LIMB_PARTS for s in SIDES}
 HUMAN_22 = DEMON_20 | {"spine2", "neck"}
 
 
 def test_canonical_translates_the_off_by_one_keys_once():
-    b = R.canonical(BARB, "anun")
+    b = HUMAN_TYPE.from_old(BARB)
     assert b["upper_arm.L"] == "bone_7" and b["forearm.L"] == "bone_8" and b["clavicle.L"] == "bone_6"
     assert b["thigh.R"] == "bone_24" and b["neck"] == "bone_4" and b["head"] == "bone_5"
-    d = R.canonical(DEMON, "demon_hand")
+    d = DEMON_TYPE.from_old(DEMON)
     assert d["head"] == "bone_13" and d["snout"] == "bone_34" and "neck" not in d
     assert d["jaw"] == "jaw" and d["wing.L"] == "wing_L_a" and d["toe.L"] == "bone_6" and d["tail.1"] == "bone_35"
-    with pytest.raises(ValueError):
-        R.canonical(BARB, "guess")
 
 
 def test_pairs_are_the_locked_sets_and_static_joints_are_not_driven():
     src = sources.label(SOMA_NAMES, "soma")
     assert src["LeftEye"] == "eye.L" and src["Jaw"] == "jaw" and "Root" not in src
-    barb = match(src, R.canonical(BARB, "anun"), static=sources.soma.STATIC)
+    barb = match(src, HUMAN_TYPE.from_old(BARB), static=sources.soma.STATIC)
     assert set(barb["roles"]) == HUMAN_22
     assert {"eye.L", "eye.R", "jaw"} <= set(barb["missing_required"])
     assert "neck2" in barb["missing"] and "neck2" not in barb["missing_required"]
-    demon = match(src, R.canonical(DEMON, "demon_hand"), static=sources.soma.STATIC)
+    demon = match(src, DEMON_TYPE.from_old(DEMON), static=sources.soma.STATIC)
     assert set(demon["roles"]) == DEMON_20
     assert next(p for p in demon["paired"] if p["role"] == "head")["target"] == "bone_13"
     assert demon["static"] == ["jaw"]            # he has a jaw, Kimodo's never moves
@@ -109,7 +110,7 @@ def test_proportions_compare_lengths_over_height():
            "clavicle.L": (-0.1, 0, 1.6), "clavicle.R": (0.1, 0, 1.6),
            "upper_arm.L": (-0.2, 0, 1.6), "forearm.L": (-0.5, 0, 1.6), "hand.L": (-0.8, 0, 1.6)}
     tgt = {k: (x * 2, y, z) for k, (x, y, z) in src.items()}     # twice as wide, same height
-    p = proportions.measure(src, tgt)
+    p = measure.ratios(src, tgt, HUMAN_TYPE)
     assert p["shoulder_ratio"] == 2.0 and p["arm_ratio"] == 2.0
 
 
@@ -161,9 +162,11 @@ def test_a_step_makes_an_unaccepted_version_with_evaluated_checks(tmp_path, monk
     fake = Step(name="fake", doc="", run=run, kind="auto", settings=(Setting("bad", "int", "x", default=0),),
                 checks={"weights": [Rule("unweighted_verts", "==", 0, True)]})
     monkeypatch.setitem(S.STEPS, "fake", fake)
+    monkeypatch.setattr(RS.Ctx, "body", lambda self, glb, roles, kind: {"kind": kind, "tubes": {}, "tops": {}})
     rec = RS.run_step("x", "fake", {"bad": 3}, 1, [])
     assert rec["version"] == 2 and rec["kind"] == "weights" and not rec["accepted"]
     assert rec["checks"]["weights"]["pass"] is False
+    assert V.load("x", 2)["body"]["kind"] == "human"        # every new version carries its part sizes
     with pytest.raises(ValueError):
         V.set_current("x", 2)                      # a failed gate cannot become the rig
 
@@ -197,8 +200,8 @@ def test_real_roles_files_and_a_real_walk():
     demon = json.loads((BOSS / "bosses" / "demon" / "rig" / "jaw" / "bone_roles.json").read_text(encoding="utf-8"))
     sk = load_bvh((BOSS / "bosses" / "kimodo_new_blender" / "walk_v1_00.bvh").read_text(encoding="utf-8"))
     src = sources.label(sk.names, "soma")
-    assert set(match(src, R.canonical(barb, "anun"), static=sources.soma.STATIC)["roles"]) == HUMAN_22
-    assert set(match(src, R.canonical(demon, "demon_hand"), static=sources.soma.STATIC)["roles"]) == DEMON_20
+    assert set(match(src, HUMAN_TYPE.from_old(barb), static=sources.soma.STATIC)["roles"]) == HUMAN_22
+    assert set(match(src, DEMON_TYPE.from_old(demon), static=sources.soma.STATIC)["roles"]) == DEMON_20
 
 
 def test_pod_packages_carry_the_bake_code_and_the_job():

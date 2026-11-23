@@ -10,10 +10,10 @@ import shutil
 from pathlib import Path
 
 from ...blocks import paths
-from ... import roles as R
 from ...blocks.check import Rule
 from ...blocks.settings import Setting
 from ...blocks.step import Step
+from ...body.types import HUMAN
 
 SETTINGS = [
     Setting("glb", "path", "the hand-made rigged glb (generated-relative or absolute)"),
@@ -32,8 +32,7 @@ def run(ctx) -> dict:
     shutil.copy(src, out)
     roles = ctx.input_roles
     if ctx.settings.get("roles_file"):
-        roles = R.canonical(json.loads(paths.resolve(ctx.settings["roles_file"]).read_text(encoding="utf-8")),
-                            "anun")
+        roles = HUMAN.from_old(json.loads(paths.resolve(ctx.settings["roles_file"]).read_text(encoding="utf-8")))
     ctx.check("weights", ctx.measure("weights", out))
     return {"glb": out, "roles": roles}
 

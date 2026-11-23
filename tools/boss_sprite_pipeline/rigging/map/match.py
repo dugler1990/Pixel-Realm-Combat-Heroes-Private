@@ -4,7 +4,7 @@ source: {joint: role} from a source labeller. target: {role: bone} from a rig ve
 """
 from __future__ import annotations
 
-from ..roles import is_optional
+from ..body.types import HUMAN
 
 
 def match(source: dict[str, str], target: dict[str, str], target_bones: list[str] | None = None,
@@ -23,7 +23,7 @@ def match(source: dict[str, str], target: dict[str, str], target_bones: list[str
     return {
         "paired": paired,
         "missing": missing,
-        "missing_required": sorted(r for r in missing if not is_optional(r)),
+        "missing_required": sorted(r for r in missing if not HUMAN.is_optional(r)),
         "unmapped": unmapped,
         "static": sorted(r for r in static if r in src_of and r in target),
         "roles": [p["role"] for p in paired],

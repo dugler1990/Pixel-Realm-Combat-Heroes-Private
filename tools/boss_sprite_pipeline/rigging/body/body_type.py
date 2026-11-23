@@ -1,0 +1,91 @@
+"""A body type: its parts, limbs, groups, and what is joined. Everything that names parts is data in body/types/."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from .part import Joint
+
+SIDES = (".L", ".R")
+
+
+def both(*names) -> tuple:
+    """Each name on the left and on the right."""
+    return tuple(n + s for n in names for s in SIDES)
+
+
+def side_of(part: str) -> str:
+    return part[-2:] if part[-2:] in SIDES else ""
+
+
+def base(part: str) -> str:
+    """The part without its side."""
+    return part[:-2] if side_of(part) else part
+
+
+@dataclass(frozen=True)
+class BodyType:
+    name: str
+    core: tuple                         # the trunk, root outward
+    parts: tuple                        # every part a rig should have
+    limbs: dict                         # limb -> its parts, from the trunk outward
+    limb_groups: dict                   # "arm" -> its limbs
+    collars: tuple = ()                 # parts between the trunk and a limb, posed with the trunk
+    face: tuple = ()                    # parts a rig may lack
+    optional: tuple = ()                # name starts of parts recorded when present, never required
+    next: dict = field(default_factory=dict)     # part -> the children its line may run to, first match wins
+    joints: dict = field(default_factory=dict)   # joint name -> Joint (names without side)
+    tops: tuple = ()                    # tube runs to the top of the part's own skin
+    tips: tuple = ()                    # tube runs to the far end of the part's own skin (fingers)
+    ends: tuple = ()                    # (end point, part) beyond a part's joint: head_end...
+    widths: dict = field(default_factory=dict)   # width -> pairs of parts, first found wins
+    torso: tuple = ()                   # the trunk's line: from, to
+    old_names: dict = field(default_factory=dict)      # part -> key in the old roles files
+    old_limb_names: dict = field(default_factory=dict)  # "arm" -> {old key: part}
+
+    @property
+    def required(self) -> list:
+        return [p for p in self.parts if p not in self.face]
+
+    @property
+    def own_below(self) -> tuple:
+        """Parts that own the bones hanging below them (fingers, jaw)."""
+        return self.tips + self.tops
+
+    def is_optional(self, part: str) -> bool:
+        return part.startswith(self.optional)
+
+    def joint_of(self, part: str):
+        return next((j for j in self.joints.values() if j.at == base(part)), None)
+
+    def next_parts(self, part: str) -> list:
+        """The children a part's line may run to (the chest has a neck and two collarbones)."""
+        s = side_of(part)
+        return [n if n in self.core else n + s for n in self.next.get(base(part), ())]
+
+    def from_old(self, old: dict) -> dict[str, str]:
+        """An old roles file (anun_roles.py style) -> {part: bone}. Its arm and leg keys are off by one; that is
+        translated here and nowhere else."""
+        out: dict[str, str] = {}
+
+        def put(part, bone):
+            if isinstance(bone, str) and bone:
+                out[part] = bone
+
+        for part, key in self.old_names.items():
+            put(part, old.get(key))
+        for side, suffix in (("_l", ".L"), ("_r", ".R")):
+            for limb, keys in self.old_limb_names.items():
+                got = old.get(limb + side)
+                if not isinstance(got, dict):
+                    continue
+                for key, part in keys.items():
+                    a, dot, b = part.partition("*")
+                    if dot:                                  # a list: part.L.1, part.L.2...
+                        for i, bone in enumerate(got.get(key) or [], 1):
+                            put(f"{a}{suffix}.{i}", bone)
+                    else:
+                        a, dot, b = part.partition("|")      # part.L or part.L.tip
+                        put(a + suffix + b, got.get(key))
+        for i, bone in enumerate(old.get("tail") or [], 1):
+            put(f"tail.{i}", bone)
+        return out

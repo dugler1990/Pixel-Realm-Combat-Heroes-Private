@@ -153,7 +153,8 @@ def test_a_fixture_without_frame_time_skips_the_body_check():
 # ---- body mode (plan 6.2) -------------------------------------------------------------------------
 
 from tools.boss_sprite_pipeline.rigging.map import placement as PL
-from tools.boss_sprite_pipeline.rigging.map import proportions
+from tools.boss_sprite_pipeline.rigging.body.measure import sizes
+from tools.boss_sprite_pipeline.rigging.body.types import HUMAN as HUMAN_TYPE
 from tools.boss_sprite_pipeline.rigging.blocks.smoothing import soft_reach
 
 ICEWIZ_BODY = dict(ICEWIZ_ROT, mode="body")
@@ -162,7 +163,7 @@ ICEWIZ_BODY = dict(ICEWIZ_ROT, mode="body")
 def test_a_scaled_copy_of_the_body_places_the_hand_at_the_scaled_place_near_and_far():
     w = {k: np.array(v, float) for k, v in REST.items()}
     small = {k: v * 0.6 for k, v in w.items()}
-    L_s, L_h = proportions.lengths(w), proportions.lengths(small)
+    L_s, L_h = sizes(w, HUMAN_TYPE), sizes(small, HUMAN_TYPE)
     F = PL.frame(w["neck"] - w["root"], w["upper_arm.L"] - w["upper_arm.R"])
     mid_s = (w["upper_arm.L"] + w["upper_arm.R"]) / 2
     for hand in (np.array([0.1, -0.15, 1.4]), np.array([0.7, -0.4, 1.6])):        # near the chest, reaching out
@@ -229,7 +230,8 @@ def test_body_mode_without_the_torso_roles_says_so():
 
 from tools.boss_sprite_pipeline.rigging.blocks import shapes as SH
 from tools.boss_sprite_pipeline.rigging.map import keep_out as KO
-from tools.boss_sprite_pipeline.rigging.map import parts as PT
+from tools.boss_sprite_pipeline.rigging.body.label import from_skin
+from tools.boss_sprite_pipeline.rigging.body.measure import thickness
 
 ICEWIZ_KEEP = dict(ICEWIZ_BODY, body_parts="weights")
 Z = np.array([0.0, 0.0, 1.0])
@@ -277,8 +279,9 @@ def test_swivel_turns_the_elbow_out_of_a_part_and_is_zero_when_clear():
 def test_the_hand_part_reaches_past_the_hand_bone_to_the_fingertips():
     co = np.array([[x, 0.0, 0.0] for x in np.linspace(0, 0.2, 101)])
     owner = ["h"] * 50 + ["f"] * 51
-    p = PT.sizes(co, owner, {"h": (np.zeros(3), np.array([0.1, 0, 0]))}, {"h": ["f"]}, {"hand.L": "h"})["hand.L"]
-    assert abs(p["b"][0] - 0.196) < 0.005
+    pts = from_skin.points(co, owner, {"h": ["f"]}, {"hand.L": "h"}, HUMAN_TYPE)
+    p = thickness.tubes(pts, {"hand.L": (np.zeros(3), np.array([0.1, 0, 0]))}, HUMAN_TYPE)["hand.L"]
+    assert abs(p.b[0] - 0.196) < 0.005
 
 
 def test_keep_out_on_icewiz_takes_his_hands_out_of_his_head_and_each_other_and_pops_nothing():

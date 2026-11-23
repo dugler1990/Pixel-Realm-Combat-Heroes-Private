@@ -9,7 +9,6 @@ import os
 import bpy
 import numpy as np
 
-from ..map import parts
 from ..map.skeleton import frame_time
 
 
@@ -49,42 +48,6 @@ def load_target(glb: str):
         "order": [b.name for b in bones],
     }
     return tgt, mesh, rig
-
-
-def owned_top(mesh, bone: str):
-    """Highest rest point (world) of the mesh vertices whose strongest skin weight is `bone`.
-
-    The head's end for the body check: a UniRig head bone stops short of the top of the head
-    (icewiz 4.7 cm). Anything skinned to the head (a hat) would count. None when no vertex belongs to the bone."""
-    names = {g.index: g.name for g in mesh.vertex_groups}
-    mw = mesh.matrix_world
-    best = None
-    for v in mesh.data.vertices:
-        if not v.groups:
-            continue
-        g = max(v.groups, key=lambda x: x.weight)
-        if names.get(g.group) != bone:
-            continue
-        p = mw @ v.co
-        if best is None or p.z > best[2]:
-            best = (float(p.x), float(p.y), float(p.z))
-    return list(best) if best else None
-
-
-def part_sizes(tgt, mesh, roles: dict, head_top=None, pct: float = parts.PCT) -> dict:
-    """Body part capsules from skin weights, at rest (map/parts.py)."""
-    names = {g.index: g.name for g in mesh.vertex_groups}
-    mw, aw = mesh.matrix_world, tgt.matrix_world
-    co, owner = [], []
-    for v in mesh.data.vertices:
-        if v.groups:
-            co.append(tuple(mw @ v.co))
-            owner.append(names.get(max(v.groups, key=lambda x: x.weight).group, ""))
-    ends = {b.name: (np.array(aw @ b.head_local), np.array(aw @ b.tail_local)) for b in tgt.data.bones}
-    kids = {}
-    for b in tgt.data.bones:
-        kids.setdefault(b.parent.name if b.parent else None, []).append(b.name)
-    return parts.sizes(np.array(co), owner, ends, kids, roles, head_top, pct)
 
 
 def read_clip(bvh_path: str) -> dict:

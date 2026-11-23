@@ -28,7 +28,7 @@ Every number is relative to its own body (head lengths, heights, leg lengths), s
   pops         per joint, peak speed and acceleration over height, his against the stick's; flagged
                when his acceleration peak is over POP_RATIO times the stick's
   placement    (ik / body) where each hand / ankle landed against where it was sent; limb lengths
-  joint bend   elbow, wrist, knee: bend angle (map/limits.py), his worst against the stick's; degrees
+  joint bend   elbow, wrist, knee: bend angle (body/types), his worst against the stick's; degrees
                past the limit
   inside       (his mesh measured: parts = capsules from skin weights, order 7) how deep each arm
                part goes into his head or torso, and his two forearms / hands into each other;
@@ -42,7 +42,8 @@ from __future__ import annotations
 import numpy as np
 
 from ..blocks.shapes import line_line, point_line
-from . import limits
+from ..body.measure import lengths
+from ..body.types import HUMAN
 
 MIRROR_NEAR = 0.05      # of height: the stick's hands count as mirrored within this
 PLANT_SPEED = 0.3       # leg lengths per second
@@ -64,17 +65,11 @@ ARMS = ("forearm", "hand")
 
 
 def _height(pos):
-    z = np.array([v[0, 2] for v in pos.values()])
-    return float(z.max() - z.min())
+    return lengths.height({k: v[0] for k, v in pos.items()})
 
 
 def _leg(pos):
-    vals = []
-    for s in SIDES:
-        names = [f"thigh{s}", f"shin{s}", f"ankle{s}"]
-        if all(n in pos for n in names):
-            vals.append(sum(float(np.linalg.norm(pos[names[i + 1]][0] - pos[names[i]][0])) for i in range(2)))
-    return sum(vals) / len(vals) if vals else None
+    return lengths.limb({k: v[0] for k, v in pos.items()}, HUMAN, "leg")
 
 
 def _gaps(pos):
@@ -240,7 +235,8 @@ def _bend(pos, a, b, c):
 
 def joint_bend(his, stick, frames):
     out = {}
-    for joint, (a, b, c) in limits.JOINTS.items():
+    for joint, j in HUMAN.joints.items():
+        a, b, c = j.into, j.at, j.out
         for side in SIDES:
             names = (a + side, b + side, c + side)
             if not all(n in his and n in stick for n in names):
@@ -248,8 +244,8 @@ def joint_bend(his, stick, frames):
             bh, bs = _bend(his, *names), _bend(stick, *names)
             i = int(np.argmax(bh))
             out[joint + side] = {"his": round(float(bh[i]), 1), "frame": frames[i], "stick": round(float(bs.max()), 1),
-                                 "limit": limits.BEND[joint],
-                                 "past": round(max(0.0, float(bh[i]) - limits.BEND[joint]), 1)}
+                                 "limit": j.limit,
+                                 "past": round(max(0.0, float(bh[i]) - j.limit), 1)}
     return out
 
 

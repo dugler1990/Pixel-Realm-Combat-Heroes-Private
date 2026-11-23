@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import json
 import shutil
+import tempfile
 from pathlib import Path
 
 from ..blocks import commands, paths
 from ..blocks.check import evaluate
 from ..blocks.settings import resolve
+from ..body.types import HUMAN, TYPES
 from . import glb as G
 from . import steps as S
 from . import version as V
@@ -49,6 +51,14 @@ class Ctx:
     def check(self, name, numbers):
         self.measured[name] = numbers
 
+    def body(self, glb, roles, kind):
+        """The part sizes of a rig file (blender/skin.py)."""
+        parts, out = self.dir / "parts.json", self.dir / "measured.json"
+        parts.write_text(json.dumps(roles), encoding="utf-8")
+        self.blender([str(self.pipe / "rigging" / "blender" / "runner.py"), "body", str(glb), str(parts), kind, str(out)],
+                     expect="RUNNER_OK")
+        return json.loads(out.read_text(encoding="utf-8"))
+
     def op(self, name, params, glb=None):
         """A Blender edit from rigging/blender/ops.py on the input (or `glb`), into this version's rig.glb."""
         p = self.dir / f"op_{name}.json"
@@ -78,9 +88,21 @@ def run_step(cid: str, step_name: str, settings: dict, input_n: int, lines: list
         rec = V.finish(cid, n, step=step_name, kind=kind, settings=resolved, input_n=input_n,
                        roles=result["roles"], glb=glb, glb_ref=None if glb else inp["glb"], checks=checks,
                        note=vals.get("reason", ""))
+        V.save_body(cid, n, ctx.body(V.load(cid, n)["glb_path"], result["roles"],
+                                     (inp["body"] or {}).get("kind", HUMAN.name)))
     except Exception:
         shutil.rmtree(folder, ignore_errors=True)
         raise
     ok, bad = V.gates_pass(rec)
     ctx.log(f"RIG_STEP_DONE v{n} {step_name} {kind} gates {'pass' if ok else 'FAIL ' + ', '.join(bad)}")
     return rec
+
+
+def measure_body(cid: str, n: int, kind: str, lines: list) -> Path:
+    """Write the body.json a version made before 2026-11-23 lacks."""
+    if kind not in TYPES:
+        raise ValueError(f"body type {kind!r}, have {sorted(TYPES)}")
+    rec = V.load(cid, n)
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = Ctx(cid, n, tmp, rec, {}, lines)
+        return V.save_body(cid, n, ctx.body(rec["glb_path"], rec["roles"], kind))

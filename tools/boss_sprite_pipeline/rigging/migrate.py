@@ -10,7 +10,7 @@ import json
 import shutil
 
 from .blocks import paths
-from . import roles as R
+from .body.types import TYPES
 from .map import character as C
 from .rig import version as V
 
@@ -65,9 +65,8 @@ def run() -> list[str]:
         if not glb.is_file() or not roles_file.is_file():
             done.append(f"{cid}: skipped, missing {glb if not glb.is_file() else roles_file}")
             continue
-        style = "demon_hand" if r["template"] == "demon" else "anun"
         if not V.versions(cid):
-            roles = R.canonical(json.loads(roles_file.read_text(encoding="utf-8")), style)
+            roles = TYPES[r["template"]].from_old(json.loads(roles_file.read_text(encoding="utf-8")))
             V.import_v1(cid, r["glb"], roles, r["history"])
         if not C.exists(cid):
             char = C.create(cid, r["template"], rig=1, note=f"migrated 2026-11-21 from {r['roles']}")

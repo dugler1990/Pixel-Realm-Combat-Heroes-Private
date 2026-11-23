@@ -6,10 +6,10 @@ from __future__ import annotations
 
 import json
 
-from ... import roles as R
 from ...blocks.check import Rule
 from ...blocks.settings import Setting
 from ...blocks.step import Step
+from ...body.types import HUMAN
 
 SETTINGS = [
     Setting("overrides", "roles_map", "role -> bone name, applied after the walk", default={}, required=False),
@@ -20,10 +20,10 @@ CHECKS = {"required_roles": [Rule("missing", "==", 0, True)]}
 def run(ctx) -> dict:
     out = ctx.dir / "anun_roles.json"
     ctx.blender([str(ctx.pipe / "rigfix" / "anun_roles.py"), ctx.input_glb, str(out)], expect="ROLES_OK")
-    roles = R.canonical(json.loads(out.read_text(encoding="utf-8")), "anun")
+    roles = HUMAN.from_old(json.loads(out.read_text(encoding="utf-8")))
     for role, bone in (ctx.settings.get("overrides") or {}).items():
         roles[role] = bone
-    missing = [r for r in R.ROLES if r not in roles and r not in R.FACE]
+    missing = [r for r in HUMAN.required if r not in roles]
     ctx.check("required_roles", {"missing": len(missing), "roles": sorted(roles), "missing_roles": missing})
     return {"glb": None, "roles": roles}
 

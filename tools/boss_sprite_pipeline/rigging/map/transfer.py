@@ -31,15 +31,16 @@ import math
 
 import numpy as np
 
-from .. import roles as R
 from ..blocks import shapes
 from ..blocks.limb_bend import two_bone
 from ..blocks.smoothing import blur, soft_reach
 from ..blocks.vectors import (Y, Z, aim_dir, axis_angle, mat_to_quat, ncols, quat_axis_angle, quat_to_mat,
                               slerp_from_identity, translate, unit, unit_or_zero)
+from ..body import measure
+from ..body.body_type import SIDES
+from ..body.types import HUMAN
 from . import body_check, keep_out, placement
 from . import pose_check as PC
-from . import proportions
 from .bind import bind
 
 
@@ -193,16 +194,16 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
     s_of = {r: sj for r, sj, _ in use}
     root_t = roles.get("root")
     root_src = s_of.get("root")
-    clavicles = {roles[c] for c in R.CLAVICLES if c in roles}
+    clavicles = {roles[c] for c in HUMAN.collars if c in roles}
     capped = {}
-    for side in R.SIDES:
+    for side in SIDES:
         up, lo, end = (roles.get(f"upper_arm{side}"), roles.get(f"forearm{side}"), roles.get(f"hand{side}"))
         if up:
             capped[up] = [b for b in (lo, end) if b]
 
     # chains: upper target bone -> (lower bone, source root, mid, end), lengths and scale
     chains, chain_len, chain_scale, chain_role = {}, {}, {}, {}
-    for up_r, lo_r, end_r in R.CHAINS.values():
+    for up_r, lo_r, end_r in HUMAN.limbs.values():
         up, lo = roles.get(up_r), roles.get(lo_r)
         sroot, smid, send = s_of.get(up_r), s_of.get(lo_r), s_of.get(end_r)
         if not (up and lo and up in rest_world and lo in rest_world and sroot and smid and send):
@@ -230,8 +231,8 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
         missing_roles = [r for r in BODY_ROLES if r not in t_of]
         if missing_roles:
             raise ValueError(f"body mode needs roles {missing_roles}")
-        L_s = proportions.lengths({r: W[f0][sj][:3, 3] for r, sj, _ in use})
-        L_h = proportions.lengths({r: rest_world[t][:3, 3] for r, _, t in use})
+        L_s = measure.sizes({r: W[f0][sj][:3, 3] for r, sj, _ in use}, HUMAN)
+        L_h = measure.sizes({r: rest_world[t][:3, 3] for r, _, t in use}, HUMAN)
         leg_ratio = L_h["leg"] / L_s["leg"]
         ankles = [r for r in ("ankle.L", "ankle.R") if r in t_of]
         lift = np.zeros(3)
@@ -279,7 +280,7 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
         bx["part_r"] = {r: c[2] for r, c in parts_local.items()}
         bx["s_hand_end"] = {h: src_ends.get(f"hand_end{h[-2:]}") for h in ("hand.L", "hand.R")}
     if body:                                    # torso, neck and head before the limbs: keep-out needs them posed
-        use_order = sorted(use, key=lambda u: u[0] not in R.CORE)
+        use_order = sorted(use, key=lambda u: u[0] not in HUMAN.core)
     else:
         use_order = use
     caps_per_frame = {r: [] for r in parts_local}
@@ -320,7 +321,7 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
         def place_arms():
             """Both arms' placement targets and poles, before keep-out."""
             out = {}
-            for x in R.SIDES:
+            for x in SIDES:
                 up = t_of.get("upper_arm" + x)
                 if up not in chains or not all(r + x in t_of for r in ("forearm", "hand")):
                     continue
@@ -336,7 +337,7 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
                 if role.startswith("upper_arm"):
                     arms = place_arms()
                     return _arms_clear(arms, P, Q, Wf, s, bx) if arms else {}
-                if role not in R.CORE and not role.startswith("clavicle"):
+                if role not in HUMAN.core and not role.startswith("clavicle"):
                     continue
             m = Wf[sj]
             delta = ncols(m[:3, :3]) @ ref_inv[sj]
@@ -444,8 +445,8 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
         sigma = s["keep_out_smooth"] / float(src.get("frame_time") or 1.0 / 30.0)
         if all(raw):
             got = {x: blur([[*(r[x]["target"] - r[x]["target0"]), r[x]["deg"]] for r in raw], sigma)
-                   for x in R.SIDES}
-            plans = [{x: (got[x][i][:3], float(got[x][i][3])) for x in R.SIDES} for i in range(len(frames))]
+                   for x in SIDES}
+            plans = [{x: (got[x][i][:3], float(got[x][i][3])) for x in SIDES} for i in range(len(frames))]
     for frame, plan in zip(frames, plans):
         one_frame(frame, plan)
 
@@ -464,7 +465,7 @@ def transfer(src: dict, rig: dict, roles: dict, use: list, s: dict, idle_rots: d
         "jaw": None if jaw_q is None else {"bone": jaw, "quat": jaw_q},
         "pose_check": PC.report(worst, use),
         "segments": len(segs),
-        "proportions": proportions.measure(src_ref, tgt_ref),
+        "proportions": measure.ratios(src_ref, tgt_ref, HUMAN),
         "body_check": (dict(body_check.measure(his_pos, stick_pos, frames, float(src["frame_time"]),
                                                targets={k: v for k, v in targets.items() if len(v) == len(frames)},
                                                parts={r: {"seg": caps_per_frame[r], "r": parts_local[r][2]}

@@ -90,5 +90,9 @@ def values(resolved: dict) -> dict:
     return {k: v["value"] for k, v in resolved.items()}
 
 
+def defaults(decls: list[Setting]) -> dict:
+    return {s.name: s.default for s in decls}
+
+
 def schema(decls: list[Setting]) -> list[dict]:
     return [s.to_json() for s in decls]
