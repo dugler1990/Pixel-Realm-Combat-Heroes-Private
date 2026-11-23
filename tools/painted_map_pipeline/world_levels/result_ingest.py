@@ -417,7 +417,14 @@ def ingest_result(
 
         fixes = finished(check_fixes(read_json(Path(colour_edits)).get("fixes")))
         if fixes:
-            normalized = apply_fixes(drawn, normalized, a.pending_mask, fixes)
+            from .colour_reference import ColourReference
+
+            reference = ColourReference(root_path)
+            normalized = apply_fixes(
+                drawn, normalized, a.pending_mask, fixes,
+                original=load_image(paths["dense_template"], "RGB"),
+                table=lambda source: reference.fix_table(level_id, source),
+            )
 
     _paste_padding(a, normalized, padding, feather)
     attempt_number = int(job["attempt"])

@@ -20,7 +20,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from .colour_align import AREA_FEATHER, OWN_SIGMA, _lab, _painted
+from .colour_align import AREA_FEATHER, OWN_SIGMA, _lab, _map_shift, _painted
 from .colour_reference import _hex, _size_of
 
 SCALE = 4
@@ -29,7 +29,7 @@ ALIKE_RANGE = (5.0, 50.0)
 ALIKE_FADE = 10.0         # and fades out over this much more
 CLICK = 32                # px across the circle averaged around a click on the right colour
 BAND, BANDS_AT_ONCE = 256, 6  # rows worked on together: speed only
-DOES = ("leave", "match")
+DOES = ("leave", "match", "cell")  # "cell" = the whole cell, colour by colour, from the accepted cells
 
 
 def _colour(value: Any) -> list[float]:
@@ -48,18 +48,24 @@ def check_fixes(fixes: Any) -> list[dict[str, Any]]:
         if polygon is not None and len(polygon) < 3:
             raise ValueError("a lasso needs at least 3 points")
         colour = _colour(fix["colour"]) if fix.get("colour") else None
-        if polygon is None and colour is None:
-            raise ValueError("a fix needs a clicked colour or a lasso")
+        whole = bool(fix.get("whole"))
+        if whole:
+            polygon = colour = None
+        elif polygon is None and colour is None:
+            raise ValueError("a fix needs a clicked colour, a lasso or the whole cell")
         do, target = fix.get("do") or None, fix.get("target") or None
         if do is not None and do not in DOES:
             raise ValueError(f"a fix does one of {DOES}, got {do!r}")
         if do == "match" and not target:
             raise ValueError("match needs the colour to match")
+        if do is not None and whole != (do == "cell"):
+            raise ValueError("the whole cell is matched to accepted cells; a selection is left or matched")
         checked.append({
-            "polygon": polygon, "colour": colour,
+            "whole": whole, "polygon": polygon, "colour": colour,
             "alike": float(np.clip(float(fix.get("alike", ALIKE)), *ALIKE_RANGE)),
             "do": do, "target": _colour(target) if target else None,
-            "from": str(fix.get("from") or ""),  # the cell the target was clicked in, "" = this one
+            # The cell the target was clicked in ("" = this one); whole cell: the one to match ("" = all).
+            "from": str(fix.get("from") or ""),
             "strength": float(np.clip(float(fix.get("strength", 1.0)), 0.0, 1.0)),
             "on": bool(fix.get("on", True)),
         })
@@ -93,10 +99,12 @@ def colour_around(rgb: np.ndarray, point) -> list[float]:
 class Fixer:
     """One cell's picture ready for fixes. ``drawn``: as the model drew it; ``aligned``: after the
     colour align (or the same picture); ``new``: the new cell (what the padding does not cover),
-    which a selection's average is taken over."""
+    which a selection's average is taken over. For "cell" fixes: ``original`` (the cell's piece of
+    the composed map) and ``table`` (an accepted cell's id, "" = all -> ``colour_reference.Table``)."""
 
-    def __init__(self, drawn: np.ndarray, aligned: np.ndarray, new: np.ndarray | None = None) -> None:
-        self.drawn, self.aligned = drawn, aligned
+    def __init__(self, drawn: np.ndarray, aligned: np.ndarray, new: np.ndarray | None = None, *,
+                 original: np.ndarray | None = None, table=None) -> None:
+        self.drawn, self.aligned, self.original, self.table = drawn, aligned, original, table
         self.write = _painted(drawn)
         self.shape = self.write.shape
         height, width = self.shape
@@ -173,12 +181,19 @@ class Fixer:
                 if average is None:
                     continue
                 shift = (np.asarray(fix["target"], np.float32) - average).astype(np.float32)
+            elif fix["do"] == "cell":
+                # Colours the table does not know get no shift.
+                table = self.table(fix["from"])
+                if table.empty:
+                    raise ValueError("no accepted cell to match the whole cell to yet")
+                shift = _map_shift(out, self.original, self.write, table)[0][y0:y1, x0:x1]
             weight = full * self.write[y0:y1, x0:x1] * np.float32(fix["strength"])
             box, drawn = out[y0:y1, x0:x1], self.drawn[y0:y1, x0:x1]
 
             def band(top: int) -> None:
                 part = slice(top, top + BAND)
-                box[part] = _moved(box[part], drawn[part], weight[part], shift)
+                box[part] = _moved(box[part], drawn[part], weight[part],
+                                   shift[part] if fix["do"] == "cell" else shift)
 
             with ThreadPoolExecutor(BANDS_AT_ONCE) as pool:
                 list(pool.map(band, range(0, y1 - y0, BAND)))
@@ -199,10 +214,11 @@ def _moved(now: np.ndarray, drawn: np.ndarray, weight: np.ndarray, shift) -> np.
 
 
 def apply_fixes(drawn: Image.Image, aligned: Image.Image, new: Image.Image | None,
-                fixes: list[dict[str, Any]]) -> Image.Image:
+                fixes: list[dict[str, Any]], *, original: Image.Image | None = None, table=None) -> Image.Image:
     """``aligned`` with the fixes; its alpha is kept."""
     rgba = np.asarray(aligned.convert("RGBA")).copy()
     fixer = Fixer(np.asarray(drawn.convert("RGB")), rgba[..., :3].copy(),
-                  None if new is None else np.asarray(new.convert("L")) > 0)
+                  None if new is None else np.asarray(new.convert("L")) > 0,
+                  original=None if original is None else np.asarray(original.convert("RGB")), table=table)
     rgba[..., :3] = fixer.apply(fixes)
     return Image.fromarray(rgba)

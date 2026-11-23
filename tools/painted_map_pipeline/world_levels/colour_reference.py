@@ -225,6 +225,14 @@ class ColourReference:
         """From every teaching cell except ``but`` (a cell never teaches itself)."""
         return Table(self._cells(self.teachers(but)))
 
+    def fix_table(self, level_id: str, source: str) -> Table:
+        """For matching a whole cell by hand: one accepted cell, or all that teach ("")."""
+        if not source:
+            return self.table(but=level_id)
+        if source == level_id or source not in self.accepted():
+            raise ValueError(f"cell {source} is not another accepted cell, so there is nothing to match to")
+        return Table(self._cells([source]))
+
     def area_table(self, level_id: str, polygon: list[list[float]]) -> Table:
         """From one area of one accepted cell (canvas px), for the lasso."""
         if level_id not in self.accepted():

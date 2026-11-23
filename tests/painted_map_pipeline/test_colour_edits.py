@@ -95,3 +95,19 @@ def test_clicks_off_the_land_are_refused_and_alpha_is_kept():
     out = apply_fixes(Image.fromarray(drawn), Image.fromarray(rgba), None, check_fixes(
         [{"polygon": [[20, 20], [200, 20], [200, 200]], "do": "match", "target": TARGET}]))
     assert (np.asarray(out)[..., 3] == 77).all()
+
+
+def test_the_whole_cell_follows_an_accepted_one():
+    from tools.painted_map_pipeline.world_levels.colour_reference import CellPairs, Table
+
+    original = _scene(480)
+    darker = np.where(original.sum(axis=2, keepdims=True) > 0, np.clip(original.astype(int) - 25, 1, 255), 0)
+    table = Table([CellPairs.of(_lab(original[40:440:4, 40:440:4]).reshape(-1, 3),
+                                _lab(darker.astype(np.uint8)[40:440:4, 40:440:4]).reshape(-1, 3))], min_bin=1)
+    fixer = Fixer(original, original, original=original, table=lambda source: table)
+    out = fixer.apply(check_fixes([{"whole": True, "do": "cell", "from": "05"}]))
+    spot = np.s_[100:380, 60:180]
+    wanted, got = darker[spot].mean(), out[spot].mean()
+    assert abs(got - wanted) < 4 < abs(original[spot].mean() - wanted)
+    with pytest.raises(ValueError):
+        check_fixes([{"whole": True, "do": "match", "target": TARGET}])

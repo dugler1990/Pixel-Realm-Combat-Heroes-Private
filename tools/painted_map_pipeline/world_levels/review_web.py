@@ -469,6 +469,7 @@ class ReviewPage:
     def _fixer(self, level_id: str, body: dict[str, Any]):
         """What a Re-place with the page's settings would give before any fix, kept for the last
         settings asked for: the first picture after a change waits for the align."""
+        import numpy as np
         from .colour_edits import Fixer
         from .result_ingest import placement_preview
 
@@ -492,7 +493,10 @@ class ReviewPage:
                 colour_regions=self._regions_path(level_id, attempt) if regions else None,
                 padding="all" if settings["padding"] else "none",
                 padding_offset=tuple(settings["offset"]))
-            return Fixer(drawn, aligned, new), pasted, rest
+            with Image.open(self._level_dir(level_id) / "dense_template.png") as opened:
+                original = np.asarray(opened.convert("RGB"))
+            return Fixer(drawn, aligned, new, original=original,
+                         table=lambda source: self._colours().fix_table(level_id, source)), pasted, rest
 
         return self._once("fixer", key, work)
 
