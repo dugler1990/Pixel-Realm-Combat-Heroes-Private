@@ -9,6 +9,7 @@ import os
 import bpy
 import numpy as np
 
+from ..map import parts
 from ..map.skeleton import frame_time
 
 
@@ -70,37 +71,20 @@ def owned_top(mesh, bone: str):
     return list(best) if best else None
 
 
-def part_sizes(tgt, mesh, roles: dict, head_top=None, pct: float = 80.0) -> dict:
-    """Body part sizes by skin weights (PLAN_rig_library.md order 7, source "weights"), at rest.
-
-    Each role's part = the vertices whose strongest weight is its bone, as a capsule (rounded tube)
-    along the bone: a = bone head, b = bone tail (the head: head_top when given, the bone stops short),
-    r = the `pct` percentile of the vertices' distances to that segment (robes / loose cloth lift
-    the top few percent). World rest coordinates. {role: {"a", "b", "r", "n"}}."""
-    import numpy as np
+def part_sizes(tgt, mesh, roles: dict, head_top=None, pct: float = parts.PCT) -> dict:
+    """Body part capsules from skin weights, at rest (map/parts.py)."""
     names = {g.index: g.name for g in mesh.vertex_groups}
-    by_bone = {}
-    mw = mesh.matrix_world
+    mw, aw = mesh.matrix_world, tgt.matrix_world
+    co, owner = [], []
     for v in mesh.data.vertices:
-        if not v.groups:
-            continue
-        g = max(v.groups, key=lambda x: x.weight)
-        by_bone.setdefault(names.get(g.group), []).append(tuple(mw @ v.co))
-    aw = tgt.matrix_world
-    out = {}
-    for role, bone in roles.items():
-        b = tgt.data.bones.get(bone)
-        pts = by_bone.get(bone)
-        if b is None or not pts:
-            continue
-        a = np.array(aw @ b.head_local)
-        e = np.array(head_top) if role == "head" and head_top is not None else np.array(aw @ b.tail_local)
-        p = np.array(pts)
-        ab = e - a
-        t = np.clip(((p - a) @ ab) / max(float(ab @ ab), 1e-12), 0.0, 1.0)
-        d = np.linalg.norm(p - (a + t[:, None] * ab), axis=1)
-        out[role] = {"a": a.tolist(), "b": e.tolist(), "r": float(np.percentile(d, pct)), "n": int(len(p))}
-    return out
+        if v.groups:
+            co.append(tuple(mw @ v.co))
+            owner.append(names.get(max(v.groups, key=lambda x: x.weight).group, ""))
+    ends = {b.name: (np.array(aw @ b.head_local), np.array(aw @ b.tail_local)) for b in tgt.data.bones}
+    kids = {}
+    for b in tgt.data.bones:
+        kids.setdefault(b.parent.name if b.parent else None, []).append(b.name)
+    return parts.sizes(np.array(co), owner, ends, kids, roles, head_top, pct)
 
 
 def read_clip(bvh_path: str) -> dict:

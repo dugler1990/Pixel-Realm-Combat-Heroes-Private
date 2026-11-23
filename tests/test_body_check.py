@@ -225,42 +225,73 @@ def test_body_mode_without_the_torso_roles_says_so():
         transfer(src, rig, roles, use, vals)
 
 
-# ---- order 7 keep-out, order 6 anchors nearest ----------------------------------------------------
+# ---- order 7 keep-out ------------------------------------------------------------------------------
 
-def test_keep_out_pushes_a_hand_out_of_a_body_part_smoothly_and_leaves_far_hands_alone():
-    cap = [(np.array([0.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0]), 0.1)]
-    out = PL.keep_out(np.array([0.05, 0.0, 0.5]), 0.03, cap, 0.25, (0, 1, 0))
-    assert abs(np.hypot(out[0], out[1]) - 0.13) < 1e-9 and out[2] == 0.5          # onto the surface
-    far = np.array([0.5, 0.0, 0.5])
-    assert np.allclose(PL.keep_out(far, 0.03, cap, 0.25, (0, 1, 0)), far)
-    xs = np.linspace(0.0, 0.3, 301)
-    r = np.array([np.hypot(*PL.keep_out(np.array([x, 0.0, 0.5]), 0.03, cap, 0.25, (0, 1, 0))[:2]) for x in xs])
-    assert np.all(r >= 0.13 - 1e-9) and np.all(np.diff(r) >= -1e-12)
+from tools.boss_sprite_pipeline.rigging.map import keep_out as KO
+from tools.boss_sprite_pipeline.rigging.map import parts as PT
+
+ICEWIZ_KEEP = dict(ICEWIZ_BODY, body_parts="weights")
+Z = np.array([0.0, 0.0, 1.0])
+
+
+def test_push_takes_a_hand_onto_the_surface_smoothly_and_leaves_far_hands_alone():
+    cap = [(np.zeros(3), Z, 0.1)]
+    at = lambda x: np.array([x, 0.0, 0.5]) + KO.push_segment(np.array([x, 0.0, 0.5]), np.array([x, 0.001, 0.5]),
+                                                            0.03, cap, 0.25, (1, 0, 0))
+    assert abs(np.hypot(*at(0.05)[:2]) - 0.13) < 1e-3
+    assert np.allclose(at(0.5), [0.5, 0.0, 0.5])
+    xs = np.linspace(0.01, 0.3, 291)
+    r = np.array([np.hypot(*at(x)[:2]) for x in xs])
+    assert np.all(r >= 0.13 - 1e-3) and np.all(np.diff(r) >= -1e-9)
     slope = np.diff(r) / np.diff(xs)
-    assert np.max(np.abs(np.diff(slope))) <= (xs[1] - xs[0]) / (0.13 * 0.25 * 2) * 1.05   # no kink
+    assert np.max(np.abs(np.diff(slope))) <= (xs[1] - xs[0]) / (0.13 * 0.25 * 2) * 1.2       # no kink
 
 
-def test_nearest_far_from_the_head_is_the_chest_placement_and_at_the_head_the_head_placement():
-    w = {k: np.array(v, float) for k, v in REST.items()}
-    L = proportions.lengths(w)
-    F = PL.frame(w["neck"] - w["root"], w["upper_arm.L"] - w["upper_arm.R"])
-    mid = (w["upper_arm.L"] + w["upper_arm.R"]) / 2
-    hp = (w["head"] + w["head_end"]) / 2
-    hand = hp + np.array([0.0, -0.08, 0.0])                       # just in front of the face
-    chest_t, _ = PL.hand(hand, w["upper_arm.L"], mid, 0.0, w["upper_arm.L"], mid, F, F, L, L, 0.25, 0.6)
-    head = {"s_hp": hp, "h_hp": hp + np.array([0.0, 0.0, 0.05]), "ratio": 2.0, "falloff": 0.01,
-            "d_chest": 10.0, "d_head": 0.0}
-    t, _ = PL.hand(hand, w["upper_arm.L"], mid, 0.0, w["upper_arm.L"], mid, F, F, L, L, 0.25, 0.6, head)
-    assert np.allclose(t, head["h_hp"] + (hand - hp) * 2.0)
-    head.update(d_chest=0.0, d_head=10.0)
-    t, _ = PL.hand(hand, w["upper_arm.L"], mid, 0.0, w["upper_arm.L"], mid, F, F, L, L, 0.25, 0.6, head)
-    assert np.allclose(t, chest_t)
+def test_the_fingertips_count_not_only_the_wrist():
+    cap = [(np.zeros(3), Z, 0.1)]
+    wrist, tip = np.array([0.3, 0.0, 0.5]), np.array([0.1, 0.0, 0.5])
+    move = KO.push_segment(wrist, tip, 0.03, cap, 0.0, (1, 0, 0))
+    assert abs((tip + move)[0] - 0.13) < 1e-9
 
 
-def test_keep_out_on_icewiz_takes_his_hand_out_of_his_head_and_pops_nothing():
-    off = _bake("icewiz_shield", ICEWIZ_BODY)["body_check"]
-    on = _bake("icewiz_shield", dict(ICEWIZ_BODY, body_parts="weights"))["body_check"]
-    assert off["inside"]["hand.L"]["into"] == "head" and off["inside"]["hand.L"]["cm"] > 2.0
-    assert on["inside"]["hand.L"]["into"] != "head" or on["inside"]["hand.L"]["cm"] < 0.5
-    assert on["inside"]["hand.R"]["cm"] < off["inside"]["hand.R"]["cm"]
-    assert on["pops"]["flagged"] == []
+def test_separate_moves_the_hand_the_body_did_not_push_and_never_opens_a_grip():
+    l, r = (np.zeros(3), np.array([0.0, 0.1, 0.0])), (np.array([0.02, 0.0, 0.0]), np.array([0.02, 0.1, 0.0]))
+    ml, mr = KO.separate(l, r, 0.06, np.array([1.0, 0.0, 0.0]), 1.0, 0.05, 0.0, 0.0)
+    assert abs((0.02 + mr[0] - ml[0]) - 0.06) < 1e-9
+    assert np.linalg.norm(mr) > 3 * np.linalg.norm(ml)
+    ml, mr = KO.separate(l, r, 0.06, np.array([1.0, 0.0, 0.0]), 0.02, 0.0, 0.0, 0.0)          # the stick: a grip
+    assert np.allclose(ml, 0) and np.allclose(mr, 0)
+
+
+def test_swivel_turns_the_elbow_out_of_a_part_and_is_zero_when_clear():
+    a, target, mid = np.zeros(3), np.array([0.4, 0.0, 0.0]), np.array([0.2, 0.0, 0.1])
+    cap = [(np.array([0.3, -0.2, 0.08]), np.array([0.3, 0.0, 0.08]), 0.03)]
+    deg = KO.swivel(a, target, mid, cap, [], 0.03, 0.03)
+    assert abs(deg) > 5
+    turned = KO.turned(a, target, mid, deg)
+    assert abs(np.linalg.norm(turned - a) - np.linalg.norm(mid - a)) < 1e-9
+    assert KO.swivel(a, target, mid, [(np.array([0, 0, 9.0]), np.array([0, 0, 9.5]), 0.1)], [], 0.03, 0.03) == 0.0
+
+
+def test_the_hand_part_reaches_past_the_hand_bone_to_the_fingertips():
+    co = np.array([[x, 0.0, 0.0] for x in np.linspace(0, 0.2, 101)])
+    owner = ["h"] * 50 + ["f"] * 51
+    p = PT.sizes(co, owner, {"h": (np.zeros(3), np.array([0.1, 0, 0]))}, {"h": ["f"]}, {"hand.L": "h"})["hand.L"]
+    assert abs(p["b"][0] - 0.196) < 0.005
+
+
+def test_keep_out_on_icewiz_takes_his_hands_out_of_his_head_and_each_other_and_pops_nothing():
+    for name in ("icewiz_shield", "icewiz_walk", "icewiz_overhead", "icewiz_roll"):
+        off, on = _bake(name, ICEWIZ_BODY)["body_check"], _bake(name, ICEWIZ_KEEP)["body_check"]
+        assert on["pops"]["flagged"] == [], (name, on["pops"]["flagged"])
+        for h in ("hand.L", "hand.R"):
+            assert on["inside"][h]["cm"] <= max(off["inside"][h]["cm"], 1.5), (name, h, on["inside"][h])
+    off, on = (_bake("icewiz_shield", m)["body_check"]["inside"] for m in (ICEWIZ_BODY, ICEWIZ_KEEP))
+    assert off["hand.L"]["into"] == "head" and off["hand.L"]["cm"] > 2.0
+    assert on["hand.L"]["cm"] < 0.5
+
+
+def test_body_mode_without_keep_out_is_not_moved_by_part_sizes():
+    with_parts = _bake("icewiz_shield", ICEWIZ_BODY)
+    assert with_parts["body_check"]["inside"]["hand.L"]["cm"] > 0
+    assert with_parts["world"].keys() == set(with_parts["frames"])

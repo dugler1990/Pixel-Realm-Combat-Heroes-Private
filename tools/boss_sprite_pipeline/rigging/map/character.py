@@ -34,15 +34,13 @@ MAP_SETTINGS = [
             min=0.0, max=60.0, unit="deg"),
     # body mode (plan order 6). Defaults are the shared human starting values, declared here so every
     # character file has them; a value changes only when a graded failure needs it.
-    Setting("anchors", "choice", "body: where a hand is placed from; chest = chest near the body, own "
-            "shoulder away from it; nearest = near the body a blend of chest and head (scaled by head "
-            "size), the closer counting most", default="chest", choices=("chest", "nearest")),
-    Setting("anchor_falloff", "float", "body, nearest: distance (arm lengths) over which an anchor's weight "
-            "falls to 1/e", default=0.15, min=0.01, max=2.0),
-    Setting("body_parts", "choice", "body: keep-out from his own body; off, or weights = part sizes from "
-            "skin weights (capsules); sam: not built", default="off", choices=("off", "weights")),
+    Setting("body_parts", "choice", "body: arms kept out of his own body and each other; off, or weights = part "
+            "sizes from skin weights (capsules); sam: not built", default="off", choices=("off", "weights")),
     Setting("keep_out_margin", "float", "body, keep-out: share of the clearance over which the push eases "
             "in (no kink)", default=0.25, min=0.0, max=1.0),
+    Setting("keep_out_smooth", "float", "body, keep-out: seconds over which each push and elbow turn is spread "
+            "(a Gaussian's width), so a limb passing behind the head does not switch sides in one frame",
+            default=0.03, min=0.0, max=0.5, unit="s"),
     Setting("contact_near", "float", "body: stick hand this close to its body (arm lengths) or closer is "
             "placed from the chest", default=0.25, min=0.0, max=2.0),
     Setting("contact_far", "float", "body: stick hand this far from its body (arm lengths) or further is "

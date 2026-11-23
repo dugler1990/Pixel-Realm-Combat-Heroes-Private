@@ -402,7 +402,7 @@ def bake_report(clip_id: str, cid: str) -> dict:
             "stale": rig.get("bone_hash") != cur["bone_hash"] or rig.get("roles_hash") != cur["roles_hash"],
             "older_rig": rig.get("version") != char["rig"],
             "pose_check": clip.get("pose_check"), "proportions": clip.get("proportions"),
-            "body_check": clip.get("body_check"), "lengths": clip.get("lengths"),
+            "body_check": clip.get("body_check"), "mesh_check": clip.get("mesh_check"), "lengths": clip.get("lengths"),
             "settings": run.get("settings"), "bind_flags": run.get("bind_flags"), "when": run.get("when"),
             "bones": [p[2] for p in ((run.get("pairs") or {}).get("paired") or [])],
             "points": run.get("points"),

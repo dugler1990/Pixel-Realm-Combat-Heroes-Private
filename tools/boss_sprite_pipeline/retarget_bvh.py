@@ -16,7 +16,7 @@ Facts the method rests on (measured, see NOTES_retarget_kimodo.md):
 
 Writes <out_dir>/animated.blend (+ animated.glb unless SKIP_GLB=1) with one action per clip, and
 <out_dir>/run.json: rig version, resolved settings with sources, pairs, pose check, proportions,
-body check (map/body_check.py, info only).
+body check (map/body_check.py, info only), mesh check (blender/mesh_check.py: real-mesh crossings, info).
 Logs one line per clip: POSE_CHECK <clip> ok|FAIL worst <src>><bone> <deg> deg at frame <f>.
 """
 from __future__ import annotations
@@ -92,7 +92,7 @@ def main(argv):
     src_mod = sources.get(source)
 
     import bpy  # noqa: F401 - only after argument errors, so --help works without Blender
-    from tools.boss_sprite_pipeline.rigging.blender import pose_io
+    from tools.boss_sprite_pipeline.rigging.blender import mesh_check, pose_io
 
     idle_rots = None
     if vals["reference_pose"] not in ("frame1", "tpose"):
@@ -103,6 +103,7 @@ def main(argv):
     tgt, mesh, rig = pose_io.load_target(rig_glb)
     rig["head_top"] = pose_io.owned_top(mesh, roles["head"]) if roles.get("head") else None
     rig["parts"] = pose_io.part_sizes(tgt, mesh, roles, rig["head_top"])
+    geo = mesh_check.read(tgt, mesh, roles)
     log(f"rig {os.path.basename(rig_glb)} height {rig['height']:.3f}, source {source}, head top {rig['head_top']}")
 
     results = {}
@@ -126,8 +127,12 @@ def main(argv):
             log("POSE_CHECK %s %s worst %s %.1f deg at frame %d (%d segments)%s"
                 % (clip["name"], "FAIL" if pc["fail"] else "ok", w["bone"], w["deg"], w["frame"],
                    res["segments"], (" over %d: %s" % (pc["limit"], ", ".join(pc["fail"]))) if pc["fail"] else ""))
+        crossings = mesh_check.measure(geo, res["rest_world"], res["world"], res["frames"])
+        for what, c in crossings.items():
+            log("MESH_CHECK %s %s crosses on %d frames, worst %d" % (clip["name"], what, c["count"], c["worst"]))
         results[clip["name"]] = {"frames": len(res["frames"]), "pose_check": pc,
                                  "proportions": res["proportions"], "body_check": res["body_check"],
+                                 "mesh_check": crossings,
                                  "lengths": res.get("lengths")}
         pairs_report = {"paired": [list(u) for u in use], "missing": m["missing"],
                         "missing_required": m["missing_required"], "static": m["static"]}

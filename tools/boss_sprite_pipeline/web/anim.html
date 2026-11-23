@@ -432,6 +432,21 @@ function bodyLines(bc, line) {
   if (ls.loop) line("loop seam: his first vs last frame " + ls.worst + " % height (" + ls.joint + "), stick " + ls.stick);
 }
 
+function meshLines(mc, line) {
+  if (!mc) return;
+  const spans = (fs) => {
+    const out = [];
+    for (const f of [...fs].sort((a, b) => a - b)) {
+      const l = out[out.length - 1];
+      if (l && f === l[1] + 1) l[1] = f; else out.push([f, f]);
+    }
+    return out.map(([a, b]) => (a === b ? "f" + a : "f" + a + "-" + b)).join(", ");
+  };
+  const keys = Object.keys(mc);
+  line("skin crossing skin: " + (keys.length ? keys.map((k) => k + " " + spans(mc[k].frames)).join(" · ") : "none"),
+    keys.length ? "warn" : "");
+}
+
 async function loadBake() {
   lastBake = null;
   const ch = character();
@@ -453,6 +468,7 @@ async function loadBake() {
     pc.fail && pc.fail.length ? "bad" : "");
   if (p.arm_ratio != null) line("proportions: shoulders " + p.shoulder_ratio + " · arms " + p.arm_ratio + " · legs " + p.leg_ratio + " (target / source, over height)");
   bodyLines(b.body_check, line);
+  meshLines(b.mesh_check, line);
   line(b.when || "");
   if (!mesh.dotted) { addDots(mesh, b, pristine); mesh.dotted = true; }
   const snaps = b.snapshots || [];
