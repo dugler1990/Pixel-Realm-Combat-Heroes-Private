@@ -21,7 +21,6 @@ from ...body.measure.lengths import tall
 LIMITS = {"pairs": Check("pairs", "<", 2, False),            # fewer pairs than this above rest are a graze
           "own_top": Check("head_lengths", ">=", 0.43, False),
           "own_trunk": Check("head_lengths", ">=", 0.37, False)}
-BLOCKS = False
 
 
 def deepest(tubes: dict, pairs: list, frames: list, unit: float) -> dict:
@@ -59,7 +58,7 @@ def skin(pairs: dict, rest: dict, frames: list) -> dict:
     """pairs: {test: [crossing pairs per frame]}; rest: {test: pairs at rest}. {test: frames it crosses on, worst first}."""
     out = {}
     for label, rows in pairs.items():
-        over = [(n - rest[label], f) for n, f in zip(rows, frames) if n - rest[label] >= LIMITS["pairs"].value]
+        over = [(n - rest[label], f) for n, f in zip(rows, frames) if not LIMITS["pairs"].passes(n - rest[label])]
         if over:
             n, f = max(over)
             out[label] = {"frames": [x for _, x in over], "count": len(over), "worst": f, "pairs": n, "rest": rest[label]}
@@ -91,7 +90,7 @@ def own(points: dict, kind: BodyType) -> list:
             for what in against:
                 (c, d), limit = data["against"][what]
                 dist = line_line(points[a + s], points[b + s], points[c], points[d])
-                bad = np.flatnonzero(dist < LIMITS[limit].value * unit)
+                bad = np.flatnonzero([not LIMITS[limit].passes(d) for d in dist / unit])
                 if len(bad):
                     fr = [int(i) + 1 for i in bad]
                     out.append({"what": f"{part}{s} in {what}", "frames": fr, "span": spans(fr),

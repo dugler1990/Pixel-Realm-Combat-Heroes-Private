@@ -7,7 +7,6 @@ from ...blocks.vectors import FINE
 from ...body.body_type import BodyType
 
 LIMITS = {}                         # none set yet
-BLOCKS = False
 
 
 def measure(his: dict, targets: dict, frames: list, kind: BodyType) -> dict:

@@ -8,7 +8,6 @@ from ...blocks.vectors import TINY
 from ...body.body_type import SIDES, BodyType
 
 LIMITS = {}                         # each joint's own (body/types)
-BLOCKS = False
 
 
 def angle(points: dict, a: str, b: str, c: str) -> np.ndarray:

@@ -16,7 +16,6 @@ SETTINGS = [
     Setting("frames", "int", "shortest plant", default=2, min=1),
 ]
 LIMITS = {}                         # none set yet
-BLOCKS = False
 
 
 def runs(mask, shortest: int) -> list:

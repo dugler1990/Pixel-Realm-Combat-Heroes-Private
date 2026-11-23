@@ -20,7 +20,7 @@ from ...blocks.settings import Setting
 from ...blocks.shapes import point_line
 from ...blocks.smoothing import smoothstep
 from ...blocks.step import Step
-from ...blocks.vectors import FINE, SMALL, frames, unit_or_zero
+from ...blocks.vectors import FINE, SMALL, unit_or_zero
 from ...body.measure.lengths import limb_lift
 
 SETTINGS = [
@@ -45,11 +45,6 @@ def need(pose, parts):
     missing = [p for p in dict.fromkeys(parts) if p not in pose.bone_of]
     if missing:
         raise MissingParts(f"place needs parts {missing}")
-
-
-def directions(at, on) -> np.ndarray:
-    """A trunk's directions every frame. on: up (from, to), across (from, to)."""
-    return frames(at(on["up"][1]) - at(on["up"][0]), at(on["across"][0]) - at(on["across"][1]))
 
 
 def travel(pose) -> float:
@@ -114,7 +109,7 @@ def near_or_far(s_end, s_root, s_mid, distance, root, mid, f_s, f_h, scale, limb
 
 def contact(pose, s, on):
     need(pose, (*on["up"], *on["across"], *on["trunk"]))
-    f_s, f_h = directions(pose.source_at, on), directions(pose.at, on)
+    f_s, f_h = pose.directions(on["up"], on["across"])
     group, (left, right) = on["limbs"], on["across"]
     ratio = lambda k: pose.his_sizes[k] / pose.source_sizes[k]
     scale, limb_scale = np.array([ratio(k) for k in on["scale"]]), ratio(group)
@@ -142,7 +137,7 @@ def contact(pose, s, on):
 
 def floor(pose, s, on):
     need(pose, (*on["up"], *on["across"]))
-    f_s, f_h = directions(pose.source_at, on), directions(pose.at, on)
+    f_s, f_h = pose.directions(on["up"], on["across"])
     ratio, lift = limb_lift(pose.source_joints(), pose.his_joints(), pose.body.kind, on["limbs"])
     base = pose.body.rest[pose.bone_of[pose.root]][:3, 3] + lift
     for limb in pose.group(on["limbs"]):

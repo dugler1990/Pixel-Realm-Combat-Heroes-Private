@@ -11,7 +11,6 @@ from ...body.measure.lengths import tall
 
 SETTINGS = [Setting("near", "float", "first and last frames count as matching within this, of height", default=0.03)]
 LIMITS = {}                         # none set yet
-BLOCKS = False
 
 
 def measure(his: dict, kind: BodyType, source: dict | None = None, settings: dict | None = None) -> dict:

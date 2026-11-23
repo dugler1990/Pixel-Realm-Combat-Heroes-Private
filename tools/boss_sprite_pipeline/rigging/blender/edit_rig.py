@@ -13,6 +13,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+from ..blocks.shapes import weld
 from ..blocks.vectors import PERCENT
 from ..rig.checks.weights import PARKED
 
@@ -209,16 +210,10 @@ def smooth_skin(glb, p, out):
     arm, body = _open(glb)
     names = [g.name for g in body.vertex_groups]
     co = _coords(body)
-    n, h = len(co), float(np.ptp(co[:, 2]))
-    _, wid = np.unique(np.round(co / (p["weld"] * h)).astype(np.int64), axis=0, return_inverse=True)
-    wid = wid.ravel()
-    count = wid.max() + 1
-    rep = np.zeros(count, np.int64)
-    rep[wid] = np.arange(n)
     e = np.empty(len(body.data.edges) * 2, np.int64)
     body.data.edges.foreach_get("vertices", e)
-    e = np.unique(np.sort(wid[e.reshape(-1, 2)], 1), axis=0)
-    e = e[e[:, 0] != e[:, 1]]
+    wid, rep, e = weld(co, e.reshape(-1, 2), p["weld"])
+    n, count = len(co), len(rep)
     deg = np.bincount(e[:, 0], minlength=count) + np.bincount(e[:, 1], minlength=count)
     ww = _read_weights(body, names)[rep]
     for _ in range(p["passes"]):

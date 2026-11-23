@@ -9,6 +9,7 @@ import numpy as np
 
 from ...blocks.check import Check
 from ...blocks.settings import Setting, defaults
+from ...blocks.shapes import weld
 from ...blocks.vectors import FINE, PERCENT
 
 SETTINGS = [
@@ -24,7 +25,6 @@ LIMITS = {
     "parked_reported": Check("neutral_bone_verts", "==", 0, False),
     "jumps": Check("edges_jump_over_0_3_pct", "<=", 1.95, False),
 }
-BLOCKS = True
 PARKED = "neutral_bone"
 
 
@@ -32,17 +32,11 @@ def measure(co, weights, groups: list, edges, settings: dict | None = None) -> d
     """co (n, 3) world at rest; weights (n, groups); edges (m, 2) vertex pairs."""
     s = settings or defaults(SETTINGS)
     n = len(co)
-    h = float(np.ptp(co[:, 2])) or 1.0
     raw_sum = weights.sum(1)
     parked = groups.index(PARKED) if PARKED in groups else None
     wn = weights / np.maximum(raw_sum[:, None], FINE)
     nz = (wn > s["influence"]).sum(1)
-    _, wid = np.unique(np.round(co / (s["weld"] * h)).astype(np.int64), axis=0, return_inverse=True)
-    wid = wid.ravel()
-    rep = np.zeros(wid.max() + 1, np.int64)
-    rep[wid] = np.arange(n)
-    e = np.unique(np.sort(wid[edges], 1), axis=0)
-    e = e[e[:, 0] != e[:, 1]]
+    _, rep, e = weld(co, edges, s["weld"])
     ww = wn[rep]
     jump = np.abs(ww[e[:, 0]] - ww[e[:, 1]]).sum(1) if len(e) else np.zeros(1)
     return {

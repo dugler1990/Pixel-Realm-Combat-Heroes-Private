@@ -15,7 +15,6 @@ from ...blocks.vectors import SMALL
 
 SETTINGS = [Setting("every", "int", "frames from one measure to the next", default=5, min=1)]
 LIMITS = {"deg": Check("deg", "<=", 40.0, False)}
-BLOCKS = False
 
 
 def measure(lines: dict, names: dict, his: dict, source: dict, frames: list, settings: dict | None = None) -> dict:
@@ -33,10 +32,10 @@ def measure(lines: dict, names: dict, his: dict, source: dict, frames: list, set
             deg = math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(ds, dt) / (ns * nt))))))
             if deg > worst.get(part, (0.0, 0))[0]:
                 worst[part] = (deg, f)
-    limit = LIMITS["deg"].value
+    limit = LIMITS["deg"]
     rows = sorted(worst.items(), key=lambda kv: -kv[1][0])
     label = lambda p: f"{names[p][0]}>{names[p][1]}"
     bones = {label(p): [round(d, 1), f] for p, (d, f) in rows}
-    return {"bones": bones, "by_role": {p: round(d, 1) for p, (d, _) in rows}, "limit": limit,
-            "fail": [k for k, (d, _) in bones.items() if d > limit],
+    return {"bones": bones, "by_role": {p: round(d, 1) for p, (d, _) in rows}, "limit": limit.value,
+            "fail": [k for k, (d, _) in bones.items() if not limit.passes(d)],
             "worst": {"bone": label(rows[0][0]), "deg": round(rows[0][1][0], 1), "frame": rows[0][1][1]} if rows else None}

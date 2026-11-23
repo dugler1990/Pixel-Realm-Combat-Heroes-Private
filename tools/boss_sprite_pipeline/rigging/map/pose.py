@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..blocks.vectors import mat_to_quat
+from ..blocks.vectors import frames, mat_to_quat
 from ..body import measure
 from ..body.body import Body
 from ..body.motion import Motion
@@ -132,6 +132,10 @@ class Pose:
     def at(self, part: str) -> np.ndarray:
         """A part's joint on him, every frame."""
         return self.world()[self.bone_of[part]][:, :3, 3]
+
+    def directions(self, up, across) -> tuple:
+        """(the source's, his) trunk directions every frame: columns across, up, forward. up, across: (from, to) parts."""
+        return tuple(frames(at(up[1]) - at(up[0]), at(across[0]) - at(across[1])) for at in (self.source_at, self.at))
 
     def has_tube(self, part: str) -> bool:
         return part in self.body.tubes and part in self.bone_of

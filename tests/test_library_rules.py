@@ -4,7 +4,7 @@
   2 names     steps and checks name no body part (find_parts and parts_found may)
   3 numbers   no plain number but 0, 1, 2, -1 outside blocks/, declarations, indexes, shapes and rounding digits
   4 steps     a step imports no other step
-  5 checks    a check declares LIMITS and BLOCKS
+  5 checks    a check declares its LIMITS (each Check says whether it blocks)
 """
 from __future__ import annotations
 
@@ -138,7 +138,7 @@ def rule5(tree, path):
     if path.name == "__init__.py":
         return []
     have = {t.id for n in tree.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)}
-    return [f"no {k}" for k in ("LIMITS", "BLOCKS") if k not in have]
+    return [] if "LIMITS" in have else ["no LIMITS"]
 
 
 RULES = {1: rule1, 2: rule2, 3: rule3, 4: rule4, 5: rule5}
@@ -158,7 +158,7 @@ def test_rule(rule, folder):
     (2, "map/steps/x.py", "A = 'hand.L'"), (2, "map/checks/x.py", "f'forearm{1}'"),
     (3, "map/steps/x.py", "a = 45.0"), (3, "map/steps/x.py", "f(3)"),
     (4, "map/steps/x.py", "from .solve import run"), (4, "map/steps/x.py", "from . import solve"),
-    (5, "map/checks/x.py", "LIMITS = {}"),
+    (5, "map/checks/x.py", "A = {}"),
 ])
 def test_the_rules_catch_a_break(rule, where, code):
     assert RULES[rule](ast.parse(code), LIB / where)
@@ -169,7 +169,7 @@ def test_the_rules_catch_a_break(rule, where, code):
     (2, "map/steps/x.py", "'''the hand'''\nA = 'limbs'"), (2, "rig/steps/skeleton/find_parts.py", "A = 'hand.L'"),
     (3, "map/steps/x.py", "m[:3, 3]\nround(x, 4)\nnp.zeros((4, 4))\nSetting('a', default=45.0)\n-1 + 2"),
     (3, "map/templates/x.py", "A = 45"),
-    (4, "map/steps/x.py", "from ...blocks import shapes"), (5, "map/checks/x.py", "LIMITS = {}\nBLOCKS = False"),
+    (4, "map/steps/x.py", "from ...blocks import shapes"), (5, "map/checks/x.py", "LIMITS = {}"),
 ])
 def test_the_rules_let_good_code_pass(rule, where, code):
     assert not RULES[rule](ast.parse(code), LIB / where)

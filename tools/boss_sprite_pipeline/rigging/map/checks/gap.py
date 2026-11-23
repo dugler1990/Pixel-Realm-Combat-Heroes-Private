@@ -13,7 +13,6 @@ from ...body.body_type import SIDES, BodyType
 from ...body.measure.lengths import tall
 
 LIMITS = {}                         # none set yet
-BLOCKS = False
 
 
 def gaps(points: dict, kind: BodyType):

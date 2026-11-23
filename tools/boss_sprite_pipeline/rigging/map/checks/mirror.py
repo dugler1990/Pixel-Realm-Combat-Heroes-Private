@@ -11,7 +11,6 @@ from ...body.measure.lengths import tall
 
 SETTINGS = [Setting("near", "float", "the source's limb ends count as mirrored within this, of height", default=0.05)]
 LIMITS = {}                         # none set yet
-BLOCKS = False
 
 
 def error(points: dict, kind: BodyType):

@@ -1,4 +1,4 @@
-"""The checks on a mapped motion. Each module: LIMITS, BLOCKS, measure."""
+"""The checks on a mapped motion. Each module: LIMITS, measure."""
 from __future__ import annotations
 
 import numpy as np

@@ -98,3 +98,14 @@ def around(a, b, p, deg):
     e1 = p - foot
     th = math.radians(deg)
     return foot + e1 * math.cos(th) + np.cross(u, e1) * math.sin(th)
+
+
+def weld(co, edges, size: float) -> tuple:
+    """Points closer than `size` (share of the height) made one. (group of each point, a point of each group, edges between groups)."""
+    h = float(np.ptp(co[:, 2])) or 1.0
+    _, group = np.unique(np.round(co / (size * h)).astype(np.int64), axis=0, return_inverse=True)
+    group = group.ravel()
+    first = np.zeros(group.max() + 1, np.int64)
+    first[group] = np.arange(len(co))
+    e = np.unique(np.sort(group[edges], 1), axis=0)
+    return group, first, e[e[:, 0] != e[:, 1]]

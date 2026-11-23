@@ -11,7 +11,6 @@ from ...body.measure.lengths import tall
 
 SETTINGS = [Setting("floor", "float", "a source peak below this counts as this (heights / s^2; no divide by ~0)", default=2.0, min=1e-9)]
 LIMITS = {"ratio": Check("ratio", "<=", 2.0, False)}
-BLOCKS = False
 
 
 def acceleration(p, dt):
@@ -35,7 +34,7 @@ def measure(his: dict, frames: list, dt: float, source: dict | None = None, sett
             row["speed"].append(round(float(sp_s.max()), 2))
             row["acc"].append(round(float(ac_s.max()), 1))
             row["ratio"] = round(ratio, 2)
-            if ratio > LIMITS["ratio"].value:
+            if not LIMITS["ratio"].passes(ratio):
                 flagged.append(k)
         by[k] = row
     return {"flagged": flagged, "by_joint": by}

@@ -10,7 +10,7 @@ import numpy as np
 from ...blocks.settings import Setting
 from ...blocks.shapes import closest, push_apart, push_out
 from ...blocks.step import Step
-from ...blocks.vectors import frames, unit_or_zero
+from ...blocks.vectors import unit_or_zero
 
 SETTINGS = [
     Setting("margin", "float", "share of the clearance over which the push eases in (no kink)", default=0.25, min=0.0, max=1.0),
@@ -22,8 +22,7 @@ SETTINGS = [
 def run(pose, s, on):
     limbs = pose.group(on["limbs"])
     trunk = [t for t in (pose.tube(p) for p in getattr(pose.body.kind, on["trunk"])) if t]
-    way = lambda at: frames(at(on["up"][1]) - at(on["up"][0]), at(on["across"][0]) - at(on["across"][1]))
-    f_s, f_h = way(pose.source_at), way(pose.at)
+    f_s, f_h = pose.directions(on["up"], on["across"])
     tube = {limb.name: pose.body.tubes[limb.end] for limb in limbs}
     for limb in limbs:
         t = tube[limb.name]

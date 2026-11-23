@@ -14,6 +14,9 @@ class Check(NamedTuple):
     value: float
     blocks: bool
 
+    def passes(self, number) -> bool:
+        return number is not None and bool(OPS[self.op](number, self.value))
+
 
 def evaluate(checks: dict, measured: dict) -> dict:
     """checks: {check: [Check...]}; measured: {check: numbers}. A check passes when its blocking rules do."""
@@ -26,7 +29,7 @@ def evaluate(checks: dict, measured: dict) -> dict:
         results = []
         for metric, op, value, gate in rules:
             got = nums.get(metric)
-            ok = got is not None and OPS[op](got, value)
+            ok = Check(metric, op, value, gate).passes(got)
             results.append({"metric": metric, "got": got, "rule": f"{op} {value}", "pass": ok, "gate": gate})
         gate_rules = [r for r in results if r["gate"]]
         out[name] = {"pass": all(r["pass"] for r in gate_rules) if gate_rules else True,
