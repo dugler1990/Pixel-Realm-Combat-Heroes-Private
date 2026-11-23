@@ -429,7 +429,23 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   43.6, ma_combo 43.9 (info in body mode). icewiz dodge_roll_v1_00: hands 4 frames, hand.L/head 10;
   roll_side_00: none. Replacement for roll_back_00: roll_side_00.
   Not done in 6.3: settings fingerprint for map all; the demon (no neck role, so body mode refuses him; keeps his
-  settings); forearm / forearm keep-out (the hand pair does not cover it). Not graded by the user yet.
+  settings); forearm / forearm keep-out (the hand pair does not cover it).
+- 2026-11-23: user grade of barb (9512715f): shield ok, forearm crossing hard to see (forearm keep-out not
+  needed for now); roll_side_00 natural, good swap; ma_combo: not fully extending, head buried in the chest;
+  walk: looks sassy, the stick does not; "very triangular shape we are not fully accounting for". The
+  comparison with `before` was not understood for ma_combo and walk, so not graded against old.
+- 2026-11-23: barb measured against the stick for that grade (joint positions of the page clips, every frame;
+  median unless said; stick / old ik / new body). All three complaints show; none is one of our checks:
+  - feet too close for his hips: walk ankle gap in hip widths 1.83 / 1.62 / 1.43 (his rest 2.06). His hips are
+    wider for his legs (0.298 of the leg, stick 0.235); body mode scales the sideways foot position by leg
+    length only (0.426 of the leg, stick 0.430). Hip tilt range same (12.8 / 12.0 / 12.3°).
+  - head pitched further off the torso line: ma_combo 20 / 41 / 41°, walk 11 / 22 / 23°, shield 10 / 21 / 23°
+    (his rest 6°). Head top above the neck, in torso lengths: ma_combo 0.57 / 0.48 / 0.44, lowest 0.33 / 0.17 /
+    0.12 (rest 0.59). Same in the old bakes, so not from body mode. Cause not proven; suspect the head's bind
+    (no joint below it). The angle check does not list the head.
+  - legs never straight: least knee bend walk L 4 / 2 / 17°, R 3 / 2 / 15°, shield L 5 / 2 / 18°. Suspect
+    `reach_soft` 0.05 (a leg at full reach is pulled to ~98 %); not proven. Elbows do extend (ma_combo least bend L
+    25 / 3 / 28°, R 73 / 47 / 70°).
 
 ## Tried and dropped
 
