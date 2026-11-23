@@ -21,7 +21,7 @@ from .models import LevelState
 from .package_refresher import _load_context
 from .state_store import atomic_write_json, read_json
 
-# One colour per side, so the same side is the same colour on every cell. y is down.
+# One colour per neighbour within a cell (_assign_sides): not the same side on every cell. y is down.
 DIRECTIONS = ("E", "NE", "N", "NW", "W", "SW", "S", "SE")
 COLOURS = {
     "N": (255, 70, 70), "NE": (255, 160, 0), "E": (255, 235, 0), "SE": (60, 220, 60),

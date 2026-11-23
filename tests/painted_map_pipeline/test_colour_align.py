@@ -289,3 +289,106 @@ def test_a_feathered_paste_keeps_opaque_pixels_opaque():
     padding = Image.fromarray(np.dstack((accepted[..., :3], np.full(locked.shape, 255, np.uint8))))
     _paste_padding_feathered(placed, padding, Image.fromarray(locked), Image.fromarray(pending), 13)
     assert (np.asarray(placed)[..., 3] == 255).all()
+
+
+# -- "safe": only align what the padding is a reference for (PLAN_colour_control.md) -------------
+
+
+def _wide_scene(new_rgb, height=160, width=640, join=200):
+    """Blue padding that the model drew darker; from 200 px past the join the new cell is
+    ``new_rgb``, so there is land like the padding and land of its own."""
+    raw, accepted, locked, pending, _ = _flat_new_cell_scene(height=height, width=width, join=join)
+    other = join + 200
+    noise = np.random.default_rng(1).integers(-4, 5, (height, width - other, 1))
+    raw = raw.copy()
+    raw[:, other:, :3] = np.clip(np.asarray(new_rgb) + noise, 21, 255)
+    return raw, accepted, locked, pending, join, other
+
+
+def _images(*arrays):
+    return [Image.fromarray(a) for a in arrays]
+
+
+def test_safe_leaves_a_colour_the_padding_does_not_have_and_match_does_not():
+    raw, accepted, locked, pending, join, other = _wide_scene((200, 40, 20))
+    far = np.s_[:, other + 120 :]
+    safe, info = align_to_paired_padding(*_images(raw, accepted, locked, pending), method="safe")
+    match, _ = align_to_paired_padding(*_images(raw, accepted, locked, pending), method="match")
+    assert np.array_equal(np.asarray(safe)[far], raw[far])
+    moved = np.abs(np.asarray(match)[far].astype(int) - raw[far].astype(int))[..., :3].mean()
+    assert moved > 20
+    # the land like the padding is still aligned
+    near = np.s_[:, join : join + 60]
+    assert np.abs(np.asarray(safe)[near].astype(int) - raw[near].astype(int)).mean() > 5
+    assert info["method"] == "safe" and info["reach"] == 32.0
+    assert 0.2 < info["left_share"] < 0.8
+    assert info["aligned_share"] + info["left_share"] == 1.0
+
+
+def test_safe_aligns_known_colours_as_well_as_match():
+    source, accepted, locked, pending, join, expected = _scene()
+    before = _pending_error(source, expected, pending)
+    out, info = align_to_paired_padding(*_images(source, accepted, locked, pending), method="safe")
+    assert _pending_error(np.asarray(out), expected, pending) < before * 0.35
+    assert info["aligned_share"] == 1.0
+
+
+def test_safe_does_not_darken_snow_beside_dark_padding():
+    """Match gives the new cell the padding's light/dark proportions; safe learns lightness from
+    the same land on both sides, so land that is lighter all over stays lighter."""
+    raw, accepted, locked, pending, join, other = _wide_scene((235, 240, 245))
+    accepted = accepted // 2
+    raw[:, :other, :3] //= 2
+    raw[..., :3] = np.maximum(raw[..., :3], 12)
+    snow = np.s_[:, other + 120 :, :3]
+    before = _lightness(raw[snow]).mean()
+    out = {m: _lightness(np.asarray(align_to_paired_padding(
+        *_images(raw, accepted, locked, pending), method=m)[0])[snow]).mean() for m in ("safe", "match")}
+    assert abs(out["safe"] - before) < 1
+    assert out["match"] < before - 20
+
+
+def test_the_lightness_shift_is_held_past_the_lightest_value_seen():
+    from tools.painted_map_pipeline.world_levels.colour_align import _lightness_shift
+
+    copy = np.linspace(50, 150, 1000)
+    shift = _lightness_shift(np.asarray([60.0, 100.0, 200.0, 240.0]), copy, copy + 10)
+    assert np.allclose(shift, 10, atol=0.5)   # 240 stays 40 above 200: not flattened
+
+
+def test_safe_at_strength_zero_changes_nothing_and_black_stays_black():
+    raw, accepted, locked, pending, join = _flat_new_cell_scene()
+    raw[0:10, join + 30 : join + 40, :3] = 0
+    images = _images(raw, accepted, locked, pending)
+    off, _ = align_to_paired_padding(*images, method="safe", strength=0.0)
+    assert np.array_equal(np.asarray(off), raw)
+    on, _ = align_to_paired_padding(*images, method="safe")
+    assert not np.asarray(on)[0:10, join + 30 : join + 40, :3].any()
+
+
+def test_a_longer_reach_aligns_more():
+    raw, accepted, locked, pending, _, _ = _wide_scene((200, 40, 20))
+    shares = [align_to_paired_padding(*_images(raw, accepted, locked, pending), method="safe",
+                                      reach=reach)[1]["aligned_share"] for reach in (13, 400)]
+    assert shares[0] < shares[1] == 1.0
+
+
+def test_colour_trust_says_what_safe_will_do():
+    from tools.painted_map_pipeline.world_levels.colour_align import colour_trust
+
+    raw, accepted, locked, pending, join, other = _wide_scene((200, 40, 20))
+    trust, drawn, shares = colour_trust(*_images(raw, accepted, locked, pending))
+    _, info = align_to_paired_padding(*_images(raw, accepted, locked, pending), method="safe")
+    assert shares == {key: info[key] for key in ("aligned_share", "left_share")}
+    assert trust[:, join : join + 60].min() > 0.9 and not trust[:, other + 120 :].any()
+    assert drawn.all()
+
+
+def test_match_and_swap_give_the_same_pixels_as_before_safe_was_added():
+    import hashlib
+
+    raw, accepted, locked, pending, _ = _flat_new_cell_scene()
+    before = {"match": "f6f8ff4e11be7577", "swap": "8a2867d3cc9140e2"}
+    for method, digest in before.items():
+        out, _ = align_to_paired_padding(*_images(raw, accepted, locked, pending), method=method)
+        assert hashlib.sha1(np.asarray(out).tobytes()).hexdigest()[:16] == digest

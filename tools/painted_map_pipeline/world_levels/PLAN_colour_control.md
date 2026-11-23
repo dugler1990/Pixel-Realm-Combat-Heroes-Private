@@ -1,6 +1,8 @@
 # Plan: colour control on the review page
 
-Written 2026-11-23, branch `feat/level-studio-source`. Nothing built yet. No model calls in any
+Written 2026-11-23, branch `feat/level-studio-source`. Stage 1: 1a (the function) and its tests built,
+then stopped at check 1e: the "land it does not know" test failed (numbers in `PROCESS_world_levels.md`).
+"safe" is not reachable from the page or the command line. 1b and 1c not built. Stages 2 and 3 not built. No model calls in any
 stage. Every number marked (start) is a first guess, set by the stage's check.
 
 ## Problem
