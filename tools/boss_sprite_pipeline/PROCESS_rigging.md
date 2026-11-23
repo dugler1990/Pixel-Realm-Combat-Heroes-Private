@@ -322,11 +322,13 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   - order 7 part sizes, source weights (`pose_io.part_sizes`, at bake time, not yet a rig step): per
     role a capsule along the bone, radius = 80th percentile of its vertices' distance. icewiz: head
     r 6.0 cm (13.4 long), chest 9.8, root 10.5, forearm 2.4-2.6, hand 2.5-3.0, thigh 5.2.
-  - `anchors: nearest` (chest + head, head scaled by head size 0.83): little change. The stick's hands
-    are about as close to its chest as to its head, so the chest anchor wins.
+  - `anchors: nearest` (chest + head, head scaled by head size 0.83): little change on shield and walk (the
+    stick's hands are about as close to its chest as to its head, so the chest anchor wins); on
+    roll_back it jolts once keep-out is on (next entry).
   - keep-out (`body_parts: weights`): first the wrist only (palm stayed on the face), then the whole
     hand (palm centre and fingertip). Shield: 0 cm into his head or torso (was 3.1 head, 8.4 hips),
-    0 pops; walk 0. Left: his two hands overlap each other 4.8 cm (hands-touching rule, not built).
+    0 pops; walk 0. Roll and overhead were not reported here: next entry. Capsules put his two hands
+    4.8 cm into each other (the user sees no such overlap, next entry).
   - measured cause of the face: the stick holds its hands 1.7-2.5 of its head lengths in front of its
     face at chin height; body puts his 0.6-1.1 of his in front at mid-face. His arms are short and his
     head big (against the stick: arm 0.48, head 0.83 in metres), so the stick's elbow bend on his arm
@@ -336,6 +338,29 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
     near straight; body chest palm on the face; keep-out hands just clear of the face.
   Snapshots on icewiz: before, ik_07, body_chest, body_nearest, body_chest_keep; live: body nearest +
   keep-out. Not built: SAM part source (needs the SAM server and the user's label check), hands touching.
+- 2026-11-23: user grade of live (`body`, nearest + keep-out), icewiz, against the old bakes (the
+  compare-with pick per check was read off the user's words; 1 = body_chest, 2 = ik_07, 4-6 not named):
+  1 shield: body_chest goes through his face, mapped does not, mapped's hands look good; the hand
+  placement on the defence is still a bit off. 2 shield: mapped better than ik_07 ("looks weird").
+  3 shield front: hands do not go through each other. 4 overhead: better than the compared bake (hands
+  glitch in the face), moves a little weird, "good". 5 roll: very similar, "ok". 6 walk: arms maybe a
+  little wider, not very noticeable.
+  Same clips, body check from each run.json (inside = into his body, worst; "-" = not measured in that
+  code; pops = acceleration / stick):
+  | clip | nearest (655079a9) | chest + keep (2d9b4e18) | nearest + keep (live) |
+  |---|---|---|---|
+  | shield | hand.R 8.4 root, hand.L 2.1 chest | 0; hands 4.8 into each other | 0; hands 4.9 into each other |
+  | overhead | hand.L 8.2 chest, forearm.L 4.5 root | forearm.L 2.0 root, hand.L 1.9 chest | same: 2.0, 1.9 |
+  | roll_back | hand.L 7.1, forearm.L 7.1 head | forearm.L 6.7, upper_arm.L 5.7, hand.L 2.4 head; 0 pops | forearm.L 5.1, upper_arm.L 5.6, hand.L 2.3 head; POPS f19: hand.L 9.2x, hand_end.L 5.6x, forearm.L 4.6x |
+  | walk | forearm.L 0.1 root | 0 | 0 |
+  ik_07 and body_chest have no inside numbers (older code); their fixture-era shield figure is 3.1 head.
+  Agree: 1, 2, 4. Disagree: 3, the capsules say 4.8-4.9 cm between the hands and the user sees none
+  (the capsule reads too fat, or it is hidden): the rule stays unbuilt. 5: the user saw nothing, the
+  check finds a jolt in roll_back at f19 and his left forearm and upper arm in his head: keep-out moves
+  only the hand, so the arm above it is not kept out. 6: on the walk fixture keep-out moves the hands
+  out 0.3 mm on average, the widest reach is unchanged: not from keep-out.
+  Proposed: `anchors: chest` + keep-out (= snapshot body_chest_keep): no pops on the 4 clips. Not
+  rebaked, live is unchanged.
 
 ## Tried and dropped
 
