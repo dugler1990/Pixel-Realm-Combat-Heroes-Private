@@ -19,7 +19,7 @@ The idea:
 
 - The structure is agreed and is the product. STRUCTURE_rigging.md changes only with his ok, there first.
 - Any decision not already agreed, or a difficulty: stop and ask, in his words, with the context he has. No made-up terms.
-- A question is not an instruction. Anger is not an instruction. Answer it; do nothing.
+- A question is not an instruction: answer it, and do nothing else.
 - Short, plain answers. No walls of text. Say when something comes from notes, and check before stating it.
 - "Random little tweaks" that can not be repeated are prohibited: nothing per clip or per character. A fix is a change to a step's rule, from measured
   body size; every body gets it.
