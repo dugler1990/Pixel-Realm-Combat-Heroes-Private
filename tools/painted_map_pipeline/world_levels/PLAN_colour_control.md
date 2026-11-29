@@ -259,6 +259,55 @@ swatches, method, learn from, reach, strength, what gets aligned: folded under *
 The first stage 3 (lasso with leave / align to padding / align to an area in another cell): its code and saved
 areas stay readable, its controls go in 3c.
 
+## Stage 4: see both colours, pick from suggestions
+
+Stage 3 is half built: the colour strip cannot be clicked, the colour to change to is a tiny square, and
+nothing shows where either colour is. "Show what is selected" darkens everything else, padding too. **Not started.**
+
+### How you use it
+
+1. **From** (the colour to change). Click it on the picture, or click a row in the suggestions.
+   A big swatch labelled **From** shows it.
+2. **To** (the colour to change it to). Click it on the picture, its padding, or another cell, or take the
+   row's suggestion. A big swatch labelled **To** shows it.
+3. **Show: From / To / Off** switch. From = outline round every pixel like the From colour. To = outline round
+   every pixel like the To colour, in this cell and its padding. Nothing else on the picture changes.
+4. **Before / After** button (and hold B): the picture without and with the change.
+5. **Strength**, then **Apply** or **Undo**.
+
+### Suggestions
+
+- One row per main colour of this cell: **here** (what this generation drew) → **normal** (what the accepted
+  cells made of the same original colour).
+- Click a row: From = here, To = normal, both filled in.
+- A row with no normal yet says "no suggestion" and cannot be clicked.
+
+### Panel, top to bottom
+
+From [swatch] · To [swatch] · Show From / To / Off · Suggestions · Before / After · Strength · Apply / Undo ·
+list of fixes. Lasso and Whole cell stay, as ways to limit From. "Show what is selected" and the swatches under
+Details go.
+
+### New numbers (your ok)
+
+| Number | Start |
+|---|---|
+| Outline | 2 px, magenta |
+
+### Work
+
+| Step | What | State today |
+|---|---|---|
+| **4a** | Server: outline for any colour, over the cell and its padding | selection exists for the new cell only |
+| **4b** | Page: From / To swatches, Show switch, clickable suggestions, Before / After button, panel order | suggestions already worked out; B exists |
+| | **Stop. You try it on level 12.** | |
+
+### Checks
+
+- Few tests: the outline sits on pixels of that colour; a suggestion row fills From and To; padding is outlined.
+- One click-through on a copy of the run (asks first: a few minutes).
+- Good or not: your eye, on level 12.
+
 ---
 
 ## What stays open
