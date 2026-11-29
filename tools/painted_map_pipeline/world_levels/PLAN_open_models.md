@@ -1,6 +1,7 @@
 # Plan: open-source models in place of gpt-image-2 for the level generation
 
-Status: **plan, 2026-11-29, not started.** Follows `PLAN_seam_blend.md` "Next".
+Status: **plan, 2026-11-29, not started.** Follows `PLAN_seam_blend.md` "Next". Revised the same day: no
+scaling (cells cut to the model's size), bigger models, a big pod, own-model training as the next step.
 
 ## Where gpt-image-2 is called today
 - One switch already exists: `image_client.make_image_client(config)` picks a provider by `config["provider"]`
@@ -9,63 +10,66 @@ Status: **plan, 2026-11-29, not started.** Follows `PLAN_seam_blend.md` "Next".
 - The OpenAI one is `openai.gpt-image-2.json` (`provider: openai`, `model: gpt-image-2`, quality).
 - What it gets (`PROCESS_world_levels.md`): one picture at canvas size (soft upscale of the level + the accepted
   neighbours' padding pasted in), the prompt, a mask only if `mask_edits` is set. Same size back.
-- Limits it allows: 3840 px a side, 8.3 MP (`studio.py` `MODEL_MAX_EDGE`, `MODEL_MAX_PIXELS`).
+- Its size limits drive the split: 3840 px a side, 8.3 MP (`studio.py` `MODEL_MAX_EDGE`, `MODEL_MAX_PIXELS`;
+  `make_grid_plan.py` 16 px multiple).
 - Guards that refuse any other model: `studio.py` compose ("the compose pass uses gpt-image-2") and grid run
   ("the grid run uses gpt-image-2").
 
-So the swap is one new provider (`pod`) plus a model choice on the page. Nothing else in the pipeline changes:
-placement, padding offset, colour align, Blend tab all work on whatever image comes back.
+## The size rule
+- Open models draw smaller pictures than gpt-image-2. No shrinking or enlarging: the model draws at the game's
+  real scale, as today.
+- The split step cuts the level so one cell + its padding fits the chosen model. More, smaller cells; same
+  detail per pixel.
+- So the split's limits become the chosen model's limits (largest side, most pixels, multiple), one entry per
+  model. Each model's real limits are measured in step 1, not guessed.
 
 ## Models to test (researched 2026-11-29)
-| Model | Kind | Licence | Size / card | Why |
-|---|---|---|---|---|
-| SDXL inpainting (`diffusers/stable-diffusion-xl-1.0-inpainting-0.1`) | inpaint, mask | OpenRAIL++ (commercial ok) | ~7 GB, any 24 GB | Already on the pod for the seam pass; baseline |
-| FLUX.2 [klein] 4B | generate + edit, up to 4 refs, up to 4 MP | Apache 2.0 | ~13 GB | Small, fast, commercial ok |
-| Qwen-Image-Edit-2511 | edit, 1-3 images | Apache 2.0 | 20B, A100/H100 80 GB | Top open editing model on the arenas; commercial ok |
-| FLUX.2 [dev] | generate + edit, up to 10 refs, up to 4 MP | weights non-commercial (outputs allowed, check) | 32B, H100 | Likely best quality; licence is your call |
-Later only: HunyuanImage 3.0 Instruct (top of one open leaderboard, 80B, several GPUs); FLUX.1 Fill [dev] (older
-dedicated inpainting, non-commercial).
-
-## The big difference to handle
-- These models draw at most ~4 MP (2048x2048); a canvas is up to 8.3 MP (Bitter Floe 3536x2064 = 7.3 MP).
-  Pod side: shrink to the model's size, draw, enlarge back (LANCZOS; HYPIR from the Upscale tab as an option).
-- With a mask (new cell = repaint, padding = keep), the padding comes back exactly: no drift, offset 0. gpt-image-2
-  drifts (`PROCESS_world_levels.md` Known errors). Edit models without a mask: padding pasted back as today.
-- Prompt: the gpt-image-2 prompt is an instruction; edit models (Qwen, FLUX.2) take it as is to start; SDXL needs
-  a description ("top-down game map, ..."). One prompt per model in its config.
+| Model | Size | Licence | Card(s) |
+|---|---|---|---|
+| HunyuanImage 3.0 Instruct (Tencent) | 80B (13B active), the largest open image model; top of the open editing leaderboard | Tencent Hunyuan Community Licence: commercial use allowed, **not valid in the EU, UK, South Korea** | 3-4 x 80 GB full |
+| FLUX.2 [dev] (Black Forest Labs) | 32B, up to 10 references, up to 4 MP | non-commercial (fine: no commercial use so far) | 1 x 80 GB |
+| Qwen-Image-Edit-2511 (Alibaba) | 20B, 1-3 images | Apache 2.0 | 1 x 80 GB |
+| SDXL inpainting | ~3B | OpenRAIL++ | already on the pod (seam pass); baseline |
+- Pod: 4 x H100 80 GB (or H200), so Hunyuan runs full, not compressed; the other models one card each, in parallel.
+- When step 1 starts: one quick check for a newer open model; add it if it beats these on the open leaderboard.
+- Not open, for comparison only: Retro Diffusion (pixel art, tiles): hosted only, ~$0.03-0.18 a picture
+  (Fast / Plus / Pro), tile model price not published; weights not released.
 
 ## Work
-### 1. Test by hand first (pod, ~1-2 h, H100 80 GB)
+### 1. Experiment (big pod, ~2-3 h)
+- Cut 3 spots of frostreach_frame_07_02 with padding on 2 sides, to each model's size (same spots for all).
 - Pod script `open_gen_pod.py <job>`: model name, picture, mask, prompt, settings JSON -> out.png. Own venv per
-  model like the seam pass (`/workspace/open_gen/<model>`), install marker, model downloaded once.
-- Input: the exact `api` input + prompt gpt-image-2 got for 3 cells of frostreach_frame_07_02 with padding on
-  2 sides (attempts already on disk, so no new API cost).
-- Each model, same seed: compare against the gpt-image-2 attempts on seam, colour (`colour_reference.score`),
-  shape IoU / offset needed, detail, time and cost per cell. One sheet, side by side. Your eye decides.
-- Results and drops go in this doc's Tried section.
+  model (`/workspace/open_gen/<model>`), install marker, model downloaded once.
+- Mask: new cell = draw, padding = keep, where the model takes one (padding comes back exactly, no drift);
+  otherwise padding pasted back as today.
+- Prompt: the gpt-image-2 prompt as is for the edit models; a description for SDXL. Same seed per model.
+- Compare against gpt-image-2 on the same spots: seam, colour (`colour_reference.score`), shape IoU / offset,
+  detail, time and cost per cell. One sheet side by side; your eye decides. Results in Tried below.
 
-### 2. The `pod` provider (after you pick)
-- `image_client.PodImageClient` (`provider: pod`, `model`, `steps`, `strength`, `guidance`, `seed`, prompt
-  template): sends the picture + mask, runs `open_gen_pod.py`, copies the result back at the input's size.
-- Uses the review page's pod connection (the one Upscale and Blend share, `pod_upscale.Remote`).
-- One config file per model next to `openai.gpt-image-2.json` (`pod.<model>.json`).
-- Fake pod in the tests, as the Blend tab does.
+### 2. Integrate into the process
+- `image_client.PodImageClient` (`provider: pod`, `model`, settings, prompt template): sends picture + mask,
+  runs `open_gen_pod.py`, copies the result back at the input's size. One config per model
+  (`pod.<model>.json`) beside `openai.gpt-image-2.json`.
+- Split step: model limits table (from step 1) in place of the fixed gpt-image-2 numbers; the split for a run
+  is made for the chosen model.
+- Page: "Model" choice beside Generate (gpt-image-2 stays default until you change it) with that model's
+  settings and Defaults. Studio guards changed from "gpt-image-2 only" to "a listed model".
+- Pod: the review page's connection (shared with Upscale and Blend, `pod_upscale.Remote`).
+- `generation_result.json` records model, settings, pod GPU and time.
+- Tests: fake pod, as the Blend tab; then one real cell end to end, compared with the step 1 result.
 
-### 3. Page
-- "Model" choice beside Generate: gpt-image-2 (default until you change it) or the tested open models; their
-  settings shown with a Defaults button. Studio guards changed from "gpt-image-2 only" to "a listed model".
-- `generation_result.json` already records the provider and settings; add the pod GPU and time.
-
-### 4. Checks
-- Tests with the fake pod; one real cell end to end on a pod, compared with the hand test pixel for pixel.
+## Next step (noted, not in this plan): our own model
+- Train a LoRA (small add-on to a base model) on your accepted level cells, on the step 1 winner, so it draws in
+  this game's style. No open model is trained for top-down game maps (the open game-art add-ons are sprites and
+  items). Hours on one H100. Own plan when started.
 
 ## Costs (rough)
-- H100 80 GB on RunPod roughly $2-3 an hour; test step ~1-2 h. Downloads 7-60 GB per model, first time only.
-- Per cell after that: seconds to ~1 min of pod time, no API cost.
+- 4 x H100 on RunPod roughly $10-12 an hour; step 1 ~2-3 h. Downloads 7-170 GB per model (Hunyuan 170 GB).
+- After that, per cell: seconds to minutes of pod time, no API cost.
 
 ## Your calls
-- Licence: FLUX.2 [dev] weights are non-commercial; keep it in the test or only Apache / OpenRAIL models?
-- Pod: you start an H100 80 GB (or A100 80 GB) when ready for step 1.
+- Hunyuan's licence does not cover the EU, UK or South Korea: test it only if you are outside them.
+- Start the pod (4 x H100 80 GB, PyTorch image, ~400 GB disk) when ready for step 1.
 
 ## Tried and dropped
-- (nothing yet)
+- Shrink to the model's size and enlarge back: dropped before trying (your call): cut smaller cells instead.
