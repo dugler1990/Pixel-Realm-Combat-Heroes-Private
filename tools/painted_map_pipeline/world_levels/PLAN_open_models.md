@@ -29,11 +29,15 @@ scaling (cells cut to the model's size), bigger models, a big pod, own-model tra
 | HunyuanImage 3.0 Instruct (Tencent) | 80B (13B active), the largest open image model; top of the open editing leaderboard | Tencent Hunyuan Community Licence: commercial use allowed, **not valid in the EU, UK, South Korea** | 3-4 x 80 GB full |
 | FLUX.2 [dev] (Black Forest Labs) | 32B, up to 10 references, up to 4 MP | non-commercial (fine: no commercial use so far) | 1 x 80 GB |
 | Qwen-Image-Edit-2511 (Alibaba) | 20B, 1-3 images | Apache 2.0 | 1 x 80 GB |
+| FireRed-Image-Edit (FireRed team) | editing model; its own benchmark puts it above Qwen-Image-Edit-2511 | Apache 2.0 (EU fine) | 1 x 80 GB (to check) |
 | SDXL inpainting | ~3B | OpenRAIL++ | already on the pod (seam pass); baseline |
 - Pod: 4 x H100 80 GB (or H200), so Hunyuan runs full, not compressed; the other models one card each, in parallel.
 - When step 1 starts: one quick check for a newer open model; add it if it beats these on the open leaderboard.
-- Not open, for comparison only: Retro Diffusion (pixel art, tiles): hosted only, ~$0.03-0.18 a picture
-  (Fast / Plus / Pro), tile model price not published; weights not released.
+- No open model larger than Hunyuan with an EU-valid licence found (2026-11-29); the largest EU-valid ones are
+  FLUX.2 [dev] 32B and the 20B Qwen family (FireRed builds on the same kind of model).
+- Retro Diffusion (pixel art, tiles): a regular paid API, ~$0.03-0.18 a picture (Fast / Plus / Pro), weights not
+  released. Draws at most 384 x 384 px (input picture allowed, no mask found): a cell that small is ~1/50 of
+  today's. Your call whether to test it.
 
 ## Work
 ### 1. Experiment (big pod, ~2-3 h)
@@ -68,7 +72,9 @@ scaling (cells cut to the model's size), bigger models, a big pod, own-model tra
 - After that, per cell: seconds to minutes of pod time, no API cost.
 
 ## Your calls
-- Hunyuan's licence does not cover the EU, UK or South Korea: test it only if you are outside them.
+- Hunyuan's licence does not cover the EU, UK or South Korea: test it only if you are outside them;
+  FireRed-Image-Edit is in either way.
+- Retro Diffusion: test it despite the 384 px limit?
 - Start the pod (4 x H100 80 GB, PyTorch image, ~400 GB disk) when ready for step 1.
 
 ## Tried and dropped
