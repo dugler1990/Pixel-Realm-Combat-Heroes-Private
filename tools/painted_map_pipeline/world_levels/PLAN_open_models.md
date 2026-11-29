@@ -23,24 +23,29 @@ scaling (cells cut to the model's size), bigger models, a big pod, own-model tra
 - So the split's limits become the chosen model's limits (largest side, most pixels, multiple), one entry per
   model. Each model's real limits are measured in step 1, not guessed.
 
-## Models to test (researched 2026-11-29)
+## Models to test (researched 2026-11-29; we are in the EU, no commercial use so far)
+Size is not quality: Hunyuan is 80B but works with 13B per step. Artificial Analysis open-weights editing
+board (older snapshot, Elo): Hunyuan 3.0 Instruct 1222, HiDream-O1-Image 1191, FLUX.2 [klein] 9B 1165,
+Qwen-Image-Edit-2511 1162. Newest board (v2.1, Nov 2026): MiniMax-H3-Image first, then Fibo 2.0 and
+Qwen-Image-2.1 close.
 | Model | Size | Licence | Card(s) |
 |---|---|---|---|
-| HunyuanImage 3.0 Instruct (Tencent) | 80B (13B active), the largest open image model; top of the open editing leaderboard | Tencent Hunyuan Community Licence: commercial use allowed, **not valid in the EU, UK, South Korea** | 3-4 x 80 GB full |
-| FLUX.2 [dev] (Black Forest Labs) | 32B, up to 10 references, up to 4 MP | non-commercial (fine: no commercial use so far) | 1 x 80 GB |
-| Qwen-Image-Edit-2511 (Alibaba) | 20B, 1-3 images | Apache 2.0 | 1 x 80 GB |
-| FireRed-Image-Edit (FireRed team) | editing model; its own benchmark puts it above Qwen-Image-Edit-2511 | Apache 2.0 (EU fine) | 1 x 80 GB (to check) |
+| FLUX.2 [dev] (Black Forest Labs) | 32B, up to 10 references, up to 4 MP | non-commercial, EU fine | 1 x 80 GB |
+| HiDream-O1-Image (HiDream) | ~9B; 2nd on the older board, 30 Elo behind Hunyuan | MIT, EU fine | 1 x 80 GB |
+| Qwen-Image-2.1 (Alibaba, Sep 2026) | 7B, up to 10 references, 2048 x 2048 | research only (fine: no commercial use) | 1 x 80 GB |
+| FireRed-Image-Edit (FireRed team) | its own benchmark puts it above Qwen-Image-Edit-2511 | Apache 2.0 | 1 x 80 GB (to check) |
 | SDXL inpainting | ~3B | OpenRAIL++ | already on the pod (seam pass); baseline |
-- Pod: 4 x H100 80 GB (or H200), so Hunyuan runs full, not compressed; the other models one card each, in parallel.
-- When step 1 starts: one quick check for a newer open model; add it if it beats these on the open leaderboard.
-- No open model larger than Hunyuan with an EU-valid licence found (2026-11-29); the largest EU-valid ones are
-  FLUX.2 [dev] 32B and the 20B Qwen family (FireRed builds on the same kind of model).
+- Pod: 2 x H100 80 GB is enough (two models at a time); none needs several cards.
+- Not usable in the EU: HunyuanImage 3.0 (excludes EU, UK, South Korea); MiniMax-H3-Image, 33B, top of the
+  newest board (excludes US, EU, UK, South Korea, as reported).
+- To check when step 1 starts: Fibo 2.0 (Bria, 8B, near the top of the newest board) licence; add it if EU-valid.
+- Dropped for these: Qwen-Image-Edit-2511 (Qwen-Image-2.1 and FireRed newer and higher), FLUX.2 [klein] 4B.
 - Retro Diffusion (pixel art, tiles): a regular paid API, ~$0.03-0.18 a picture (Fast / Plus / Pro), weights not
   released. Draws at most 384 x 384 px (input picture allowed, no mask found): a cell that small is ~1/50 of
   today's. Your call whether to test it.
 
 ## Work
-### 1. Experiment (big pod, ~2-3 h)
+### 1. Experiment (2 x H100 pod, ~2-3 h)
 - Cut 3 spots of frostreach_frame_07_02 with padding on 2 sides, to each model's size (same spots for all).
 - Pod script `open_gen_pod.py <job>`: model name, picture, mask, prompt, settings JSON -> out.png. Own venv per
   model (`/workspace/open_gen/<model>`), install marker, model downloaded once.
@@ -68,14 +73,12 @@ scaling (cells cut to the model's size), bigger models, a big pod, own-model tra
   items). Hours on one H100. Own plan when started.
 
 ## Costs (rough)
-- 4 x H100 on RunPod roughly $10-12 an hour; step 1 ~2-3 h. Downloads 7-170 GB per model (Hunyuan 170 GB).
+- 2 x H100 on RunPod roughly $5-6 an hour; step 1 ~2-3 h. Downloads ~7-65 GB per model.
 - After that, per cell: seconds to minutes of pod time, no API cost.
 
 ## Your calls
-- Hunyuan's licence does not cover the EU, UK or South Korea: test it only if you are outside them;
-  FireRed-Image-Edit is in either way.
 - Retro Diffusion: test it despite the 384 px limit?
-- Start the pod (4 x H100 80 GB, PyTorch image, ~400 GB disk) when ready for step 1.
+- Start the pod (2 x H100 80 GB, PyTorch image, ~300 GB disk) when ready for step 1.
 
 ## Tried and dropped
 - Shrink to the model's size and enlarge back: dropped before trying (your call): cut smaller cells instead.
