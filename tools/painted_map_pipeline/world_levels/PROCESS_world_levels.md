@@ -66,6 +66,8 @@ Review page: `PROCESS_level_review_page.md`.
   - On a copy of 07/02, distance from the map, placed: 08 a2 match 6.3, safe padding 5.5, both 3.1, map 2.3; 09 a1 not aligned 4.8, padding 4.9, both 3.5, map 3.0; 01 a4 (no padding) 3.6 -> map 1.5. Map align is fitted to that number, so it is not proof; the eye decides. Usual limit 9.1.
   - Times: drift 2-3 s a cell (12 s first, 7 accepted cells; 28 s to load Bitter Floe's 31); preview 2-6 s; re-place 6-24 s.
 
+- 2026-11-29: blend into the padding, level 12 (pod A40): colour step (Laplace correction, free edges) + SDXL inpainting seam pass. Winner: lightness 50 %, 2x, strength 0.4, texture prompt (`PLAN_seam_blend.md`, its Tried list). Built as the review page's Blend tab; built colour step = hand test within 0.5 levels mean (no fixes), 3 % of pixels > 4 off (the corner glow, now left alone).
+
 ## Tried and dropped
 - Map align by place (blurred correction across the picture): worse than by colour on 38 of 38 cells (07/02 and Bitter Floe). Dropped.
 - Single Lab offset (`lab_offset`, previous agent): seam step 7.11 / 3.70 / 0.83 / 3.68 at strength 0.25 / 0.5 / 0.75 / 1.0. Unverified numbers. One shift for everything, so it cannot fix contrast.

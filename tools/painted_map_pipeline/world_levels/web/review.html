@@ -41,6 +41,12 @@
   #side.upscale-on > :not(#upscalebox):not(#msg) { display: none; }
   #side.upscale-on #upscalebox { display: block; }
   #upstatus { white-space: pre-wrap; color: #ccc; margin-top: 8px; }
+  #blendbox { display: none; }
+  #side.blend-on > :not(#blendbox):not(#msg) { display: none; }
+  #side.blend-on #blendbox { display: block; }
+  #blendbox button.on { background: #8a6a1a; border-color: #ffd36b; }
+  #blpod { white-space: pre-wrap; color: #ccc; margin-top: 8px; }
+  #blstop { color: #ff6b6b; font-weight: 600; display: none; }
   input[type=number] { width: 64px; }
   input[type=text] { width: 100%; box-sizing: border-box; }
   select { background: #1e1e1e; color: #eee; border: 1px solid #555; padding: 2px 4px; }
@@ -83,6 +89,7 @@
       <button class="tab" data-view="result" title="The placed image">Result</button>
       <button class="tab" data-view="checks" title="The shape-error overlay from the tests">Tests</button>
       <button class="tab" data-view="upscale" title="Send this level to HYPIR on a pod you already started">Upscale</button>
+      <button class="tab" data-view="blend" title="Blend the cell into its padding: colour step here, seam pass on a pod">Blend</button>
     </span>
     <span id="placement" style="color:#888"></span>
   </div>
@@ -245,6 +252,52 @@
       </div>
       <p class="help">Start the pod in RunPod, paste its Connect line, then Connect. The page installs HYPIR-SD2 on that machine. Send runs one 2× pass on the level on screen. Stop the pod in RunPod when you are done.</p>
     </div>
+    <div id="blendbox">
+      <h3>Blend with padding</h3>
+      <div class="help" style="margin-top:4px">Starts from what Re-place gives with the settings on Align / Result and the saved colour fixes. Colour step on this computer, then the seam pass on a pod. PLAN_seam_blend.md.</div>
+      <label>RunPod Connect SSH line (one connection with Upscale)</label>
+      <textarea id="blssh" rows="3" spellcheck="false" placeholder="ssh root@HOST -p PORT -i ~/.ssh/id_ed25519   or   ssh ID@ssh.runpod.io -i ~/.ssh/id_ed25519"></textarea>
+      <div class="row" style="margin-top:6px">
+        <button id="blconnect" type="button">Connect</button>
+        <button id="bldisconnect" type="button" title="Drops this page's connection. Does not stop the pod.">Disconnect</button>
+      </div>
+      <div id="blpod"></div>
+      <div id="blstop">Stop the pod in RunPod when you are done: it bills until then.</div>
+      <h3>Colour step</h3>
+      <label title="How much of the lightness difference to the padding is taken">Lightness: <b id="bllightv"></b></label>
+      <input id="bllight" type="range" min="0" max="100" step="5">
+      <label title="How much of the colour (hue, saturation) difference to the padding is taken">Colour: <b id="blcolv"></b></label>
+      <input id="blcol" type="range" min="0" max="100" step="5">
+      <label class="row" title="On: the whole cell follows the padding. Off: the cell's edges with no padding keep the drawn colours"><input id="blfree" type="checkbox"> whole cell follows the padding</label>
+      <label class="row" title="The padding-to-cell difference is averaged over this many px first, so a rock drawn a few px off does not leak in">Smoothing <input id="blsmooth" type="number" min="4" max="64"> px</label>
+      <h3>Seam pass (pod)</h3>
+      <label class="row" title="How far into the cell is redrawn: full for the first half, then fading">Band <input id="blband" type="number" min="32" max="320" step="8"> px</label>
+      <label class="row" title="Each piece is enlarged this many times to the model's 1024 px, redrawn, shrunk back">Size <select id="blsize"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select></label>
+      <label title="How much the band is redrawn: low keeps the drawing, high invents">Strength: <b id="blstrv"></b></label>
+      <input id="blstr" type="range" min="10" max="80" step="5">
+      <label class="row">Steps <input id="blsteps" type="number" min="10" max="50"> &nbsp; Text strength <input id="blguide" type="number" min="1" max="10" step="0.5"></label>
+      <label>Prompt</label><textarea id="blprompt" rows="3" spellcheck="false"></textarea>
+      <label>Avoid</label><textarea id="blavoid" rows="3" spellcheck="false"></textarea>
+      <label class="row" title="Each redrawn piece shifted back to the average colour it went in with"><input id="bllock" type="checkbox"> colour lock</label>
+      <label class="row">Seed <input id="blseed" type="number" min="0"></label>
+      <div class="row" style="margin-top:8px">
+        <button id="bldefaults" type="button" title="The winner of 2026-11-29">Defaults</button>
+        <button id="blsave" type="button" title="Kept for this run: blend_settings.json">Save settings</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="blcolour" type="button" title="Only the colour step, on this computer. No pod.">Colour step only</button>
+        <button id="blrun" type="button" title="Colour step here, then the seam pass on the pod">Blend</button>
+      </div>
+      <div class="row" style="margin-top:8px">Picture:
+        <button data-bl="placed" type="button">Placed</button><button data-bl="colour" type="button">Colour step</button><button data-bl="blended" type="button">Blended</button>
+      </div>
+      <div style="color:#888; font-size:12px">Hold B = the placed picture.</div>
+      <div class="row" style="margin-top:8px">
+        <button id="bluse" type="button" title="The picture shown becomes this attempt's placement (blend_NNN.png)">Use it</button>
+        <button id="bldiscard" type="button" title="Delete the colour step and blended pictures">Discard</button>
+      </div>
+      <div id="blinfo" style="color:#aaa; margin-top:6px"></div>
+    </div>
     <div class="help">
       Align view: drag to move the padding onto the generation, or (Drag: picture, key P) the
       picture into the level's shape. Both set the same offset. Ctrl + drag pans, the wheel zooms.
@@ -276,7 +329,8 @@ const map = L.map('map', { crs: CRS, minZoom: -6, maxZoom: 4, zoomSnap: 0.25, at
 const S = { levels: [], index: 0, info: null, view: 'align', top: 'padding', busy: false,
             layers: {}, offset: [0, 0], drag: null, dragWhat: 'padding', fitTimer: null, fitToken: 0,
             draw: null, fix: newFixState(), colToken: 0, shareToken: 0, shareTimer: null,
-            upPhase: 'idle', upFiles: null, up2x: false };
+            upPhase: 'idle', upFiles: null, up2x: false,
+            blendShow: 'placed', blendHeld: false, blendLoaded: false, blendDefaults: null, blendPod: null };
 
 async function api(path, body) {
   const options = body === undefined ? {} : {
@@ -374,11 +428,17 @@ function drawLayers(fit) {
     if ($('showsrc').checked) S.layers.sources = L.imageOverlay(sourcesUrl(), full).addTo(map);
     addOriginalLayers(full);
     addColourLayers(full);
+  } else if (S.view === 'blend') {
+    renderBlend();
+    const url = blendUrl(S.blendHeld ? 'placed' : S.blendShow);
+    if (url) S.layers.blend = L.imageOverlay(url, full).addTo(map);
+    else say('No placed image for this attempt yet.');
   } else if (S.view === 'checks') {
     if (i.images.overlay) S.layers.overlay = L.imageOverlay(imageUrl('overlay'), full).addTo(map);
     else say('No shape overlay yet: press Run tests.');
   }
   showPair();
+  $('side').classList.toggle('blend-on', S.view === 'blend');
   if (fit && S.view !== 'upscale') map.fitBounds(full);
   $('map').classList.toggle('dragpad', S.view === 'align' && canMove());
 }
@@ -1134,6 +1194,7 @@ document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
   S.view = b.dataset.view; say(''); renderLevelName(); drawLayers(false);
   if (S.view === 'align' || S.view === 'result') loadColours();
   if (S.view === 'upscale') refreshUpscale().catch(err => say(err.message, true));
+  if (S.view === 'blend') loadBlend().catch(err => say(err.message, true));
 });
 $('dx').onchange = $('dy').onchange = () => setOffset(Number($('dx').value) || 0, Number($('dy').value) || 0);
 $('reset').onclick = () => setOffset(0, 0);
@@ -1284,6 +1345,106 @@ $('upconnect').onclick = () => command('upscale/connect', { ssh: $('upssh').valu
 $('updisconnect').onclick = () => api('upscale/disconnect', {}).then(refreshUpscale).catch(err => say(err.message, true));
 $('upsend').onclick = () => command('upscale/run', { level: level().id }).then(refreshUpscale);
 $('uptoggle').onclick = () => { S.up2x = !S.up2x; showPair(); };
+
+// -- the blend: colour step here, seam pass on the pod (PLAN_seam_blend.md) -----------------------
+
+function blendUrl(which) {
+  const i = info();
+  if (!i || i.attempt === null) return null;
+  if (which === 'placed') return i.images.result ? imageUrl('result') : null;
+  const v = i.blend && i.blend[which];
+  return v ? `/api/level/${i.id}/image/blend_${which}?attempt=${i.attempt}&v=${v}` : null;
+}
+function fillBlend(c, s) {
+  $('bllight').value = Math.round(c.lightness * 100); $('blcol').value = Math.round(c.colour * 100);
+  $('blfree').checked = c.free_edges; $('blsmooth').value = c.smooth;
+  $('blband').value = s.band; $('blsize').value = String(s.size); $('blstr').value = Math.round(s.strength * 100);
+  $('blsteps').value = s.steps; $('blguide').value = s.guidance; $('blprompt').value = s.prompt; $('blavoid').value = s.avoid;
+  $('bllock').checked = s.colour_lock; $('blseed').value = s.seed;
+  blendLabels();
+}
+function blendLabels() {
+  $('bllightv').textContent = $('bllight').value + '%'; $('blcolv').textContent = $('blcol').value + '%';
+  $('blstrv').textContent = (Number($('blstr').value) / 100).toFixed(2);
+}
+function blendSettings() {
+  return {
+    colour: { lightness: Number($('bllight').value) / 100, colour: Number($('blcol').value) / 100,
+              free_edges: $('blfree').checked, smooth: Number($('blsmooth').value) },
+    seam: { band: Number($('blband').value), size: Number($('blsize').value), strength: Number($('blstr').value) / 100,
+            steps: Number($('blsteps').value), guidance: Number($('blguide').value), prompt: $('blprompt').value,
+            avoid: $('blavoid').value, colour_lock: $('bllock').checked, seed: Number($('blseed').value) },
+  };
+}
+function renderBlend() {
+  const i = info(), b = (i && i.blend) || {};
+  if (S.blendShow !== 'placed' && !b[S.blendShow]) S.blendShow = b.blended ? 'blended' : b.colour ? 'colour' : 'placed';
+  document.querySelectorAll('[data-bl]').forEach(el => {
+    el.classList.toggle('on', el.dataset.bl === S.blendShow);
+    if (!S.busy) el.disabled = !blendUrl(el.dataset.bl);
+  });
+  if (!S.busy) {
+    $('bluse').disabled = S.blendShow === 'placed';
+    $('bldiscard').disabled = !b.colour && !b.blended;
+    $('blrun').disabled = !(S.blendPod && S.blendPod.connected);
+  }
+  const lines = [];
+  if (b.made) {
+    const m = b.made, ch = m.colour_info && m.colour_info.mean_change;
+    lines.push(`Colour step: lightness ${Math.round(m.colour.lightness * 100)}%, colour ${Math.round(m.colour.colour * 100)}%` + (ch ? `; mean change RGB ${ch.join(' / ')}` : ''));
+    if (m.seam) lines.push(`Seam pass: ${m.seam.size}x, band ${m.seam.band} px, strength ${m.seam.strength}`);
+  }
+  if (b.placed) lines.push(`Placed now: a blend (${b.placed.seam ? 'colour step + seam pass' : 'colour step only'}).`);
+  $('blinfo').innerHTML = lines.join('<br>');
+}
+async function refreshBlendPod() {
+  const s = await api('upscale/status');
+  S.blendPod = s;
+  const host = s.host ? `${s.host} — ` : '';
+  $('blpod').textContent = s.running && s.label ? s.label : (host + (s.detail || s.phase));
+  $('blstop').style.display = s.connected && !s.running ? 'block' : 'none';
+}
+async function loadBlend() {
+  if (!S.blendLoaded) {
+    const d = await api('blend/settings');
+    S.blendDefaults = d.defaults;
+    fillBlend(d.settings.colour, d.settings.seam);
+    S.blendLoaded = true;
+  }
+  await refreshBlendPod();
+  renderBlend();
+  drawLayers(false);
+}
+async function blendCommand(path, body) {
+  await command(path, body);
+  await refreshBlendPod().catch(() => {});
+  renderBlend();
+  if (S.view === 'blend') drawLayers(false);
+}
+for (const id of ['bllight', 'blcol', 'blstr']) $(id).addEventListener('input', blendLabels);
+$('bldefaults').onclick = () => fillBlend(S.blendDefaults.colour, S.blendDefaults.seam);
+$('blsave').onclick = () => api('blend/settings', blendSettings()).then(d => { fillBlend(d.settings.colour, d.settings.seam); say('blend settings saved for this run.'); }).catch(err => say(err.message, true));
+$('blconnect').onclick = () => blendCommand('pod/connect', { ssh: $('blssh').value });
+$('bldisconnect').onclick = () => api('upscale/disconnect', {}).then(refreshBlendPod).then(renderBlend).catch(err => say(err.message, true));
+$('blcolour').onclick = () => { S.blendShow = 'colour'; blendCommand(`level/${info().id}/blend_colour`, placeBody(blendSettings())); };
+$('blrun').onclick = () => { S.blendShow = 'blended'; blendCommand(`level/${info().id}/blend`, placeBody(blendSettings())); };
+$('bluse').onclick = () => {
+  const i = info(), which = S.blendShow;
+  if (i.state === 'accepted' && !confirm(`Cell ${i.id} is accepted: using the blend re-places it, so it has to be accepted again. Use it?`)) return;
+  S.blendShow = 'placed';
+  blendCommand(`level/${i.id}/blend_use`, { attempt: i.attempt, which });
+};
+$('bldiscard').onclick = () => { S.blendShow = 'placed'; blendCommand(`level/${info().id}/blend_discard`, { attempt: info().attempt }); };
+document.querySelectorAll('[data-bl]').forEach(el => el.onclick = () => { S.blendShow = el.dataset.bl; renderBlend(); drawLayers(false); });
+// Hold B in the Blend view: the placed picture.
+document.addEventListener('keydown', e => {
+  if (S.view !== 'blend' || typing() || !(e.key === 'b' || e.key === 'B') || S.blendHeld) return;
+  S.blendHeld = true; drawLayers(false); e.preventDefault();
+});
+document.addEventListener('keyup', e => {
+  if (!(e.key === 'b' || e.key === 'B') || !S.blendHeld) return;
+  S.blendHeld = false; drawLayers(false);
+});
 $('generate').onclick = () => {
   if (!confirm(`Generate level ${level().id} again? This is an API call.`)) return;
   command(`level/${level().id}/generate`, { retry: false }, null);

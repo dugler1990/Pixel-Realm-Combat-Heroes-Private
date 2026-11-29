@@ -32,11 +32,13 @@ from PIL import Image
 from .assemble import assemble_world
 from .checks import format_report, run_checks
 from .pod_upscale import (
+    PROBE_SH,
     PodError,
     SystemRemote,
     parse_ssh_line,
     prepare_pod,
     run_hypir,
+    target_from_line,
 )
 from .register_level import ensure_name, find_existing, taken_slots
 from .job_builder import canvas_asset
@@ -68,6 +70,10 @@ FIT_IMAGES = ("outline", "holes")  # drawn from the masks, not files: no version
 COLOUR_IMAGES = ("colour_preview", "colour_heat")  # worked out, not files (colour_align, colour_reference)
 REGIONS_FILE = "colour_regions.json"
 FIXES_FILE = "colour_edits.json"
+# The blend (PLAN_seam_blend.md): work files beside the attempt until Use / Discard; settings per run.
+BLEND_DIR = "blend"
+BLEND_FILES = ("colour.png", "blended.png", "made.json")
+BLEND_SETTINGS = "blend_settings.json"
 SOURCE_IMAGES = ("padding_map", "original", "original_lines")  # per cell, not per attempt
 # LevelSelection.grid_rows / grid_columns. A card exists only inside this grid.
 MENU_ROWS, MENU_COLS = 3, 4
@@ -781,6 +787,7 @@ class ReviewPage:
             "regions": self.regions(level_id, attempt),
             "fixes": self._shown(self.fixes(level_id, attempt)),
             "fixes_placed": self._shown(job.get("placement_colour_fixes") or []),
+            "blend": self.blend_files(level_id, attempt),
         })
         return info
 
@@ -1067,16 +1074,25 @@ class ReviewPage:
         return path
 
     def connect_pod(self, body: dict[str, Any]) -> dict[str, Any]:
-        target = parse_ssh_line(str(body.get("ssh") or ""))
+        """``install`` (default): HYPIR too, for the Upscale tab. The Blend tab connects only; each
+        step installs what it needs on its first run. One connection for both tabs."""
+        line = str(body.get("ssh") or "")
+        target = target_from_line(line) if "ssh.runpod.io" in line else parse_ssh_line(line)
         if not target.key.is_file():
             raise ValueError(f"SSH key not found: {target.key}")
         host = f"{target.user}@{target.host}:{target.port}"
-        self.pod.mark("installing", f"Connecting to {host}")
+        install = bool(body.get("install", True))
+        self.pod.mark("installing" if install else "connecting", f"Connecting to {host}")
 
         def work() -> str:
             try:
                 remote = self.remote_factory(target)
-                detail = prepare_pod(remote, label=lambda text: self.run.update(label=text))
+                if install:
+                    detail = prepare_pod(remote, label=lambda text: self.run.update(label=text))
+                else:
+                    if "CONNECTED" not in remote.run(PROBE_SH, timeout=40):
+                        raise PodError("the pod did not answer")
+                    detail = "Connected."
             except Exception:
                 self.pod.mark("idle", "Connect failed. The pod was left as it was.")
                 raise
@@ -1102,10 +1118,142 @@ class ReviewPage:
 
         def work() -> str:
             dest = self._level_dir(level_id) / "upscale"
+            # Connected from the Blend tab: HYPIR may not be there yet (a no-op when it is).
+            prepare_pod(self.pod.remote, label=lambda text: self.run.update(label=text))
             run_hypir(self.pod.remote, source, dest, label=lambda text: self.run.update(label=text))
             return f"HYPIR wrote levels/{level_id}/upscale/hypir.png from {source.parent.name}/{source.name}."
 
         return self._start(level_id, f"Running HYPIR on level {level_id}", work)
+
+    # -- the blend: colour step here, seam pass on the pod (PLAN_seam_blend.md) ----------------
+
+    def blend_settings(self) -> dict[str, Any]:
+        from . import edge_colour, seam_blend
+
+        path = self.root / BLEND_SETTINGS
+        saved = read_json(path) if path.is_file() else {}
+        return {"defaults": {"colour": dict(edge_colour.DEFAULTS), "seam": dict(seam_blend.DEFAULTS)},
+                "settings": {"colour": edge_colour.check(saved.get("colour")),
+                             "seam": seam_blend.check(saved.get("seam"))},
+                "sizes": list(seam_blend.SIZES)}
+
+    def save_blend_settings(self, body: dict[str, Any]) -> dict[str, Any]:
+        from . import edge_colour, seam_blend
+
+        settings = {"colour": edge_colour.check(body.get("colour")), "seam": seam_blend.check(body.get("seam"))}
+        atomic_write_json(self.root / BLEND_SETTINGS, settings)
+        return self.blend_settings()
+
+    def _blend_dir(self, level_id: str, attempt: int) -> Path:
+        return self._attempt_dir(level_id, attempt) / BLEND_DIR
+
+    def _blend_picture(self, level_id: str, body: dict[str, Any], colour: dict[str, Any]):
+        """What a Re-place with the page's settings and the saved fixes gives, with the colour step:
+        the picture (padding pasted), the padding, the map's land, the colour step's numbers."""
+        import numpy as np
+        from .colour_edits import check_fixes, finished
+        from .edge_colour import edge_colour
+
+        attempt = int(body["attempt"])
+        fixer, pasted, rest = self._fixer(level_id, body)
+        fixes = finished(check_fixes(self.fixes(level_id, attempt)))
+        drawing = fixer.apply(fixes) if fixes else fixer.aligned
+        padmask = rest <= 0
+        if not padmask.any():
+            raise ValueError("this placement has no padding to blend into (Padding is off, or no neighbour is accepted)")
+        with Image.open(canvas_asset(self._job_dir(level_id, attempt), "locked_pixels")) as opened:
+            padding = np.asarray(opened.convert("RGB"))
+        with Image.open(self._level_dir(level_id) / "dense_template.png") as opened:
+            land = np.asarray(opened.convert("RGB")).sum(axis=2) > 0
+        coloured, info = edge_colour(drawing, padding, padmask, land, colour)
+        shown = np.where((rest >= 1)[..., None], coloured, pasted)
+        fading = (rest > 0) & (rest < 1)
+        moved = coloured[fading].astype(np.float32) - fixer.aligned[fading]
+        shown[fading] = np.clip(np.rint(pasted[fading] + moved * rest[fading][:, None]), 0, 255).astype(np.uint8)
+        return shown, padmask, land, info
+
+    def _blend_start(self, level_id: str, body: dict[str, Any], seam: bool) -> dict[str, Any]:
+        import numpy as np
+        from . import edge_colour, seam_blend
+
+        level_id = self._level(level_id)
+        placement = self._placement(level_id, body)
+        attempt = placement["attempt"]
+        colour = edge_colour.check(body.get("colour"))
+        seam_s = seam_blend.check(body.get("seam"))
+        if seam and not self.pod.snapshot()["connected"]:
+            raise ValueError("Connect to the pod first.")
+        folder = self._blend_dir(level_id, attempt)
+        label = lambda text: self.run.update(label=text)  # noqa: E731
+
+        def work() -> str:
+            label("Colour step (on this computer, a few seconds)")
+            shown, padmask, land, info = self._blend_picture(level_id, body, colour)
+            folder.mkdir(parents=True, exist_ok=True)
+            for name in BLEND_FILES:
+                (folder / name).unlink(missing_ok=True)
+            Image.fromarray(shown).save(folder / "colour.png")
+            made = {"placement": placement, "colour": colour, "colour_info": info,
+                    "fixes": self.fixes(level_id, attempt), "seam": None}
+            if seam:
+                weight = seam_blend.band_weight(padmask, land, seam_s["band"])
+                seam_blend.run(self.pod.remote, shown, padmask, weight, seam_s, folder / "blended.png", label)
+                made["seam"] = {**seam_s, "model": seam_blend.MODEL}
+            atomic_write_json(folder / "made.json", made)
+            return (f"blended level {level_id} attempt {attempt}: Use it or Discard" if seam
+                    else f"colour step on level {level_id} attempt {attempt}: Use it, or run the seam pass")
+
+        what = "Blending" if seam else "Colour step on"
+        return self._start(level_id, f"{what} level {level_id} attempt {attempt}", work)
+
+    def blend_colour(self, level_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return self._blend_start(level_id, body, seam=False)
+
+    def blend_run(self, level_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        return self._blend_start(level_id, body, seam=True)
+
+    def blend_files(self, level_id: str, attempt: int) -> dict[str, Any]:
+        folder = self._blend_dir(level_id, attempt)
+        made = folder / "made.json"
+        return {"colour": _version(folder / "colour.png"), "blended": _version(folder / "blended.png"),
+                "made": read_json(made) if made.is_file() else None,
+                "placed": self._job(level_id, attempt).get("placement_blend")}
+
+    def blend_image(self, level_id: str, attempt: int, which: str) -> Path:
+        if which not in ("colour", "blended"):
+            raise ValueError("the blend image is colour or blended")
+        path = self._blend_dir(self._level(level_id), attempt) / f"{which}.png"
+        if not path.is_file():
+            raise KeyError(f"no {which} picture for level {level_id} attempt {attempt}")
+        return path
+
+    def blend_use(self, level_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """The blended (or colour-step) picture as the attempt's newest placement; the work files go."""
+        from .result_ingest import record_blend
+
+        level_id = self._level(level_id)
+        attempt = int(body["attempt"])
+        which = str(body.get("which") or "blended")
+        path = self.blend_image(level_id, attempt, which)
+        made = read_json(self._blend_dir(level_id, attempt) / "made.json")
+        if which == "colour":
+            made["seam"] = None
+        with Image.open(path) as opened:
+            picture = opened.convert("RGB")
+        with Image.open(self._image_path(level_id, attempt, "result")) as placed:
+            picture = Image.merge("RGBA", (*picture.split(), placed.convert("RGBA").getchannel("A")))
+        done = record_blend(self.root, level_id, attempt, picture, made)
+        self.reports.pop((level_id, attempt), None)
+        self.blend_discard(level_id, {"attempt": attempt})
+        return done
+
+    def blend_discard(self, level_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        folder = self._blend_dir(self._level(level_id), int(body["attempt"]))
+        for name in BLEND_FILES:
+            (folder / name).unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            folder.rmdir()
+        return {"discarded": True}
 
 
 def dispatch(
@@ -1127,6 +1275,10 @@ def dispatch(
             return page.disconnect_pod()
         if method == "POST" and action == "run":
             return page.run_upscale(body)
+    if parts[:1] == ["blend"] and parts[1:] == ["settings"]:
+        return page.blend_settings() if method == "GET" else page.save_blend_settings(body)
+    if method == "POST" and parts == ["pod", "connect"]:
+        return page.connect_pod({**body, "install": False})
     if parts == ["menu"]:
         slug = (query.get("slug") or [None])[0]
         if method == "GET":
@@ -1158,6 +1310,10 @@ def dispatch(
                 if parts[3] == "colour_heat":
                     return page.colour_heat_png(*where, which, offset)
                 return page.colour_preview_png(*where, offset, reach, learn)
+            if action == "image" and len(parts) == 4 and parts[3] in ("blend_colour", "blend_blended"):
+                if attempt in (None, ""):
+                    raise ValueError("an image needs ?attempt=")
+                return page.blend_image(level_id, int(attempt), parts[3][len("blend_"):])
             if action == "image" and len(parts) == 4 and parts[3] in SOURCE_IMAGES:
                 return page.image(level_id, parts[3], 0)
             if action == "image" and len(parts) == 4 and parts[3] in IMAGE_KINDS + FIT_IMAGES:
@@ -1191,6 +1347,14 @@ def dispatch(
                 return page.fix_pick(level_id, body)
             if action == "reference":
                 return page.use_as_reference(level_id, body)
+            if action == "blend_colour":
+                return page.blend_colour(level_id, body)
+            if action == "blend":
+                return page.blend_run(level_id, body)
+            if action == "blend_use":
+                return page.blend_use(level_id, body)
+            if action == "blend_discard":
+                return page.blend_discard(level_id, body)
     raise KeyError("/".join(parts))
 
 

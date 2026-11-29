@@ -150,6 +150,49 @@ def parse_ssh_line(line: str) -> SshTarget:
     return SshTarget(user, host, port_n, Path(os.path.expanduser(key)))
 
 
+PROXY_HOST = "ssh.runpod.io"
+# The key the pod scripts use (gpu_box/pod.py MAIN_KEY); POD_KEY overrides.
+PROJECT_KEY = Path(os.environ.get("POD_KEY", r"C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Private\ppp"))
+
+
+def _key_or_project(key: str | None) -> Path:
+    path = Path(os.path.expanduser(key.strip('"'))) if key else None
+    return path if path is not None and path.is_file() else PROJECT_KEY
+
+
+def target_from_line(line: str, ask_proxy=None) -> SshTarget:
+    """Either Connect line RunPod shows: the direct one (``ssh root@IP -p PORT -i key``) or the proxy
+    one (``ssh <id>@ssh.runpod.io -i key``), whose direct address is asked from the proxy (it needs a
+    TTY and takes the command on stdin, as gpu_box/pod.py address does). The direct line is read as
+    before (its key must exist); the proxy line's key, if this machine does not have it, is replaced
+    by the project's key, which the direct address then uses too."""
+    text = (line or "").strip()
+    words = text.replace('"', " ").split()
+    proxy = next((w for w in words if w.endswith("@" + PROXY_HOST)), None)
+    if proxy is None:
+        return parse_ssh_line(text)
+    key_at = words.index("-i") + 1 if "-i" in words and words.index("-i") + 1 < len(words) else None
+    key = _key_or_project(words[key_at] if key_at else None)
+    host, port = (ask_proxy or _ask_proxy)(proxy, key)
+    return SshTarget("root", host, int(port), key)
+
+
+def _ask_proxy(user_at_proxy: str, key: Path) -> tuple[str, str]:
+    cmd = 'echo "POD_ADDR=$RUNPOD_PUBLIC_IP:$RUNPOD_TCP_PORT_22"; exit\n'
+    try:
+        done = subprocess.run([_ssh_bin(), "-tt", "-i", str(key), "-o", "StrictHostKeyChecking=accept-new",
+                               "-o", "ConnectTimeout=25", user_at_proxy], input=cmd.encode(),
+                              capture_output=True, timeout=90, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise PodError("the RunPod proxy did not answer in time") from exc
+    out = done.stdout.decode("utf-8", "replace").replace("\r", "\n")
+    hits = [h for h in out.split() if h.startswith("POD_ADDR=") and "$" not in h and h != "POD_ADDR=:"]
+    if not hits:
+        raise PodError("the pod gave no public IP / TCP 22 port (deploy it with Public IP and TCP port 22)")
+    host, port = hits[-1].split("=", 1)[1].split(":")
+    return host, port
+
+
 def ssh_argv(target: SshTarget) -> list[str]:
     return [
         _ssh_bin(),

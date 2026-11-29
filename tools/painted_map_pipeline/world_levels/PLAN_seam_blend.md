@@ -1,8 +1,13 @@
 # Plan: blend a cell into its padding (colour step + seam pass on a pod)
 
-Status: **plan, not built.** Tested by hand on frostreach_frame_07_02 level 12, 2026-11-29 (scripts
-`membrane_light.py`, `seam_v9.py`, `prep_v2.py` in the session scratchpad, which can be cleared; steps 1 and 2
-turn them into the modules below). Check this plan before building.
+Status: **steps 1-3 built 2026-11-29** (`edge_colour.py`, `seam_blend.py`, `seam_pod.py`, the review page's
+Blend tab); step 4 only within the review page (Blend and Upscale share one pod connection); the real pod run
+not done yet. Tested by hand on frostreach_frame_07_02 level 12 the same day.
+
+Changed from the first version of this plan, on reading the code: the review page already has a pod tab
+(Upscale, `pod_upscale.py`: paste the Connect line, Connect, install once, send, copy back). The blend is a
+tab beside it on the same connection, not a new studio tab; and the colour step belongs to the blend, not to
+placement (a Re-place starts again from the generation).
 
 ## Problem
 
@@ -54,39 +59,39 @@ New numbers above are the tested ones; nothing else is added without asking.
 
 ## Work
 
-### 1. Colour step, local: `edge_colour.py` (new)
+### 1. Colour step, local: `edge_colour.py` (built)
 - From the hand test (`membrane_light.py`): smoothed (padding - drawing) on the padding strip, Laplace solve at
   1/8 size (scipy sparse, factorised), cubic upscale, applied in Lab: lightness x share, a/b x colour share.
 - Fix found in the test: the corner glow (near-black pixels just outside the cell were brightened). Use the cell
   outline; clamp the correction where the centre meets the black edge.
-- In `result_ingest` as a placement option after the padding paste (so it is in Re-place and the live picture).
+- Runs in the Blend tab on what a Re-place with the page's settings and the saved colour fixes gives (not a
+  placement option: a Re-place starts again from the generation).
 - Tests: padding pixels identical; outside the cell identical; lightness share 0 = lightness unchanged; free vs
   held edges; level 12 reproduces the hand test's `placed_colour_L50.png` within 1 level (after the corner fix:
   outside the corner).
 
-### 2. Seam pass, pod: `gpu_box/seam_pod.py`, `gpu_box/seam_setup.sh`, local `seam_blend.py` (new)
+### 2. Seam pass, pod: `seam_pod.py` (runs on the pod), `seam_blend.py` (this side, install script inside) (built)
 - Pod side = the hand test `seam_v9.py`, settings from a JSON next to the inputs. Setup: own venv over the
   image's torch (`--system-site-packages`), `pip install diffusers transformers accelerate`, model to
   `/workspace/.cache/huggingface` (public, no token, ~7 GB). Install marker like TRELLIS (`setup.log` SEAM_SETUP_OK)
   so a second run skips it. Ends SEAM_OK / SEAM_FAILED.
-- Local side: push placed picture + padding mask + band weight + settings; run detached; poll; pull; write the
-  placement. Uses `gpu_box/pod.py` (`Pod`: put / get / run_detached / wait_for, `address`, `status`): moved to a
-  shared module (step 4), not copied.
+- Local side: push picture + padding mask + band weight + settings; run; pull. Uses the review page's pod
+  connection (`pod_upscale.Remote`, `target_from_line`), the one the Upscale tab uses.
 - Several cells in one go: one pod session, the model loaded once, cells one after another.
 - Tests: a fake pod (as `tests/test_outfit_web.py` fakes the driver): settings written, files pushed, placement
   and job.json record written, padding identical, a failed run leaves the attempt as it was.
 
-### 3. Page: a "Blend" tab, linked to the review page
-- A tab on the studio page (beside "4 Cells"), and on the review page's Placement panel a "Blend with padding"
-  button that opens it on the current cell.
-- Pod bar as on the outfit page (`outfit_web.py`): paste RunPod's ssh line -> `pod.py address`; status every 10 s
-  (GPU %, memory, what runs, what is installed); red **stop the pod** whenever a pod is set and nothing runs.
+### 3. Page: a "Blend" tab on the review page (built)
+- Beside Upscale. Connect line: the direct one or the proxy one (`<id>@ssh.runpod.io`, asked for the direct
+  address); red **stop the pod** line whenever connected and nothing runs.
 - The settings table above as a form; Defaults button; settings saved per run (`blend_settings.json`).
-- Run: colour step at once (local), then the seam pass on the pod with a progress line (piece n of N).
+- Colour step only (no pod), or Blend (colour step, then the seam pass on the pod); progress in the page's
+  cover line. Work files in `attempts/attempt_NNN/blend/` until Use (-> `blend_NNN.png`, job.json
+  `placement_blend`) or Discard.
 - Before / After (hold B, as Fix a colour), and the colour step alone as a third picture.
-- Use it / Discard. "Blend every cell with padding" runs the not-accepted cells in one pod session.
+- Use it / Discard. Not built: "Blend every cell with padding" in one pod session.
 
-### 4. One pod connection for the whole app (start of the unifying)
+### 4. One pod connection for the whole app (start of the unifying; review page part built)
 - Today: the outfit page has its own pod bar and job lanes; `gpu_box/pod.py` does the ssh work; the level studio
   has none. Move `Pod` + `address` + `status` + the pod bar's server routes into one shared module used by both
   pages (`tools/pod_link.py` or similar), so the single app later has one pod bar and one lane per machine.

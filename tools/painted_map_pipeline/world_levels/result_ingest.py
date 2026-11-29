@@ -465,6 +465,7 @@ def ingest_result(
             "placement_colour_fixes": fixes,
             "placement_padding_offset": [dx, dy],
             "placement_hash": sha256_file(placement_path),
+            "placement_blend": None,   # a Re-place starts again from the generation
         }
     )
     atomic_write_json(job_path, job)
@@ -508,6 +509,42 @@ def ingest_result(
         "current_path": str(current_path),
         "padding_offset": [dx, dy],
     }
+
+
+def record_blend(root: str | Path, level_id: str, attempt: int, picture: Image.Image,
+                 record: dict[str, Any]) -> dict[str, Any]:
+    """A blended picture (PLAN_seam_blend.md) as the attempt's newest placement, as a Re-place
+    records one: numbered ``blend_NNN.png``, ``current.png``, job / manifest / run. ``record``:
+    the blend's settings and the placement it started from, kept on the job."""
+    root_path = Path(root).resolve()
+    level_id = level_id.zfill(2)
+    paths = level_paths(root_path, level_id)
+    job_path, job = _job_for_attempt(paths, attempt)
+    attempt_dir = paths["root"] / "attempts" / f"attempt_{int(job['attempt']):03d}"
+    attempt_dir.mkdir(parents=True, exist_ok=True)
+    placement_path = attempt_dir / f"blend_{len(sorted(attempt_dir.glob('blend_*.png'))) + 1:03d}.png"
+    picture.save(placement_path)
+    current_path = attempt_dir / "current.png"
+    shutil.copy2(placement_path, current_path)
+    job.update({
+        "state": LevelState.GENERATED.value,
+        "current_path": str(current_path),
+        "placement_path": str(placement_path),
+        "placement_hash": sha256_file(placement_path),
+        "placement_blend": {**record, "at": utc_now()},
+    })
+    atomic_write_json(job_path, job)
+    manifest = read_json(paths["manifest"])
+    manifest.update({"state": LevelState.GENERATED.value, "latest_candidate": str(current_path),
+                     "updated_at": utc_now()})
+    atomic_write_json(paths["manifest"], manifest)
+    run = read_json(root_path / "run.json")
+    run["levels"][level_id].update({"state": LevelState.GENERATED.value, "latest_candidate": str(current_path),
+                                    "updated_at": utc_now()})
+    atomic_write_json(root_path / "run.json", run)
+    append_event(root_path, "result_blended", level_id=level_id, attempt=int(job["attempt"]),
+                 placement_hash=job["placement_hash"])
+    return {"level_id": level_id, "attempt": int(job["attempt"]), "placement_path": str(placement_path)}
 
 
 def unaccept_result(root: str | Path, level_id: str) -> dict[str, Any]:

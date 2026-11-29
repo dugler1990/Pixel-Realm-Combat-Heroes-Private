@@ -674,3 +674,87 @@ def test_a_bad_fix_is_refused(tmp_path):
                 {"polygon": AREA[:2], "do": "leave"}, {"colour": [1, 2, 3], "do": "paint"}):
         with pytest.raises(ValueError):
             page.save_fixes("02", {"attempt": 1, "fixes": [fix]})
+
+
+class _SeamPod:
+    """A fake pod for the blend: answers the probe, the install check and the run; the result is
+    the picture it was sent, 9 lighter in the band (so the test sees what changed)."""
+
+    def __init__(self):
+        self.files: dict[str, bytes] = {}
+        self.scripts: list[str] = []
+
+    def run(self, script, timeout=None):
+        self.scripts.append(script)
+        if "nvidia-smi" in script:
+            return "CONNECTED\n"
+        if "SETUP_OK ]; then echo READY; else" in script:
+            return "READY\n"
+        if "seam_pod.py" in script and "venv/bin/python" in script:
+            return "PIECE 1/1\nSEAM_OK\n"
+        return ""
+
+    def put(self, local, remote):
+        self.files[remote] = Path(local).read_bytes()
+
+    def get(self, remote, local):
+        job = remote.rsplit("/", 1)[0]
+        picture = np.asarray(Image.open(io.BytesIO(self.files[f"{job}/picture.png"])).convert("RGB")).astype(int)
+        weight = np.asarray(Image.open(io.BytesIO(self.files[f"{job}/weight.png"])).convert("L")) > 0
+        picture[weight] += 9
+        Path(local).parent.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(np.clip(picture, 0, 255).astype(np.uint8)).save(local)
+
+
+def test_blend_colour_step_seam_pass_and_use(tmp_path):
+    import json as _json
+
+    root, attempt, generated = _fix_run(tmp_path)
+    pod = _SeamPod()
+    page = ReviewPage(root, ["01", "02"], call=FakeCall(), remote_factory=lambda target: pod)
+    ask = {"attempt": attempt, "feather": 0, "padding": True}
+    with pytest.raises(ValueError, match="Connect to the pod"):
+        page.blend_run("02", ask)
+    key = tmp_path / "id_ed25519"
+    key.write_text("not a key", encoding="utf-8")
+    page.connect_pod({"ssh": f"ssh root@203.0.113.5 -p 22 -i {key}", "install": False})
+    _wait(page)
+    assert page.pod.snapshot()["connected"] and not any("git clone" in s for s in pod.scripts)
+
+    page.blend_run("02", ask)
+    done = _wait(page)
+    assert not done.get("error"), done
+    files = page.level_info("02", attempt)["blend"]
+    assert files["colour"] and files["blended"] and files["made"]["seam"]["size"] == 2
+    folder = page._blend_dir("02", attempt)
+    colour = np.asarray(Image.open(folder / "colour.png").convert("RGB")).astype(int)
+    blended = np.asarray(Image.open(folder / "blended.png").convert("RGB")).astype(int)
+    locked = np.asarray(Image.open(canvas_asset(generated.parent, "locked_mask")).convert("L")) > 0
+    padding = np.asarray(Image.open(canvas_asset(generated.parent, "locked_pixels")).convert("RGB")).astype(int)
+    assert (colour[locked] == padding[locked]).all()               # the padding exactly as it was
+    before = _placed(root, attempt, generated)
+    cell = ~locked & (before.sum(axis=2) > 0)
+    # 02 was drawn 30 lighter than its padding's neighbour: the colour step takes it back toward it.
+    assert colour[cell].mean() < before[cell].mean()
+    assert _json.loads(pod.files["/workspace/seam_blend/job/settings.json"])["strength"] == 0.4
+
+    page.blend_use("02", {"attempt": attempt, "which": "blended"})
+    job = _json.loads((generated.parent / "job.json").read_text())
+    assert Path(job["placement_path"]).name == "blend_001.png" and job["placement_blend"]["seam"]["band"] == 160
+    current = np.asarray(Image.open(Path(job["current_path"])).convert("RGB")).astype(int)
+    assert (current == blended).all()
+    assert not folder.exists()
+    _placed(root, attempt, generated)                                 # a Re-place starts again
+    assert _json.loads((generated.parent / "job.json").read_text())["placement_blend"] is None
+
+
+def test_blend_colour_step_alone_needs_no_pod_and_padding(tmp_path):
+    root, attempt, _ = _fix_run(tmp_path)
+    page = ReviewPage(root, ["01", "02"], call=FakeCall())
+    page.blend_colour("02", {"attempt": attempt, "padding": True})
+    assert not _wait(page).get("error")
+    assert page.level_info("02", attempt)["blend"]["colour"]
+    page.blend_colour("02", {"attempt": attempt, "padding": False})
+    assert "no padding" in _wait(page)["error"]
+    page.blend_discard("02", {"attempt": attempt})
+    assert page.level_info("02", attempt)["blend"]["colour"] is None
