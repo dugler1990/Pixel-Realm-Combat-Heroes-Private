@@ -615,6 +615,8 @@ def test_a_fix_places_what_the_live_picture_shows_and_is_kept(tmp_path):
 
     shown = page._fixed("02", ask, check_fixes([fix]))[1].astype(int)
     assert np.abs(shown - after).max() <= 1
+    live = page.fix_preview("02", {**ask, "fixes": [fix], "show": 0})
+    assert live["outline_from"].startswith("data:image/png") and live["outline_to"].startswith("data:image/png")
     assert (_placed(root, attempt, generated, feather=4, colour_edits=edits) == after).all()
     locked = np.asarray(Image.open(canvas_asset(generated.parent, "locked_mask")).convert("L")) > 0
     plain = _placed(root, attempt, generated, colour_edits=edits)

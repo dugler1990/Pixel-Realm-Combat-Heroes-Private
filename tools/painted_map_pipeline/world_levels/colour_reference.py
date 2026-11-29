@@ -308,9 +308,13 @@ class ColourReference:
         rows = []
         for group in _main_colours(o):
             usual = float(trust[group].mean()) > 0.5 and table.cells > 0
+            here, normal = n[group].mean(axis=0), expected[group].mean(axis=0)
             rows.append({"share": round(len(group) / len(o), 3), "original": _hex(o[group].mean(axis=0)),
-                         "usual": _hex(expected[group].mean(axis=0)) if usual else None,
-                         "here": _hex(n[group].mean(axis=0))})
+                         "usual": _hex(normal) if usual else None,
+                         "here": _hex(here),
+                         # As Lab, for the fix a suggestion makes (here -> usual).
+                         "here_lab": [round(float(v), 2) for v in here],
+                         "usual_lab": [round(float(v), 2) for v in normal] if usual else None})
         out["swatches"] = rows
         use_map = out["from_map"] is not None
         place = np.zeros(own.shape, np.float32)

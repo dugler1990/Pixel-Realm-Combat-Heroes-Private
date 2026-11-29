@@ -66,6 +66,8 @@
 #fixbox button.on, #showorig.on { background: #8a6a1a; border-color: #ffd36b; }
 .fixrow { display: flex; gap: 6px; align-items: center; padding: 2px 4px; border: 1px solid #444; margin: 3px 0; cursor: pointer; }
 .fixrow.cur { border-color: #ffd36b; }
+.big { width: 40px; height: 22px; border: 1px solid #000; display: inline-block; flex: none; background: #222; color: #777; font-size: 11px; text-align: center; line-height: 22px; }
+.sugg { display: flex; gap: 6px; align-items: center; width: 100%; margin: 2px 0; }
 .later { background: #5a4a1a; color: #fc6; padding: 0 4px; border-radius: 3px; }
 </style>
 </head>
@@ -99,26 +101,31 @@
     <button id="fixopen" title="Opens the live picture: click a colour, or draw a lasso, then choose what happens to it.">Fix a colour</button>
     <div id="fixbox" style="display:none">
       <div id="fixhint" class="warn" style="margin:6px 0"></div>
-      <div class="fixstep">1. What is wrong?</div>
-      <div class="row">
-        <button id="fixcolour" title="Click a colour on the picture: everything the model drew in a colour like it is selected.">Click a colour</button>
+      <div class="fixstep" title="This cell's main colours as the model drew them, and what the accepted cells made of the same colours">Suggestions: click one to change this cell's colour to the normal</div>
+      <div id="fixsuggest" style="color:#aaa"></div>
+      <div class="fixstep">From: the colour to change</div>
+      <div class="row"><span id="fixfrom" class="big"></span>
+        <button id="fixcolour" title="Click a colour on the picture: everything the model drew in a colour like it is selected.">Click it</button>
         <button id="fixlasso" title="Click points around an area, Enter closes it, Backspace removes the last point, Esc cancels. With a clicked colour: only that colour inside the area.">Lasso</button>
         <button id="fixwhole" title="Match the whole cell to another accepted cell, or to all of them, colour by colour. Colours they do not have are left as they are.">Whole cell</button>
         <button id="fixnolasso" title="Remove the lasso: the colour is selected everywhere">No lasso</button>
       </div>
-      <div id="fixalikerow"><label title="How like the clicked colour the others must be. Less = only close shades, more = wider.">How alike: <b id="fixalikev"></b></label>
+      <div id="fixalikerow"><label title="How like the From colour the others must be. Less = only close shades, more = wider.">How alike: <b id="fixalikev"></b></label>
         <input id="fixalike" type="range" min="5" max="50" step="1"></div>
       <div id="fixshare" style="color:#aaa"></div>
-      <div class="fixstep">2. What should happen?</div>
+      <div class="fixstep">To: the colour to change it to</div>
       <div class="row" id="fixwholerow">match it to <select id="fixwith" title="Whose colours the whole cell takes"></select></div>
-      <div class="row" id="fixdorow">
-        <button id="fixleave" title="These pixels stay as the model drew them, whatever Align does to the rest">Leave alone</button>
-        <button id="fixmatch" title="Then click the right colour: on this picture, its padding, or the cell chosen beside">Match: click the right colour</button>
+      <div class="row" id="fixdorow"><span id="fixto" class="big"></span>
+        <button id="fixmatch" title="Then click the right colour: on this picture, its padding, or the cell chosen beside">Click it</button>
+        in <select id="fixcell" title="Where to click the right colour"></select>
+        <button id="fixleave" title="Instead of a To colour: these pixels stay as the model drew them, whatever Align does to the rest">Leave alone</button>
       </div>
-      <div class="row" id="fixcellrow" style="margin-top:4px">in <select id="fixcell" title="Where to click the right colour"></select> <span id="fixto" class="row"></span></div>
+      <div class="row" style="margin-top:8px" title="A magenta line round every place in the From colour (where the change lands), or in the To colour (padding included)">Outline:
+        <button id="showfrom">From</button><button id="showto">To</button><button id="shownone">Off</button></div>
+      <div class="row" title="The picture without and with the fixes">Picture:
+        <button id="viewbefore">Before</button><button id="viewafter">After</button> <span style="color:#888">or hold B</span></div>
       <label>Strength: <b id="fixstrv"></b></label>
       <input id="fixstr" type="range" min="0" max="100" step="5">
-      <label class="row" title="The rest is dimmed"><input id="fixshow" type="checkbox"> show what is selected</label>
       <div class="row">
         <button id="fixapply" title="Re-place the cell with these fixes (and the settings below)">Apply</button>
         <button id="fixundo" title="Drop the last fix">Undo</button>
@@ -126,12 +133,11 @@
         <button id="fixclose" title="Back to the placed picture. The fixes stay in the list.">Close</button>
       </div>
       <div id="fixlist"></div>
-      <div style="color:#888; font-size:12px">Hold B = without fixes. Drag to move, wheel to zoom.</div>
+      <div style="color:#888; font-size:12px">Drag to move, wheel to zoom.</div>
     </div>
     <details id="coldetails"><summary title="The numbers behind the line above, and the other ways to align">Details</summary>
     <div id="colnums" style="color:#ccc">-</div>
     <label class="row" id="teachrow" style="display:none" title="On: this accepted cell teaches the others what the map's colours are. Untick a cell whose colours you regret."><input id="teaches" type="checkbox"> use this cell as a colour reference</label>
-    <div id="swatches"></div>
     <label class="row">align method
       <select id="colourmethod" title="match = colour swap + brightness mix + join fix, learned from the padding, over the whole cell. safe = only what there is a reference for, with the controls below. swap = the earlier colour swap only.">
         <option value="match">match</option><option value="safe">safe</option><option value="swap">swap (old)</option></select></label>
@@ -261,7 +267,7 @@
 const $ = id => document.getElementById(id);
 function newFixState() {
   return { open: false, list: [], cur: null, pick: null, down: null, busy: false, again: false, picture: null, before: null,
-           dim: null, key: '', share: null, showingBefore: false, cellShown: null };
+           outlines: {}, show: 'from', suggest: null, key: '', share: null, showingBefore: false, cellShown: null };
 }
 // Picture pixels as coordinates, y down: a point is [y, x].
 const CRS = L.extend({}, L.CRS.Simple, { transformation: new L.Transformation(1, 0, 1, 0) });
@@ -599,7 +605,7 @@ function addColourLayers(bounds) {
 
 async function loadColours() {
   const i = info(), token = ++S.colToken;
-  $('swatches').innerHTML = ''; $('teachrow').style.display = 'none';
+  $('teachrow').style.display = 'none';
   $('colverdict').textContent = 'Colours: -';
   if (!i || i.attempt === null) { $('colnums').textContent = 'No picture yet.'; return; }
   const which = pictureShown();
@@ -620,9 +626,6 @@ async function loadColours() {
   $('colnums').innerHTML = lines.join('<br>');
   $('teachrow').style.display = d.is_accepted ? '' : 'none';
   $('teaches').checked = d.teaches;
-  const sw = c => `<span class="sw" style="background:${c || '#222'}">${c ? '' : 'none'}</span>`;
-  $('swatches').innerHTML = '<div class="swrow"><span style="width:48px">original</span><span style="width:48px">on map</span><span style="width:48px">here</span></div>' +
-    d.swatches.map(r => `<div class="swrow" title="One main colour of this cell: in the composed map, what accepted cells turned it into (none = no reference yet), and here.">${sw(r.original)}${sw(r.usual)}${sw(r.here)} ${Math.round(r.share * 100)}%</div>`).join('');
 }
 
 function showSafe() {
@@ -715,9 +718,9 @@ function closeFix() {
 function fixSay(text) { $('fixhint').textContent = text; }
 function fixHint() {
   const f = fixCur(), cell = $('fixcell').value;
-  fixSay(S.fix.pick === 'select' ? 'Click the colour that is wrong.'
+  fixSay(S.fix.pick === 'select' ? 'Click the colour to change on the picture, or pick a suggestion.'
     : S.fix.pick === 'target' ? (cell ? `Cell ${cell}: click the right colour (Esc goes back).` : 'Click the right colour on the picture.')
-    : f && !f.do ? (f.whole ? 'Now choose what to match it to.' : 'Now choose: leave alone, or match.')
+    : f && !f.do ? (f.whole ? 'Now choose what to match it to.' : 'Now the To colour: Click it, or Leave alone.')
     : f && f.do === 'leave' && S.fix.cur === 0 && !$('alignon').checked ? 'Align is off, so leaving it alone changes nothing.' : '');
 }
 function setPick(what) {
@@ -739,14 +742,21 @@ function renderFix() {
   $('fixalikev').textContent = f ? f.alike : '';
   $('fixstrv').textContent = f ? Math.round(f.strength * 100) + '%' : '';
   $('fixnolasso').style.display = f && f.polygon && f.colour ? '' : 'none';
-  for (const id of ['fixleave', 'fixmatch', 'fixstr', 'fixshow', 'fixundo']) $(id).disabled = !f && !(id === 'fixundo' && F.list.length);
+  for (const id of ['fixleave', 'fixmatch', 'fixstr', 'fixundo']) $(id).disabled = !f && !(id === 'fixundo' && F.list.length);
   const whole = !!f && f.whole;
   $('fixwhole').classList.toggle('on', whole);
   $('fixwholerow').style.display = whole ? '' : 'none';
-  $('fixdorow').style.display = $('fixcellrow').style.display = whole ? 'none' : '';
+  $('fixdorow').style.display = whole ? 'none' : '';
   if (whole) $('fixwith').value = f.do ? f.from : '?';
   $('fixleave').classList.toggle('on', !!f && f.do === 'leave');
-  $('fixto').innerHTML = f && f.target_hex ? `<span class="swatch" style="background:${f.target_hex}"></span>${f.from ? 'from ' + f.from : ''}` : '';
+  const big = (el, colour, empty) => { el.style.background = colour || '#222'; el.textContent = colour ? '' : empty; };
+  big($('fixfrom'), f && !f.whole && f.hex, f && f.polygon ? 'lasso' : 'none');
+  big($('fixto'), f && f.target_hex, f && f.do === 'leave' ? 'as is' : 'none');
+  $('fixto').title = f && f.from && f.do === 'match' ? `clicked in cell ${f.from}` : '';
+  for (const [id, what] of [['showfrom', 'from'], ['showto', 'to'], ['shownone', null]]) $(id).classList.toggle('on', F.show === what);
+  $('showfrom').disabled = !F.outlines.from; $('showto').disabled = !F.outlines.to;
+  $('viewbefore').classList.toggle('on', F.showingBefore); $('viewafter').classList.toggle('on', !F.showingBefore);
+  renderSuggestions();
   $('fixshare').textContent = f && F.share !== null ? `Selected: ${(F.share * 100).toFixed(1)}% of the cell` : '';
   $('fixlist').innerHTML = '';
   F.list.forEach((x, k) => {
@@ -757,11 +767,53 @@ function renderFix() {
     row.innerHTML = `<input type="checkbox" title="On / off" ${x.on ? 'checked' : ''}> ${k + 1}. ${what} ${does} <button style="margin-left:auto" title="Delete">x</button>`;
     row.querySelector('input').onclick = e => { e.stopPropagation(); x.on = e.target.checked; fixChanged(true); };
     row.querySelector('button').onclick = e => { e.stopPropagation(); dropFix(k); };
-    row.onclick = () => { F.cur = k; F.share = null; setPick(null); $('fixshow').checked = false; renderFix(); fixChanged(false); };
+    row.onclick = () => { F.cur = k; F.share = null; F.outlines = {}; setPick(null); renderFix(); fixChanged(false); };
     $('fixlist').appendChild(row);
   });
   fixHint();
 }
+
+// This cell's main colours as drawn, each with the normal the accepted cells give it (colour_reference.score).
+function renderSuggestions() {
+  const F = S.fix, box = $('fixsuggest');
+  if (F.suggest === null) { box.textContent = 'working out...'; return; }
+  if (typeof F.suggest === 'string') { box.textContent = F.suggest; return; }
+  box.innerHTML = '';
+  F.suggest.forEach(r => {
+    const b = document.createElement('button');
+    b.className = 'sugg';
+    b.disabled = !r.usual;
+    b.title = r.usual ? 'From = this cell\'s colour, To = the normal' : 'No accepted cell has this colour yet';
+    b.innerHTML = `<span class="big" style="background:${r.here}"></span>&rarr;` +
+      (r.usual ? `<span class="big" style="background:${r.usual}"></span>` : '<span class="big">none</span>') +
+      ` ${Math.round(r.share * 100)}% of the cell${r.usual ? '' : ', no suggestion'}`;
+    b.onclick = () => useSuggestion(r);
+    box.appendChild(b);
+  });
+}
+function useSuggestion(r) {
+  const F = S.fix;
+  showCell(null); setPick(null); stopDraw();
+  const f = fixCur();
+  if (!f || f.whole || f.do) { F.list.push(blankFix()); F.cur = F.list.length - 1; }
+  Object.assign(fixCur(), { colour: r.here_lab, hex: r.here, do: 'match', target: r.usual_lab, target_hex: r.usual, from: '' });
+  F.show = 'from'; F.outlines = {};
+  fixChanged(true);
+}
+async function loadSuggestions() {
+  const F = S.fix, i = info();
+  try {
+    const d = await api(`level/${i.id}/colours?attempt=${i.attempt}&which=raw&offset=${S.offset.join(',')}`);
+    if (S.fix === F) F.suggest = d.swatches;
+  } catch (err) { if (S.fix === F) F.suggest = err.message; }
+  if (S.fix === F) renderFix();
+}
+function setShow(what) {
+  S.fix.show = what;
+  renderFix();
+  drawLayers(false);
+}
+const setBefore = on => showBefore(on);
 
 function drawFix(full) {
   const F = S.fix;
@@ -771,9 +823,9 @@ function drawFix(full) {
   }
   const url = F.showingBefore && F.before ? F.before : F.picture;
   if (url) S.layers.fixed = L.imageOverlay(url, full).addTo(map);
-  if (F.dim && $('fixshow').checked && !F.showingBefore) S.layers.dim = L.imageOverlay(F.dim, full).addTo(map);
+  if (F.show && F.outlines[F.show]) S.layers.outline = L.imageOverlay(F.outlines[F.show], full).addTo(map);
   F.list.forEach((x, k) => {
-    if (x.polygon && (k === F.cur || $('fixshow').checked)) S.layers['fixarea' + k] = L.polygon(x.polygon.map(([a, b]) => [b, a]),
+    if (x.polygon && k === F.cur) S.layers['fixarea' + k] = L.polygon(x.polygon.map(([a, b]) => [b, a]),
       { color: '#ffd36b', weight: 1, fill: false, interactive: false }).addTo(map);
   });
 }
@@ -803,7 +855,7 @@ async function refreshFix() {
     if (S.fix !== F) return;
     F.picture = d.picture;
     if (d.before) { F.before = d.before; F.key = key; }
-    F.dim = d.dim || null;
+    F.outlines = { from: d.outline_from || null, to: d.outline_to || null };
     F.share = d.share === undefined ? null : d.share;
     renderFix();
     if (S.view === 'result') drawLayers(false);
@@ -824,18 +876,18 @@ function openFix() {
     S.levels.filter(l => l.state === 'accepted' && l.id !== i.id).map(l => `<option value="${l.id}">cell ${l.id}</option>`).join('');
   $('fixwith').innerHTML = '<option value="?">choose...</option><option value="">all accepted cells</option>' +
     S.levels.filter(l => l.state === 'accepted' && l.id !== i.id).map(l => `<option value="${l.id}">cell ${l.id}</option>`).join('');
-  $('fixshow').checked = true;
   S.view = 'result';
   renderLevelName();
   renderFix();
   drawLayers(false);
   setPick('select');
   refreshFix();
+  loadSuggestions();
 }
-function anotherFix() { S.fix.cur = null; S.fix.share = null; S.fix.dim = null; $('fixshow').checked = true; $('fixcell').value = ''; renderFix(); drawLayers(false); setPick('select'); }
+function anotherFix() { S.fix.cur = null; S.fix.share = null; S.fix.outlines = {}; S.fix.show = 'from'; $('fixcell').value = ''; renderFix(); drawLayers(false); setPick('select'); }
 function dropFix(k) {
   S.fix.list.splice(k, 1);
-  S.fix.cur = null; S.fix.share = null; S.fix.dim = null;
+  S.fix.cur = null; S.fix.share = null; S.fix.outlines = {};
   setPick(S.fix.list.length ? null : 'select');
   fixChanged(true);
 }
@@ -855,11 +907,11 @@ async function pickColour(point) {
   if (what === 'select') {
     if (!fixCur()) { F.list.push(blankFix()); F.cur = F.list.length - 1; }
     Object.assign(fixCur(), { colour: d.colour, hex: d.hex });
-    $('fixshow').checked = true;
+    F.show = 'from';
     fixChanged(!!fixCur().do);
   } else {
     Object.assign(fixCur(), { do: 'match', target: d.colour, target_hex: d.hex, from: cell });
-    $('fixshow').checked = false;
+    F.show = 'to';
     showCell(null);
     setPick(null);
     fixChanged(true);
@@ -893,7 +945,7 @@ $('fixlasso').onclick = () => {
     const F = S.fix;
     if (!fixCur()) { F.list.push(blankFix()); F.cur = F.list.length - 1; }
     fixCur().polygon = points;
-    $('fixshow').checked = true;
+    F.show = 'from';
     fixChanged(!!fixCur().do);
   });
 };
@@ -902,7 +954,6 @@ $('fixwhole').onclick = () => {
   showCell(null); setPick(null);
   S.fix.list.push(Object.assign(blankFix(), { whole: true }));
   S.fix.cur = S.fix.list.length - 1;
-  $('fixshow').checked = false;
   fixChanged(false);
 };
 $('fixwith').onchange = () => {
@@ -911,18 +962,22 @@ $('fixwith').onchange = () => {
   fixChanged(true);
 };
 $('fixnolasso').onclick = () => { fixCur().polygon = null; fixChanged(true); };
-$('fixalike').oninput = () => { fixCur().alike = Number($('fixalike').value); $('fixshow').checked = true; fixChanged(false); };
+$('fixalike').oninput = () => { fixCur().alike = Number($('fixalike').value); S.fix.show = 'from'; fixChanged(false); };
 $('fixalike').onchange = () => fixChanged(!!fixCur().do);
-$('fixstr').oninput = () => { if (!fixCur()) return; fixCur().strength = Number($('fixstr').value) / 100; $('fixshow').checked = false; fixChanged(false); };
+$('fixstr').oninput = () => { if (!fixCur()) return; fixCur().strength = Number($('fixstr').value) / 100; fixChanged(false); };
 $('fixstr').onchange = () => { if (fixCur()) fixChanged(!!fixCur().do); };
-$('fixshow').onchange = () => drawLayers(false);
+$('showfrom').onclick = () => setShow('from');
+$('showto').onclick = () => setShow('to');
+$('shownone').onclick = () => setShow(null);
+$('viewbefore').onclick = () => setBefore(true);
+$('viewafter').onclick = () => setBefore(false);
 $('fixleave').onclick = () => {
   if (!fixCur()) return;
   Object.assign(fixCur(), { do: 'leave', target: null, target_hex: null, from: '' });
-  $('fixshow').checked = false; showCell(null); setPick(null); fixChanged(true);
+  S.fix.show = 'from'; showCell(null); setPick(null); fixChanged(true);
 };
-$('fixmatch').onclick = () => { if (!fixCur()) return; $('fixshow').checked = false; setPick('target'); drawLayers(false); showCell($('fixcell').value); };
-$('fixcell').onchange = () => { if (!fixCur()) return; $('fixshow').checked = false; setPick('target'); if ($('fixcell').value) showCell($('fixcell').value); else showCell(null); };
+$('fixmatch').onclick = () => { if (!fixCur()) return; setPick('target'); drawLayers(false); showCell($('fixcell').value); };
+$('fixcell').onchange = () => { if (!fixCur()) return; setPick('target'); if ($('fixcell').value) showCell($('fixcell').value); else showCell(null); };
 $('fixundo').onclick = () => { if (S.fix.list.length) { showCell(null); dropFix(S.fix.list.length - 1); } };
 $('fixmore').onclick = () => { showCell(null); anotherFix(); };
 $('fixclose').onclick = () => { closeFix(); drawLayers(false); loadColours(); };
@@ -940,7 +995,7 @@ function showBefore(on) {
   if (!S.fix.open || S.fix.cellShown || S.fix.showingBefore === on) return;
   S.fix.showingBefore = on;
   if (S.layers.fixed && S.fix.before && S.fix.picture) S.layers.fixed.setUrl(on ? S.fix.before : S.fix.picture);
-  if (S.layers.dim) S.layers.dim.setOpacity(on ? 0 : 1);
+  $('viewbefore').classList.toggle('on', on); $('viewafter').classList.toggle('on', !on);
 }
 const typing = () => { const el = document.activeElement; return el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && ['text', 'number'].includes(el.type)); };
 document.addEventListener('keydown', e => {

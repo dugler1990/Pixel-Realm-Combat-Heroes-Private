@@ -111,3 +111,16 @@ def test_the_whole_cell_follows_an_accepted_one():
     assert abs(got - wanted) < 4 < abs(original[spot].mean() - wanted)
     with pytest.raises(ValueError):
         check_fixes([{"whole": True, "do": "match", "target": TARGET}])
+
+
+def test_outlines_sit_on_the_colour_and_like_reads_any_picture():
+    drawn = _scene()
+    fixer = Fixer(drawn, drawn)
+    blue = fixer.colour_at((60, 120))
+    line = fixer.outline(fixer.like(drawn, blue, 15))[..., 3] > 0
+    ys, xs = np.nonzero(line)
+    assert len(xs) and xs.max() < 130                      # only round the blue half
+    assert (fixer.outline(fixer.select(check_fixes([{"colour": blue}])[0]))[..., 3] > 0)[:, 130:].sum() == 0
+    padded = drawn.copy()
+    padded[:, 170:] = drawn[:, 30:100]                     # blue pasted on the red side, as padding is
+    assert (fixer.outline(fixer.like(padded, blue, 15))[..., 3] > 0)[:, 175:].any()

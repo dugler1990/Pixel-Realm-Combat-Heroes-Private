@@ -514,8 +514,9 @@ class ReviewPage:
         return fixer, shown
 
     def fix_preview(self, level_id: str, body: dict[str, Any]) -> dict[str, Any]:
-        """The live picture. ``show``: the fix whose selection to show (the rest is dimmed), and
-        how much of the new cell it is. ``before``: send the picture without fixes too."""
+        """The live picture. ``show``: the fix whose share of the new cell to give, with outlines
+        round its selection ("from") and round where its target colour is ("to").
+        ``before``: send the picture without fixes too."""
         import cv2
         import numpy as np
         from .colour_edits import check_fixes
@@ -533,11 +534,17 @@ class ReviewPage:
             out["before"] = jpeg(self._fixer(level_id, body)[1])
         show = body.get("show")
         if show is not None and 0 <= int(show) < len(fixes):
-            weight = fixer.select(fixes[int(show)])
+            fix = fixes[int(show)]
+            weight = fixer.select(fix)
             out["share"] = round(fixer.share(weight), 4)
-            dim = np.zeros(weight.shape + (4,), np.uint8)
-            dim[..., 3] = np.rint(200 * (1.0 - weight))
-            out["dim"] = "data:image/png;base64," + base64.b64encode(self._png(dim)).decode("ascii")
+            png = lambda rgba: "data:image/png;base64," + base64.b64encode(self._png(rgba)).decode("ascii")  # noqa: E731
+            _, before, rest = self._fixer(level_id, body)
+            if not fix["whole"]:
+                # Only where the fix lands: the padding is pasted over the rest.
+                out["outline_from"] = png(fixer.outline(weight * fixer._down((rest > 0).astype(np.float32))))
+            if fix["target"]:
+                # On the picture before any fix, padding included.
+                out["outline_to"] = png(fixer.outline(fixer.like(before, fix["target"], fix["alike"])))
         return out
 
     def fix_pick(self, level_id: str, body: dict[str, Any]) -> dict[str, Any]:

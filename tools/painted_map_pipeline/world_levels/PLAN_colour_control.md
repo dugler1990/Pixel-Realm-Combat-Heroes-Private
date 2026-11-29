@@ -262,7 +262,7 @@ areas stay readable, its controls go in 3c.
 ## Stage 4: see both colours, pick from suggestions
 
 Stage 3 is half built: the colour strip cannot be clicked, the colour to change to is a tiny square, and
-nothing shows where either colour is. "Show what is selected" darkens everything else, padding too. **Not started.**
+nothing shows where either colour is. "Show what is selected" darkens everything else, padding too. **Built 2026-11-29.**
 
 ### How you use it
 

@@ -29,6 +29,7 @@ ALIKE_RANGE = (5.0, 50.0)
 ALIKE_FADE = 10.0         # and fades out over this much more
 CLICK = 32                # px across the circle averaged around a click on the right colour
 BAND, BANDS_AT_ONCE = 256, 6  # rows worked on together: speed only
+OUTLINE, OUTLINE_COLOUR = 2, (255, 0, 255, 255)  # px, magenta: where a colour is, on the page
 DOES = ("leave", "match", "cell")  # "cell" = the whole cell, colour by colour, from the accepted cells
 
 
@@ -147,6 +148,23 @@ class Fixer:
             away = _size_of(self._low - np.asarray(fix["colour"], np.float32))
             weight *= np.clip((fix["alike"] + ALIKE_FADE - away) / ALIKE_FADE, 0.0, 1.0).astype(np.float32)
         return weight
+
+    def like(self, rgb: np.ndarray, colour, alike: float) -> np.ndarray:
+        """How like ``colour`` each spot (1/``SCALE`` size) of any picture on this canvas is, 0 to 1."""
+        has = self._down(_painted(rgb).astype(np.float32))
+        blur = lambda x: cv2.GaussianBlur(x, (0, 0), OWN_SIGMA / SCALE)  # noqa: E731
+        low = blur(self._down(rgb.astype(np.float32))) / np.maximum(blur(has), 1e-4)[..., None]
+        away = _size_of(_lab(np.clip(np.rint(low), 0, 255).astype(np.uint8)) - np.asarray(colour, np.float32))
+        return np.clip((alike + ALIKE_FADE - away) / ALIKE_FADE, 0.0, 1.0).astype(np.float32) * (has > 0.5)
+
+    def outline(self, weight: np.ndarray) -> np.ndarray:
+        """Full-size RGBA: an ``OUTLINE`` px line just inside where ``weight`` is over half."""
+        height, width = self.shape
+        inside = (cv2.resize(weight, (width, height), interpolation=cv2.INTER_LINEAR) > 0.5).astype(np.uint8)
+        line = inside & (1 - cv2.erode(inside, np.ones((2 * OUTLINE + 1,) * 2, np.uint8)))
+        rgba = np.zeros((height, width, 4), np.uint8)
+        rgba[line > 0] = OUTLINE_COLOUR
+        return rgba
 
     def share(self, weight: np.ndarray) -> float:
         """Of the new cell, how much is selected."""
