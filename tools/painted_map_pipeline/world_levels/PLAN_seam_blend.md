@@ -127,7 +127,7 @@ and colour: `PROCESS_world_levels.md`). Test open-source models for it, on as bi
 - Others to look at, same test: Stable Diffusion 3.5 Large, Qwen-Image-Edit (open image-editing models).
 - Test: 3 cells of 07/02 with padding on 2 sides; against the gpt-image-2 attempts: seam, colour drift
   (`colour_reference.score`), offset needed (IoU), detail, time and cost per cell. Your eye decides.
-- Its own plan when started (`PLAN_open_models.md`).
+- Its own plan: `PLAN_open_models.md` (written 2026-11-29).
 
 ## Tried (2026-11-29, level 12), and what came of it
 - OpenCV `seamlessClone`: changed under 1 level; it did not take the padding as its edge. Dropped.
