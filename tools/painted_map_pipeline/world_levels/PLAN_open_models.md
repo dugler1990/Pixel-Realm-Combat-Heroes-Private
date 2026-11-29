@@ -35,14 +35,22 @@ Qwen-Image-2.1 close.
 | Qwen-Image-2.1 (Alibaba, Sep 2026) | 7B, up to 10 references, 2048 x 2048 | research only (fine: no commercial use) | 1 x 80 GB |
 | FireRed-Image-Edit (FireRed team) | its own benchmark puts it above Qwen-Image-Edit-2511 | Apache 2.0 | 1 x 80 GB (to check) |
 | SDXL inpainting | ~3B | OpenRAIL++ | already on the pod (seam pass); baseline |
+- Ready-made top-down map add-ons (LoRAs), each tied to its own base model (a LoRA does not move to another):
+  | Add-on | Base | Where, licence |
+  |---|---|---|
+  | Mapcraft: The Ultimate TTRPG Mapmaker (top-down fantasy battle maps, trained on 1,000 maps) | FLUX.1 [dev] (v2), SDXL (v1), Anima (newest) | Civitai 799901 (download may need a Civitai key); its own terms |
+  | sdxl_dnd_battlemap_lora (top-down D&D battle maps) | SDXL | Hugging Face Fixedbot, Apache 2.0 |
+  | Anashel/rpg (RPG art, landscapes) | FLUX.1 | Hugging Face, terms to check |
+  So two more runs in the test: FLUX.1 Fill [dev] (inpainting, takes FLUX.1 LoRAs; non-commercial) + Mapcraft
+  Flux v2; SDXL inpainting + Mapcraft SDXL and + the D&D battle-map LoRA. Each also without the add-on, to see
+  what the add-on does.
+- Hosted only (not open, not tested): Scenario's top-down LoRAs (Super Top-Down 2.0, Overworld Maps, RPG
+  Environment); Retro Diffusion (384 px max).
 - Pod: 2 x H100 80 GB is enough (two models at a time); none needs several cards.
 - Not usable in the EU: HunyuanImage 3.0 (excludes EU, UK, South Korea); MiniMax-H3-Image, 33B, top of the
   newest board (excludes US, EU, UK, South Korea, as reported).
 - To check when step 1 starts: Fibo 2.0 (Bria, 8B, near the top of the newest board) licence; add it if EU-valid.
 - Dropped for these: Qwen-Image-Edit-2511 (Qwen-Image-2.1 and FireRed newer and higher), FLUX.2 [klein] 4B.
-- Retro Diffusion (pixel art, tiles): a regular paid API, ~$0.03-0.18 a picture (Fast / Plus / Pro), weights not
-  released. Draws at most 384 x 384 px (input picture allowed, no mask found): a cell that small is ~1/50 of
-  today's. Your call whether to test it.
 
 ## Work
 ### 1. Experiment (2 x H100 pod, ~2-3 h)
@@ -77,8 +85,8 @@ Qwen-Image-2.1 close.
 - After that, per cell: seconds to minutes of pod time, no API cost.
 
 ## Your calls
-- Retro Diffusion: test it despite the 384 px limit?
 - Start the pod (2 x H100 80 GB, PyTorch image, ~300 GB disk) when ready for step 1.
 
 ## Tried and dropped
+- Retro Diffusion: dropped before trying (your call, 2026-11-29): paid API, 384 px max.
 - Shrink to the model's size and enlarge back: dropped before trying (your call): cut smaller cells instead.
