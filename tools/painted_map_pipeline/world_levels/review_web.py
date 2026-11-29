@@ -68,7 +68,7 @@ FIT_IMAGES = ("outline", "holes")  # drawn from the masks, not files: no version
 COLOUR_IMAGES = ("colour_preview", "colour_heat")  # worked out, not files (colour_align, colour_reference)
 REGIONS_FILE = "colour_regions.json"
 FIXES_FILE = "colour_edits.json"
-SOURCE_IMAGES = ("padding_map",)  # where each neighbour's padding comes from (padding_sources.py)
+SOURCE_IMAGES = ("padding_map", "original", "original_lines")  # per cell, not per attempt
 # LevelSelection.grid_rows / grid_columns. A card exists only inside this grid.
 MENU_ROWS, MENU_COLS = 3, 4
 _SLUG = re.compile(r"^[A-Za-z0-9_]+$")
@@ -252,6 +252,7 @@ class ReviewPage:
         self.settings: dict[str, dict[str, Any]] = {}
         self.reports: dict[tuple[str, int], str] = {}
         self._padding_cache: dict[tuple[str, int, int], bytes] = {}
+        self._lines_cache: dict[str, Any] = {}
         self._fit_cache: dict[str, Any] = {}
         self._sources: PaddingSources | None = None
         self._reference: Any = None
@@ -645,9 +646,32 @@ class ReviewPage:
             raise KeyError(f"cell {level_id} is not accepted")
         return path
 
+    def original_lines_png(self, level_id: str) -> bytes:
+        """The original's outlines (cliffs, rivers, roads) as thin lines on a see-through canvas,
+        to check that the generation's land sits where the original's does. Kept per file time."""
+        import cv2
+        import numpy as np
+
+        path = self._level_dir(level_id) / "dense_template.png"
+        key = ("lines", str(path), _version(path))
+        if self._lines_cache.get("key") != key:
+            with Image.open(path) as opened:
+                grey = cv2.GaussianBlur(np.asarray(opened.convert("L")), (0, 0), 2)
+            middle = float(np.median(grey[grey > 0])) if (grey > 0).any() else 128.0
+            edges = cv2.Canny(grey, 0.66 * middle, 1.33 * middle)
+            edges = cv2.dilate(edges, np.ones((2, 2), np.uint8)) > 0
+            rgba = np.zeros(edges.shape + (4,), np.uint8)
+            rgba[edges] = (0, 255, 255, 230)
+            self._lines_cache = {"key": key, "png": self._png(rgba)}
+        return self._lines_cache["png"]
+
     def image(self, level_id: str, kind: str, attempt: int, offset: str | None = None) -> Path | bytes:
         if kind == "padding_map":
             return self._padding().map_png(level_id)
+        if kind == "original":
+            return self._level_dir(level_id) / "dense_template.png"
+        if kind == "original_lines":
+            return self.original_lines_png(level_id)
         if kind == "padding":
             return self.padding_png(level_id, attempt)
         if kind == "outline":

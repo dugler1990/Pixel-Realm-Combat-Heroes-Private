@@ -63,7 +63,7 @@
 #map.drawing, #map.picking { cursor: crosshair; }
 .fixstep { margin: 10px 0 4px; color: #ffd36b; }
 #fixbox { border-left: 2px solid #c9a227; padding-left: 8px; margin-top: 6px; }
-#fixbox button.on { background: #8a6a1a; border-color: #ffd36b; }
+#fixbox button.on, #showorig.on { background: #8a6a1a; border-color: #ffd36b; }
 .fixrow { display: flex; gap: 6px; align-items: center; padding: 2px 4px; border: 1px solid #444; margin: 3px 0; cursor: pointer; }
 .fixrow.cur { border-color: #ffd36b; }
 .later { background: #5a4a1a; color: #fc6; padding: 0 4px; border-radius: 3px; }
@@ -164,6 +164,10 @@
     <div class="row" style="margin-top:8px">
       <span>Holes after a cut: <b id="holes">-</b></span>
       <button id="fitbest" title="Move to the offset that leaves the fewest holes (shape only, within 40 px)">Fit shape</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label class="row" style="margin:0" title="Thin cyan lines traced from the original (its piece of the composed map): cliffs, rivers, roads, edges. They move with the padding. If they sit on the same features in the generation, it shows what it should."><input id="showlines" type="checkbox"> original's lines</label>
+      <button id="showorig" title="Hold (or hold O): the original in place of the generation, where the padding is. Let go to flick back.">Original (hold O)</button>
     </div>
     <div id="offnote" class="err" style="display:none; margin-top:6px"></div>
 
@@ -328,7 +332,7 @@ function paddingBounds() {
 
 function placeLayers() {
   if (S.layers.raw) S.layers.raw.setBounds(rawBounds());
-  for (const name of ['padding', 'outline', 'holes']) if (S.layers[name]) S.layers[name].setBounds(paddingBounds());
+  for (const name of ['padding', 'outline', 'holes', 'original', 'lines']) if (S.layers[name] && (S.view === 'align' || !['original', 'lines'].includes(name))) S.layers[name].setBounds(paddingBounds());
   if (S.view === 'align') for (const name of ['sources', 'preview', 'heat']) if (S.layers[name]) S.layers[name].setBounds(paddingBounds());
 }
 
@@ -352,6 +356,7 @@ function drawLayers(fit) {
       S.layers.holes = L.imageOverlay(holesUrl(), paddingBounds()).addTo(map);
     }
     if ($('showsrc').checked) S.layers.sources = L.imageOverlay(sourcesUrl(), paddingBounds()).addTo(map);
+    addOriginalLayers(paddingBounds());
     addColourLayers(paddingBounds());
     stackLayers();
     scheduleFit(0);
@@ -361,6 +366,7 @@ function drawLayers(fit) {
     if (i.images.result) S.layers.result = L.imageOverlay(imageUrl('result'), full).addTo(map);
     else say('No placed image for this attempt yet.');
     if ($('showsrc').checked) S.layers.sources = L.imageOverlay(sourcesUrl(), full).addTo(map);
+    addOriginalLayers(full);
     addColourLayers(full);
   } else if (S.view === 'checks') {
     if (i.images.overlay) S.layers.overlay = L.imageOverlay(imageUrl('overlay'), full).addTo(map);
@@ -380,7 +386,7 @@ function stackLayers() {
   const [over, under] = S.top === 'padding' ? [padding, raw] : [raw, padding];
   under.setOpacity(1); under.bringToBack();
   over.setOpacity(opacity); over.bringToFront();
-  for (const name of ['outline', 'holes', 'sources', 'preview', 'heat']) if (S.layers[name]) S.layers[name].bringToFront();
+  for (const name of ['original', 'outline', 'holes', 'lines', 'sources', 'preview', 'heat']) if (S.layers[name]) S.layers[name].bringToFront();
 }
 
 // Settings on the page that the placed image (and so the tests) does not have yet.
@@ -1080,6 +1086,29 @@ $('swap').onclick = swapTop;
 $('opacity').oninput = stackLayers;
 $('dragmode').onclick = () => setDragWhat(S.dragWhat === 'padding' ? 'picture' : 'padding');
 $('showfit').onchange = () => drawLayers(false);
+// The original (the cell's piece of the composed map) sits in the canvas frame, as the padding.
+function originalUrl(kind) { return `/api/level/${info().id}/image/${kind}`; }
+function addOriginalLayers(bounds) {
+  S.layers.original = L.imageOverlay(originalUrl('original'), bounds, { opacity: S.showingOriginal ? 1 : 0 }).addTo(map);
+  if ($('showlines').checked) S.layers.lines = L.imageOverlay(originalUrl('original_lines'), bounds).addTo(map);
+  if (S.layers.original) S.layers.original.bringToFront();
+  if (S.layers.lines) S.layers.lines.bringToFront();
+}
+function showOriginal(on) {
+  S.showingOriginal = on;
+  $('showorig').classList.toggle('on', on);
+  if (S.layers.original) { S.layers.original.setOpacity(on ? 1 : 0); if (on) S.layers.original.bringToFront(); }
+  if (S.layers.lines) S.layers.lines.bringToFront();
+}
+$('showlines').onchange = () => drawLayers(false);
+$('showorig').onmousedown = () => showOriginal(true);
+for (const ev of ['mouseup', 'mouseleave']) $('showorig').addEventListener(ev, () => showOriginal(false));
+document.addEventListener('keydown', e => {
+  if ((e.key === 'o' || e.key === 'O') && !e.repeat && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)
+      && info() && info().attempt !== null && !S.draw) showOriginal(true);
+});
+document.addEventListener('keyup', e => { if (e.key === 'o' || e.key === 'O') showOriginal(false); });
+window.addEventListener('blur', () => showOriginal(false));
 $('showsrc').onchange = () => drawLayers(false);
 $('postpone').onclick = async () => {
   const lv = level(), on = !lv.later;
