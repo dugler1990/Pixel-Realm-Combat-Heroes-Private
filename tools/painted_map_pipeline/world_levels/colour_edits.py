@@ -25,7 +25,7 @@ from .colour_reference import _hex, _size_of
 
 SCALE = 4
 ALIKE = 15.0              # Lab distance from the clicked colour that still counts fully
-ALIKE_RANGE = (5.0, 50.0)
+ALIKE_RANGE = (0.0, 50.0)
 ALIKE_FADE = 10.0         # and fades out over this much more
 CLICK = 32                # px across the circle averaged around a click on the right colour
 BAND, BANDS_AT_ONCE = 256, 6  # rows worked on together: speed only

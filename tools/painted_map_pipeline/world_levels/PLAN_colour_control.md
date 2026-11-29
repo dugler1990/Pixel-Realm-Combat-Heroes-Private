@@ -215,7 +215,7 @@ Works with Align off, match, safe or swap, and with no padding.
 
 | Number | Start |
 |---|---|
-| How alike, slider | 5 to 50 Lab, starts at 15, fades out over the next 10 |
+| How alike, slider | 0 to 50 Lab (min 5 until 2026-11-29), starts at 15, fades out over the next 10 |
 | Averaged around a click | 32 px circle |
 
 ### Work
