@@ -35,15 +35,21 @@ Qwen-Image-2.1 close.
 | Qwen-Image-2.1 (Alibaba, Sep 2026) | 7B, up to 10 references, 2048 x 2048 | research only (fine: no commercial use) | 1 x 80 GB |
 | FireRed-Image-Edit (FireRed team) | its own benchmark puts it above Qwen-Image-Edit-2511 | Apache 2.0 | 1 x 80 GB (to check) |
 | SDXL inpainting | ~3B | OpenRAIL++ | already on the pod (seam pass); baseline |
-- Ready-made top-down map add-ons (LoRAs), each tied to its own base model (a LoRA does not move to another):
-  | Add-on | Base | Where, licence |
-  |---|---|---|
-  | Mapcraft: The Ultimate TTRPG Mapmaker (top-down fantasy battle maps, trained on 1,000 maps) | FLUX.1 [dev] (v2), SDXL (v1), Anima (newest) | Civitai 799901 (download may need a Civitai key); its own terms |
-  | sdxl_dnd_battlemap_lora (top-down D&D battle maps) | SDXL | Hugging Face Fixedbot, Apache 2.0 |
-  | Anashel/rpg (RPG art, landscapes) | FLUX.1 | Hugging Face, terms to check |
-  So two more runs in the test: FLUX.1 Fill [dev] (inpainting, takes FLUX.1 LoRAs; non-commercial) + Mapcraft
-  Flux v2; SDXL inpainting + Mapcraft SDXL and + the D&D battle-map LoRA. Each also without the add-on, to see
-  what the add-on does.
+- Ready-made top-down map add-ons (LoRAs), each tied to its own base model (a LoRA does not move to another).
+  Searched again 2026-11-29: none for FLUX.2, HiDream, Qwen-Image or Z-Image; the newest is on Anima (May 2026).
+  Likely why: community add-ons are trained at home, on bases that fit a home card; FLUX.2 [dev] (32B) does not.
+  | Add-on | Base | Out | Where, licence |
+  |---|---|---|---|
+  | Mapcraft: The Ultimate TTRPG Mapmaker (top-down fantasy battle maps, 1,000 maps) | Anima (v1), FLUX.1 [dev] (v2), SDXL (v1) | Anima v1 2026-05-27; Flux v2 2025 | Civitai 799901 (may need a Civitai key); its own terms |
+  | DnD Battlemaps Generator (top-down, hand-drawn look) | SDXL | updated 2025-11 | Civitai 2164519 |
+  | Top-Down Map (tileset / top-down maps) | FLUX.1 [dev] | 2024 | Civitai 667193 |
+  | sdxl_dnd_battlemap_lora (top-down D&D battle maps) | SDXL | | Hugging Face Fixedbot, Apache 2.0 |
+  | Top Down BattleMap Assets (objects for maps, not whole maps) | Anima | 2026-05-20 | Civitai 2636893; not tested |
+  Runs added to the test (each also without the add-on, to see what the add-on does):
+  - FLUX.1 Fill [dev] (inpainting, takes FLUX.1 add-ons; non-commercial) + Mapcraft Flux v2, + Top-Down Map.
+  - SDXL inpainting + Mapcraft SDXL, + DnD Battlemaps Generator, + sdxl_dnd_battlemap_lora.
+  - Anima + Mapcraft Anima v1: Anima is a newer, small, anime-leaning base; its licence and whether it takes a
+    mask are checked first; dropped if it cannot keep the padding.
 - Hosted only (not open, not tested): Scenario's top-down LoRAs (Super Top-Down 2.0, Overworld Maps, RPG
   Environment); Retro Diffusion (384 px max).
 - Pod: 2 x H100 80 GB is enough (two models at a time); none needs several cards.
