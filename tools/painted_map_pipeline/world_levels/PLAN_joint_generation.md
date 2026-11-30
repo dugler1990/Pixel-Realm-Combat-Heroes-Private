@@ -19,8 +19,22 @@ It redraws everything in the area, accepted levels too: a new way to make the ma
 - Both models' downloads need a Hugging Face token whose account has accepted their licences (non-commercial).
 - ComfyUI's own "tiled" encode and decode nodes, not the add-on's: the add-on's ones have open crash reports
   (#71, #75).
-- Memory: FLUX.2 [dev] (~64 GB) and its text part (~48 GB) do not fit on 80 GB together. ComfyUI frees the text
-  part after reading the prompt; if that is not enough, the fp8 files.
+- Model files: the add-on's own examples use `flux2_dev_fp8mixed.safetensors`, `mistral_3_small_flux2_fp8.safetensors`,
+  `flux2-vae.safetensors` (fp8: fits on 80 GB; the full files, ~64 + ~48 GB, do not).
+- Start from the add-on's own example workflows (`docs/examples/`), not hand-built ones:
+  `hires-fix-tiled-refine.json` (its "recommended upscale recipe") and `flux2-ref-tiled-upscale-pixelspace.json`
+  (its "best quality").
+
+## What the model is given (context)
+Three ways in, from the add-on's docs (read 2026-11-30):
+- **Input picture** (partial change): the map area itself. Holds layout and shapes. The docs' scale:
+  ~0.025 polish only; ~0.18 fine detail, structure locked; ~0.28-0.42 more inventive; above ~0.6-0.8 tiles
+  forget the structure.
+- **Reference picture**: one picture the size of the area. Each piece gets its matching slice of it, so a piece
+  of the reference only guides the same piece of the output. Holds the look. Cost ~2x per piece.
+- **Prompt**: one prompt for all pieces (no prompt per area in this add-on). The run's `style_prompt`, style
+  words only. CFG 4-6 with a reference (docs).
+- No shape-keeping add-on (ControlNet) for FLUX.2 in this add-on's docs.
 
 ## Test area
 Bitter Floe (`generated/world_levels/bitter_floe_7x6`), levels **09, 10, 15, 16**: all accepted, one 2 x 2
@@ -31,18 +45,21 @@ block with four inner borders. x 9476-16207, y 3347-7159: 6731 x 3812 px, at gam
   something it does not have. Checked 2026-11-30.
 
 ## Runs (FLUX.2)
-- **A, new map:** input = the source map's area (`levels/Frostreach/bitter_floe_07/background_snapped.png`).
-  How much the model may change it: 0.4 / 0.55 / 0.7. Risk: low keeps the source's softness, high moves and
-  invents shapes.
-- **B, smooth today's map:** input = today's `assembled_world.png` area, at 0.2 / 0.3. If the seams go and the
-  gpt-image-2 look stays, this is the quickest win.
-- Pieces 1024 px, overlapping 256 px. Same seed.
+| Run | Input picture | Reference picture | Change | Workflow | Question it answers |
+|---|---|---|---|---|---|
+| **A** | source map area (`levels/Frostreach/bitter_floe_07/background_snapped.png`) | none | 0.18 / 0.3 / 0.42 | hires-fix | can it make the map from the source alone |
+| **B** | today's map area (`assembled_world.png`) | none | 0.1 / 0.18 | hires-fix | do today's seams go while its look stays |
+| **C** | none (full redraw) | today's map area | 1.0 | ref pixel-space | a seamless redraw that follows today's map piece by piece |
+
+- Prompt: `style_prompt` for all. Same seed. Pieces 1024 px, overlap 128 px (docs: raise overlap first if
+  seams show).
+- C: the docs keep reference runs to ~15 pieces; the test area is ~28. Run as is (slower) and note the time.
 
 ## Steps
 1. **Pod** (you): 1 x H100 80 GB, **at least 128 GB system memory** (to load the model), PyTorch image,
    ~250 GB disk. Paste the Connect line, and your Hugging Face token from the clipboard.
 2. **Install** (~15-20 min, once): ComfyUI, the DazzleNodes add-on, FLUX.2 [dev].
-3. **Run** A and B: 5 runs, ~15-25 min each (estimate: 45 pieces a step).
+3. **Run** A, B, C: 6 runs, ~15-25 min each, C longer (estimate).
    FLUX.1 (original add-on) only if FLUX.2 does not run or gives noise.
 4. **Stop the pod.**
 5. **Look**: each result beside today's map of the same area, borders at 100 %. You judge. Pictures and your
@@ -57,16 +74,16 @@ block with four inner borders. x 9476-16207, y 3347-7159: 6731 x 3812 px, at gam
 - Seams still visible, or shapes lost at every setting: stop, log why here, and keep today's pipeline.
 
 ## New numbers (your ok)
-A: 0.4 / 0.55 / 0.7. B: 0.2 / 0.3. Pieces 1024 px, overlap 256 px. Test values only.
+A: 0.18 / 0.3 / 0.42. B: 0.1 / 0.18. C: 1.0, CFG 5. Pieces 1024 px, overlap 128 px. All from the add-on's
+docs' ranges. Test values only.
 
 ## Cost
-1 x H100 ~$2.5-3 an hour, ~2-2.5 h for steps 2-3 (~$6-8). No API cost.
+1 x H100 ~$2.5-3 an hour, ~2.5-3 h for steps 2-3 (~$7-9). No API cost.
 
 ## Your calls
 - OK this plan and the numbers.
-- Install FLUX.1 on the same pod as well (review's advice: a FLUX.2 failure then costs no second setup, and
-  FLUX.1 has a shape-keeping add-on, jasperai Flux.1-dev-Controlnet-Upscaler, that FLUX.2 lacks), or FLUX.2 only
-  as now.
+- Install FLUX.1 on the same pod as well (a FLUX.2 failure then costs no second setup, and FLUX.1 has a
+  shape-keeping add-on, jasperai Flux.1-dev-Controlnet-Upscaler, that FLUX.2 lacks), or FLUX.2 only as now.
 - Start the pod, have the Hugging Face token ready.
 
 ## Research behind it (2026-11-30)
