@@ -36,24 +36,27 @@ Three ways in, from the add-on's docs (read 2026-11-30):
   words only. CFG 4-6 with a reference (docs).
 - No shape-keeping add-on (ControlNet) for FLUX.2 in this add-on's docs.
 
-## Test area
-Bitter Floe (`generated/world_levels/bitter_floe_7x6`), levels **09, 10, 15, 16**: all accepted, one 2 x 2
-block with four inner borders. x 9476-16207, y 3347-7159: 6731 x 3812 px, at game size.
-- Size: padded to 6736 x 3824 (multiple of 16) and cut back after, so nothing is cropped or shifted silently.
-- To compare with: the same area of `assembled_world.png` (today's result, 22473 x 12258).
-- Prompt: the run's `style_prompt`. It is style words only (no objects), so no tile is told to draw
-  something it does not have. Checked 2026-11-30.
+## Test area (same as `PLAN_progressive_upscale.md`, so the two compare like for like)
+Latest split 07/02 (`generated/world_levels/frostreach_frame_07_02`), cells **05, 06, 07**: all accepted, side
+by side, two borders. x 7595-15655, y 2558-5255: 8060 x 2697 px of the 23250 x 12750 map, at game size.
+- Size: padded to 8064 x 2704 (multiple of 16) and cut back after, so nothing is cropped or shifted silently.
+- Today's picture of the area: the accepted images of cells 05-07 put together with `assemble.py`
+  (07/02 has no `assembled_world.png` yet). Used to compare, and as input / reference in B and C.
+- Prompt: 07/02's `style_prompt` without "do not invent or remove structures, igloos, caves or the ship"
+  (every piece reads the whole prompt; naming objects invites them). Exactly:
+  "Richly detailed top-down / slightly 2.5D painted pixel-art RPG ice ground, finished game-art quality. Cool,
+  dark, atmospheric palette as in the image: deep steel blue, slate, cold cyan, pale snow highlights. Sharp snow
+  crust, cracked ice, permafrost, weathered rock, frozen sea. Even lighting, no cast shadows, no text or labels."
 
 ## Runs (FLUX.2)
 | Run | Input picture | Reference picture | Change | Workflow | Question it answers |
 |---|---|---|---|---|---|
-| **A** | source map area (`levels/Frostreach/bitter_floe_07/background_snapped.png`) | none | 0.18 / 0.3 / 0.42 | hires-fix | can it make the map from the source alone |
-| **B** | today's map area (`assembled_world.png`) | none | 0.1 / 0.18 | hires-fix | do today's seams go while its look stays |
-| **C** | none (full redraw) | today's map area | 1.0 | ref pixel-space | a seamless redraw that follows today's map piece by piece |
+| **A** | stretched source map area (`frostreach_frame_07_02/scale/background_snapped.png`) | none | 0.18 / 0.3 / 0.42 | hires-fix | can it make the map from the stretched source in one pass |
+| **B** | today's picture of the area | none | 0.1 / 0.18 | hires-fix | do today's seams go while its look stays |
+| **C** | none (full redraw) | today's picture of the area | 1.0 | ref pixel-space | a seamless redraw that follows today's cells piece by piece |
 
-- Prompt: `style_prompt` for all. Same seed. Pieces 1024 px, overlap 128 px (docs: raise overlap first if
-  seams show).
-- C: the docs keep reference runs to ~15 pieces; the test area is ~28. Run as is (slower) and note the time.
+- Same seed. Pieces 1024 px, overlap 128 px (docs: raise overlap first if seams show): ~27 pieces.
+- C: the docs keep reference runs to ~15 pieces; the test area is ~27. Run as is (slower) and note the time.
 
 ## Steps
 1. **Pod** (you): 1 x H100 80 GB, **at least 128 GB system memory** (to load the model), PyTorch image,
@@ -66,7 +69,7 @@ block with four inner borders. x 9476-16207, y 3347-7159: 6731 x 3812 px, at gam
    verdict go in Tried below.
 
 ## If it passes
-- A passes: whole Bitter Floe map in one run (~3-5 h estimate, from step 3's times). Then you look.
+- A passes: whole 07/02 map in one run (~3-5 h estimate, from step 3's times). Then you look.
 - B passes: whole of today's map smoothed the same way.
 - Into the studio: its own plan, written after you have seen the whole map.
 

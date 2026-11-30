@@ -27,9 +27,11 @@ Here the detail is added to the whole picture at once, in steps, so there is no 
 07/02 cells **05, 06, 07**: all accepted, side by side, two borders between them. (No 2 x 2 block of accepted
 cells exists in 07/02: accepted are 01-07, 10, 11.)
 - Full size: x 7595-15655, y 2558-5255 = 8060 x 2697 px of the 23250 x 12750 map.
-- Start: the same area of `composed.png`, ~1265 x 423 px (x ~1192-2456, y ~401-825; exact from the 6.37x scale).
-- Steps: ~1265 -> 2530 -> 5060 -> 8060 px wide. Each padded to a multiple of 16, cut back after.
-- Prompt: 07/02's style prompt, style words only (checked before the run; objects removed if any).
+- Start: the same area of `composed.png`: 1264 x 423 px, x 1192-2456, y 401-824 (stretch 6.373 across,
+  6.375 down: 23250 / 3648, 12750 / 2000).
+- Steps: 1264 -> 2528 -> 5056 -> 8060 px wide. Each padded to a multiple of 16, cut back after.
+- Prompt: 07/02's `style_prompt` without "do not invent or remove structures, igloos, caves or the ship", the
+  exact text in `PLAN_joint_generation.md` (same for both plans).
 - To compare with: the accepted images of cells 05, 06, 07 (today's result, gpt-image-2).
 
 ## Runs
