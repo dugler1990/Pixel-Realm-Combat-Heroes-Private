@@ -29,10 +29,10 @@ block with four inner borders.
 ## Steps
 1. **Pod** (you): 1 x H100 80 GB, PyTorch image, ~250 GB disk (both models). Paste the Connect line, and your Hugging Face
    token from the clipboard.
-2. **Install** (~20 min, once): ComfyUI, both add-on versions (separate ComfyUI folders), FLUX.2 [dev] and
-   FLUX.1 [dev].
-3. **Run** the test area with each model, at three settings of how much the model may change the input
+2. **Install FLUX.2 first** (~15 min, once): ComfyUI, the DazzleNodes add-on, FLUX.2 [dev].
+3. **Run FLUX.2** on the test area, at three settings of how much the model may change the input
    (0.4 / 0.55 / 0.7). Pieces 1024 px, overlapping 256 px. Same seed. ~5-10 min a run (estimate).
+   FLUX.1 (original add-on) only if FLUX.2 does not run or gives noise.
 4. **Stop the pod.**
 5. **Look**: each result beside today's map of the same area (`assembled_world.png`), borders at 100 %.
    You judge. Pictures and your verdict go in Tried below.
