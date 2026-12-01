@@ -146,6 +146,30 @@ let current = null;
 let playing = true;
 const clock = new THREE.Clock();
 
+// Panes are drawn only while something moves: playing, the mouse on a pane, a load, a change.
+let awakeUntil = 0;
+function wake(ms = 400) { awakeUntil = Math.max(awakeUntil, performance.now() + ms); }
+for (const ev of ["pointerdown", "pointermove", "wheel", "keydown", "input", "change"]) {
+  addEventListener(ev, (e) => { if (ev !== "pointermove" || e.buttons) wake(1000); }, { passive: true, capture: true });
+}
+
+/** Free the GPU memory of everything under obj: geometry, materials and their textures. */
+function freeAll(obj) {
+  if (!obj) return;
+  obj.traverse((o) => {
+    o.geometry?.dispose?.();
+    for (const m of [].concat(o.material || [])) {
+      for (const val of Object.values(m)) if (val && val.isTexture) val.dispose();
+      m.dispose();
+    }
+  });
+}
+/** Free only what this page made (stick figure, dots); glb meshes are shared with the cached base. */
+function freeOwn(obj) {
+  if (!obj) return;
+  obj.traverse((o) => { if (o.userData.own) { o.geometry?.dispose?.(); o.material?.dispose?.(); } });
+}
+
 function pane(el) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x14141a);
@@ -159,12 +183,14 @@ function pane(el) {
   const camera = new THREE.PerspectiveCamera(38, 1, 0.01, 200);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  return { el, scene, renderer, camera, controls, mixer: null, action: null, root: null, grid: null };
+  controls.addEventListener("change", () => wake());
+  // seq: bumped by clearRoot; a load that finds it changed was overtaken by a newer one and adds nothing
+  return { el, scene, renderer, camera, controls, mixer: null, action: null, root: null, grid: null, seq: 0 };
 }
 const stick = pane($("stick"));
 const mesh = pane($("mesh"));
 const before = pane($("before"));     // an earlier bake of the same clip, side by side (plan 6.0 / 6.1)
-let pristine = null;                   // the base mesh as loaded, cloned for the before pane
+let pristine = null;                   // the base mesh as loaded (baseCache), cloned for every figure
 let ghost = null;                      // the preview figure: a see-through clone posed from /api/preview
 let ghostRest = [];                    // [bone, its rest in the ghost's space, its parent's], parents first
 let previewKey = "", previewTimer = null, previewBusy = false;
@@ -176,7 +202,7 @@ function resize(v) {
   v.camera.aspect = w / h;
   v.camera.updateProjectionMatrix();
 }
-function resizeAll() { resize(stick); resize(mesh); resize(before); }
+function resizeAll() { resize(stick); resize(mesh); resize(before); wake(); }
 addEventListener("resize", resizeAll);
 
 function frame(v, obj, fill) {
@@ -192,16 +218,20 @@ function frame(v, obj, fill) {
   v.camera.far = span * 80;
   v.camera.updateProjectionMatrix();
   v.controls.update();
-  if (v.grid) v.scene.remove(v.grid);
+  if (v.grid) { v.scene.remove(v.grid); freeAll(v.grid); }
   v.grid = new THREE.GridHelper(Math.max(span * 4, 2), 16, 0x3a3a48, 0x25252f);
   v.grid.position.y = box.min.y;
   v.scene.add(v.grid);
+  wake();
 }
 
 function clearRoot(v) {
-  if (v.root) v.scene.remove(v.root);
+  v.seq++;
+  if (v.mixer) { v.mixer.stopAllAction(); if (v.root) v.mixer.uncacheRoot(v.root); }
+  if (v.root) { v.scene.remove(v.root); freeOwn(v.root); }
   v.root = v.mixer = v.action = null;
   v.dotted = false;
+  wake();
 }
 
 function mannequin(rootBone) {
@@ -210,6 +240,7 @@ function mannequin(rootBone) {
     if (!bone.isBone || bone.name === "Root") return;
     const dot = new THREE.Mesh(new THREE.SphereGeometry(3.5, 8, 6), mat);
     dot.frustumCulled = false;
+    dot.userData.own = true;
     bone.add(dot);
     for (const child of bone.children) {
       if (!child.isBone) continue;
@@ -218,6 +249,7 @@ function mannequin(rootBone) {
       const w = Math.max(Math.min(len * 0.22, 6), 1.2);
       const box = new THREE.Mesh(new THREE.BoxGeometry(w, len, w), mat);
       box.frustumCulled = false;
+      box.userData.own = true;
       box.position.copy(child.position).multiplyScalar(0.5);
       const dir = child.position.clone().normalize();
       if (dir.lengthSq() > 0) box.quaternion.setFromUnitVectors(Y, dir);
@@ -228,7 +260,9 @@ function mannequin(rootBone) {
 
 async function showStick(id) {
   clearRoot(stick);
+  const my = stick.seq;
   const parsed = await bvhLoader.loadAsync("/bvh?id=" + encodeURIComponent(id) + "&t=" + Date.now());
+  if (my !== stick.seq) return;
   const wrap = new THREE.Group();
   wrap.scale.setScalar(0.01);
   const rootBone = parsed.skeleton.bones[0];
@@ -241,6 +275,7 @@ async function showStick(id) {
     hp.renderOrder = 2;
     hp.position.copy(headEnd.position).multiplyScalar(0.5);
     hp.userData.dot = true;
+    hp.userData.own = true;
     hp.visible = $("dots").checked;
     head.add(hp);
   }
@@ -269,31 +304,50 @@ function entryFlag(e, ch) {
   return "mapped";
 }
 
+// The base mesh, loaded once per rig (base.glb, tens of MB); every figure is a clone sharing its GPU memory.
+let baseCache = { path: null, scene: null };
+async function loadBase(path) {
+  if (baseCache.path === path) return baseCache.scene;
+  const g = await gltfLoader.loadAsync("/glb?path=" + encodeURIComponent(path));
+  g.scene.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+  if (baseCache.path !== path) {
+    freeAll(baseCache.scene);
+    baseCache = { path, scene: g.scene };
+  }
+  return baseCache.scene;
+}
+
 async function showMesh(character, entry) {
   clearRoot(mesh);
   dropGhost();
+  const my = mesh.seq;
   const glbPath = entryGlb(entry);
-  const basePath = entryBase(entry);
-  const base = await gltfLoader.loadAsync("/glb?path=" + encodeURIComponent(basePath));
-  mesh.root = base.scene;
-  base.scene.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
-  pristine = cloneSkinned(base.scene);
-  mesh.scene.add(base.scene);
+  const base = await loadBase(entryBase(entry));
+  if (my !== mesh.seq) return;
   const clipFile = await gltfLoader.loadAsync("/glb?path=" + encodeURIComponent(glbPath));
+  if (my !== mesh.seq) return;
+  pristine = base;
+  const root = cloneSkinned(base);
+  mesh.root = root;
+  mesh.scene.add(root);
   // the clip's own animation by name: files written by a batch before 2026-11-21 23:00 hold every
   // action of their batch, and [0] was the same clip for all of them
   const want = glbPath.split("/").pop().replace(/\.glb$/, "");
   const clip = clipFile.animations.find((a) => a.name === want) || clipFile.animations[0];
-  if (!clip) { $("stat").textContent = "mapped file has no animation"; frame(mesh, base.scene, 0.55); return; }
-  mesh.mixer = new THREE.AnimationMixer(base.scene);
+  if (!clip) { $("stat").textContent = "mapped file has no animation"; frame(mesh, root, 0.55); return; }
+  mesh.mixer = new THREE.AnimationMixer(root);
   mesh.action = mesh.mixer.clipAction(clip);
   mesh.action.play();
   pose();
-  frame(mesh, base.scene, 0.55);
+  frame(mesh, root, 0.55);
 }
 
 function dropGhost() {
-  if (ghost) mesh.scene.remove(ghost);
+  if (ghost) {
+    mesh.scene.remove(ghost);
+    ghost.traverse((o) => { if (o.isMesh) o.material.dispose(); });   // its own see-through material
+    wake();
+  }
   ghost = null; ghostRest = []; previewKey = "";
   $("previewStat").textContent = "";
 }
@@ -325,13 +379,14 @@ function poseGhost(bones) {
   }
   ghost.updateMatrixWorld(true);
   ghost.visible = true;
+  wake();
 }
 
 /** While paused: ask for the frame shown, with the form as it stands, once it has stopped changing. */
 function watchPreview() {
   const ch = character();
   if (playing || !$("preview").checked || !current || !ch || !draft || !mesh.action || !pristine) {
-    if (ghost) ghost.visible = false;
+    if (ghost && ghost.visible) { ghost.visible = false; wake(); }
     previewKey = "";
     clearTimeout(previewTimer);
     return;
@@ -630,6 +685,7 @@ async function loadCross(cid, clipId) {
     fillPenPairs();
     updatePenOverlay();
   } catch (_) { /* no paint yet */ }
+  finally { wake(); }
 }
 
 /** Per-clip timing from track key times (glTF/BVH), cached on clip.userData._timing. */
@@ -728,11 +784,14 @@ function pose() {
     const timing = timingOf(v);
     // each clip uses its own key times / fps — same showFrame, not shared seconds
     v.mixer.setTime(timeForTiming(timing, showFrame));
+    wake();
   }
   if ($("showPen") && $("showPen").checked) updatePenOverlay();
 }
 
+let pickSeq = 0;          // a pick overtaken by a newer one (arrow keys held) stops at its next wait
 async function pick(c) {
+  const my = ++pickSeq;
   showFrame = 1;
   timingWarn = "";
   current = c;
@@ -754,15 +813,19 @@ async function pick(c) {
   } catch (err) {
     $("stat").textContent = String(err);
   }
+  if (my !== pickSeq) return;
   clearPenOverlay();
   crossData = null;
   if (ch && c.maps && entryGlb(c.maps[ch.id])) {
     try {
       await showMesh(ch, c.maps[ch.id]);
+      if (my !== pickSeq) return;
       await loadCross(ch.id, c.id);
     } catch (err) { $("stat").textContent = String(err); }
+    if (my !== pickSeq) return;
   } else {
     clearRoot(mesh);
+    dropGhost();
     pristine = null;
   }
   refreshTimingWarn();
@@ -775,11 +838,14 @@ async function pick(c) {
         ? j.paired + " paired on rig v" + j.rig + " · missing " + (j.missing_required || []).join(", ")
           + (j.static && j.static.length ? " · not driven (static in " + j.source + "): " + j.static.join(", ") : "")
         : (j.error || "no match");
+      if (my !== pickSeq) return;
       lastMatch = r.ok ? j : null;
     } catch (err) {
       $("match").textContent = String(err);
     }
+    if (my !== pickSeq) return;
     await loadBake();
+    if (my !== pickSeq) return;
   }
   drawForm();
   loadTags();
@@ -801,7 +867,7 @@ function addDots(v, b, source) {
   for (const name of bones) {
     const bone = byName[name];
     if (!bone) continue;
-    const d = new THREE.Mesh(geo, mat); d.renderOrder = 2; d.userData.dot = true; d.visible = $("dots").checked;
+    const d = new THREE.Mesh(geo, mat); d.renderOrder = 2; d.userData.dot = true; d.userData.own = true; d.visible = $("dots").checked;
     bone.add(d);
   }
   const pt = b.points || {};
@@ -812,7 +878,7 @@ function addDots(v, b, source) {
       source.updateMatrixWorld(true);
       const local = restBone.worldToLocal(new THREE.Vector3(pt.head_top[0], pt.head_top[2], -pt.head_top[1]));
       const hp = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 10), mat);
-      hp.renderOrder = 2; hp.userData.dot = true; hp.visible = $("dots").checked;
+      hp.renderOrder = 2; hp.userData.dot = true; hp.userData.own = true; hp.visible = $("dots").checked;
       hp.position.copy(local).multiplyScalar(0.5);
       byName[pt.head_bone].add(hp);
     }
@@ -833,6 +899,7 @@ function hideBefore() {
 async function showBefore(b) {
   if (!b || !pristine) { hideBefore(); return; }
   clearRoot(before);
+  const my = before.seq;
   const root = cloneSkinned(pristine);
   root.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
   before.scene.add(root);
@@ -844,6 +911,7 @@ async function showBefore(b) {
     .filter(Boolean).join(" · ");
   resizeAll();
   const clipFile = await gltfLoader.loadAsync("/glb?path=" + encodeURIComponent(b.glb));
+  if (my !== before.seq) return;
   const want = b.glb.split("/").pop().replace(/\.glb$/, "");
   const clip = clipFile.animations.find((a) => a.name === want) || clipFile.animations[0];
   if (clip) {
@@ -1146,6 +1214,7 @@ function patchFromDraft() {
 
 let wasRunning = false;
 
+let lastClipsSig = "";
 async function refresh() {
   try {
     const j = await (await fetch("/api/state")).json();
@@ -1160,7 +1229,8 @@ async function refresh() {
       const want = prev || localStorage.getItem("animChar");
       if (want && order.some((c) => c.id === want)) $("char").value = want;
     }
-    drawList();
+    const sig = JSON.stringify(j.clips);
+    if (!sameChars || sig !== lastClipsSig) { lastClipsSig = sig; drawList(); }   // 300+ rows: only when they changed
     if (!sameChars) drawForm();
     const run = j.jobs.running[0];
     const done = j.jobs.done[0];
@@ -1328,9 +1398,9 @@ addEventListener("keydown", (e) => {
 function tick() {
   requestAnimationFrame(tick);
   const dt = clock.getDelta();
-  if (playing) showFrame += dt * masterTiming().fps;
-  pose();
+  if (playing) { showFrame += dt * masterTiming().fps; pose(); }
   watchPreview();
+  if (performance.now() > awakeUntil) return;      // nothing moved: draw nothing
   if (stick.action || mesh.action) {
     const { a, b, n, span } = loopBounds();
     const fr = displayFrame();

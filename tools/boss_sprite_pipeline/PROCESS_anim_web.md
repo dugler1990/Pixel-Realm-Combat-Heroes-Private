@@ -71,6 +71,7 @@ Review labels (log only, nothing bakes or plays from them): `rigging/bake/tags.p
 | new code not on the page after a restart | another `anim_web` from the same folder still holds 8768 (a new one starts but never listens) | `Get-NetTCPConnection -LocalPort 8768 -State Listen` names the owner; stop every `anim_web` python, start one |
 | preview call ~40-50 s | `np.load(...)[key]` unzips the whole array on every element read | `capture.load` reads each array once (2.1 s) |
 | stick is a point | BVH is centimetres | the page scales 0.01, same as the clip viewer |
+| old figures frozen behind the new one; PC slow after many clips | a pick overtaken by a newer one (arrow keys, compare dropdown) still added its figure after its load; removed figures never freed; base.glb loaded again on every pick; 3 panes drawn 60x/s even paused | each pane's `seq` (bumped by clearRoot) and `pickSeq`: an overtaken load adds nothing; `baseCache` once per rig, figures are clones; page-made meshes (`userData.own`) and old bases freed; panes drawn only while awake (`wake()`: playing, mouse on a pane, a load) |
 
 ## Log
 - 2026-11-28: preview when paused (above). Checked: base.glb bone places at rest vs the capture's rest in y-up, 29/29 bones, 0.00000 m apart. spread 1 vs 2 on "place feet proportion" (fixture barb_walk, frame 10): thigh/shin moves change up to 0.34. tests: checks, anim_web pass; motion locks only the 25 human (unrecorded by design); rules only the 4 old. Fixture loader (tests/rig_bakes.py, make_rig_fixture.py) now `capture.load` / `capture.save`; non-human locks unchanged. Not yet looked at in the browser.
@@ -98,6 +99,7 @@ Review labels (log only, nothing bakes or plays from them): `rigging/bake/tags.p
 - 2026-11-17 12:53 `walk_v1_00` (the standing barb): `BIND_MATCH` false, `ARM_ELEV_CAP` 90, `CLAVICLE_DAMP` 1 (barrel not set), `SOURCE` anunaki, `ROOT_LOC` true, `mode` rot, 22 bones, `BIND_SKIP` bone_4. `run.json` in `barb/anim_suite/walk_v1_00`.
 - 2026-11-17 14:01 `hit_bind` and 2026-11-19 20:15 user rebake are the same settings with `BIND_MATCH` true. Arms and legs measured 0 deg from the source. Hips measured 149 deg off, head 37 deg off. That is the squashed pose. The panel has no control to bind-match the limbs and skip the hips.
 - 2026-11-29: review labels built (tags.py, 4 routes, page). Tested over HTTP on roll_back_02 barb: source labels saved; r2et and kinref labels kept apart; unknown label and missing snapshot refused (400); r2et stamp changed by hand -> its labels moved to history ("old": true) and out of the summary; test tags.json deleted after. Page rendered headless in Edge: label filter filled from moves.json. Clicking through not tested (no browser driver here).
+- 2026-12-01: page slowdown fixed (Known errors: old figures frozen). WIP committed first (b3cb14f4). Checked: test_anim_web 9 passed; page loaded in headless Edge: 312 / 312 clip rows, no page console error. Not checked: the stacking itself by clicking (no browser driver here); GPU memory before / after not measured.
 
 ## Tried and dropped
 
