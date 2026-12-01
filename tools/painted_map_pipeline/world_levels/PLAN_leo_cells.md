@@ -1,6 +1,6 @@
 # Plan: Leonardo upscaler as a cell model in the level studio
 
-Status: 2026-12-01, agreed with the user; not built. Branch `feat/leo-cells` (worktree
+Status: 2026-12-01, built (tests only, no real call yet). Branch `feat/leo-cells` (worktree
 `C:\Users\Douglas\Pixel-Realm-leo-cells`), from `feat/level-studio-source`.
 Read first: `PROCESS_level_studio.md` and `PLAN_level_studio_flow.md` (this folder), `GRID_PLAN_NOTES.md`.
 
@@ -93,7 +93,7 @@ Read first: `PROCESS_level_studio.md` and `PLAN_level_studio_flow.md` (this fold
        "upload_base_url": "https://cloud.leonardo.ai/api/rest/v1",
        "model": "aurora-upscaler-creative",
        "upscale_factor": 6, "detail_divisor": 1, "creativity": "low",
-       "renderer": "warp", "single_image": true, "mask_edits": false,
+       "renderer": "warp", "single_image": true, "mask_edits": true,
        "poll_timeout_seconds": 1200
      }
      ```
@@ -182,3 +182,4 @@ plus the new ones:
 - 2026-12-01: review. Leonardo cap is 105 MP, no edge limit (was 20 MP / 7584). Padding set in px
   sent (default 256, as the pad test), not the fixed 150 map px (25 px sent at F6). Canvas rounding
   moved to `build_plan`, where the real canvas is made. One wait loop, one copy of the limits.
+- 2026-12-01: built. Change from the plan: `mask_edits: true` for Leonardo (no mask sent; off, the warp renderer refuses a cell whose polygon covers over 98% of its canvas; proven by test). Leonardo returns JPEG bytes: the client writes PNG. `prepare()` lost its `model` argument (the cell model comes from `grid.json`).

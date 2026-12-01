@@ -35,10 +35,20 @@ from PIL import Image
 
 from ...review_web import check_key, read_clipboard
 from ..bootstrap_from_png import bootstrap_level
+from ..leonardo_api import (
+    DEFAULT_V1_BASE_URL,
+    DEFAULT_V2_BASE_URL,
+    UPSCALE_CREATIVITY,
+    UPSCALE_FACTORS,
+    UPSCALE_MAX_PIXELS,
+    UPSCALE_MODEL,
+    LeonardoApiError,
+    _request_json,
+)
 from .compose import accept_composition, check_composition, compose_level
 from .state_store import read_json
 from .config import load_config
-from .make_grid_plan import DEFAULT_CROP_MARGIN, DEFAULT_OVERLAP_BUFFER, write_plan
+from .make_grid_plan import DEFAULT_CROP_MARGIN, DEFAULT_OVERLAP_BUFFER, EDGE_MULTIPLE, round_up, write_plan
 from .package_builder import prepare_run
 from .review_web import (
     STATIC,
@@ -67,36 +77,97 @@ GAME_TILE = 150  # the game's TILESIZE; the map size is rounded to whole game ti
 MODEL_MAX_EDGE = 3840
 MODEL_MAX_PIXELS = 8_300_000
 PRESET_GRID = (7, 6)
-def fits_model(width: int, height: int) -> bool:
+# Cell models. "leonardo" is Leonardo's Pro Upscaler Creative (``UPSCALE_MODEL``): the canvas C is
+# sent at C / (factor x k) and returned at C / k (detail 1/k), then enlarged to C when k > 1.
+LEONARDO = "leonardo"
+CELL_MODELS = (_MODEL, LEONARDO)
+DETAIL_DIVISORS = (1, 2, 3, 4)
+# Padding for Leonardo, in px of the image it is sent: the pad test's pad (256 px at x3, 2026-12-01).
+LEONARDO_PADDING = 256
+
+
+def cell_spec(model: str = _MODEL, factor: Any = None, detail: Any = 1, padding: Any = None,
+              creativity: Any = "low") -> dict[str, Any]:
+    """The cell model's settings and what follows from them: the overlap in map px and the
+    multiple each canvas edge is rounded up to."""
+    model = str(model or _MODEL)
+    if model == _MODEL:
+        return {"model": _MODEL, "overlap": DEFAULT_OVERLAP_BUFFER, "multiple": EDGE_MULTIPLE, "divisor": 1}
+    if model != LEONARDO:
+        raise ValueError(f"cell model must be one of {', '.join(CELL_MODELS)}")
+    if factor in (None, "") or int(factor) not in UPSCALE_FACTORS:
+        raise ValueError(f"Leonardo factor must be one of {', '.join(map(str, UPSCALE_FACTORS))}")
+    if int(detail or 1) not in DETAIL_DIVISORS:
+        raise ValueError("detail must be 1, 1/2, 1/3 or 1/4")
+    creativity = str(creativity or "low").lower()
+    if creativity not in UPSCALE_CREATIVITY:
+        raise ValueError(f"creativity must be one of {', '.join(UPSCALE_CREATIVITY)}")
+    padding = LEONARDO_PADDING if padding in (None, "") else int(padding)
+    if padding < 0:
+        raise ValueError("padding must be 0 or more")
+    factor, divisor = int(factor), int(detail or 1)
+    step = factor * divisor
+    return {"model": LEONARDO, "factor": factor, "divisor": divisor, "creativity": creativity,
+            "padding": padding, "overlap": padding * step, "multiple": EDGE_MULTIPLE * step}
+
+
+def default_factor(map_w: int, source_w: int) -> int:
+    """The largest Leonardo factor not above map px / source px, so what Leonardo is sent is about
+    the composed picture's own resolution (07/02: 23250 / 3648 = 6.37 -> 6)."""
+    allowed = [f for f in UPSCALE_FACTORS if f <= map_w / max(1, source_w)]
+    return max(allowed) if allowed else min(UPSCALE_FACTORS)
+
+
+def fits_model(width: int, height: int, model: str = _MODEL, divisor: int = 1) -> bool:
+    if model == LEONARDO:
+        return (width // divisor) * (height // divisor) <= UPSCALE_MAX_PIXELS
     return max(width, height) <= MODEL_MAX_EDGE and width * height <= MODEL_MAX_PIXELS
 
 
-def _cell_canvas(map_w: int, map_h: int, cols: int, rows: int) -> tuple[int, int]:
-    """The largest cell plus its overlap on both sides, edges rounded up to 16: what
-    ``make_grid_plan`` makes the canvas for an inside cell (6x5 at 550 gives 3344x2288)."""
-    grow = 2 * (DEFAULT_OVERLAP_BUFFER + DEFAULT_CROP_MARGIN)
+def cell_sizes(canvas: Any, spec: dict[str, Any]) -> dict[str, list[int]]:
+    """Canvas, size sent and size returned for one cell."""
+    w, h = int(canvas[0]), int(canvas[1])
+    if spec["model"] != LEONARDO:
+        return {"canvas": [w, h], "send_size": [w, h], "return_size": [w, h]}
+    step, k = spec["factor"] * spec["divisor"], spec["divisor"]
+    return {"canvas": [w, h], "send_size": [w // step, h // step], "return_size": [w // k, h // k]}
+
+
+def _limit_text(spec: dict[str, Any]) -> str:
+    if spec["model"] == LEONARDO:
+        return f"Leonardo returns at most {UPSCALE_MAX_PIXELS:,} px"
+    return f"one gpt-image-2 call takes at most {MODEL_MAX_EDGE} px a side and {MODEL_MAX_PIXELS:,} px"
+
+
+def _cell_canvas(map_w: int, map_h: int, cols: int, rows: int,
+                 overlap: int = DEFAULT_OVERLAP_BUFFER, multiple: int = EDGE_MULTIPLE) -> tuple[int, int]:
+    """The largest cell plus its overlap on both sides, edges rounded up to the multiple: the
+    estimate of what ``make_grid_plan`` makes the canvas for an inside cell (6x5 at 550 gives
+    3344x2288). Same rounding helper as ``build_plan``."""
+    grow = 2 * (overlap + DEFAULT_CROP_MARGIN)
 
     def edge(total: int, parts: int) -> int:
-        return -(-(-(-total // parts) + grow) // 16) * 16
+        return round_up(-(-total // parts) + grow, multiple)
 
     return edge(map_w, cols), edge(map_h, rows)
 
 
-def auto_grid(map_w: int, map_h: int) -> dict[str, Any]:
+def auto_grid(map_w: int, map_h: int, spec: dict[str, Any] | None = None) -> dict[str, Any]:
     """The fewest cells whose canvas fits one model call; ties go to the fuller canvas."""
+    spec = spec or cell_spec()
     best = None
     for cols in range(1, 41):
         for rows in range(1, 41):
-            canvas = _cell_canvas(map_w, map_h, cols, rows)
-            if not fits_model(*canvas):
+            canvas = _cell_canvas(map_w, map_h, cols, rows, spec["overlap"], spec["multiple"])
+            if not fits_model(*canvas, spec["model"], spec["divisor"]):
                 continue
             key = (cols * rows, -(canvas[0] * canvas[1]))
             if best is None or key < best[0]:
                 best = (key, cols, rows, canvas)
     if best is None:
-        raise ValueError(f"no grid up to 40x40 fits a {map_w}x{map_h} map into the model")
+        raise ValueError(f"no grid up to 40x40 fits a {map_w}x{map_h} map: {_limit_text(spec)}")
     _, cols, rows, canvas = best
-    return {"cols": cols, "rows": rows, "canvas": list(canvas)}
+    return {"cols": cols, "rows": rows, **cell_sizes(canvas, spec)}
 
 
 _STYLE = (
@@ -112,7 +183,7 @@ _JOB_FILES = {
 }
 
 
-KEYS = {"openai": ("OPENAI_API_KEY", "sk-")}
+KEYS = {"openai": ("OPENAI_API_KEY", "sk-"), "leonardo": ("LEONARDO_API_KEY", "")}
 
 
 class _LineLog(io.TextIOBase):
@@ -279,6 +350,7 @@ class Studio:
     def status(self) -> dict[str, Any]:
         snap = self.job.snapshot()
         snap["openai_key"] = bool(os.environ.get("OPENAI_API_KEY"))
+        snap["leonardo_key"] = bool(os.environ.get("LEONARDO_API_KEY"))
         if snap.get("running") and snap.get("started"):
             snap["elapsed"] = round(time.time() - snap["started"])
         snap["log"] = self.log[-120:]
@@ -572,12 +644,22 @@ class Studio:
     def busy(self) -> bool:
         return self.job.running or (self.review is not None and self.review.run.running)
 
-    def set_key(self) -> dict[str, Any]:
-        """The OpenAI key from the clipboard, as on the entity page. Never echoed back."""
+    def set_key(self, which: str = "openai") -> dict[str, Any]:
+        """A key from the clipboard, as on the entity page. Never echoed back. A Leonardo key has no
+        prefix to check, so it is tried on a free ``GET /me`` (401 = not a key)."""
+        which = str(which or "openai")
+        if which not in KEYS:
+            raise ValueError(f"no key named {which}")
         value = read_clipboard()
-        check_key("openai", value, KEYS)
-        os.environ[KEYS["openai"][0]] = value
-        return {"openai_key": True}
+        check_key(which, value, KEYS)
+        if which == LEONARDO:
+            try:
+                _request_json("GET", f"{DEFAULT_V1_BASE_URL}/me", value)
+            except LeonardoApiError as exc:
+                code = "401" if "(401)" in str(exc) else "error"
+                raise ValueError(f"Leonardo did not accept the clipboard as a key ({code})") from None
+        os.environ[KEYS[which][0]] = value
+        return {f"{which}_key": True}
 
     def start(self, label: str, work: Callable[[], Any]) -> dict[str, Any]:
         with self.lock:
@@ -706,20 +788,43 @@ class Studio:
                 return factor
             run_dir = run_dir.parent.parent
 
-    def scale_plan(self, run: str, level: str, world_scale: float = WORLD_SCALE) -> dict[str, Any]:
-        """Map size for a level from the world scale, and the fewest cells that fit the model."""
-        world_scale = float(world_scale)
-        if not 1 <= world_scale <= 500:
-            raise ValueError("world scale must be between 1 and 500")
+    def scale_plan(
+        self,
+        run: str,
+        level: str,
+        world_scale: float = WORLD_SCALE,
+        *,
+        width_tiles: Any = None,
+        model: str = _MODEL,
+        factor: Any = None,
+        detail: Any = 1,
+        padding: Any = None,
+        creativity: Any = "low",
+    ) -> dict[str, Any]:
+        """Map size for a level from the world scale (or its width in game tiles, which sets the
+        world scale), and the fewest cells that fit the cell model."""
         with Image.open(self.source_png(run, level)) as img:
             width, height = img.size
         per = self._px_per_world_px(run)
         world_w, world_h = width / per, height / per
-        tiles_w = max(1, round(world_w * world_scale / GAME_TILE))
+        if width_tiles not in (None, "", 0, "0"):
+            tiles_w = int(width_tiles)
+            if tiles_w < 1:
+                raise ValueError("the level width must be at least 1 tile")
+            world_scale = tiles_w * GAME_TILE / world_w
+        else:
+            world_scale = float(world_scale)
+            tiles_w = max(1, round(world_w * world_scale / GAME_TILE))
+        if not 1 <= world_scale <= 500:
+            raise ValueError("world scale must be between 1 and 500")
         tiles_h = max(1, round(world_h * world_scale / GAME_TILE))
         map_w, map_h = tiles_w * GAME_TILE, tiles_h * GAME_TILE
         if max(map_w, map_h) > 60000:
             raise ValueError(f"{map_w}x{map_h} is larger than the maps this pipeline builds")
+        best_factor = default_factor(map_w, width)
+        if str(model or _MODEL) == LEONARDO and factor in (None, ""):
+            factor = best_factor
+        spec = cell_spec(model, factor, detail, padding, creativity)
         return {
             "source_px": [width, height],
             "level_px_per_world_px": round(per, 4),
@@ -727,7 +832,10 @@ class Studio:
             "world_scale": world_scale,
             "tiles": [tiles_w, tiles_h],
             "map_px": [map_w, map_h],
-            "grid": auto_grid(map_w, map_h),
+            "cell_model": spec["model"],
+            "cell": spec,
+            "default_factor": best_factor,
+            "grid": auto_grid(map_w, map_h, spec),
         }
 
     def scale(
@@ -737,8 +845,9 @@ class Studio:
         name: str,
         *,
         world_scale: float = WORLD_SCALE,
+        width_tiles: Any = None,
     ) -> dict[str, Any]:
-        plan = self.scale_plan(run, level, world_scale)
+        plan = self.scale_plan(run, level, world_scale, width_tiles=width_tiles)
         width_tiles, height_tiles = plan["tiles"]
         tile_size = GAME_TILE
         source = self.source_png(run, level)
@@ -797,8 +906,17 @@ class Studio:
         name_prefix: str = "Level",
         overlap_buffer: int = DEFAULT_OVERLAP_BUFFER,
         crop_margin: int = DEFAULT_CROP_MARGIN,
+        model: str = _MODEL,
+        factor: Any = None,
+        detail: Any = 1,
+        creativity: Any = "low",
+        padding: Any = None,
     ) -> dict[str, Any]:
-        """Lay the grid over the snapped map. Does not snap and does not prepare."""
+        """Lay the grid over the snapped map. Does not snap and does not prepare. For Leonardo the
+        overlap is the padding x factor x k and each canvas edge a multiple of 16 x factor x k."""
+        spec = cell_spec(model, factor, detail, padding, creativity)
+        if spec["model"] == LEONARDO:
+            overlap_buffer = spec["overlap"]
         cols, rows = int(cols), int(rows)
         if not 1 <= cols <= 40 or not 1 <= rows <= 40:
             raise ValueError("cols and rows must be between 1 and 40")
@@ -819,17 +937,24 @@ class Studio:
             name_prefix=str(name_prefix or "Level"),
             overlap_buffer=int(overlap_buffer),
             crop_margin=int(crop_margin),
+            edge_multiple=spec["multiple"],
         )
-        info.update({"cols": cols, "rows": rows})
+        info.update({"cols": cols, "rows": rows, "cell_model": spec["model"], "overlap_buffer": int(overlap_buffer)})
+        if spec["model"] == LEONARDO:
+            info.update({"upscale_factor": spec["factor"], "detail_divisor": spec["divisor"],
+                         "creativity": spec["creativity"], "padding_sent_px": spec["padding"]})
+        info.update(cell_sizes(info["canvas"], spec))
         canvas_w, canvas_h = info["canvas"]
-        if fits_model(canvas_w, canvas_h):
+        if fits_model(canvas_w, canvas_h, spec["model"], spec["divisor"]):
             (job / "grid.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
         else:
             # No grid.json: Prepare stays refused until a grid that fits is laid.
             (job / "grid.json").unlink(missing_ok=True)
+            back_w, back_h = info["return_size"]
             raise ValueError(
-                f"{cols}x{rows} gives cells of {canvas_w}x{canvas_h} with their overlap; one model "
-                f"call takes at most {MODEL_MAX_EDGE} px a side and {MODEL_MAX_PIXELS:,} px. Use more cells.")
+                f"{cols}x{rows} gives cells of {canvas_w}x{canvas_h} with their overlap"
+                + (f", returned at {back_w}x{back_h} = {back_w * back_h:,} px" if spec["model"] == LEONARDO else "")
+                + f"; {_limit_text(spec)}. Use more cells.")
         return info
 
     def prepare(
@@ -837,14 +962,12 @@ class Studio:
         name: str,
         *,
         quality: str = "medium",
-        model: str = _MODEL,
         style_prompt: str = _STYLE,
     ) -> dict[str, Any]:
+        """Write the cell run's config for the cell model laid with the grid (``grid.json``)."""
         quality = str(quality or "medium").lower()
         if quality not in _QUALITIES:
             raise ValueError("quality must be low, medium or high")
-        if str(model or _MODEL) != _MODEL:
-            raise ValueError("the grid run uses gpt-image-2")
         style_prompt = str(style_prompt or _STYLE).strip() or _STYLE
         if not style_prompt.isascii():
             raise ValueError("the style prompt must be plain ASCII")
@@ -891,6 +1014,26 @@ class Studio:
             },
             "style_prompt": style_prompt,
         }
+        if grid.get("cell_model", _MODEL) == LEONARDO:
+            config["generation"] = {
+                "provider": "leonardo",
+                "api_version": "v2",
+                "api_key_env": "LEONARDO_API_KEY",
+                "base_url": DEFAULT_V2_BASE_URL,
+                "upload_base_url": DEFAULT_V1_BASE_URL,
+                "model": UPSCALE_MODEL,
+                "upscale_factor": int(grid["upscale_factor"]),
+                "detail_divisor": int(grid["detail_divisor"]),
+                "creativity": str(grid["creativity"]),
+                "renderer": "warp",
+                "single_image": True,
+                # True although no mask is sent (the client ignores it): it also tells the warp
+                # renderer the outline is the polygon, not read back from the pixels. The upscaler
+                # keeps every pixel in place, so that holds. Off, the renderer refuses a cell whose
+                # polygon covers over 98% of its canvas (no black edge to read an outline from).
+                "mask_edits": True,
+                "poll_timeout_seconds": 1200,
+            }
         overlay = job / "plan_overlay.png"
         if overlay.is_file():
             config["review_overlay"] = str(overlay)
@@ -937,12 +1080,18 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
     if method == "POST" and parts == ["state"]:
         return studio.save_state(body)
     if method == "POST" and parts == ["key"]:
-        return studio.set_key()
+        return studio.set_key(str(body.get("which") or "openai"))
     if method == "GET" and parts == ["compose"]:
         return studio.compose_state(_query_value(query, "run"), _query_value(query, "level"))
     if method == "GET" and parts == ["scaleplan"]:
         return studio.scale_plan(_query_value(query, "run"), _query_value(query, "level"),
-                                 float(_query_value(query, "world_scale") or WORLD_SCALE))
+                                 float(_query_value(query, "world_scale") or WORLD_SCALE),
+                                 width_tiles=_query_value(query, "width_tiles") or None,
+                                 model=_query_value(query, "model") or _MODEL,
+                                 factor=_query_value(query, "factor") or None,
+                                 detail=_query_value(query, "detail") or 1,
+                                 padding=_query_value(query, "padding") or None,
+                                 creativity=_query_value(query, "creativity") or "low")
     if method == "GET" and parts == ["job"]:
         return studio.job_state(_query_value(query, "name"))
     if method == "GET" and parts == ["img"]:
@@ -981,6 +1130,7 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
             str(body.get("level") or ""),
             str(body.get("name") or ""),
             world_scale=float(body.get("world_scale") or WORLD_SCALE),
+            width_tiles=body.get("width_tiles") or None,
         )
     if action == "snap":
         return studio.snap(str(body.get("name") or ""))
@@ -996,6 +1146,11 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
                 name_prefix=str(body.get("name_prefix") or "Level"),
                 overlap_buffer=int(body.get("overlap_buffer") or DEFAULT_OVERLAP_BUFFER),
                 crop_margin=int(body.get("crop_margin") or DEFAULT_CROP_MARGIN),
+                model=str(body.get("model") or _MODEL),
+                factor=body.get("factor"),
+                detail=body.get("detail") or 1,
+                creativity=str(body.get("creativity") or "low"),
+                padding=body.get("padding"),
             )
             return f"{info['levels']} levels, canvas {info['canvas'][0]}x{info['canvas'][1]}"
 
@@ -1004,7 +1159,6 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
         return studio.prepare(
             str(body.get("name") or ""),
             quality=str(body.get("quality") or "medium"),
-            model=str(body.get("model") or _MODEL),
             style_prompt=str(body.get("style_prompt") or _STYLE),
         )
     if action == "review":

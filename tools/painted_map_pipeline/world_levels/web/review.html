@@ -83,7 +83,7 @@
     <button id="prev" title="Previous level">&#9664;</button>
     <span id="levelname"></span>
     <button id="next" title="Next level (skip)">&#9654;</button>
-    <span>attempt</span><select id="attempt"></select>
+    <span>attempt</span><select id="attempt"></select><span id="attemptcost" style="color:#888"></span>
     <span class="row" id="tabs">
       <button class="tab" data-view="align" title="Raw generation with the padding over it">Align</button>
       <button class="tab" data-view="result" title="The placed image">Result</button>
@@ -224,6 +224,7 @@
     <div id="report"></div>
 
     <h3>New generation (API call)</h3>
+    <div id="promptnote" style="color:#888; display:none">Prompt not used (Leonardo upscaler): Retry is a new roll; the reason is only written to rejection.txt.</div>
     <label>Why it was wrong (sent with a retry)</label>
     <input id="reason" type="text">
     <label>Attach image (path)</label>
@@ -599,6 +600,7 @@ function fillControls() {
   setOffset(s.offset[0], s.offset[1]);
   const report = info().report;
   $('report').textContent = report || '';
+  $('attemptcost').textContent = info().cost_usd != null ? ' $' + Number(info().cost_usd).toFixed(2) : '';
   $('report').style.display = report ? 'block' : 'none';
   $('replace').classList.remove('pending');
   S.fix.list = JSON.parse(JSON.stringify(info().fixes || []));
@@ -1458,7 +1460,9 @@ $('retry').onclick = () => {
 
 (async () => {
   try {
-    S.levels = (await api('levels')).levels;
+    const listed = await api('levels');
+    S.levels = listed.levels;
+    $('promptnote').style.display = listed.cell_model === 'aurora-upscaler-creative' ? 'block' : 'none';
     await loadMenu();
     await refreshUpscale();
     await watchExisting();

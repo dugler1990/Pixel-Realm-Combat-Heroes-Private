@@ -58,6 +58,8 @@
   <button data-step="build" title="Stitch the accepted cells into one map and add it to the game menu.">5 Build</button>
   <span id="key" class="muted"></span>
   <button id="keybtn" title="Copy your OpenAI key (sk-...), then press: the server uses it until it stops. The key is never shown.">key from clipboard</button>
+  <span id="leokey" class="muted"></span>
+  <button id="leokeybtn" title="Copy your Leonardo API key, then press: it is checked with Leonardo (a free call) and used until the server stops. The key is never shown.">Leonardo key from clipboard</button>
   <span id="busy" class="muted"></span>
   <span id="bar"><span></span></span>
   <span style="margin-left:auto">
@@ -126,6 +128,7 @@
       <h3>Scale</h3>
       <div class="row">
         <label title="How many game pixels one pixel of the world map becomes. The same number for every level keeps the world's proportions: a level twice as big on the world map is twice as big in game. 82.6 is Sunspine's: its 272 world-map px wide area became 22473 px. Bigger = more detail and a bigger map, so more cells.">World scale <span class="info">(?)</span> <input id="wscale" type="number" min="1" max="500" step="0.1" value="82.6"></label>
+        <label title="The level's width in 150 px game tiles. Typing it sets the world scale; the height follows the level's shape. The final level size is fixed at Scale: nothing after it changes it.">Level width (tiles) <input id="wtiles" type="number" min="1" step="1"></label>
         <button id="scale" title="Enlarge the accepted compose to the map size shown below (world scale x its size on the world map). A few seconds to a minute; no picture shown.">Scale</button>
       </div>
       <p id="scaleplan" class="muted"></p>
@@ -133,7 +136,17 @@
       <button id="snap" title="Trace the outline of the land on the enlarged map (a polygon the grid is cut from). A few minutes; no picture shown.">Snap landmass</button>
       <h3>Grid</h3>
       <div class="row">
-        <label title="Filled in from the world scale: the fewest cells where each cell plus its overlap fits one image-model call (at most 3840 px a side, 8.3 million px). Change them if you want; Lay grid refuses a grid whose cells do not fit.">Cols <span class="info">(?)</span> <input id="cols" type="number" value="7"></label>
+        <label title="What redraws each cell. gpt-image-2: the cell at map size, masked. Leonardo upscaler (Pro Upscaler Creative): the cell shrunk by the factor, upscaled back, no prompt. Chosen before Lay grid: the grid depends on it.">Cell model <select id="cellmodel"><option value="gpt-image-2">gpt-image-2</option><option value="leonardo">Leonardo upscaler</option></select></label>
+        <span id="leoopts">
+          <label title="Leonardo's upscale factor. Default: the largest not above map px / composed px, so what is sent is about the composed picture's own resolution.">Factor <select id="factor"><option>2</option><option>3</option><option>4</option><option>6</option><option>8</option></select></label>
+          <label title="Leonardo returns the cell at this fraction of its map size; it is then enlarged plainly to the map size. Less = fewer, bigger cells, softer result.">Detail <select id="detail"><option value="1">1 (full)</option><option value="2">1/2</option><option value="3">1/3</option><option value="4">1/4</option></select></label>
+          <label title="How much Leonardo may redraw. All tests used low.">Creativity <select id="creativity"><option>low</option><option>mid</option><option>high</option></select></label>
+          <label title="How far each cell reaches into its neighbours, in px of the picture Leonardo is sent (x factor x detail in map px). 256 = the pad test.">Padding (px sent) <input id="padding" type="number" min="0" step="1" value="256"></label>
+        </span>
+      </div>
+      <p id="cellsizes" class="muted"></p>
+      <div class="row">
+        <label title="Filled in from the world scale and the cell model: the fewest cells where each cell plus its overlap fits one model call (gpt-image-2: at most 3840 px a side, 8.3 million px; Leonardo: at most 105 million px returned). Change them if you want; Lay grid refuses a grid whose cells do not fit.">Cols <span class="info">(?)</span> <input id="cols" type="number" value="7"></label>
         <label title="Filled in with Cols from the world scale (see Cols).">Rows <input id="rows" type="number" value="6"></label>
         <label title="Optional name written into each cell's record (plan.csv region column), e.g. Bitter Floe.">Region <input id="region" type="text"></label>
         <label title="Cells are named prefix + number, e.g. Cell 01.">Name prefix <input id="prefix" type="text" value="Cell"></label>
@@ -343,9 +356,23 @@ async function loadJob() {
     const done = ["scaled", "snapped", "planned", "prepared"].filter((k) => job[k]).join(", ");
     $("canvas").textContent = done ? `${name}: ${done}` : `${name}: not scaled yet`;
     if (job.grid) {
-      $("canvas").textContent += `. ${job.grid.levels} cells, canvas ${job.grid.canvas[0]} x ${job.grid.canvas[1]}`;
+      const g = job.grid;
+      $("canvas").textContent += `. ${g.levels} cells (${g.cell_model || "gpt-image-2"}), canvas ${g.canvas[0]} x ${g.canvas[1]}`
+        + (g.send_size ? `, sent ${g.send_size[0]} x ${g.send_size[1]}, returned ${g.return_size[0]} x ${g.return_size[1]}` : "");
       $("overlay").src = img(`/api/studio/img?job=${q(name)}&kind=plan_overlay.png`);
-      if (job.grid.cols) { $("cols").value = job.grid.cols; $("rows").value = job.grid.rows; }
+      if (g.cell_model && g.cell_model !== $("cellmodel").value) {
+        // Show the settings the laid grid was made with.
+        $("cellmodel").value = g.cell_model;
+        if (g.cell_model === "leonardo") {
+          $("factor").value = String(g.upscale_factor); factorTouched = true;
+          $("detail").value = String(g.detail_divisor); $("creativity").value = g.creativity;
+          $("padding").value = g.padding_sent_px;
+        }
+        const shown = $("canvas").textContent;
+        await loadScalePlan();
+        $("canvas").textContent = shown;
+      }
+      if (g.cols) { $("cols").value = g.cols; $("rows").value = g.rows; }
     }
   } catch (error) { /* not scaled yet */ }
 }
@@ -375,7 +402,8 @@ function post(path, body) {
   $("msg").className = "";
   return api(path, body).catch((error) => fail(error));
 }
-$("keybtn").onclick = () => post("/api/studio/key", {});
+$("keybtn").onclick = () => post("/api/studio/key", { which: "openai" });
+$("leokeybtn").onclick = () => post("/api/studio/key", { which: "leonardo" });
 $("splitbtn").onclick =() => post("/api/studio/split", { world: state.world, chunk: state.chunk, provider: $("provider").value });
 async function openReview(run, where) {
   try { location.href = (await api("/api/studio/review", { name: run })).url; } catch (error) { fail(error, where); }
@@ -407,28 +435,52 @@ $("accept").onclick = async () => {
   } catch (error) { fail(error); }
 };
 $("attempt").onchange = showPair;
+// The level size is set by whichever box was typed in last: world scale or width in tiles.
+let sizeBy = "scale";
+let factorTouched = false;
+const leonardo = () => $("cellmodel").value === "leonardo";
+function cellFields() {
+  if (!leonardo()) return { model: "gpt-image-2" };
+  return { model: "leonardo", factor: factorTouched ? Number($("factor").value) : null,
+           detail: Number($("detail").value), creativity: $("creativity").value, padding: Number($("padding").value) };
+}
 $("scale").onclick = () => post("/api/studio/scale", {
   run: splitRun(), level: state.level, name: $("name").value, world_scale: Number($("wscale").value),
+  width_tiles: sizeBy === "tiles" ? Number($("wtiles").value) : null,
 });
 async function loadScalePlan() {
   $("scaleplan").textContent = "";
+  $("cellsizes").textContent = "";
+  $("leoopts").style.display = leonardo() ? "" : "none";
   if (!level() || !level().composed) return;
   try {
-    const p = await api(`/api/studio/scaleplan?run=${q(splitRun())}&level=${state.level}&world_scale=${Number($("wscale").value)}`);
+    const cell = cellFields();
+    const extra = Object.entries(cell).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => `&${k}=${q(String(v))}`).join("");
+    const size = sizeBy === "tiles" ? `&width_tiles=${Number($("wtiles").value)}` : "";
+    const p = await api(`/api/studio/scaleplan?run=${q(splitRun())}&level=${state.level}&world_scale=${Number($("wscale").value)}${size}${extra}`);
     const g = p.grid;
+    if (sizeBy === "tiles") $("wscale").value = Number(p.world_scale).toFixed(2); else $("wtiles").value = p.tiles[0];
+    if (leonardo() && !factorTouched) $("factor").value = String(p.cell.factor);
     $("scaleplan").textContent = `This level is ${p.world_px[0]} x ${p.world_px[1]} px on the world map`
-      + ` -> map ${p.map_px[0]} x ${p.map_px[1]} px (${p.tiles[0]} x ${p.tiles[1]} game tiles).`
-      + ` Grid ${g.cols} x ${g.rows}: each cell with its overlap is about ${g.canvas[0]} x ${g.canvas[1]}, fits one model call.`;
+      + ` -> map ${p.map_px[0]} x ${p.map_px[1]} px (${p.tiles[0]} x ${p.tiles[1]} game tiles), world scale ${Number(p.world_scale).toFixed(2)}.`;
     $("scaleplan").className = "muted";
+    $("cellsizes").textContent = `Final size ${p.map_px[0]} x ${p.map_px[1]} px. Grid ${g.cols} x ${g.rows} (up to ${g.cols * g.rows} calls):`
+      + ` cell canvas about ${g.canvas[0]} x ${g.canvas[1]}, sent ${g.send_size[0]} x ${g.send_size[1]}, returned ${g.return_size[0]} x ${g.return_size[1]}`
+      + (leonardo() ? ` (${(g.return_size[0] * g.return_size[1] / 1e6).toFixed(1)} MP of 105), padding ${p.cell.overlap} map px.` : ".");
+    $("cellsizes").className = "muted";
     $("cols").value = g.cols;
     $("rows").value = g.rows;
   } catch (error) { $("scaleplan").textContent = error.message; $("scaleplan").className = "err"; }
 }
-$("wscale").oninput = loadScalePlan;
+$("wscale").oninput = () => { sizeBy = "scale"; loadScalePlan(); };
+$("wtiles").oninput = () => { sizeBy = "tiles"; loadScalePlan(); };
+$("factor").onchange = () => { factorTouched = true; loadScalePlan(); };
+["cellmodel", "detail", "creativity", "padding"].forEach((id) => { $(id).onchange = loadScalePlan; });
 $("snap").onclick = () => post("/api/studio/snap", { name: $("name").value });
 $("gridbtn").onclick = () => post("/api/studio/grid", {
   name: $("name").value, cols: Number($("cols").value), rows: Number($("rows").value),
   region: $("region").value, name_prefix: $("prefix").value,
+  ...cellFields(), factor: leonardo() ? Number($("factor").value) : null,
 });
 $("style").value = "Richly detailed top-down / slightly 2.5D painted pixel-art RPG ground, finished game-art quality. Preserve the layout exactly; do not invent or remove structures. Even lighting, no cast shadows, no text or labels.";
 $("editstyle").onclick = () => { $("style").readOnly = !$("style").readOnly; $("editstyle").textContent = $("style").readOnly ? "Edit" : "Lock"; };
@@ -452,6 +504,8 @@ async function poll() {
     $("failed").textContent = status.error ? `Failed: ${status.label}: ${status.error}  (full trace in the Log below)` : "";
     $("key").textContent = status.openai_key ? "OpenAI key set" : "OpenAI key not set";
     $("key").className = status.openai_key ? "muted" : "err";
+    $("leokey").textContent = status.leonardo_key ? "Leonardo key set" : "Leonardo key not set";
+    $("leokey").className = status.leonardo_key ? "muted" : "err";
     const log = $("log");
     const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
     log.textContent = (status.log || []).join("\n");

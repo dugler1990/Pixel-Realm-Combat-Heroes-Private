@@ -10,10 +10,12 @@ import numpy as np
 from PIL import Image
 
 from .leonardo_api import (
+    UPSCALE_MODEL,
     LeonardoApiError,
     generate_with_content_reference,
     generate_with_image_reference,
     is_v2_config,
+    upscale_image,
 )
 from .openai_api import OpenAIApiError
 from .openai_api import edit_image as openai_edit_image
@@ -158,6 +160,8 @@ class LeonardoImageClient(ImageClient):
 
         output = Path(output_path)
         output.parent.mkdir(parents=True, exist_ok=True)
+        if str(self.config.get("model") or "") == UPSCALE_MODEL:
+            return self._upscale(sources[0], output)
         preserve_native = bool(self.config.get("preserve_native_resolution", True))
         target_size = self.config.get("target_output_size")
         upscale_to = None
@@ -238,6 +242,53 @@ class LeonardoImageClient(ImageClient):
         finally:
             for temp_path in temp_paths:
                 temp_path.unlink(missing_ok=True)
+
+
+    def _upscale(self, source: Path, output: Path) -> dict:
+        """Pro Upscaler Creative on the job's input canvas C (only ``input_images[0]``: a retry's
+        previous attempt is not sent). C is shrunk to C / (F x k), sent as PNG, and must come back
+        at exactly C / k; with k > 1 it is enlarged to C. The file written is always C. No prompt,
+        no mask (ingest cuts to the generation mask)."""
+        factor = int(self.config.get("upscale_factor") or 0)
+        divisor = int(self.config.get("detail_divisor") or 1)
+        with Image.open(source) as opened:
+            canvas = opened.size
+            image = opened.convert("RGB")
+        width = int(self.config.get("width") or canvas[0])
+        height = int(self.config.get("height") or canvas[1])
+        if (width, height) != canvas:
+            raise ImageClientError(f"configured size {width}x{height} does not match input {canvas[0]}x{canvas[1]}")
+        step = factor * divisor
+        if step <= 0 or width % step or height % step:
+            raise ImageClientError(f"canvas {width}x{height} is not a whole multiple of factor {factor} x {divisor}")
+        sent = (width // step, height // step)
+        expected = (width // divisor, height // divisor)
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+            sent_path = Path(tmp.name)
+        try:
+            image.resize(sent, _resample_filter()).save(sent_path)
+            try:
+                result = upscale_image(input_image=sent_path, output_path=output, factor=factor,
+                                       creativity=str(self.config.get("creativity") or "low"),
+                                       config=self.config)
+            except LeonardoApiError as exc:
+                raise ImageClientError(str(exc)) from exc
+        finally:
+            sent_path.unlink(missing_ok=True)
+        # Leonardo sends JPEG bytes; the attempt's file is written as a real PNG.
+        with Image.open(output) as returned:
+            got = returned.size
+            if got != expected:
+                raise ImageClientError(
+                    f"Leonardo returned {got[0]}x{got[1]}, expected {expected[0]}x{expected[1]} "
+                    f"({sent[0]}x{sent[1]} x{factor})")
+            picture = returned.convert("RGB")
+        if divisor > 1:
+            picture = picture.resize((width, height), _resample_filter())
+        picture.save(output, format="PNG")
+        result.update({"returned_size_leonardo": list(got), "detail_divisor": divisor,
+                       "generation_size": [width, height]})
+        return result
 
 
 class OpenAIImageClient(ImageClient):

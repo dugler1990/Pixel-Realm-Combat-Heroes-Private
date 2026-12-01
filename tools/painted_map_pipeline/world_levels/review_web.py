@@ -702,6 +702,7 @@ class ReviewPage:
         states = read_json(self.root / "run.json").get("levels", {})
         later = self._padding().later()
         return {
+            "cell_model": self.cell_model(),
             "levels": [
                 {"id": lid, "state": states.get(lid, {}).get("state", "unknown"),
                  "attempts": len(self.attempts(lid)), "later": lid in later}
@@ -788,8 +789,26 @@ class ReviewPage:
             "fixes": self._shown(self.fixes(level_id, attempt)),
             "fixes_placed": self._shown(job.get("placement_colour_fixes") or []),
             "blend": self.blend_files(level_id, attempt),
+            "cost_usd": self._generation_result(level_id, attempt).get("cost_usd"),
         })
         return info
+
+    def _generation_result(self, level_id: str, attempt: int) -> dict[str, Any]:
+        path = self._job_dir(level_id, attempt) / "generation_result.json"
+        return read_json(path) if path.is_file() else {}
+
+    def cell_model(self) -> str:
+        """The run's image model, from its config (``aurora-upscaler-creative`` sends no prompt)."""
+        path = self.root / "config.json"
+        return str((read_json(path).get("generation") or {}).get("model") or "") if path.is_file() else ""
+
+    def _check_map_size(self, world: Any) -> None:
+        """A studio cell run must build exactly the map size set at Scale (``studio.json``)."""
+        path = self.root / "studio.json"
+        want = read_json(path).get("map_px") if path.is_file() else None
+        if want and list(world.size) != [int(want[0]), int(want[1])]:
+            raise ValueError(f"the stitched map is {world.size[0]}x{world.size[1]}, "
+                             f"the level is {int(want[0])}x{int(want[1])} (studio.json map_px)")
 
     # -- commands, each run in the background -------------------------------------------------
 
@@ -941,6 +960,7 @@ class ReviewPage:
 
         def work() -> str:
             world, info = self.assemble_fn(self.root, fallback=True)
+            self._check_map_size(world)
             out.parent.mkdir(parents=True, exist_ok=True)
             world.save(out)
             placed = info.get("levels_placed", 0)
@@ -1006,6 +1026,7 @@ class ReviewPage:
             stitched = ""
             if not png.is_file():
                 world, assembled = self.assemble_fn(self.root, fallback=True)
+                self._check_map_size(world)
                 png.parent.mkdir(parents=True, exist_ok=True)
                 world.save(png)
                 missing = assembled.get("missing") or []

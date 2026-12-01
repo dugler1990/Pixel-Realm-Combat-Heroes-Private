@@ -16,6 +16,12 @@ DEFAULT_V2_BASE_URL = "https://cloud.leonardo.ai/api/rest/v2"
 LUCID_ORIGIN_MODEL_ID = "7b592283-e8a7-4c5a-9ba6-d18c31f258b9"
 CONTENT_REFERENCE_PREPROCESSOR_ID = 430
 DEFAULT_NANO_BANANA_2_MODEL = "nano-banana-2"
+# Pro Upscaler Creative. Limits as tested and documented (2026-12-01): factor 5 was refused;
+# the returned picture may be at most 105 million px, no edge limit.
+UPSCALE_MODEL = "aurora-upscaler-creative"
+UPSCALE_FACTORS = (2, 3, 4, 6, 8)
+UPSCALE_MAX_PIXELS = 105_000_000
+UPSCALE_CREATIVITY = ("low", "mid", "high")
 
 
 class LeonardoApiError(RuntimeError):
@@ -415,7 +421,10 @@ def _generation_status(generation) -> str:
     return str(root.get("status") or root.get("generationStatus") or "").upper()
 
 
-def wait_for_generation(generation_id: str, config: dict) -> dict:
+def wait_for_generation(generation_id: str, config: dict, urls=None) -> dict:
+    """Ask every few seconds until the generation has a result. ``urls`` picks the result out of
+    a generation (default: image or video URLs; the upscaler's result is elsewhere)."""
+    urls_of = urls or (lambda result: _extract_image_urls(result) or _extract_video_urls(result))
     poll_interval = float(config.get("poll_interval_seconds", 5))
     poll_timeout = float(config.get("poll_timeout_seconds", 300))
     deadline = time.time() + poll_timeout
@@ -424,8 +433,7 @@ def wait_for_generation(generation_id: str, config: dict) -> dict:
         result = get_generation(generation_id, config)
         status = _generation_status(result)
         last_status = status or last_status
-        urls = _extract_image_urls(result) or _extract_video_urls(result)
-        if urls:
+        if urls_of(result):
             return result
         if status in {"FAILED", "ERROR"}:
             raise LeonardoApiError(f"Generation {generation_id} failed with status {status}: {result}")
@@ -504,6 +512,97 @@ def generate_with_image_reference(
         "generation_response": result,
         # Leonardo prices each generation on the create response; surface it at the top level
         # so cost is recorded per call instead of being read off the dashboard.
+        "cost_usd": _cost_usd(capture.get("create_response")),
+    }
+
+
+def create_upscale_generation(
+    *,
+    image_id: str,
+    width: int,
+    height: int,
+    factor: int,
+    creativity: str,
+    config: dict,
+    capture: dict | None = None,
+) -> str:
+    """One Pro Upscaler Creative call on an uploaded image of ``width`` x ``height``. No prompt.
+    The body is the one that worked on 2026-12-01 (pad test)."""
+    factor, creativity = int(factor), str(creativity).lower()
+    if factor not in UPSCALE_FACTORS:
+        raise LeonardoApiError(f"upscale factor {factor} is not one of {UPSCALE_FACTORS}")
+    if creativity not in UPSCALE_CREATIVITY:
+        raise LeonardoApiError(f"creativity {creativity!r} is not one of {UPSCALE_CREATIVITY}")
+    returned = int(width) * factor * int(height) * factor
+    if returned > UPSCALE_MAX_PIXELS:
+        raise LeonardoApiError(
+            f"{width}x{height} x{factor} returns {returned:,} px; Leonardo's cap is {UPSCALE_MAX_PIXELS:,}")
+    payload = {
+        "model": UPSCALE_MODEL,
+        "public": False,
+        "parameters": {
+            "width": int(width),
+            "height": int(height),
+            "upscale_factor": factor,
+            "creativity": creativity,
+            "guidances": {"image_reference": [{"image": {"id": str(image_id), "type": "UPLOADED"}}]},
+        },
+    }
+    if capture is not None:
+        capture["request"] = json.loads(json.dumps(payload))
+    result = _request_json("POST", f"{_generation_base_url(config)}/generations", _api_key(config), payload)
+    if capture is not None:
+        capture["create_response"] = result
+    generation_id = _extract_generation_id(result)
+    if not generation_id:
+        raise LeonardoApiError(_readable_api_error(result, width, height, UPSCALE_MODEL))
+    return str(generation_id)
+
+
+def upscale_result_urls(generation) -> list[str]:
+    """The upscaled picture: ``generated_images[*].generated_image_variation_generics[*].url``.
+    The plain ``generated_images[*].url`` is the uploaded input, not the result."""
+    root = _generation_root(_normalize_response(generation))
+    return [variation["url"]
+            for image in root.get("generated_images") or []
+            for variation in image.get("generated_image_variation_generics") or []
+            if variation.get("url")]
+
+
+def upscale_image(
+    *,
+    input_image: Path,
+    output_path: Path,
+    factor: int,
+    creativity: str,
+    config: dict,
+) -> dict:
+    """Upload, upscale, wait, download. The caller checks the returned size."""
+    from PIL import Image
+
+    with Image.open(input_image) as opened:
+        width, height = opened.size
+    image_id = upload_init_image(Path(input_image), config)
+    capture: dict = {}
+    generation_id = create_upscale_generation(
+        image_id=image_id, width=width, height=height, factor=factor, creativity=creativity,
+        config=config, capture=capture)
+    result = wait_for_generation(generation_id, config, urls=upscale_result_urls)
+    url = upscale_result_urls(result)[0]
+    download_url(url, Path(output_path))
+    return {
+        "provider": "leonardo",
+        "model": UPSCALE_MODEL,
+        "output_path": str(output_path),
+        "generation_id": generation_id,
+        "init_image_id": image_id,
+        "source_url": url,
+        "sent_size": [width, height],
+        "upscale_factor": int(factor),
+        "creativity": str(creativity).lower(),
+        "prompt_sent": False,
+        "request": capture.get("request"),
+        "create_response": capture.get("create_response"),
         "cost_usd": _cost_usd(capture.get("create_response")),
     }
 
