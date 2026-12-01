@@ -29,18 +29,9 @@ Builds on `PLAN_leo_cells.md` (built). Read first: that plan, `PROCESS_level_stu
   what Lay grid will make.
 - gpt-image-2 gets the same table with its one row (stretch 1) so both models read the same way.
 
-## 2. Pod upscaler as a cell model (only if `TILE_CN_TEST` passes)
-- Gate: the user's pass on `Downloads\open_models_test_2026-11-30\PLAN_tile_controlnet_test.md`
-  setup 1 (Flux.1-dev + jasperai Flux.1-dev Upscaler ControlNet). No pass: this part is dropped.
-- Cell model **Pod upscaler**: same sizes as Leonardo (sent C / (F x s), returned C / s, enlarged to
-  C), no 105 MP cap; the scale is any whole factor; edges multiples of 16 (Flux latent).
-- Runs on the pod already used by the review page (Upscale box: RunPod SSH line, `_PodSession`,
-  `SystemRemote`; seam blend runs there too). New image client provider `pod`: upload the shrunk
-  canvas, run the test's ComfyUI workflow with the passing settings (strength, steps, guidance,
-  seed from the test), tiled inside the model for big cells, download. Settings saved in `grid.json`
-  and the generation block as for Leonardo.
-- Needs: the pod up and connected (the page says so before Generate), the Hugging Face token for
-  Flux.1-dev (gated).
+## 2. Pod upscaler: replaced
+Not a cell model. The pod step (Flux.1-dev + jasperai) runs on the whole map, tile by tile:
+`PLAN_leo_cells.md`, "Whole-map Flux upscale on the pod".
 
 ## 3. Other controls that help
 - **Grid preview before Scale**: the composed picture with the proposed cells drawn on it, redrawn as
@@ -56,7 +47,6 @@ Builds on `PLAN_leo_cells.md` (built). Read first: that plan, `PROCESS_level_stu
 ## Tests (no API or pod call)
 - Table rows for 07/02 match `auto_grid` per stretch; clipped canvases never exceed the map + rounding.
 - s = 1.5: canvas multiple of 24 x F; sent whole multiples of 16; returned C / 1.5 exact; file is C.
-- Pod client with a fake remote: sent size, workflow settings, returned size checked, file is C.
 - Folder guard: Lay grid on a run with accepted cells needs the confirm flag.
 
 ## Out of this
@@ -64,3 +54,4 @@ Builds on `PLAN_leo_cells.md` (built). Read first: that plan, `PROCESS_level_stu
 
 ## Log
 - 2026-12-01: draft written after the first look at the Grid tab.
+- 2026-12-01: part 2 replaced by the whole-map Flux section in PLAN_leo_cells.md.

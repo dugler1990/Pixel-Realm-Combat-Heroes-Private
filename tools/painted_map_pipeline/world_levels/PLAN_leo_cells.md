@@ -151,6 +151,73 @@ Read first: `PROCESS_level_studio.md` and `PLAN_level_studio_flow.md` (this fold
    (`colour_align.py`, `edge_colour.py`), padding paste and feather, seam blend (`seam_blend.py`,
    SDXL pass on the pod, optional), Accept, Build map, Add to menu, the warp renderer, `prepare_run`.
 
+## Whole-map Flux upscale on the pod (from the handoff, not built)
+Source: `Downloads\open_models_test_2026-11-30\FLUX_JASPERAI_HANDOFF\` (README + 4 scripts, another
+agent's, reviewed 2026-12-01, notes below). One process, always the same: an input picture is
+stretched (Lanczos) to exactly the level's `map_px` (from Scale), then Flux.1-dev + jasperai Upscaler
+ControlNet (strength 0.6, no prompt, 28 steps, guidance 3.5, seed 5227) redraws it in 1408 px tiles
+overlapping by 256, blended by linear ramps. The input is the only parameter; its size sets the
+stretch. Not cells: no grid, no Accept per piece; the result is the whole level map.
+
+**Gate: the seams.** Tiles are drawn independently from noise and cross-faded. The first multi-tile
+result (`upscale\TILE_CN_TEST\7_leo104_centre_x6_flux_s0.6.png`, 25 tiles) was not on disk at the
+review. Nothing below is built until the user has judged its joins at 100 %. If they show: first a
+wider overlap (512; tiles per axis `ceil((size - 1408) / 896) + 1`), then the seam pass
+(`seam_blend.py`, SDXL inpaint) along the tile joins instead of cell padding. Neither is picked
+before looking.
+
+Flow (Grid tab, a second method beside "Cells"):
+1. Cell folder (own folder, e.g. `_flux`), **Scale** as today: fixes `map_px`. Snap: see open question.
+2. **Input**: A `composed.png` (07/02 3648 x 2000, stretch x6.37) or B one Leonardo call on the whole
+   composed at its largest size (stretch x1.68). Shown before anything runs: input size, stretch,
+   tiles (07/02: 20 x 11 = 220), time (~62 s a tile on an A40: ~3.8 h), Leonardo cost (B).
+   - B uses the built client path (`leonardo_api.upscale_image`, exact size check). Input size: the
+     smallest allowed factor whose largest 105 MP input is not bigger than the composed; that input is
+     the composed shrunk, aspect kept, edges multiples of 16 (07/02: x4, 3456 x 1888 -> 13824 x 7552,
+     104.4 MP, $2.79). The aspect change of the shrink (0.4 %) cancels in the stretch to `map_px`.
+     Written to `<folder>/flux/input_leonardo.png`.
+3. **Pod**: the review page's connection code (`pod_upscale.target_from_line`, `SystemRemote`,
+   `_PodSession`), shown on the Grid tab. It needs a pod deployed with public IP + TCP 22 (scp); the
+   handoff's TTY base64 copy (`podio.py`) is not used. New `flux_upscale.py` shaped like
+   `seam_blend.py`: CHECK / SETUP scripts from `setup_pod.sh`, ComfyUI pinned to one commit.
+   Hugging Face token: "HF token from clipboard" on the page, sent once through `Remote.run` stdin
+   (`bash -s`, no history) into a 600 file, deleted when the download finishes, never in a log or error.
+4. **Run**: `tiles_run.py` moved into the repo as `flux_tiles_pod.py` (fixes below), started with
+   `nohup` so it survives the page and SSH; the job name is the folder + a hash of input and settings,
+   so a resume never reuses pieces of another input. The page polls the log (`TILE i/N`), shows
+   tiles done and time left, and can stop the run. Result copied back with scp (longer timeout: a
+   full map is hundreds of MB), checked to be exactly `map_px`, else refused with both sizes.
+5. **Result**: `<folder>/flux/flux_map.png`, then it is the level's map for Build / Add to menu
+   (`assembled_world.png`); Add to menu unchanged.
+
+Open question for the user: the cell flow cuts the land to the snapped landmass polygon (black outside).
+Does the Flux map get the same cut (Snap on the scaled map, polygon applied to the result), or is it
+used as it comes back?
+
+Fixes when the scripts move into the repo (review 2026-12-01):
+- `tiles_run.py`: no timeout on the ComfyUI history wait (a stuck queue waits forever); an error not
+  flagged as `status_str == "error"` gives an empty outputs list and an IndexError; returned tile size
+  not checked (must be 1408 x 1408); W or H under 1408 is not refused and then fails on a shape
+  mismatch; one fixed `_tile_in.png` (two runs clash); resume by name only (stale pieces if the input
+  or settings change under the same name); one seed for every tile (watch for a repeated pattern at the
+  1152 px stride).
+- `setup_pod.sh`: ComfyUI not pinned; no wait until ComfyUI answers; the token file stays in
+  `/workspace` (a network volume keeps it after the pod stops).
+- `podio.py`: `secret` types the token (base64) into an interactive `ssh -tt` shell: it lands in the
+  pod's `~/.bash_history`. Paths unquoted; ssh exit codes ignored; `put` does not compare sizes; `get`
+  prints FAIL but exits 0. Not used by the app (scp instead).
+- `leonardo_max_upscale.py`: returned size only printed, not enforced; on its 3000 s timeout it fails
+  with an IndexError; imports from another worktree. The app's client path replaces it.
+- README checked against the files: Leonardo 104.4 MP $2.79 (`LEO_WHOLE_LEVEL_x4_104MP/leo_job.json`),
+  98.5 MP $2.54 (`LEO_BIG_CHUNK_map_scale`), 263 MP $6.77 then FAILED (`LEO_WHOLE_LEVEL_x6`): hold.
+  13824 x 7552 JPEG and test tiles 1408 x 1408: hold. Tile counts 220 / 60 and RAM ~6 GB: hold by
+  arithmetic. Not checkable from the files: ~62 s a tile, times of the Leonardo calls, the user's
+  approvals, the Tiled Diffusion stall.
+
+Tests (no pod, no API): tile starts and ramps (flush last tile, overlap wider than 256), output exactly
+W x H, refusal under 1408, resume key changes with input or settings, a fake `Remote` run from upload
+to size check, the token never in returned text or logs, route B input size rule (07/02 -> 3456 x 1888).
+
 ## Tests (no real API calls)
 `Code\sprite_venv\Scripts\python.exe -m pytest tests/painted_map_pipeline/test_studio.py tests/painted_map_pipeline/test_review_web.py`
 plus the new ones:
@@ -183,3 +250,4 @@ plus the new ones:
   sent (default 256, as the pad test), not the fixed 150 map px (25 px sent at F6). Canvas rounding
   moved to `build_plan`, where the real canvas is made. One wait loop, one copy of the limits.
 - 2026-12-01: built. Change from the plan: `mask_edits: true` for Leonardo (no mask sent; off, the warp renderer refuses a cell whose polygon covers over 98% of its canvas; proven by test). Leonardo returns JPEG bytes: the client writes PNG. `prepare()` lost its `model` argument (the cell model comes from `grid.json`).
+- 2026-12-01: Flux whole-map handoff reviewed; plan section added, gated on the 25-tile seams (result not on disk yet). Pod as a per-cell model (PLAN_cell_scaling_ui.md part 2) replaced by it.
