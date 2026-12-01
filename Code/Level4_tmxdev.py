@@ -187,7 +187,7 @@ class LevelRtsWorldAdapter(RtsWorldAdapter):
                     if sprite is chief:
                         filtered.append(sprite)
                     continue
-                if kind == "resource_node":
+                if kind in ("resource_node", "chinampa"):
                     fid = getattr(self.level.rts_session, "faction", None)
                     if fid is not None and getattr(sprite, "faction_id", "") == fid.id:
                         filtered.append(sprite)

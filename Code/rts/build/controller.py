@@ -376,7 +376,15 @@ class BuildController:
 
         spawned_obstacles = []
         spawned_node = None
-        if building.spawn_node_kind:
+        spawned_farm = None
+        if building.spawn_farm_kind:
+            from ..farm.block import ChinampaBlock
+            from ..farm.config import config_from_building
+
+            farm_cfg = config_from_building(building)
+            spawned_farm = ChinampaBlock(center, groups, farm_cfg, registry, faction_id=fid)
+            spawned_obstacles.append(spawned_farm)
+        elif building.spawn_node_kind:
             node_cfg = resource_node_config(building.spawn_node_kind, fid)
             spawned_node = ResourceNode(center, groups, node_cfg, registry)
             spawned_obstacles.append(spawned_node)
@@ -410,7 +418,7 @@ class BuildController:
             center,
             building.id,
             building.spawn_dropoff_kind,
-            building.spawn_node_kind,
+            building.spawn_node_kind or building.spawn_farm_kind,
         )
         if self._on_build_complete is not None:
-            self._on_build_complete(worker, building, spawned_node)
+            self._on_build_complete(worker, building, spawned_node, spawned_farm)

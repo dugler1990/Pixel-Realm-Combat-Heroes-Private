@@ -14,11 +14,14 @@ from .entities.gather_states import (
     MOVING_TO_NODE,
     WAITING_AT_NODE,
 )
+from .farm.task import ACT, DELIVER, WALK_HEARTH, WALK_PLOT
 
 WALK_STATUSES = ("move", "haul_ice")
 
 _GATHER_MOVING = {MOVING_TO_NODE, MOVING_TO_DROPOFF}
 _BUILD_MOVING = {MOVING_TO_SITE}
+_TEND_MOVING = {WALK_PLOT, WALK_HEARTH}
+_TEND_WORKING = {ACT, DELIVER}
 
 _rts_log = get_debug_logger("rts")
 _STUCK_MOVE_TARGET_LOG_INTERVAL = 2.0
@@ -65,6 +68,21 @@ class JobDriver:
                         )
                 unit.status = "idle"
                 unit.direction = pygame.math.Vector2(0, 0)
+            return
+
+        tend_state = getattr(unit, "tend_state", None)
+        if tend_state in _TEND_MOVING:
+            if move_target is not None:
+                unit.steer_toward(move_target)
+                unit.status = "move"
+            else:
+                unit.status = "idle"
+                unit.direction = pygame.math.Vector2(0, 0)
+            return
+
+        if tend_state in _TEND_WORKING:
+            unit.status = "gather"
+            unit.direction = pygame.math.Vector2(0, 0)
             return
 
         if gather_state == GATHERING:

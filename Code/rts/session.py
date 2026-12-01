@@ -27,6 +27,7 @@ class RtsSession:
     PANEL = "panel"
     CHIEF_PANEL = "chief_panel"
     ASSIGN_NODE = "assign_node"
+    ASSIGN_FARM = "assign_farm"
     WORKER_MENU = "worker_menu"
     BUILD_MENU = "build_menu"
     PICK_BUILD_SITE = "pick_build_site"
@@ -176,6 +177,8 @@ class RtsSession:
             self.chief_panel.handle_input(self)
         elif self.state == self.ASSIGN_NODE:
             self._update_assign_node_mode(dt)
+        elif self.state == self.ASSIGN_FARM:
+            self._update_assign_farm_mode(dt)
         elif self.state == self.WORKER_MENU:
             self.worker_command_panel.handle_input(self)
         elif self.state == self.BUILD_MENU:
@@ -234,6 +237,8 @@ class RtsSession:
             if self._try_open_chief(sel):
                 return
             if self._try_assign_to_selected_node():
+                return
+            if self._try_assign_to_selected_farm():
                 return
             if sel is not None and str(getattr(sel.sprite, "kind", "")) == "rts_unit":
                 self._open_worker_menu(sel.sprite)
@@ -318,6 +323,62 @@ class RtsSession:
         self.node_highlight = False
         self._set_node_highlights(False)
         return True
+
+    def _update_assign_farm_mode(self, dt):
+        self._set_farm_highlights(True)
+        direction = self.input.just_pressed_direction()
+        if direction.length_squared() > 0:
+            self._move_selection_among_farms(direction)
+        if self.input.pressed_confirm():
+            self._try_assign_to_selected_farm()
+            self._set_farm_highlights(False)
+            self.state = self.SELECT
+        elif self.input.pressed_cancel():
+            self._set_farm_highlights(False)
+            self.state = self.SELECT
+
+    def _move_selection_among_farms(self, direction):
+        registry = self.world.get_rts_registry()
+        fid = self._active_faction_id()
+        farms = registry.farms_for_faction(fid) if registry is not None else []
+        if not farms:
+            return
+        if self.selection.selected is None:
+            self.selection.selected = self.selection._wrap(farms[0])
+            return
+        current = self.selection.selected.sprite
+        try:
+            idx = next(i for i, farm in enumerate(farms) if farm is current)
+        except StopIteration:
+            idx = 0
+        if direction.x > 0 or direction.y > 0:
+            idx = (idx + 1) % len(farms)
+        elif direction.x < 0 or direction.y < 0:
+            idx = (idx - 1) % len(farms)
+        self.selection.selected = self.selection._wrap(farms[idx])
+
+    def _try_assign_to_selected_farm(self):
+        sel = self.selection.selected
+        if sel is None or str(getattr(sel.sprite, "kind", "")) != "chinampa":
+            return False
+        block = sel.sprite
+        workers = list(self.pending_workers)
+        if not workers:
+            return False
+        for worker in workers:
+            self.world_sim.assign_tend(worker, block)
+        self.pending_workers = []
+        self._set_farm_highlights(False)
+        return True
+
+    def _set_farm_highlights(self, on):
+        registry = self.world.get_rts_registry()
+        if registry is None:
+            return
+        for block in registry.farms_for_faction(self._active_faction_id()):
+            block.highlighted = on
+            if hasattr(block, "mark_drawn"):
+                block.mark_drawn()
 
     def _assign_nearest_category(self, category):
         registry = self.world.get_rts_registry()

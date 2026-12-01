@@ -5,6 +5,7 @@ from game_logging import get_debug_logger
 from .assets import normalize_faction_id
 from .build import BuildController
 from .factions import get_profile
+from .farm.controller import TendController
 from .gather import GatherController
 from .resources import ResourceWallet
 from .upkeep import FoodUpkeep
@@ -16,6 +17,8 @@ class RtsWorldSim:
     def __init__(self):
         self.gather_controller = GatherController()
         self.gather_controller.set_wallet_resolver(self.get_wallet)
+        self.tend_controller = TendController()
+        self.tend_controller.set_wallet_resolver(self.get_wallet)
         self.build_controller = BuildController()
         self.build_controller.set_wallet_resolver(self.get_wallet)
         self.build_controller.set_on_build_complete(self._on_build_completed)
@@ -49,17 +52,35 @@ class RtsWorldSim:
         walk_grid_cache = world_adapter.get_walk_grid_cache()
         obstacle_quad_tree = world_adapter.get_obstacle_quad_tree()
         self.gather_controller.set_navigation(walk_grid_cache, obstacle_quad_tree)
+        self.tend_controller.set_navigation(walk_grid_cache, obstacle_quad_tree)
         self.build_controller.set_navigation(walk_grid_cache, obstacle_quad_tree)
 
     def cancel_worker_jobs(self, worker):
         self.gather_controller.cancel(worker)
+        self.tend_controller.cancel(worker)
         self.build_controller.cancel(worker)
 
     def assign_gather(self, worker, node, wallet=None):
         self.build_controller.cancel(worker)
+        self.tend_controller.cancel(worker)
         return self.gather_controller.assign(worker, node, wallet)
 
-    def _on_build_completed(self, worker, building, spawned_node):
+    def assign_tend(self, worker, block):
+        self.gather_controller.cancel(worker)
+        self.build_controller.cancel(worker)
+        self.tend_controller.registry = self.gather_controller.registry
+        return self.tend_controller.assign(worker, block)
+
+    def _on_build_completed(self, worker, building, spawned_node, spawned_farm=None):
+        if spawned_farm is not None:
+            ok = self.assign_tend(worker, spawned_farm)
+            _rts_log.debug(
+                "auto tend after build ok=%s worker@%s building=%s",
+                ok,
+                getattr(worker, "rect", None) and worker.rect.center,
+                getattr(building, "id", ""),
+            )
+            return
         if spawned_node is None:
             return
         wallet = self.get_wallet(getattr(worker, "faction_id", ""))
@@ -83,6 +104,7 @@ class RtsWorldSim:
             getattr(site, "state", None) if site is not None else None,
         )
         self.gather_controller.cancel(worker)
+        self.tend_controller.cancel(worker)
         ok = self.build_controller.assign(
             worker, site, building_id, wallet=wallet, world_adapter=world_adapter
         )
@@ -122,6 +144,7 @@ class RtsWorldSim:
             return
 
         self.gather_controller.registry = registry
+        self.tend_controller.registry = registry
         self.build_controller.registry = registry
         self.ensure_factions_from_registry(registry)
 
@@ -134,6 +157,12 @@ class RtsWorldSim:
         walk_grid_cache = world_adapter.get_walk_grid_cache()
         obstacle_quad_tree = world_adapter.get_obstacle_quad_tree()
         self.gather_controller.update(
+            dt,
+            obstacles,
+            walk_grid_cache=walk_grid_cache,
+            obstacle_quad_tree=obstacle_quad_tree,
+        )
+        self.tend_controller.update(
             dt,
             obstacles,
             walk_grid_cache=walk_grid_cache,

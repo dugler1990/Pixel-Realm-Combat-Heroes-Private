@@ -31,5 +31,42 @@
         "frameIntervalSec": 0.15
       }
     ]
+  },
+  "chinampa": {
+    "label": "Chinampa",
+    "factions": ["jungle_tribe"],
+    "cost": {"material": 20},
+    "placementRequires": "lake_mud",
+    "clearDurationMs": 5000,
+    "buildDurationMs": 2000,
+    "spawns": {
+      "farmKind": "chinampa"
+    },
+    "farm": {
+      "plotCount": 6,
+      "width": 162,
+      "height": 96,
+      "bankMargin": 10,
+      "sownSec": 300,
+      "standingSec": 360,
+      "ripeSec": 45,
+      "mudSinkSec": 90,
+      "failedStandingSec": 60,
+      "spoilSec": 30,
+      "dredgeSec": 8,
+      "sowSec": 3,
+      "cutSec": 4,
+      "clearSec": 1.5,
+      "yieldFull": 9,
+      "yieldThin": 4,
+      "yieldFailed": 0,
+      "weightFull": 0.6,
+      "weightThin": 0.25,
+      "weightFailed": 0.15,
+      "bundleSize": 2,
+      "dropoffKind": "village_hearth",
+      "category": "food",
+      "clockScale": 1
+    }
   }
 }

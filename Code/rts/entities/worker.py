@@ -33,4 +33,5 @@ class RtsWorker(RtsWorkerEntity):
             and self.assigned_node is None
             and self.build_state == BUILD_IDLE
             and self.assigned_build_site is None
+            and self.assigned_farm is None
         )

@@ -68,6 +68,15 @@ class RtsWorkerEntity(RtsTribeMember):
         self._registered = False
         self._delivery_category = ""
         self._delivery_amount = 0
+        self.tend_state = "idle"
+        self.assigned_farm = None
+        self._tend_carry = []
+        self._tend_plot = None
+        self._tend_action = ""
+        self._tend_timer = 0.0
+        self._tend_path = []
+        self._tend_path_index = 0
+        self._tend_path_planned = False
         self.rts_definition = {
             "id": "worker",
             "display_name": "Worker",
@@ -81,6 +90,7 @@ class RtsWorkerEntity(RtsTribeMember):
             and self.assigned_node is None
             and self.build_state == BUILD_IDLE
             and self.assigned_build_site is None
+            and self.assigned_farm is None
         )
 
 
