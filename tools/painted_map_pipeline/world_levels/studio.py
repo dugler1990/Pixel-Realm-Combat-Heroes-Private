@@ -117,6 +117,20 @@ def cell_spec(model: str = _MODEL, factor: Any = None, detail: Any = 1, padding:
             "padding": padding, "overlap": padding * step, "multiple": EDGE_MULTIPLE * step}
 
 
+# What "tested" means for the Leonardo cell model: the pad test's values (2026-12-01, LEO_PAD_TEST).
+CELL_TESTED = {"factor": 3, "detail": 1, "padding": LEONARDO_PADDING, "creativity": TESTED_CREATIVITY}
+CELL_KEYS = ("model", "factor", "detail", "creativity", "padding")
+
+
+def cell_untested(spec: dict[str, Any]) -> list[str]:
+    """The Leonardo cell settings that differ from the tested ones, as ``name value (tested value)``."""
+    if spec["model"] != LEONARDO:
+        return []
+    now = {"factor": spec["factor"], "detail": spec["divisor"], "padding": spec["padding"],
+           "creativity": spec["creativity"]}
+    return [f"{k} {now[k]} (tested {v})" for k, v in CELL_TESTED.items() if now[k] != v]
+
+
 def default_factor(map_w: int, source_w: int) -> int:
     """The largest Leonardo factor not above map px / source px, so what Leonardo is sent is about
     the composed picture's own resolution (07/02: 23250 / 3648 = 6.37 -> 6)."""
@@ -660,6 +674,7 @@ class Studio:
             "grid": grid,
             "source": source,
             "method": self.folder_method(name),
+            "cells_settings": self.cells_settings(name),
             "suggest": ({m: self.suggest_folder(name, m) for m in METHODS} if source else None),
         }
 
@@ -863,6 +878,7 @@ class Studio:
             "cell": spec,
             "default_factor": best_factor,
             "grid": auto_grid(map_w, map_h, spec),
+            "untested": cell_untested(spec),
         }
 
     def scale(
@@ -1076,6 +1092,27 @@ class Studio:
 
         return self.start(f"prepare {name}", work)
 
+    # -- the Cells method's settings, saved on change ------------------------------------------------
+
+    def cells_settings(self, name: str) -> dict[str, Any]:
+        return read_json(self._job_dir(name) / "cells_settings.json", missing={})
+
+    def save_cells_settings(self, name: str, body: dict[str, Any]) -> dict[str, Any]:
+        """The cell model and Leonardo's settings as picked, before Lay grid; Lay grid uses them."""
+        self.check_method(name, "cells")
+        saved = {k: body.get(k) for k in CELL_KEYS if body.get(k) not in (None, "")}
+        model = str(saved.get("model") or _MODEL)
+        if model == LEONARDO:
+            # Checked like Lay grid would; an unpicked factor stays unpicked (default from the map).
+            cell_spec(model, saved.get("factor") or min(UPSCALE_FACTORS), saved.get("detail") or 1,
+                      saved.get("padding"), saved.get("creativity"))
+        else:
+            cell_spec(model)
+        path = self._job_dir(name) / "cells_settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
+        return saved
+
     # -- one method per folder (PLAN_studio_tabs.md) --------------------------------------------------
 
     def folder_method(self, name: str) -> str:
@@ -1231,6 +1268,8 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
             studio.runs_root, _safe_name(_query_value(query, "name")), _query_value(query, "file"))))
     if method == "POST" and parts[:1] == ["flux"]:
         return dispatch_flux(studio, parts[1:], body)
+    if method == "POST" and parts == ["cells", "settings"]:
+        return studio.save_cells_settings(_safe_name(body.get("name")), body)
     if method == "POST" and parts == ["pod", "connect"]:
         if studio.busy():
             raise Busy()
@@ -1287,6 +1326,8 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
         return studio.snap(str(body.get("name") or ""))
     if action == "grid":
         name = str(body.get("name") or "")
+        # What the page sent, else what was saved on change (cells_settings.json).
+        body = {**studio.cells_settings(_safe_name(name)), **{k: v for k, v in body.items() if v not in (None, "")}}
 
         def work() -> str:
             info = studio.write_grid(

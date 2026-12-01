@@ -218,6 +218,7 @@
           <label title="How far each cell reaches into its neighbours, in px of the picture Leonardo is sent (x factor x detail in map px). 256 = the pad test.">Padding (px sent) <input id="padding" type="number" min="0" step="1" value="256"></label>
         </span>
       </div>
+      <p id="celluntested" class="err"></p>
       <p id="cellsizes" class="muted"></p>
       <div class="row">
         <label title="Filled in from the world scale and the cell model: the fewest cells where each cell plus its overlap fits one model call (gpt-image-2: at most 3840 px a side, 8.3 million px; Leonardo: at most 105 million px returned). Change them if you want; Lay grid refuses a grid whose cells do not fit.">Cols <span class="info">(?)</span> <input id="cols" type="number" value="7"></label>
@@ -448,12 +449,22 @@ async function loadJob() {
     if (folderMethod) { state.method = folderMethod; $("method").value = folderMethod; }
     $("methodnote").textContent = folderMethod ? `This folder is a ${folderMethod === "cells" ? "Cells" : "Flux"} folder.` : "No method chosen for this folder yet.";
     fxLoad();
+    const saved = job.cells_settings || {};
+    if (saved.model && (saved.model !== $("cellmodel").value || (saved.factor && Number(saved.factor) !== Number($("factor").value)))) {
+      // The settings picked for this folder (saved on change), before or after Lay grid.
+      $("cellmodel").value = saved.model;
+      if (saved.factor) { $("factor").value = String(saved.factor); factorTouched = true; }
+      if (saved.detail) $("detail").value = String(saved.detail);
+      if (saved.creativity) $("creativity").value = saved.creativity;
+      if (saved.padding !== undefined) $("padding").value = saved.padding;
+      await loadScalePlan();
+    }
     if (job.grid) {
       const g = job.grid;
       $("canvas").textContent += `. ${g.levels} cells (${g.cell_model || "gpt-image-2"}), canvas ${g.canvas[0]} x ${g.canvas[1]}`
         + (g.send_size ? `, sent ${g.send_size[0]} x ${g.send_size[1]}, returned ${g.return_size[0]} x ${g.return_size[1]}` : "");
       $("overlay").src = img(`/api/studio/img?job=${q(name)}&kind=plan_overlay.png`);
-      if (g.cell_model && g.cell_model !== $("cellmodel").value) {
+      if (!saved.model && g.cell_model && g.cell_model !== $("cellmodel").value) {
         // Show the settings the laid grid was made with.
         $("cellmodel").value = g.cell_model;
         if (g.cell_model === "leonardo") {
@@ -559,6 +570,7 @@ async function loadScalePlan() {
     const g = p.grid;
     if (sizeBy === "tiles") $("wscale").value = Number(p.world_scale).toFixed(2); else $("wtiles").value = p.tiles[0];
     if (leonardo() && !factorTouched) $("factor").value = String(p.cell.factor);
+    $("celluntested").textContent = p.untested && p.untested.length ? "Untested (the pad test used factor 3, detail 1, padding 256, low): " + p.untested.join(", ") : "";
     $("scaleplan").textContent = `This level is ${p.world_px[0]} x ${p.world_px[1]} px on the world map`
       + ` -> map ${p.map_px[0]} x ${p.map_px[1]} px (${p.tiles[0]} x ${p.tiles[1]} game tiles), world scale ${Number(p.world_scale).toFixed(2)}.`;
     $("scaleplan").className = "muted";
@@ -572,8 +584,13 @@ async function loadScalePlan() {
 }
 $("wscale").oninput = () => { sizeBy = "scale"; loadScalePlan(); };
 $("wtiles").oninput = () => { sizeBy = "tiles"; loadScalePlan(); };
-$("factor").onchange = () => { factorTouched = true; loadScalePlan(); };
-["cellmodel", "detail", "creativity", "padding"].forEach((id) => { $(id).onchange = loadScalePlan; });
+async function saveCells() {
+  // Saved on change into the folder (cells_settings.json); Lay grid uses them.
+  try { await api("/api/studio/cells/settings", { name: $("name").value, ...cellFields() }); } catch (error) { fail(error); }
+  loadScalePlan();
+}
+$("factor").onchange = () => { factorTouched = true; saveCells(); };
+["cellmodel", "detail", "creativity", "padding"].forEach((id) => { $(id).onchange = saveCells; });
 $("name").onchange = () => {
   $("name").value = $("name").value.trim();
   state.cell = $("name").value;

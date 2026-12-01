@@ -255,3 +255,22 @@ def test_one_pod_connection_for_flux_and_the_review_page(tmp_path, monkeypatch):
     assert not studio.flux.pod.snapshot()["connected"]
     with pytest.raises(KeyError):
         dispatch_studio(studio, "POST", ["flux", "connect"], {}, {"ssh": "x"})
+
+
+def test_cell_settings_are_saved_on_change_used_by_lay_grid_and_labelled(tmp_path):
+    studio = Studio(tmp_path)
+    job = _folder(tmp_path, "frost_07_02")
+    _snapped(job)
+    studio.save_cells_settings("frost_07_02", {"name": "frost_07_02", "model": "leonardo", "factor": 2,
+                                               "detail": 1, "padding": 8, "creativity": "low"})
+    assert studio.job_state("frost_07_02")["cells_settings"]["factor"] == 2  # survives a reload
+    dispatch_studio(studio, "POST", ["grid"], {}, {"name": "frost_07_02", "cols": 1, "rows": 1})
+    assert _wait(studio)["error"] is None
+    grid = json.loads((job / "grid.json").read_text())
+    assert grid["cell_model"] == "leonardo" and grid["upscale_factor"] == 2 and grid["padding_sent_px"] == 8
+    assert studio_mod.cell_untested(studio_mod.cell_spec("leonardo", 3, 1, 256, "low")) == []
+    assert studio_mod.cell_untested(studio_mod.cell_spec("leonardo", 6, 1, 256, "low")) == ["factor 6 (tested 3)"]
+    assert studio_mod.cell_untested(studio_mod.cell_spec()) == []
+    _folder(tmp_path, "x_flux", method="flux")
+    with pytest.raises(ValueError, match="Flux folder"):
+        studio.save_cells_settings("x_flux", {"model": "gpt-image-2"})
