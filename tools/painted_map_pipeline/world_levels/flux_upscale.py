@@ -16,7 +16,7 @@ from typing import Any
 
 from PIL import Image
 
-from ..leonardo_api import UPSCALE_CREATIVITY, UPSCALE_FACTORS, UPSCALE_MAX_PIXELS
+from ..leonardo_api import UPSCALE_FACTORS, UPSCALE_MAX_PIXELS
 from .flux_tiles_pod import starts
 from .pod_upscale import PodError, Remote, _tail
 
@@ -30,7 +30,8 @@ SECONDS_PER_TILE = 62  # measured on an A40, 2026-12-01 (handoff)
 OVERLAPS = (256, 512)
 # The values the user approved on test tiles (2026-12-01). Anything else is shown as untested.
 TESTED: dict[str, Any] = {"strength": 0.6, "steps": 28, "overlap": 256, "seed": 5227, "seed_per_tile": False,
-                          "guidance": 3.5, "creativity": "low"}
+                          "guidance": 3.5}
+LEONARDO_CREATIVITY = "low"  # the Leonardo whole-level upscale's tested creativity
 DEFAULTS = dict(TESTED)
 # ComfyUI commit to install. Empty: the commit found or cloned is used and recorded in run.json.
 # Set it to the commit of the test pod (``git -C /workspace/comfy rev-parse HEAD``) to pin it.
@@ -43,9 +44,6 @@ def check(settings: dict[str, Any] | None) -> dict[str, Any]:
     overlap = int(s["overlap"])
     if overlap not in OVERLAPS:
         raise ValueError(f"the overlap is one of {OVERLAPS}")
-    creativity = str(s["creativity"]).lower()
-    if creativity not in UPSCALE_CREATIVITY:
-        raise ValueError(f"creativity is one of {', '.join(UPSCALE_CREATIVITY)}")
     strength = float(s["strength"])
     if not 0.1 <= strength <= 1.0:
         raise ValueError("strength is between 0.1 and 1.0")
@@ -53,8 +51,7 @@ def check(settings: dict[str, Any] | None) -> dict[str, Any]:
     if not 8 <= steps <= 60:
         raise ValueError("steps are between 8 and 60")
     return {"strength": strength, "steps": steps, "overlap": overlap, "seed": int(s["seed"]),
-            "seed_per_tile": bool(s["seed_per_tile"]), "guidance": float(s["guidance"]),
-            "creativity": creativity, "tile": TILE}
+            "seed_per_tile": bool(s["seed_per_tile"]), "guidance": float(s["guidance"]), "tile": TILE}
 
 
 def untested(s: dict[str, Any]) -> list[str]:
@@ -77,7 +74,7 @@ def plan(map_px, input_size, s: dict[str, Any]) -> dict[str, Any]:
 
 
 def leonardo_input(size) -> tuple[int, tuple[int, int]]:
-    """Route B: the factor and input size for one Leonardo call on the whole composed. The smallest
+    """The factor and size sent for one Leonardo call on the whole composed (a picture to use as input). The smallest
     allowed factor whose largest input under the 105 MP cap is not bigger than the composed; that
     input is the composed shrunk, aspect kept, edges whole multiples of 16 (07/02: x4, 3456 x 1888)."""
     w, h = int(size[0]), int(size[1])
@@ -100,9 +97,8 @@ def sha256(path: Path) -> str:
 
 def job_name(folder: str, input_hash: str, map_px, s: dict[str, Any]) -> str:
     """The pod folder of a job: changes with the input, the size or any setting, so pieces of another
-    input or other settings are never reused. Creativity is Leonardo's, already in the input."""
-    key = json.dumps({"input": input_hash, "size": list(map(int, map_px)),
-                      **{k: v for k, v in s.items() if k != "creativity"}}, sort_keys=True)
+    input or other settings are never reused."""
+    key = json.dumps({"input": input_hash, "size": list(map(int, map_px)), **s}, sort_keys=True)
     return f"{folder}_{hashlib.sha256(key.encode()).hexdigest()[:12]}"
 
 

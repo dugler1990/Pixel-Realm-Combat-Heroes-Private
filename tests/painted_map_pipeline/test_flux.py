@@ -95,7 +95,7 @@ def test_the_job_folder_changes_with_input_and_settings_only():
     base = fx.job_name("lvl", "abc", [2000, 1500], s)
     assert fx.job_name("lvl", "abd", [2000, 1500], s) != base
     assert fx.job_name("lvl", "abc", [2000, 1500], fx.check({"steps": 30})) != base
-    assert fx.job_name("lvl", "abc", [2000, 1500], fx.check({"creativity": "mid"})) == base  # Leonardo's, in the input
+    assert fx.job_name("lvl", "abc", [2000, 1500], fx.check({})) == base
 
 
 def test_a_test_spot_picks_the_full_runs_tiles():
@@ -221,17 +221,17 @@ def test_the_whole_flow_test_tile_approve_run_cut(tmp_path, monkeypatch):
     assert flux.differences(name) == []
 
     # other settings than the approved test: the run asks first
-    flux.save_settings(name, "composed", {"strength": 0.7})
+    flux.save_settings(name, None, {"strength": 0.7})
     with pytest.raises(ValueError, match=r"^CONFIRM: strength 0.7 \(approved 0.6\)"):
         flux.start_run(name)
-    flux.save_settings(name, "composed", {})
+    flux.save_settings(name, None, {})
 
     flux.start_run(name)
     run = _wait(folder / "run.json")
     assert run["state"] == "done", run
     log = (folder / "pod_log.txt").read_text()
     assert "r00c00 kept" in log  # the approved test tile is that tile of the run
-    for key in ("route", "input", "input_sha256", "settings", "seconds_per_tile", "gpu", "comfy_commit",
+    for key in ("input", "input_sha256", "leonardo", "settings", "seconds_per_tile", "gpu", "comfy_commit",
                 "started", "ended", "tiles", "result_px", "cut"):
         assert key in run
     assert run["result_px"] == [2000, 1500] and run["cut"] == "landmass_polygon"
@@ -241,7 +241,7 @@ def test_the_whole_flow_test_tile_approve_run_cut(tmp_path, monkeypatch):
     assert (cut_a[:90, :] == 0).all() and (cut_a[:, 1910:] == 0).all()  # black outside the shape
     assert (cut_a[200:1300, 200:1800] == raw_a[200:1300, 200:1800]).all()  # the land untouched
     assert (runs / name / "assembled_world.png").is_file() and (folder / "preview.png").is_file()
-    assert "lvl_flux: route composed, 4 tiles" in (runs / flux_run.RUNS_LOG).read_text()
+    assert "lvl_flux: input composed.png, 4 tiles" in (runs / flux_run.RUNS_LOG).read_text()
 
 
 def test_the_token_is_kept_but_never_shown(tmp_path):
@@ -264,3 +264,38 @@ def test_the_review_page_opens_on_a_flux_folder_for_add_to_menu(tmp_path):
     opened = studio.open_review(name)
     assert opened["levels"] == [] and studio.review.pod is studio.flux.pod
     assert studio.review.level_list()["levels"] == []
+
+
+def test_one_input_image_any_picture_and_the_leonardo_upscale_is_one_of_them(tmp_path, monkeypatch):
+    _identity(monkeypatch)
+    runs, name = _level(tmp_path)
+    calls = []
+
+    def leonardo(*, input_image, output_path, factor, creativity, config):
+        with Image.open(input_image) as sent:
+            calls.append((sent.size, factor, creativity))
+            sent.resize((sent.width * factor, sent.height * factor)).save(output_path, format="JPEG")
+        return {"generation_id": "g1", "cost_usd": 2.79}
+
+    flux = flux_run.FluxRuns(runs, leonardo=leonardo)
+    state = flux.state(name)
+    assert [i["label"] for i in state["inputs"]] == ["composed picture"] and state["inputs"][0]["chosen"]
+    assert state["plan"]["stretch"] == 5.0  # 400 px -> 2000 px
+
+    flux.make_leonardo_input(name, "low")
+    assert calls == [((400, 288), 8, "low")]
+    state = flux.state(name)
+    leo = next(i for i in state["inputs"] if i["label"] == "Leonardo whole-level upscale")
+    assert leo["input_px"] == [3200, 2304] and not leo["chosen"]  # made, not picked by itself
+
+    flux.save_settings(name, leo["path"], {})
+    assert flux.state(name)["plan"]["input_px"] == [3200, 2304]
+    assert flux._leonardo_record(name, flux.input_path(name))["cost_usd"] == 2.79
+
+    other = tmp_path / "elsewhere.png"
+    Image.new("RGB", (1000, 750)).save(other)
+    flux.save_settings(name, str(other), {})
+    picked = [i for i in flux.state(name)["inputs"] if i["chosen"]]
+    assert picked[0]["label"] == "picked by path" and picked[0]["stretch"] == 2.0
+    with pytest.raises(ValueError, match="not a picture"):
+        flux.save_settings(name, str(tmp_path / "missing.png"), {})

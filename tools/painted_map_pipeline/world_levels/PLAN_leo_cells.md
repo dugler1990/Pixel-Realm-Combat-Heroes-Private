@@ -172,13 +172,16 @@ before looking.
 Flow (Grid tab, a second method beside "Cells"):
 1. Cell folder (own folder, e.g. `_flux`), **Scale** and **Snap** as today: Scale fixes `map_px`, Snap
    gives the land's intended shape (`scale/landmass_polygon.json`).
-2. **Input**: A `composed.png` (07/02 3648 x 2000, stretch x6.37) or B one Leonardo call on the whole
-   composed at its largest size (stretch x1.68). Shown before anything runs: input size, stretch,
-   tiles (07/02: 20 x 11 = 220), time (~62 s a tile on an A40: ~3.8 h), Leonardo cost (B).
+2. **Input image**: the only parameter of the one process. Any picture of the level, picked from a
+   list (the composed picture, the Leonardo whole-level upscale once made) or by path. Each entry shows
+   its size, the stretch it gives, tiles and time before anything runs (07/02: composed 3648 x 2000,
+   x6.37; Leonardo upscale 13824 x 7552, x1.68; 20 x 11 = 220 tiles, ~62 s a tile on an A40: ~3.8 h).
+   Default: the composed picture.
    - Settings, under an "Advanced" fold; the defaults are the tested values and are marked "tested",
      anything else "untested": strength 0.6, steps 28, overlap 256 (or 512), seed fixed 5227 (or one
-     per tile: seed + tile index), Leonardo creativity low (route B).
-   - B uses the built client path (`leonardo_api.upscale_image`, exact size check). Input size: the
+     per tile: seed + tile index).
+   - **Leonardo whole-level upscale** (optional, separate from the Flux step): one call that makes one
+     more picture to pick as the input image; creativity low (tested). It uses the built client path (`leonardo_api.upscale_image`, exact size check). Input size: the
      smallest allowed factor whose largest 105 MP input is not bigger than the composed; that input is
      the composed shrunk, aspect kept, edges multiples of 16 (07/02: x4, 3456 x 1888 -> 13824 x 7552,
      104.4 MP, $2.79). The aspect change of the shrink (0.4 %) cancels in the stretch to `map_px`.
@@ -202,7 +205,8 @@ Flow (Grid tab, a second method beside "Cells"):
    tiles done and time left, and can stop the run.
    - **Live preview**: finished tiles (~5 MB each) are copied back during the run and shown stitched
      so far, shrunk, with a 100 % view on click, so a bad run is stopped early.
-   - **Run record** `flux/run.json`: route, input file and its sha256, Leonardo job id and cost (B),
+   - **Run record** `flux/run.json`: input file and its sha256, the Leonardo job id and cost when the
+     input is the Leonardo upscale,
      every setting, seconds per tile, GPU (`nvidia-smi -L`), ComfyUI commit, start and end, tiles,
      result size, cut or not. The pod's run log is copied back beside it (`flux/pod_log.txt`). Each
      run adds one line to `PROCESS_level_studio.md`'s Log. Result copied back with scp (longer timeout: a
@@ -237,7 +241,8 @@ Fixes when the scripts move into the repo (review 2026-12-01):
 Tests (no pod, no API): tile starts and ramps (flush last tile, overlap wider than 256), output exactly
 W x H, refusal under 1408, resume key changes with input or settings, a fake `Remote` run from upload
 to size check, the cut leaves black outside the polygon and the land untouched, the token never in
-returned text or logs, route B input size rule (07/02 -> 3456 x 1888), a test tile at a clicked spot
+returned text or logs, the Leonardo upscale's input size rule (07/02 -> 3456 x 1888), the input list
+(composed, Leonardo upscale when made, a picture by path), a test tile at a clicked spot
 crops the right 1408 box of the stretched input, a full run with settings unlike the approved test
 tile needs the confirm flag, `flux/run.json` holds every field above.
 
@@ -295,3 +300,4 @@ plus the new ones:
     there); now 1e-12. A full run was not affected (weights sum to ~1).
   - One pod connection for the studio and the review page it opens (seam blend, Upscale).
   - The Grid tab remembers its method (`studio_state.json` `method`).
+- 2026-12-01: user: one process, so no "route"; the input image is any picture (list or path) and the Leonardo whole-level upscale is a separate optional step that makes one more picture. Built: `flux_run.inputs`, settings.json `input`, creativity moved to the Leonardo step. `test_flux.py` 14 passed.

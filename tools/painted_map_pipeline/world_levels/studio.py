@@ -1193,7 +1193,7 @@ def dispatch_flux(studio: Studio, parts: list[str], body: dict) -> Any:
     action = parts[0] if parts else ""
     name = _safe_name(body.get("name")) if action not in ("connect", "token") else ""
     if action == "settings":
-        return flux.save_settings(name, str(body.get("route") or "composed"), body.get("settings"))
+        return flux.save_settings(name, body.get("input"), body.get("settings"))
     if action == "approve":
         return flux.approve(name, int(body.get("test") or 0))
     if action == "token":
@@ -1206,7 +1206,8 @@ def dispatch_flux(studio: Studio, parts: list[str], body: dict) -> Any:
         return studio.start("flux connect", lambda: flux.connect(line))
     label = lambda text: (studio.job.update(label=text), studio._note(text))  # noqa: E731
     if action == "leonardo":
-        return studio.start(f"leonardo input {name}", lambda: flux.make_leonardo_input(name, label))
+        creativity = str(body.get("creativity") or "")
+        return studio.start(f"leonardo upscale {name}", lambda: flux.make_leonardo_input(name, creativity, label))
     if action == "test":
         x, y, size = float(body["x"]), float(body["y"]), int(body.get("size") or 1)
         return studio.start(f"flux test {name}", lambda: flux.start_test(name, x, y, size, label))

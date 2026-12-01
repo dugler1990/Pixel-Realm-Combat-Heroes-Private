@@ -140,11 +140,21 @@
       </div>
       <div id="fluxmethod" style="display:none">
         <h3>Flux upscale</h3>
+        <p class="muted">One process: the input image is stretched to the level's map size, then Flux redraws it tile by tile. The input image is the only thing that changes; its size sets the stretch.</p>
         <div class="row">
-          <label title="What the pod stretches to the map size. Composed: the level picture as it is. Leonardo: one Leonardo call on the whole level at its largest size first (a few dollars), so the pod stretches less.">Input <select id="fxroute"><option value="composed">composed picture</option><option value="leonardo">Leonardo whole-level upscale</option></select></label>
-          <button id="fxleo" title="One Leonardo Pro Upscaler call on the whole composed picture, as big as one call allows (105 MP). Paid.">Make Leonardo input</button>
+          <label title="The picture the pod stretches to the map size. Any picture of this level: its size decides how much it is stretched.">Input image <select id="fxinput"></select></label>
+          <input id="fxpath" type="text" placeholder="or another picture: full path" style="width:340px" spellcheck="false">
+          <button id="fxusepath">Use this picture</button>
         </div>
         <p id="fxplan" class="muted"></p>
+        <details><summary>Make a Leonardo whole-level upscale (optional, paid)</summary>
+          <p class="muted">One Leonardo call on the whole composed picture, as big as one call allows (105 MP). It makes one more picture to pick as the input image; it is not part of the Flux step.</p>
+          <div class="row">
+            <label title="How much Leonardo may redraw. Tested: low.">Creativity <select id="fxcreat"><option>low</option><option>mid</option><option>high</option></select></label>
+            <button id="fxleo">Make Leonardo upscale</button>
+            <span id="fxleoinfo" class="muted"></span>
+          </div>
+        </details>
         <details id="fxadv"><summary>Advanced (tested values are the defaults)</summary>
           <div class="row">
             <label>Strength <input id="fxstrength" type="number" step="0.05" min="0.1" max="1"></label>
@@ -152,7 +162,6 @@
             <label>Overlap <select id="fxoverlap"><option>256</option><option>512</option></select></label>
             <label>Seed <input id="fxseed" type="number" step="1"></label>
             <label title="Off: every tile the same seed (tested). On: seed + tile number.">Seed per tile <input id="fxseedtile" type="checkbox"></label>
-            <label title="Leonardo's creativity for the Leonardo input.">Creativity <select id="fxcreat"><option>low</option><option>mid</option><option>high</option></select></label>
             <button id="fxreset">Tested values</button>
           </div>
           <p id="fxuntested" class="err"></p>
@@ -546,15 +555,16 @@ const fxName = () => $("name").value;
 function fxSettings() {
   return { strength: Number($("fxstrength").value), steps: Number($("fxsteps").value),
            overlap: Number($("fxoverlap").value), seed: Number($("fxseed").value),
-           seed_per_tile: $("fxseedtile").checked, creativity: $("fxcreat").value };
+           seed_per_tile: $("fxseedtile").checked };
 }
 function fxFill(s) {
   $("fxstrength").value = s.strength; $("fxsteps").value = s.steps; $("fxoverlap").value = String(s.overlap);
-  $("fxseed").value = s.seed; $("fxseedtile").checked = !!s.seed_per_tile; $("fxcreat").value = s.creativity;
+  $("fxseed").value = s.seed; $("fxseedtile").checked = !!s.seed_per_tile;
 }
 function hms(seconds) { const h = Math.floor(seconds / 3600), m = Math.round((seconds % 3600) / 60); return h ? `${h} h ${m} min` : `${m} min`; }
-async function fxSave() {
-  try { await api("/api/studio/flux/settings", { name: fxName(), route: $("fxroute").value, settings: fxSettings() }); }
+async function fxSave(input) {
+  const chosen = input !== undefined ? input : (flux ? flux.input : "");
+  try { await api("/api/studio/flux/settings", { name: fxName(), input: chosen, settings: fxSettings() }); }
   catch (error) { fail(error); }
   await fxLoad();
 }
@@ -566,16 +576,22 @@ async function fxLoad() {
   if (!isFlux || !fxName()) return;
   if (!level() || !level().composed) { $("fxplan").textContent = "Pick a level with an accepted compose (tab 2)."; return; }
   try { flux = await api(`/api/studio/flux?name=${q(fxName())}`); } catch (error) { $("fxplan").textContent = error.message; return; }
-  $("fxroute").value = flux.route;
+  const pick = $("fxinput");
+  pick.innerHTML = "";
+  (flux.inputs || []).forEach((i) => {
+    const o = document.createElement("option");
+    o.value = i.path;
+    o.textContent = `${i.label}: ${i.input_px[0]} x ${i.input_px[1]}, stretch x${i.stretch}, ${i.tiles} tiles, ~${hms(i.seconds)}`;
+    o.selected = i.chosen;
+    pick.appendChild(o);
+  });
+  if (flux.leonardo) $("fxleoinfo").textContent = `Made: ${flux.leonardo.returned[0]} x ${flux.leonardo.returned[1]}, $${flux.leonardo.cost_usd}, creativity ${flux.leonardo.creativity}.`;
+  else if (flux.leonardo_plan) $("fxleoinfo").textContent = `Will send ${flux.leonardo_plan.input[0]} x ${flux.leonardo_plan.input[1]} x${flux.leonardo_plan.factor} -> ${flux.leonardo_plan.returned[0]} x ${flux.leonardo_plan.returned[1]}.`;
   if (document.activeElement === null || !$("fxadv").contains(document.activeElement)) fxFill(flux.settings);
   const p = flux.plan;
-  const leo = flux.leonardo_plan;
-  $("fxplan").textContent = flux.error ? flux.error : (p ? `Input ${p.input_px[0]} x ${p.input_px[1]} -> map ${p.map_px[0]} x ${p.map_px[1]} (stretch x${p.stretch}). `
-    + `${p.cols} x ${p.rows} = ${p.tiles} tiles, about ${hms(p.seconds)} on an A40.` : "")
-    + (leo && flux.route === "leonardo" ? ` Leonardo: ${leo.input[0]} x ${leo.input[1]} x${leo.factor} -> ${leo.returned[0]} x ${leo.returned[1]}`
-      + (flux.leonardo ? ` (made, $${flux.leonardo.cost_usd}).` : " (not made yet).") : "");
+  $("fxplan").textContent = flux.error ? flux.error : (p ? `${flux.input_path}: ${p.input_px[0]} x ${p.input_px[1]} -> map ${p.map_px[0]} x ${p.map_px[1]} (stretch x${p.stretch}). `
+    + `${p.cols} x ${p.rows} = ${p.tiles} tiles, about ${hms(p.seconds)} on an A40.` : "");
   $("fxplan").className = flux.error ? "err" : "muted";
-  $("fxleo").style.display = flux.route === "leonardo" ? "" : "none";
   $("fxuntested").textContent = p && p.untested.length ? "Untested: " + p.untested.join(", ") : "";
   $("fxpod").textContent = (flux.pod.connected ? `Pod: ${flux.pod.host}` : "Pod: not connected") + (flux.token ? ", HF token set" : "");
   if (!$("fxpick").src && level()) $("fxpick").src = img(`/api/studio/img?run=${q(splitRun())}&level=${state.level}&kind=locked`);
@@ -590,7 +606,7 @@ function fxTests() {
     const approved = flux.approved && flux.approved.test === t.test;
     const s = t.settings;
     div.innerHTML = `<h4>Test ${t.test}: ${t.state}${approved ? " (approved)" : ""}, ${t.tiles.length} tile(s) at ${t.spot[0]}, ${t.spot[1]}; `
-      + `strength ${s.strength}, steps ${s.steps}, overlap ${s.overlap}, seed ${s.seed}${s.seed_per_tile ? " per tile" : ""}, input ${t.route}`
+      + `strength ${s.strength}, steps ${s.steps}, overlap ${s.overlap}, seed ${s.seed}${s.seed_per_tile ? " per tile" : ""}${t.input ? ", input " + String(t.input).split(/[\\/]/).pop() : ""}`
       + `${t.error ? " - " + t.error : ""}</h4>`;
     if (t.state === "done") {
       const file = `tests/test_${String(t.test).padStart(3, "0")}`;
@@ -623,10 +639,14 @@ function fxRunState() {
   }
 }
 $("method").onchange = () => { state.method = $("method").value; save(); fxLoad(); };
-$("fxroute").onchange = fxSave;
-["fxstrength", "fxsteps", "fxoverlap", "fxseed", "fxseedtile", "fxcreat"].forEach((id) => { $(id).onchange = fxSave; });
+$("fxinput").onchange = () => fxSave($("fxinput").value);
+$("fxusepath").onclick = () => fxSave($("fxpath").value.trim().replace(/^"|"$/g, ""));
+["fxstrength", "fxsteps", "fxoverlap", "fxseed", "fxseedtile"].forEach((id) => { $(id).onchange = () => fxSave(); });
 $("fxreset").onclick = () => { fxFill(flux.tested); fxSave(); };
-$("fxleo").onclick = () => { if (confirm("One Leonardo call on the whole level (about $3). Go?")) post("/api/studio/flux/leonardo", { name: fxName() }); };
+$("fxleo").onclick = () => {
+  if (confirm("One Leonardo call on the whole level (about $3). It makes one more picture to pick as the input image. Go?"))
+    post("/api/studio/flux/leonardo", { name: fxName(), creativity: $("fxcreat").value });
+};
 $("fxconnect").onclick = () => post("/api/studio/flux/connect", { ssh: $("fxssh").value });
 $("fxtoken").onclick = () => post("/api/studio/flux/token", {}).then(fxLoad);
 $("fxpick").onclick = (event) => {

@@ -39,9 +39,12 @@ Read first: [GRID_PLAN_NOTES.md](GRID_PLAN_NOTES.md) (scale and grid). It covers
 - Leonardo cells (Cells tab): Generate / Retry as for gpt-image-2. No prompt is sent; a Retry is a new roll and its reason only goes to `rejection.txt` (the page says so). Only the input canvas is uploaded (PNG, RGB), never `previous_attempt.png`. Result URL = `generated_image_variation_generics[*].url` (the plain `generated_images[*].url` is the upload). Leonardo returns JPEG bytes; the client writes a real PNG. A returned size other than C / k is an error naming both. Cost per attempt (`cost_usd` in `generation_result.json`) shows next to the attempt picker.
 - Build map / Add to menu refuse a stitched map that is not `studio.json`'s `map_px`.
 - Flux upscale (Grid tab, Method "Flux upscale (pod, whole map)"; `PLAN_leo_cells.md`). Own cell folder
-  (e.g. `_flux`), Scale + Snap first. Input: composed, or "Make Leonardo input" (one call on the whole
-  level, 105 MP; 07/02 x4, 3456 x 1888 -> 13824 x 7552). Advanced: strength 0.6, steps 28, overlap
-  256/512, seed 5227 (or per tile), creativity low = tested; others shown as untested.
+  (e.g. `_flux`), Scale + Snap first. One process: the **Input image** is stretched to `map_px`, then
+  Flux redraws it. Input image = any picture: picked from the list (composed; the Leonardo upscale once
+  made), or "Use this picture" with a full path; each shows its size, stretch, tiles, time. Optional,
+  separate: "Make a Leonardo whole-level upscale" (one call, 105 MP; 07/02 x4, 3456 x 1888 ->
+  13824 x 7552; creativity low tested), which adds a picture to the list. Advanced: strength 0.6,
+  steps 28, overlap 256/512, seed 5227 (or per tile) = tested; others shown as untested.
   - Pod: Connect line of a pod with public IP + TCP 22 (scp). "HF token from clipboard" (hf_..., memory
     only) is needed only for the first install (~36 GB, ComfyUI in /workspace/comfy).
   - Test tile: click a spot, 1 tile or 2 x 2, ~1 min a tile; shown beside the plain stretch; Approve.
@@ -76,3 +79,4 @@ Read first: [GRID_PLAN_NOTES.md](GRID_PLAN_NOTES.md) (scale and grid). It covers
 - 2026-12-01: Leonardo upscaler as cell model built (`feat/leo-cells`, plan `PLAN_leo_cells.md`). Grid tab: level width in tiles, cell model, factor, detail, creativity, padding; Leonardo key button. `test_studio.py` + `test_review_web.py`: 60 passed (9 new; no API call: Leonardo faked at upload / `_request_json` / download, one end-to-end through Prepare, job, backend, ingest). Headless Edge on a fake repo: Grid tab restores a laid Leonardo grid and shows canvas 384, sent 48, returned 192 at F4 D1/2. No real call yet.
 - 2026-12-01: cell folder editable (was fixed, so a Leonardo grid on 07/02 would overwrite the gpt run's plan.csv / grid.json). `test_studio.py` 23 passed. Headless Edge: page reopens on the typed folder.
 - 2026-12-01: Flux whole-map method built (tests only). `test_flux.py` 13 passed (fake pod: test tile, approve, guard, full run, cut, run record). Studio + review + pod + flux: 85 passed. Headless Edge on a fake repo: Flux panel shows plan, test with Approve, running run with Follow. The 25-tile seam result was not on disk: not judged.
+- 2026-12-01: Flux input = one input image (list or path), no routes; Leonardo upscale a separate step. `test_flux.py` 14 passed; headless Edge: the list and the Leonardo line show.

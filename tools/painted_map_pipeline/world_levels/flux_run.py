@@ -4,8 +4,8 @@ Hugging Face token (memory only), and follows the run on the pod in its own thre
 does not hold the studio's one-command slot.
 
 Files, in ``<cell folder>/flux/``:
-    settings.json          route (composed / leonardo) and the settings
-    input_leonardo.png     route B's input, with leonardo.json (job id, cost, sizes)
+    settings.json          the input image (any picture of the level) and the settings
+    input_leonardo.png     made by the Leonardo whole-level upscale, with leonardo.json (job id, cost, sizes)
     tests/test_NNN.*       test tiles: .png (result), _stretch.png (plain stretch), .json (what ran)
     approved.json          the input and settings of the approved test tile
     run.json               the run record; pod_log.txt beside it
@@ -33,7 +33,7 @@ from .review_web import _PodSession
 
 Image.MAX_IMAGE_PIXELS = None
 
-ROUTES = ("composed", "leonardo")
+IMAGE_TYPES = (".png", ".jpg", ".jpeg")
 RUNS_LOG = "flux_runs.md"  # one line per full run, in generated/world_levels/
 
 
@@ -68,45 +68,83 @@ class FluxRuns:
 
     def settings(self, name: str) -> dict[str, Any]:
         saved = self._json(self.folder(name) / "settings.json")
-        return {"route": saved.get("route", "composed"), "settings": fx.check(saved.get("settings"))}
+        return {"input": saved.get("input") or "", "settings": fx.check(saved.get("settings"))}
 
-    def save_settings(self, name: str, route: str, settings: dict[str, Any] | None) -> dict[str, Any]:
-        if route not in ROUTES:
-            raise ValueError(f"the input is one of {', '.join(ROUTES)}")
-        data = {"route": route, "settings": fx.check(settings)}
+    def save_settings(self, name: str, input_image: str | None, settings: dict[str, Any] | None) -> dict[str, Any]:
+        """``input_image``: the picture the pod stretches to the map size; empty = the composed picture."""
+        text = str(input_image or "").strip().strip('"')
+        if text:
+            self._check_image(Path(text))
+        data = {"input": text, "settings": fx.check(settings)}
         fx.record(self.folder(name) / "settings.json", data)
         return data
 
-    def input_path(self, name: str, route: str | None = None) -> Path:
-        route = route or self.settings(name)["route"]
-        if route == "leonardo":
-            path = self.folder(name) / "input_leonardo.png"
+    @staticmethod
+    def _check_image(path: Path) -> None:
+        if path.suffix.lower() not in IMAGE_TYPES or not path.is_file():
+            raise ValueError(f"not a picture on this computer: {path}")
+
+    def composed(self, name: str) -> Path:
+        return Path(self._studio(name).get("source_png") or "")
+
+    def input_path(self, name: str) -> Path:
+        """The input image: the one picked, else the composed picture."""
+        path = Path(self.settings(name)["input"] or self.composed(name))
+        self._check_image(path)
+        return path
+
+    def inputs(self, name: str) -> list[dict[str, Any]]:
+        """Pictures of this level to pick from, each with what it would mean: the composed, the Leonardo
+        upscale when made, and the picture picked by path if it is another."""
+        map_px = self._studio(name)["map_px"]
+        s = self.settings(name)
+        found = [("composed picture", self.composed(name)),
+                 ("Leonardo whole-level upscale", self.folder(name) / "input_leonardo.png")]
+        if s["input"] and Path(s["input"]) not in [p for _, p in found]:
+            found.append(("picked by path", Path(s["input"])))
+        chosen = self.input_path(name) if self._exists(s["input"] or self.composed(name)) else None
+        out = []
+        for label, path in found:
             if not path.is_file():
-                raise ValueError("make the Leonardo input first (one Leonardo call on the whole level)")
-            return path
-        source = Path(self._studio(name).get("source_png") or "")
-        if not source.is_file():
-            raise ValueError(f"the composed picture is missing: {source}")
-        return source
+                continue
+            with Image.open(path) as opened:
+                size = opened.size
+            out.append({"label": label, "path": str(path), "chosen": chosen is not None and path == chosen,
+                        **fx.plan(map_px, size, s["settings"])})
+        return out
+
+    @staticmethod
+    def _exists(path) -> bool:
+        return bool(path) and Path(path).is_file()
+
+    def _leonardo_record(self, name: str, source: Path) -> dict[str, Any] | None:
+        """The Leonardo call that made ``source``, when it was the Leonardo whole-level upscale."""
+        if source == self.folder(name) / "input_leonardo.png":
+            return self._json(self.folder(name) / "leonardo.json") or None
+        return None
 
     # -- what the page shows ------------------------------------------------------------------
 
     def state(self, name: str) -> dict[str, Any]:
         folder = self.folder(name)
         saved = self.settings(name)
-        out: dict[str, Any] = {"route": saved["route"], "settings": saved["settings"], "tested": dict(fx.TESTED),
-                               "pod": self.pod.snapshot(), "token": bool(self.token), "plan": None, "error": None}
+        out: dict[str, Any] = {"input": saved["input"], "settings": saved["settings"], "tested": dict(fx.TESTED),
+                               "leonardo_creativity": fx.LEONARDO_CREATIVITY, "pod": self.pod.snapshot(),
+                               "token": bool(self.token), "plan": None, "inputs": [], "error": None}
         try:
             studio = self._studio(name)
             out["map_px"] = studio["map_px"]
-            source = Path(studio.get("source_png") or "")
+            source = self.composed(name)
             if source.is_file():
                 with Image.open(source) as opened:
                     out["composed_px"] = list(opened.size)
                 factor, size = fx.leonardo_input(out["composed_px"])
                 out["leonardo_plan"] = {"factor": factor, "input": list(size),
                                         "returned": [size[0] * factor, size[1] * factor]}
-            with Image.open(self.input_path(name)) as opened:
+            out["inputs"] = self.inputs(name)
+            chosen = self.input_path(name)
+            out["input_path"] = str(chosen)
+            with Image.open(chosen) as opened:
                 out["plan"] = fx.plan(studio["map_px"], opened.size, saved["settings"])
         except ValueError as exc:
             out["error"] = str(exc)
@@ -148,12 +186,15 @@ class FluxRuns:
             raise ValueError("connect to the pod first")
         return self.pod.remote
 
-    # -- route B: one Leonardo call on the whole composed ------------------------------------------
+    # -- the Leonardo whole-level upscale: makes one more picture to pick as input ----------------------
 
-    def make_leonardo_input(self, name: str, label=None) -> str:
-        studio = self._studio(name)
-        source = Path(studio["source_png"])
-        s = self.settings(name)["settings"]
+    def make_leonardo_input(self, name: str, creativity: str = fx.LEONARDO_CREATIVITY, label=None) -> str:
+        from ..leonardo_api import UPSCALE_CREATIVITY
+
+        creativity = str(creativity or fx.LEONARDO_CREATIVITY).lower()
+        if creativity not in UPSCALE_CREATIVITY:
+            raise ValueError(f"creativity is one of {', '.join(UPSCALE_CREATIVITY)}")
+        source = self.composed(name)
         with Image.open(source) as opened:
             composed = opened.convert("RGB")
         factor, size = fx.leonardo_input(composed.size)
@@ -166,7 +207,7 @@ class FluxRuns:
             raw = Path(tmp) / "returned"
             if label:
                 label(f"Leonardo: {size[0]}x{size[1]} x{factor} -> {expected[0]}x{expected[1]} (a few minutes)")
-            result = self.leonardo(input_image=sent, output_path=raw, factor=factor, creativity=s["creativity"],
+            result = self.leonardo(input_image=sent, output_path=raw, factor=factor, creativity=creativity,
                                    config={"base_url": "https://cloud.leonardo.ai/api/rest/v2",
                                            "upload_base_url": "https://cloud.leonardo.ai/api/rest/v1",
                                            "poll_timeout_seconds": 3000})
@@ -177,16 +218,17 @@ class FluxRuns:
                 returned.convert("RGB").save(folder / "input_leonardo.png")  # Leonardo sends JPEG bytes
         fx.record(folder / "leonardo.json", {
             "generation_id": result.get("generation_id"), "cost_usd": result.get("cost_usd"),
-            "factor": factor, "sent": list(size), "returned": list(expected), "creativity": s["creativity"],
+            "factor": factor, "sent": list(size), "returned": list(expected), "creativity": creativity,
             "source": str(source), "at": fx.now()})
-        return f"Leonardo input {expected[0]}x{expected[1]}, ${result.get('cost_usd')}"
+        return (f"Leonardo whole-level upscale {expected[0]}x{expected[1]}, ${result.get('cost_usd')}: "
+                f"pick it as the input image to use it")
 
     # -- launching ------------------------------------------------------------------------------
 
     def _job(self, name: str) -> tuple[dict[str, Any], Path, str, str, dict[str, Any]]:
         studio = self._studio(name)
         saved = self.settings(name)
-        source = self.input_path(name, saved["route"])
+        source = self.input_path(name)
         digest = fx.sha256(source)
         job = fx.job_name(name, digest, studio["map_px"], saved["settings"])
         return studio, source, digest, job, saved
@@ -206,7 +248,7 @@ class FluxRuns:
         facts = self._ensure_ready(remote, label)
         log = fx.launch(remote, job=job, name=launch_name, input_path=source, map_px=studio["map_px"],
                         s=saved["settings"], only=only, label=label)
-        record = {"test": number, "name": launch_name, "route": saved["route"], "input": str(source),
+        record = {"test": number, "name": launch_name, "input": str(source),
                   "input_sha256": digest, "settings": saved["settings"], "tiles": only, "spot": [int(x), int(y)],
                   "job": job, "log": log, "state": "running", "started": fx.now(), **facts}
         fx.record(tests / f"{launch_name}.json", record)
@@ -217,7 +259,7 @@ class FluxRuns:
         test = self._json(self.folder(name) / "tests" / f"test_{int(number):03d}.json")
         if test.get("state") != "done":
             raise ValueError(f"test tile {number} has no result to approve")
-        approved = {"test": int(number), "input_sha256": test["input_sha256"], "route": test["route"],
+        approved = {"test": int(number), "input_sha256": test["input_sha256"], "input": test["input"],
                     "settings": test["settings"], "at": fx.now()}
         fx.record(self.folder(name) / "approved.json", approved)
         return approved
@@ -230,7 +272,7 @@ class FluxRuns:
         _, _, digest, _, saved = self._job(name)
         found = []
         if approved.get("input_sha256") != digest:
-            found.append("the input is not the approved test tile's")
+            found.append("the input image is not the approved test tile's")
         for key, value in saved["settings"].items():
             if approved["settings"].get(key) != value:
                 found.append(f"{key} {value} (approved {approved['settings'].get(key)})")
@@ -248,8 +290,8 @@ class FluxRuns:
         log = fx.launch(remote, job=job, name="full", input_path=source, map_px=studio["map_px"],
                         s=saved["settings"], only=None, label=label)
         folder = self.folder(name)
-        record = {"route": saved["route"], "input": str(source), "input_sha256": digest,
-                  "leonardo": self._json(folder / "leonardo.json") or None, "settings": saved["settings"],
+        record = {"input": str(source), "input_sha256": digest,
+                  "leonardo": self._leonardo_record(name, source), "settings": saved["settings"],
                   "untested": fx.untested(saved["settings"]), "approved_differences": differs,
                   "map_px": studio["map_px"], "tiles": plan["tiles"], "grid": [plan["cols"], plan["rows"]],
                   "job": job, "log": log, "state": "running", "started": fx.now(), "ended": None,
@@ -375,7 +417,7 @@ class FluxRuns:
         secs = list(data.get("seconds_per_tile", {}).values())
         mean = f"{sum(secs) / len(secs):.0f} s/tile" if secs else "s/tile unknown"
         s = data["settings"]
-        line = (f"- {data['ended'][:10]} {name}: route {data['route']}, {data['tiles']} tiles, {mean}, "
+        line = (f"- {data['ended'][:10]} {name}: input {Path(data['input']).name}, {data['tiles']} tiles, {mean}, "
                 f"strength {s['strength']} steps {s['steps']} overlap {s['overlap']} seed {s['seed']}"
                 f"{' per tile' if s['seed_per_tile'] else ''}, {data.get('gpu', '')}, "
                 f"result {data['result_px'][0]}x{data['result_px'][1]}, cut. Started {data['started']}, "
