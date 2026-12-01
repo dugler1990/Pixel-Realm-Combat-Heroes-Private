@@ -16,7 +16,7 @@ from typing import Any
 
 from PIL import Image
 
-from ..leonardo_api import UPSCALE_FACTORS, UPSCALE_MAX_PIXELS
+from ..leonardo_api import TESTED_CREATIVITY, UPSCALE_FACTORS, UPSCALE_MAX_PIXELS
 from .flux_tiles_pod import starts
 from .pod_upscale import PodError, Remote, _tail
 
@@ -31,7 +31,6 @@ OVERLAPS = (256, 512)
 # The values the user approved on test tiles (2026-12-01). Anything else is shown as untested.
 TESTED: dict[str, Any] = {"strength": 0.6, "steps": 28, "overlap": 256, "seed": 5227, "seed_per_tile": False,
                           "guidance": 3.5}
-LEONARDO_CREATIVITY = "low"  # the Leonardo whole-level upscale's tested creativity
 DEFAULTS = dict(TESTED)
 # ComfyUI commit to install. Empty: the commit found or cloned is used and recorded in run.json.
 # Set it to the commit of the test pod (``git -C /workspace/comfy rev-parse HEAD``) to pin it.

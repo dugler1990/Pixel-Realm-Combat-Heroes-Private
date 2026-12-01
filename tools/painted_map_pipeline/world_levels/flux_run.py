@@ -138,7 +138,7 @@ class FluxRuns:
         folder = self.folder(name)
         saved = self.settings(name)
         out: dict[str, Any] = {"input": saved["input"], "settings": saved["settings"], "tested": dict(fx.TESTED),
-                               "leonardo_creativity": fx.LEONARDO_CREATIVITY, "pod": self.pod.snapshot(),
+                               "leonardo_creativity": fx.TESTED_CREATIVITY, "pod": self.pod.snapshot(),
                                "token": bool(self.token), "plan": None, "inputs": [], "error": None}
         try:
             studio = self._studio(name)
@@ -183,10 +183,10 @@ class FluxRuns:
 
     # -- the Leonardo whole-level upscale: makes one more picture to pick as input ----------------------
 
-    def make_leonardo_input(self, name: str, creativity: str = fx.LEONARDO_CREATIVITY, label=None) -> str:
+    def make_leonardo_input(self, name: str, creativity: str = fx.TESTED_CREATIVITY, label=None) -> str:
         from ..leonardo_api import UPSCALE_CREATIVITY
 
-        creativity = str(creativity or fx.LEONARDO_CREATIVITY).lower()
+        creativity = str(creativity or fx.TESTED_CREATIVITY).lower()
         if creativity not in UPSCALE_CREATIVITY:
             raise ValueError(f"creativity is one of {', '.join(UPSCALE_CREATIVITY)}")
         self.claim(name)

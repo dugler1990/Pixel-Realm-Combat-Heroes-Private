@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 
 from .leonardo_api import (
+    TESTED_CREATIVITY,
     UPSCALE_MODEL,
     LeonardoApiError,
     generate_with_content_reference,
@@ -263,7 +264,7 @@ class LeonardoImageClient(ImageClient):
             raise ImageClientError(f"canvas {width}x{height} is not a whole multiple of factor {factor} x {divisor}")
         try:
             result = upscale_exact(picture=image, sent_size=(width // step, height // step), factor=factor,
-                                   creativity=str(self.config.get("creativity") or "low"), dest=output,
+                                   creativity=str(self.config.get("creativity") or TESTED_CREATIVITY), dest=output,
                                    config=self.config, enlarge_to=(width, height))
         except LeonardoApiError as exc:
             raise ImageClientError(str(exc)) from exc

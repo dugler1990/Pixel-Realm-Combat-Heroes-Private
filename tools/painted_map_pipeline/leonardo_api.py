@@ -22,6 +22,7 @@ UPSCALE_MODEL = "aurora-upscaler-creative"
 UPSCALE_FACTORS = (2, 3, 4, 6, 8)
 UPSCALE_MAX_PIXELS = 105_000_000
 UPSCALE_CREATIVITY = ("low", "mid", "high")
+TESTED_CREATIVITY = "low"  # every upscaler test used low (2026-12-01): the default everywhere
 
 
 class LeonardoApiError(RuntimeError):

@@ -39,6 +39,7 @@ from ..openai_api import MAX_EDGE as OPENAI_MAX_EDGE, MAX_PIXELS as OPENAI_MAX_P
 from ..leonardo_api import (
     DEFAULT_V1_BASE_URL,
     DEFAULT_V2_BASE_URL,
+    TESTED_CREATIVITY,
     UPSCALE_CREATIVITY,
     UPSCALE_FACTORS,
     UPSCALE_MAX_PIXELS,
@@ -92,7 +93,7 @@ LEONARDO_PADDING = 256
 
 
 def cell_spec(model: str = _MODEL, factor: Any = None, detail: Any = 1, padding: Any = None,
-              creativity: Any = "low") -> dict[str, Any]:
+              creativity: Any = TESTED_CREATIVITY) -> dict[str, Any]:
     """The cell model's settings and what follows from them: the overlap in map px and the
     multiple each canvas edge is rounded up to."""
     model = str(model or _MODEL)
@@ -104,7 +105,7 @@ def cell_spec(model: str = _MODEL, factor: Any = None, detail: Any = 1, padding:
         raise ValueError(f"Leonardo factor must be one of {', '.join(map(str, UPSCALE_FACTORS))}")
     if int(detail or 1) not in DETAIL_DIVISORS:
         raise ValueError("detail must be 1, 1/2, 1/3 or 1/4")
-    creativity = str(creativity or "low").lower()
+    creativity = str(creativity or TESTED_CREATIVITY).lower()
     if creativity not in UPSCALE_CREATIVITY:
         raise ValueError(f"creativity must be one of {', '.join(UPSCALE_CREATIVITY)}")
     padding = LEONARDO_PADDING if padding in (None, "") else int(padding)
@@ -825,7 +826,7 @@ class Studio:
         factor: Any = None,
         detail: Any = 1,
         padding: Any = None,
-        creativity: Any = "low",
+        creativity: Any = TESTED_CREATIVITY,
     ) -> dict[str, Any]:
         """Map size for a level from the world scale (or its width in game tiles, which sets the
         world scale), and the fewest cells that fit the cell model."""
@@ -935,7 +936,7 @@ class Studio:
         model: str = _MODEL,
         factor: Any = None,
         detail: Any = 1,
-        creativity: Any = "low",
+        creativity: Any = TESTED_CREATIVITY,
         padding: Any = None,
     ) -> dict[str, Any]:
         """Lay the grid over the snapped map. Does not snap and does not prepare. For Leonardo the
@@ -1216,7 +1217,7 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
                                  factor=_query_value(query, "factor") or None,
                                  detail=_query_value(query, "detail") or 1,
                                  padding=_query_value(query, "padding") or None,
-                                 creativity=_query_value(query, "creativity") or "low")
+                                 creativity=_query_value(query, "creativity") or TESTED_CREATIVITY)
     if method == "GET" and parts == ["job"]:
         return studio.job_state(_query_value(query, "name"))
     if method == "GET" and parts == ["img"]:
@@ -1299,7 +1300,7 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
                 model=str(body.get("model") or _MODEL),
                 factor=body.get("factor"),
                 detail=body.get("detail") or 1,
-                creativity=str(body.get("creativity") or "low"),
+                creativity=str(body.get("creativity") or TESTED_CREATIVITY),
                 padding=body.get("padding"),
             )
             return f"{info['levels']} levels, canvas {info['canvas'][0]}x{info['canvas'][1]}"
