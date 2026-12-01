@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 import rig_bakes as RB
+from tools.boss_sprite_pipeline.rigging.bake.compare import renamed_parts
 from tools.boss_sprite_pipeline.rigging.map import templates
 
 FIX = Path(__file__).parent / "fixtures"
@@ -25,7 +26,7 @@ def _bake(name, cid, mp):
 
 
 def _lock(name):
-    return json.loads((FIX / "rig_locks" / f"{name}.json").read_text(encoding="utf-8"))
+    return renamed_parts(json.loads((FIX / "rig_locks" / f"{name}.json").read_text(encoding="utf-8")))
 
 
 def _same(got, lock):
@@ -40,7 +41,7 @@ HUMAN = RB.HUMAN
     ("barb_human", HUMAN),
     ("barb_bindhips", dict(HUMAN, mode="rot", bind={"neck": False})),
     ("barb_bindoff", dict(HUMAN, mode="rot", bind_default=False, bind={})),
-    ("barb_neckbound", dict(HUMAN, bind={"root": False})),
+    ("barb_neckbound", dict(HUMAN, bind={"pelvis": False})),
 ])
 def test_barb_locks(lock, mp):
     got, n = _bake("barb_hit", "barb", mp)
@@ -57,7 +58,7 @@ def test_known_failures_stay_failures():
 
 def test_human_template_passes_and_binding_the_neck_reaches_the_bake():
     skip, _ = _bake("barb_hit", "barb", HUMAN)
-    bound, _ = _bake("barb_hit", "barb", dict(HUMAN, bind={"root": False}))
+    bound, _ = _bake("barb_hit", "barb", dict(HUMAN, bind={"pelvis": False}))
     assert skip["checks"]["pose"]["worst"]["deg"] == 29.4 and not skip["checks"]["pose"]["fail"]
     assert abs(skip["checks"]["pose"]["by_role"]["neck"] - bound["checks"]["pose"]["by_role"]["neck"]) > 10
 
@@ -66,10 +67,10 @@ def test_joint_bind_binds_the_hips_without_folding_them():
     """Experiment 1 (2026-11-21): every role bound, bind_axis joint. Not the default; twist unmeasured."""
     got, _ = _bake("barb_hit", "barb", dict(HUMAN, bind={}, bind_axis="joint"))
     br = got["checks"]["pose"]["by_role"]
-    assert br["root"] <= 0.1 and br["neck"] <= 0.3 and br["chest"] <= 0.1
+    assert br["pelvis"] <= 0.1 and br["neck"] <= 0.3 and br["chest"] <= 0.1
     assert abs(got["checks"]["pose"]["worst"]["deg"] - 22.2) <= TOL and not got["checks"]["pose"]["fail"]
     folded, _ = _bake("barb_hit", "barb", dict(HUMAN, bind={}))
-    assert folded["checks"]["pose"]["by_role"]["root"] == 149.3
+    assert folded["checks"]["pose"]["by_role"]["pelvis"] == 149.3
 
 
 def test_demon_lock():
@@ -101,5 +102,5 @@ def test_human_template_is_the_graded_ik2_bake():
     assert (r["mode"], r["IK_BODY"], r["BIND_MATCH"], r["ARM_ELEV_CAP"], r["CLAVICLE_DAMP"], r["ROOT_LOC"]) == \
         (HUMAN["mode"], HUMAN["ik_body"], HUMAN["bind_default"], HUMAN["arm_cap"], HUMAN["clavicle_damp"],
          HUMAN["root_loc"])
-    assert r["BIND_SKIP"] == ["bone_0", "bone_4"] and HUMAN["bind"] == {"root": False, "neck": False}
+    assert r["BIND_SKIP"] == ["bone_0", "bone_4"] and HUMAN["bind"] == {"pelvis": False, "neck": False}
     assert r["settings_from"]["bind_ref"]["value"] == HUMAN["reference_pose"]

@@ -45,6 +45,15 @@ def log(*a):
     print("[retarget]", *a, flush=True)
 
 
+def reference(vals) -> dict | None:
+    """The idle pose's rotations {source joint: 3x3} when the reference pose is a file, else None."""
+    if vals["reference_pose"] in ("frame1", "tpose"):
+        return None
+    import numpy as np
+    data = json.load(open(vals["reference_pose"]))
+    return {k: np.array(v)[:3, :3] for k, v in data["rots"].items()}
+
+
 def _opt(argv, flag):
     if flag in argv:
         i = argv.index(flag)
@@ -90,11 +99,7 @@ def main(argv):
 
     from ..blender import read_write, skin      # only after argument errors, so they show without Blender
 
-    idle_rots = None
-    if vals["reference_pose"] not in ("frame1", "tpose"):
-        import numpy as np
-        data = json.load(open(vals["reference_pose"]))
-        idle_rots = {k: np.array(v)[:3, :3] for k, v in data["rots"].items()}
+    idle_rots = reference(vals)
 
     tgt, mesh, rig = read_write.load_target(rig_glb)
     body = Body.from_rig(rig, roles, template.kind, measured)

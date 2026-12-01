@@ -43,12 +43,18 @@ def tall(points: dict) -> float:
     return height({k: v[0] for k, v in points.items()})
 
 
-def limb_lift(source: dict, his: dict, kind: BodyType, group: str) -> tuple:
-    """(limb length ratio, lift): the floor offset that puts his lowest limb end, at rest, where the source's scaled one is."""
+def lift(source: dict, his: dict, kind: BodyType, group: str, ratio: float) -> np.ndarray:
+    """The floor offset that puts his lowest end of a limb group, at rest, where the source's is when its height off the
+    root is times `ratio`."""
     root = kind.core[0]
-    ratio = limb(his, kind, group) / limb(source, kind, group)
     ends = [e for e in (kind.limbs[x][-1] for x in kind.limb_groups[group]) if e in his]
-    lift = np.zeros(3)
+    out = np.zeros(3)
     if ends:
-        lift[2] = min(his[e][2] for e in ends) - (his[root][2] + (min(source[e][2] for e in ends) - source[root][2]) * ratio)
-    return ratio, lift
+        out[2] = min(his[e][2] for e in ends) - (his[root][2] + (min(source[e][2] for e in ends) - source[root][2]) * ratio)
+    return out
+
+
+def limb_lift(source: dict, his: dict, kind: BodyType, group: str) -> tuple:
+    """(limb length ratio, lift by it)."""
+    ratio = limb(his, kind, group) / limb(source, kind, group)
+    return ratio, lift(source, his, kind, group, ratio)

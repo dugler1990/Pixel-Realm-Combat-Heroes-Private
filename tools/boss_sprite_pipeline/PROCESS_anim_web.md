@@ -22,6 +22,8 @@ Map settings: declared by the character's template (`rigging/map/templates/`); t
 
 Bake = the template's steps on matrices read by `rigging/blender/read_write.py` (PROCESS_rigging.md, Mapping one clip). `run.json`: rig version + bone hash, template, resolved settings with sources, bind flags, pairs, per clip one entry per check (`pose`, `bend`, `reach`, `gap`, `crossing` {tubes, skin}, `mirror`, `jolt`, `slide`, `loop`) and proportions. Bakes from before 2026-11-23 have `pose_check`, `body_check`, `mesh_check`: `bake/compare.new_names` reads them. A bake whose rig bone hash differs from the current rig is STALE, a different version with the same bones is "older rig".
 
+Preview (2026-11-28): "preview when paused" (last bake). Paused, the mapped pane shows a see-through figure: the template with the form's values, saved or not (`patchFromDraft`), at the frame shown. `/api/preview` {character, clip, frame (0-based), patch} -> {bones: {bone: 4x4 move from rest, world, glTF y up}}; the page poses a clone of the base mesh by those moves (any bone axes). First call on a clip+rig: Blender reads both once (`rigging/bake/capture.py`) into `characters/<id>/preview/v<rig>/<clip>.npz`; then `rigging/bake/preview.py` runs the whole clip without Blender (smoothing needs the frames around), one frame returned. barb walk_v1_00: first call 109 s, then 2.1 s.
+
 Two bakes side by side: `python -m tools.boss_sprite_pipeline.rigging.bake.compare <character> <clip> <snapshot>`.
 
 Checks (`rigging/map/checks/`, report only): the page lists them under "last bake". Snapshots (side by side): earlier bakes kept in `characters/<id>/snapshots/<name>/<clip>/` (`<clip>.glb` = the split clip, `bake/` = its bake folder; `snapshots/<name>/character.json` = the character file when taken). The page's "compare with" picks one; it plays as a third pane, the same base mesh cloned (SkeletonUtils). Take one after a bake: `$env:ANIM_DATA_ROOT = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss"; python -c "from tools.boss_sprite_pipeline import anim_web as aw; aw.snapshot('icewiz', 'ik_07', ['walk_v1_00'])"` from the anim-suite worktree (refuses a clip already in that snapshot). "skin crossing skin" lists the frames where his real mesh cuts itself (`crossing.skin`). icewiz: `before` (rot shield + 3 barb-default bakes), `ik_07`, `body_chest`, `body_nearest`, `body_chest_keep`, `body_nearest_keep`. "joint dots": red dots on the mapped bones and the head point (halfway from the head joint to the head top), on both bodies.
@@ -51,6 +53,12 @@ Rig steps (`rigging/rig/steps/`, registry in `__init__.py`; run by `rigging/rig/
 | move_joint | fix_jaw_hinge generalised | joint moved |
 | add_bone | joint placement built; geometry, sam raise "not built yet" | bone added |
 
+Review labels (log only, nothing bakes or plays from them): `rigging/bake/tags.py`, files in `generated/bosses/anim_library/`.
+- `moves.json`: one move list for all characters. Move = `stance/kind/move` (`any/core/idle`, `sword_1h/attack/slash_1`). `characters: {id: [prefixes]}` limits what a character is offered (seed: demon `any/core`); not listed = every move. Seed moves: `any/core/idle|move|attack`, `any/evasion/slide|leap_slam` (from character.json clips and barb's evasion_loadout); stances `any, unarmed, martial_arts, sword_1h`. Written only when "+ move" adds one.
+- `tags.json`: label = `potential`, `garbage` or a move; several per clip. `source: {clip: [labels]}` (the stick, every character). `mapped: {character: {clip: [{version, stamp, labels, at}]}}`, version `live` or a snapshot name; stamp = `paint_crossing.stamp` (base and clip glb size+time, rig). A remap changes the stamp: the old entry stays as history ("earlier r2et"), the mapping starts empty.
+- Routes: GET `/api/tags?clip=&character=&version=`, GET `/api/moves?character=` (list + per-label clips, current mappings only), POST `/api/tags {clip, labels[, character, version]}`, POST `/api/moves {move}`.
+- Page: labels section under the title. stick row and mapped row, each a type dropdown (status, `stance · kind`) then a move dropdown; × removes. Mapped row's own select: live bake or the "compare with" snapshot. List filter "label": a label (count in brackets) or unlabelled.
+
 ## Known errors
 
 | Symptom | Cause | Fix |
@@ -60,9 +68,12 @@ Rig steps (`rigging/rig/steps/`, registry in `__init__.py`; run by `rigging/rig/
 | map says no .venv-bpy | the worktree has no Blender venv | `ANIM_BPY` = Boss `tools\boss_sprite_pipeline\.venv-bpy\Scripts\python.exe` |
 | the local lane is busy | one Blender at a time | wait; the log is the running bake |
 | prompt: set the pod | no host/port | paste the pod's direct IP and TCP 22, not the outfit pod |
+| new code not on the page after a restart | another `anim_web` from the same folder still holds 8768 (a new one starts but never listens) | `Get-NetTCPConnection -LocalPort 8768 -State Listen` names the owner; stop every `anim_web` python, start one |
+| preview call ~40-50 s | `np.load(...)[key]` unzips the whole array on every element read | `capture.load` reads each array once (2.1 s) |
 | stick is a point | BVH is centimetres | the page scales 0.01, same as the clip viewer |
 
 ## Log
+- 2026-11-28: preview when paused (above). Checked: base.glb bone places at rest vs the capture's rest in y-up, 29/29 bones, 0.00000 m apart. spread 1 vs 2 on "place feet proportion" (fixture barb_walk, frame 10): thigh/shin moves change up to 0.34. tests: checks, anim_web pass; motion locks only the 25 human (unrecorded by design); rules only the 4 old. Fixture loader (tests/rig_bakes.py, make_rig_fixture.py) now `capture.load` / `capture.save`; non-human locks unchanged. Not yet looked at in the browser.
 
 - 2026-11-22: icewiz rebake `wz_cast_shield_01`, mode rot, bind_axis joint, all bound: pose check worst neck 0.3°, 0 fails. Bake stalled ~11 min (Blender 52 s CPU in 11 min), cause unknown; run.json 13:14:04, clip 13:16:18. User by eye: shoulders slightly off, hands into the face, crossing not symmetric.
 - 2026-11-22: icewiz against the stick, over height (run.json proportions): shoulders 0.83, arms 0.77, legs 0.91. Rig left / right mirror within 4 mm (hands 12 mm). Stick skeleton identical in every Kimodo clip (OFFSET block hash equal on 3 clips). Plan: PLAN_rig_library.md order 6 (body mode).
@@ -86,6 +97,7 @@ Rig steps (`rigging/rig/steps/`, registry in `__init__.py`; run by `rigging/rig/
 - 2026-11-17 17:39: user rebake of `barb_hit_heavy_01`, `ARM_ELEV_CAP` 90, `CLAVICLE_DAMP` 0 (barrel 1), `BIND_MATCH` true. The box was forced back on every 1.5 s by `syncFit`, so the untick never reached the bake. `syncFit` now runs only when the character changes.
 - 2026-11-17 12:53 `walk_v1_00` (the standing barb): `BIND_MATCH` false, `ARM_ELEV_CAP` 90, `CLAVICLE_DAMP` 1 (barrel not set), `SOURCE` anunaki, `ROOT_LOC` true, `mode` rot, 22 bones, `BIND_SKIP` bone_4. `run.json` in `barb/anim_suite/walk_v1_00`.
 - 2026-11-17 14:01 `hit_bind` and 2026-11-19 20:15 user rebake are the same settings with `BIND_MATCH` true. Arms and legs measured 0 deg from the source. Hips measured 149 deg off, head 37 deg off. That is the squashed pose. The panel has no control to bind-match the limbs and skip the hips.
+- 2026-11-29: review labels built (tags.py, 4 routes, page). Tested over HTTP on roll_back_02 barb: source labels saved; r2et and kinref labels kept apart; unknown label and missing snapshot refused (400); r2et stamp changed by hand -> its labels moved to history ("old": true) and out of the summary; test tags.json deleted after. Page rendered headless in Edge: label filter filled from moves.json. Clicking through not tested (no browser driver here).
 
 ## Tried and dropped
 

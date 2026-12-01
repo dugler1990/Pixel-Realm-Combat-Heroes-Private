@@ -30,8 +30,8 @@ def points(mapped) -> tuple[dict, dict, bool]:
 
 
 def lengths(mapped, template) -> dict | None:
-    """Body sizes and lift, when the template places the root by a limb group's length."""
-    group = next((u.on["limbs"] for u in template.flat() if u.on.get("way") == "root_limb"), None)
+    """Body sizes and lift, when the template sizes the root (proportion) and lifts it by a limb group."""
+    group = next((u.on["lift"] for u in template.flat() if u.step == "proportion" and "limbs" not in u.on), None)
     if group is None:
         return None
     ratio, lift = limb_lift(mapped.source_joints(), mapped.his_joints(), mapped.body.kind, group)

@@ -2,6 +2,6 @@
 from __future__ import annotations
 
 from ...blocks.step import registry
-from . import align, copy, hold, limit, orient, place, push, smooth, solve, swivel
+from . import align, anchor, copy, hold, limit, orient, place, proportion, push, smooth, solve, swivel
 
-STEPS = registry((align, copy, place, push, swivel, limit, solve, orient, hold, smooth))
+STEPS = registry((align, copy, place, proportion, anchor, push, swivel, limit, solve, orient, hold, smooth))

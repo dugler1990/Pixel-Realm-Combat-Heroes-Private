@@ -14,7 +14,7 @@ STATIC = {"jaw", "eye.L", "eye.R"}
 ENDS = {"head_end": "HeadEnd", "hand_end.L": "LeftHandMiddleEnd", "hand_end.R": "RightHandMiddleEnd"}
 
 JOINTS = {
-    "Hips": "root",
+    "Hips": "pelvis",
     "Spine1": "spine",
     "Spine2": "spine2",
     "Chest": "chest",

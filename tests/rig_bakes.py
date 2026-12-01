@@ -19,6 +19,8 @@ sys.path.insert(0, str(HERE.parent))
 
 from tools.boss_sprite_pipeline.rigging.map import character as C  # noqa: E402
 from tools.boss_sprite_pipeline.rigging.body.body import Body  # noqa: E402
+from tools.boss_sprite_pipeline.rigging.body.body_type import current_names  # noqa: E402
+from tools.boss_sprite_pipeline.rigging.bake import capture  # noqa: E402
 from tools.boss_sprite_pipeline.rigging.bake.compare import new_names  # noqa: E402
 from tools.boss_sprite_pipeline.rigging.map import checks  # noqa: E402
 from tools.boss_sprite_pipeline.rigging.map.match import pose_for  # noqa: E402
@@ -28,10 +30,10 @@ LOCKS = FIX / "rig_locks" / "motion"
 
 # the map blocks as they were on 2026-11-23, written out so a template edit can not move a lock
 HUMAN = {"mode": "ik", "ik_body": 0.35, "root_loc": True, "reference_pose": "frame1", "bind_default": True,
-         "bind": {"root": False, "neck": False}, "bind_axis": "bone_y", "arm_cap": 90.0, "clavicle_damp": 1.0,
+         "bind": {"pelvis": False, "neck": False}, "bind_axis": "bone_y", "arm_cap": 90.0, "clavicle_damp": 1.0,
          "jaw_closed": 0.0}
 DEMON = dict(HUMAN, mode="rot", bind_default=False, bind={"head": False}, arm_cap=35.0, jaw_closed=14.0)
-BOUND = dict(HUMAN, bind={"root": True, "neck": True}, bind_axis="joint")
+BOUND = dict(HUMAN, bind={"pelvis": True, "neck": True}, bind_axis="joint")
 ICEWIZ = dict(BOUND, ik_body=0.7)
 TUBES = {"mode": "body", "body_parts": "weights"}
 MODES = {"rot": {"mode": "rot"}, "ik": {"mode": "ik"}, "body": {"mode": "body"}, "tubes": TUBES}
@@ -69,8 +71,8 @@ _setting("root_loc_body", "icewiz_roll_body", root_loc=False)
 _setting("ik_body", "icewiz_roll_ik", ik_body=0.0)
 _setting("reach_soft", "icewiz_roll_body", reach_soft=0.0)
 _setting("elbow_straight", "icewiz_roll_body", elbow_straight=0.5)
-_setting("contact_near", "icewiz_roll_body", contact_near=0.0)
-_setting("contact_far", "icewiz_roll_body", contact_far=0.3)
+_setting("contact_near", "icewiz_roll_body", anchor_near=0.0)      # case names kept until the locks are recorded again
+_setting("contact_far", "icewiz_roll_body", anchor_far=0.3)
 _setting("keep_out_smooth", "icewiz_roll_tubes", keep_out_smooth=0.0)
 _setting("keep_out_margin", "icewiz_shield_tubes", keep_out_margin=0.0)
 _setting("jaw_closed", "demon_walk_rot", jaw_closed=0.0)
@@ -102,17 +104,8 @@ CASES["edge_arm_straight_up_ik"] = dict(fixture="icewiz_shield", cid="icewiz", e
 
 def load(name):
     """(source clip, rig, roles, source name) of one fixture."""
-    z = np.load(FIX / f"rig_{name}.npz")
-    meta = json.loads(str(z["meta"]))
-    joints, frames = meta["joints"], meta["frames"]
-    world = {f: {j: z["world"][i, k] for k, j in enumerate(joints)} for i, f in enumerate(frames)}
-    src = {"frames": frames, "world": world, "rest_world": {j: z["rest"][k] for k, j in enumerate(joints)},
-           "parent": meta["src_parent"], "height_f0": meta["height_f0"],
-           "frame_time": meta.get("frame_time"), "ends": meta.get("ends")}
-    rig = {"tw": z["tw"], "rest_arm": {b: z["rest_arm"][i] for i, b in enumerate(meta["rig_order"])},
-           "parent": meta["rig_parent"], "length": meta["rig_length"], "height": meta["rig_height"],
-           "order": meta["rig_order"], "head_top": meta.get("rig_head_top"), "parts": meta.get("rig_parts")}
-    return src, rig, meta["roles"], meta.get("source", "soma")
+    src, rig, roles, source = capture.load(FIX / f"rig_{name}.npz")
+    return src, rig, current_names(roles), source
 
 
 def idle_rots(src):
@@ -127,6 +120,8 @@ def character(cid, old):
     mode, tubes = old.pop("mode"), old.pop("body_parts", "off")
     template = "demon" if cid == "demon" else {"rot": "human_rot", "ik": "human_ik", "body": "human"}[mode]
     off = ["keep_out"] if template == "human" and tubes == "off" else []
+    if template == "human" and not old.get("root_loc", True):
+        off.append("place root")                     # human has no root_loc: a root not placed stays at rest
     char = C.Character(cid, "demon" if cid == "demon" else "human", 1, template, off=off).frozen()
     char.map.update({k: v for k, v in old.items() if k in char.map})
     return char

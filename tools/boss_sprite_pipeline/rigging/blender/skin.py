@@ -123,8 +123,14 @@ def posed(geo, rest_inv, world):
     return out
 
 
-def crossings(geo: dict, rest_world: dict, world: dict, kind, frames: int) -> tuple:
-    """({test: [crossing triangle pairs per frame]}, {test: pairs at rest}). world: {bone: (frames, 4, 4)}."""
+def crossings(geo: dict, rest_world: dict, world: dict, kind, frames: int,
+             only: list[int] | None = None, return_faces: bool = False) -> tuple:
+    """({test: [crossing triangle pairs per frame]}, {test: pairs at rest}).
+
+    world: {bone: (n, 4, 4)}. frames = n. only: optional 0-based frame indices (None = all).
+    return_faces: also return {test: [face_vert_index_arrays per frame]} for triangles in the cut;
+    default False keeps counts and speed as before.
+    """
     from mathutils.bvhtree import BVHTree
     order = geo["order"]
     tri_part = geo["part"][geo["tris"]]
@@ -132,6 +138,7 @@ def crossings(geo: dict, rest_world: dict, world: dict, kind, frames: int) -> tu
     faces = {p: geo["tris"][own == k] for k, p in enumerate(order)}
     tests = [x for x in kind.checks["crossing"]["skin_tests"] if all(p in order for p in x[1] + x[2])]
     inv = {b: np.linalg.inv(m) for b, m in rest_world.items()}
+    which = list(range(frames)) if only is None else list(only)
 
     def crossings_at(co):
         tri = {p: co[f] for p, f in faces.items()}                      # (n, 3, 3)
@@ -139,26 +146,64 @@ def crossings(geo: dict, rest_world: dict, world: dict, kind, frames: int) -> tu
 
         def between(x, y):
             """Crossing triangle pairs, searched only where the two parts' boxes overlap."""
+            empty = (0, np.zeros((0, 3), np.int32), np.zeros((0, 3), np.int32))
             if x not in box or y not in box:
-                return 0
+                return empty
             lo = np.maximum(box[x][0].min(axis=0), box[y][0].min(axis=0))
             hi = np.minimum(box[x][1].max(axis=0), box[y][1].max(axis=0))
             if (lo > hi).any():
-                return 0
-            trees = []
+                return empty
+            nears, trees = [], []
             for p in (x, y):
                 near = ((box[p][0] <= hi) & (box[p][1] >= lo)).all(axis=1)
-                if not near.any():
-                    return 0
-                v = tri[p][near].reshape(-1, 3)
+                ix = np.flatnonzero(near)
+                if not len(ix):
+                    return empty
+                nears.append(ix)
+                v = tri[p][ix].reshape(-1, 3)
                 trees.append(BVHTree.FromPolygons(v.tolist(), np.arange(len(v)).reshape(-1, 3).tolist()))
-            return len(trees[0].overlap(trees[1]))
+            pairs = trees[0].overlap(trees[1])
+            if not return_faces:
+                return len(pairs), empty[1], empty[2]
+            if not pairs:
+                return 0, empty[1], empty[2]
+            ia = np.array([a for a, _ in pairs], np.int32)
+            ib = np.array([b for _, b in pairs], np.int32)
+            return len(pairs), faces[x][nears[0][ia]], faces[y][nears[1][ib]]
 
-        return {label: sum(between(x, y) for x in a for y in b) for label, a, b in tests}
+        counts, face_hits = {}, {}
+        for label, a, b in tests:
+            n, fa, fb = 0, [], []
+            for x in a:
+                for y in b:
+                    c, f1, f2 = between(x, y)
+                    n += c
+                    if return_faces and c:
+                        fa.append(f1)
+                        fb.append(f2)
+            counts[label] = n
+            if return_faces:
+                if fa:
+                    face_hits[label] = (np.unique(np.concatenate(fa), axis=0),
+                                        np.unique(np.concatenate(fb), axis=0))
+                else:
+                    face_hits[label] = (np.zeros((0, 3), np.int32), np.zeros((0, 3), np.int32))
+        return counts if not return_faces else (counts, face_hits)
+
+    if return_faces:
+        rest_c, rest_f = crossings_at(geo["co"])
+        out = {label: [] for label in rest_c}
+        out_f = {label: [] for label in rest_c}
+        for i in which:
+            counts, face_hits = crossings_at(posed(geo, inv, {b: m[i] for b, m in world.items()}))
+            for label in rest_c:
+                out[label].append(counts[label])
+                out_f[label].append(face_hits[label])
+        return out, rest_c, out_f, rest_f
 
     rest = crossings_at(geo["co"])
     out = {label: [] for label in rest}
-    for i in range(frames):
+    for i in which:
         for label, n in crossings_at(posed(geo, inv, {b: m[i] for b, m in world.items()})).items():
             out[label].append(n)
     return out, rest

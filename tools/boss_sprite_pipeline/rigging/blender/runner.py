@@ -8,6 +8,7 @@ process that did not make it - NOTES_rig_jaw_sam3.md).
     .venv-bpy/Scripts/python.exe runner.py old_roles <glb> <out.json>                 (find_parts, old shape, for outfits)
     .venv-bpy/Scripts/python.exe runner.py export_split <animated.blend> <clips only 0|1> <out_dir>
     .venv-bpy/Scripts/python.exe runner.py gargoyle_to_bvh <source.glb> <out_dir>
+    .venv-bpy/Scripts/python.exe runner.py paint_crossing <character_id> <clip_id> <snapshot | -> <out.json>   (- = the live bake)
 
 <params>: a json file, or the json itself; a step's settings not given take their defaults. Prints RUNNER_OK <out> last.
 """
@@ -67,7 +68,12 @@ def gargoyle_to_bvh(glb, out):
     importlib.import_module(f"{LIB}.blender.read_write").gargoyle_to_bvh(os.path.abspath(glb), os.path.abspath(out))
 
 
-JOBS = {f.__name__: f for f in (check, body, shape, op, old_roles, export_split, gargoyle_to_bvh)}
+def paint_crossing(character_id, clip_id, snapshot, out):
+    path = importlib.import_module(f"{LIB}.bake.paint_crossing").paint(character_id, clip_id, None if snapshot == "-" else snapshot)
+    return {"path": str(path)}
+
+
+JOBS = {f.__name__: f for f in (check, body, shape, op, old_roles, export_split, gargoyle_to_bvh, paint_crossing)}
 
 
 def main(argv):

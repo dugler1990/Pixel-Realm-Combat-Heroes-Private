@@ -20,7 +20,8 @@ class Limb:
     name: str
     parts: tuple
     lengths: tuple                      # of every part but the last
-    placed: np.ndarray | None = None    # where its end was placed; steps after place never change it
+    scaled: dict = field(default_factory=dict)   # point -> where proportion sizes its end from that point; anchor chooses
+    placed: np.ndarray | None = None    # where its end was placed; steps after placing never change it
     target: np.ndarray | None = None    # where its end is sent now
     eased: np.ndarray | None = None     # the target brought within reach; None = not eased
     pole: np.ndarray | None = None      # a point on the side it bends toward

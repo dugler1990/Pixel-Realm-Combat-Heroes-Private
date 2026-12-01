@@ -28,7 +28,7 @@ REST = "g1_skel.json"
 STATIC = set()
 
 JOINTS = {
-    "pelvis_skel": "root",
+    "pelvis_skel": "pelvis",
     "waist_yaw_skel": "spine",
     "waist_pitch_skel": "chest",
     "left_shoulder_yaw_skel": "upper_arm.L",

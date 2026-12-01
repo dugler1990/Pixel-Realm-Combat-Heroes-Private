@@ -33,7 +33,7 @@ rigged by UniRig, and no two have the same bones or proportions. Getting one ont
 | `blender/` | the only place that reads and writes with Blender |
 | `bake/` | run it: one clip, all, on a pod, compare two results |
 
-**Steps** are small changes to the motion: `align copy place push swivel limit solve orient hold smooth`. They know no body parts, and they share only the working pose. **A template** puts them in order for a kind of
+**Steps** are small changes to the motion: `align copy place proportion anchor push swivel limit solve orient hold smooth`. They know no body parts, and they share only the working pose. **A template** puts them in order for a kind of
 body. **A character** is a template plus its own differences. **Checks** measure the result and never change it. Every piece can be switched on and off.
 
 **One example, a new model to a finished animation:**
@@ -42,7 +42,7 @@ body. **A character** is a template plus its own differences. **Checks** measure
 3. `bind_skin` and `attach_loose_skin` fix the skin; the checks say if it is good enough. Each is a numbered rig version; a person accepts it.
 4. The part sizes are measured from the skin and saved with the rig version (`body.json`).
 5. A character file says: this rig, this body type, the `human` template.
-6. A clip is read. `human`: line the parts up, copy the rotations, place hips, hands and feet by body size, keep the arms out of the body, bend the limbs, turn the hands.
+6. A clip is read. `human`: line the parts up, copy the rotations, size the hips' travel, hands and feet to his body (`proportion`) and hang them where they go (`anchor`), keep the arms out of the body, bend the limbs, turn the hands.
 7. The checks measure it; the bake is saved and plays on the page beside the stick.
 
 ## 4. The rules
@@ -93,7 +93,7 @@ Data in the Boss folder: `body.json` for 7 rigs; 7 character files moved to temp
 **Proportions.** Wanted: match by the body's own measured proportions, not only height; the main joints and any part, not only hands.
 - Tried: copying rotations (hands end in icewiz's face: his arms are 0.48 and his head 0.83 of the stick's); `ik`, blending limb and hip positions (arms straighten, wrists bend round each other); placing by the nearest body part (dropped).
 - Built: `human`. A hand near the body is placed from the chest, scaled by shoulder width, torso and arm; a hand away from it, from its shoulder. Feet by leg length. The user graded it better than `ik`.
-- Left: a foot's sideways distance still uses leg length only.
+- Rebuilt 2026-11-28 (PLAN_place_proportions.md): `proportion` sizes, `anchor` hangs. Feet and root by leg, across by hip width; hands by arm, across by shoulder width. Not graded yet.
 
 **Not going through himself.** Wanted: "a system to define how large each area of the body is so it doesn't collide".
 - Built: tubes measured from his skin; `push` moves the hands out of the body and apart, `swivel` turns the elbow clear, `smooth` spreads it. Arms only. barb's `ma_combo`: 75 frames of hand through head became 0.
@@ -120,7 +120,7 @@ to another bone, changing a parent), another character's skeleton. icewiz's skin
 **Robot and gargoyle.** The robot is the second source: names and converter exist, `human` refuses it (it has no neck), no clip is in the library. The gargoyle drives wings and jaw; its converted clips exist, its source file was not found on this computer (the user has one on another
 laptop; notes: downloaded, `Linzhan/Objaverse-XL-Rigged-Animated`, `f3e0215859604f7c97cba7367ce27931`, licence not checked).
 
-**Feet.** "Not a hard foot lock", but "keeping him grounded". Today: placed by leg length, with a floor height.
+**Feet.** "Not a hard foot lock", but "keeping him grounded". Today: sized by leg length, across by hip width, with a floor height; the root travels by the same sizes.
 
 ## 7. What is left, in order
 
@@ -131,18 +131,13 @@ laptop; notes: downloaded, `Linzhan/Objaverse-XL-Rigged-Animated`, `f3e021585960
 | 3 | The same check on characters | one check for any body | `map/checks/crossing` | barb and icewiz clips they know | the hand-written arm list is gone |
 | 4 | Clean up section 5's list; go over the made-up names with the user | it is the product | as listed | reads the names | nothing on the list |
 | 5 | Posture check | faults the eye sees are not measured | `map/checks/posture` | barb `ma_combo` and walk must fail as they are | it agrees with what they saw |
-| 6 | What posture finds | the point of it | a rule in `align`, `place` or `limit`, every body | before and after, several bodies | barb better, nobody worse |
+| 6 | What posture finds | the point of it | a rule in `align`, `proportion`, `anchor` or `limit`, every body | before and after, several bodies | barb better, nobody worse |
 | 7 | Add a new character from the page | to use it on anything | page, `rig/` | adds one without code | a rigged model plays a clip |
 | 8 | New bodies: a skinny one, one like the wizard, one wider than barb (anun1 is wider and rigged) | the test of the whole idea | nothing new | the same valid clips on each | no hand work, no per-character numbers |
-| 9 | Robot clips, then the gargoyle | the other sources | `sources/`, `place` without a neck | side by side with the source | they map |
+| 9 | Robot clips, then the gargoyle | the other sources | `sources/`, `proportion` and `anchor` without a neck | side by side with the source | they map |
 | 10 | Hands: the pair rule, then hand shapes | limp blocks and casts | a step each | shield and cast clips | a block looks like a block |
 | 11 | SAM labels beside skin | better sizes; UniRig's mistakes | `body/label/from_sam` | approves the labels first | both selectable, compared |
 | 12 | The pod part, run once; then the whole library | scale | `bake/pod`, `bake/all` | the worst numbers on the page | every human has every valid clip |
 
 The rest waits: variants, joint limits enforced, the missing rig steps, the mage's skin, rebaking only what changed, foot grounding.
 
-## 8. Questions for the user
-
-1. When is a clip "bad": anything going through at all, or only deeper than some amount? Blocked, or only marked?
-2. A calf pressing on a thigh in a crouch, a forearm on its upper arm: a fault, or normal?
-3. The skinny one and the wizard-sized one: which models, and from where?

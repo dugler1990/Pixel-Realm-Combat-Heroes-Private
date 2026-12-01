@@ -22,6 +22,9 @@ from urllib.parse import parse_qs, urlparse
 from tools.boss_sprite_pipeline.rigging import sources
 from tools.boss_sprite_pipeline.rigging.bake import all as BA
 from tools.boss_sprite_pipeline.rigging.bake import one
+from tools.boss_sprite_pipeline.rigging.bake import capture, preview
+from tools.boss_sprite_pipeline.rigging.bake import paint_crossing as PC
+from tools.boss_sprite_pipeline.rigging.bake import tags as TAGS
 from tools.boss_sprite_pipeline.rigging.bake.compare import new_names
 from tools.boss_sprite_pipeline.rigging.blocks import commands, paths
 from tools.boss_sprite_pipeline.rigging.map import character as C
@@ -352,6 +355,28 @@ def run_map_pod(clip_ids: list, character_id: str, host: str, port: str, paralle
     return out_all
 
 
+PREVIEW_LOCK = threading.Lock()
+
+
+def preview_capture(cid: str, clip_id: str) -> Path:
+    """The clip and the character's current rig, read in Blender once and kept (rigging/bake/capture.py)."""
+    char, clip = find_character(cid), find_clip(clip_id)
+    out = preview.cache(cid, int(char.rig), clip_id)
+    with PREVIEW_LOCK:
+        if not out.is_file():
+            out.parent.mkdir(parents=True, exist_ok=True)
+            part = out.with_name(out.stem + ".part.npz")
+            lines = []
+            cmd = [str(bpy_python()), "-m", capture.MODULE, "--character", cid, "--version", str(char.rig),
+                   "--source", clip_source(clip), str(resolve_rel(clip["bvh"])), str(part)]
+            try:
+                _run(cmd, lines, env={"ANIM_DATA_ROOT": str(data_root())}, cwd=str(REPO))
+            except RuntimeError as exc:
+                raise RuntimeError("preview capture failed: " + " | ".join(lines[-6:])) from exc
+            part.replace(out)
+    return out
+
+
 def record_map(clip_id: str, character_id: str, entry) -> None:
     rows = load_index()
     for row in rows:
@@ -547,6 +572,34 @@ class Handler(BaseHTTPRequestHandler):
                 return self._file(resolve_rel(clip["bvh"]), "application/octet-stream")
             if url.path == "/glb":
                 return self._file(resolve_rel(arg("path")), "model/gltf-binary")
+            if url.path == "/api/tags":
+                # review labels of one clip: its stick, and (character + version: live or a snapshot) that mapping
+                clip, cid, ver = arg("clip"), arg("character") or None, arg("version") or None
+                for x in (clip, cid, ver):
+                    if x is not None and not NAME.match(x):
+                        return self._json({"error": "bad clip, character or version"}, 400)
+                return self._json(TAGS.get(clip, cid, ver))
+            if url.path == "/api/moves":
+                cid = arg("character")
+                return self._json({"moves": TAGS.moves(), "status": list(TAGS.STATUS),
+                                   "summary": TAGS.summary(cid) if cid and NAME.match(cid) else {}})
+            if url.path == "/api/cross":
+                # one mapping's penetration paint: the live bake, or ?snapshot=<name>; only when it was made from the
+                # files there now (a rebake or another snapshot must not show an old result)
+                cid, clip = arg("character"), arg("clip")
+                snap = arg("snapshot") or None
+                if snap is not None and not NAME.match(snap):
+                    return self._json({"error": "bad snapshot"}, 400)
+                find_character(cid)
+                find_clip(clip)
+                _base, _clip, path = PC.files(cid, clip, snap)
+                if not path.is_file():
+                    return self._json({"error": "no paint yet", "path": str(path)}, 404)
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if not PC.is_current(data, cid, clip, snap):
+                    return self._json({"error": "stale paint: the clip or the base changed since; build paint again",
+                                       "stale": True, "path": str(path)}, 409)
+                return self._json(data)
         except (KeyError, ValueError, FileNotFoundError, OSError) as exc:
             return self._json({"error": str(exc)}, 404)
         self.send_error(404)
@@ -568,6 +621,52 @@ class Handler(BaseHTTPRequestHandler):
                     lines.append("MAP_DONE " + entry["glb"])
 
                 JOBS.start("local", f"map {clip} → {cid}", work)
+                return self._json({"started": True})
+
+            if url.path == "/api/tags":
+                clip = str(body.get("clip") or "")
+                cid, ver = body.get("character") or None, body.get("version") or None
+                for x in (clip, cid, ver):
+                    if x is not None and not NAME.match(str(x)):
+                        return self._json({"error": "bad clip, character or version"}, 400)
+                if (cid is None) != (ver is None):
+                    return self._json({"error": "a mapping's labels need both character and version"}, 400)
+                try:
+                    return self._json(TAGS.set_labels(clip, [str(x) for x in body.get("labels") or []], cid, ver))
+                except ValueError as exc:
+                    return self._json({"error": str(exc)}, 400)
+            if url.path == "/api/moves":
+                try:
+                    return self._json({"moves": TAGS.add_move(str(body.get("move") or ""))})
+                except ValueError as exc:
+                    return self._json({"error": str(exc)}, 400)
+            if url.path == "/api/preview":
+                clip, cid = str(body.get("clip", "")), str(body.get("character", ""))
+                if not NAME.match(clip) or not NAME.match(cid):
+                    return self._json({"error": "bad clip or character"}, 400)
+                bones = preview.frame(cid, preview_capture(cid, clip), body.get("patch") or {}, int(body.get("frame") or 0))
+                return self._json({"bones": bones})
+
+            if url.path == "/api/paint_crossing":
+                clip, cid = str(body.get("clip", "")), str(body.get("character", ""))
+                snap = str(body.get("snapshot") or "")                    # "" = the live bake
+                if not NAME.match(clip) or not NAME.match(cid) or (snap and not NAME.match(snap)):
+                    return self._json({"error": "bad clip, character or snapshot"}, 400)
+                find_clip(clip)
+                find_character(cid)
+                if not PC.files(cid, clip, snap or None)[1].is_file():
+                    return self._json({"error": f"no clip glb for {snap or 'the live bake'}"}, 404)
+
+                def work(lines, clip=clip, cid=cid, snap=snap):
+                    py = str(bpy_python())
+                    runner = paths.PIPE / "rigging" / "blender" / "runner.py"
+                    out = library() / "stage" / f"paint_{cid}_{clip}_{snap or 'live'}.json"
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    _run([py, str(runner), "paint_crossing", cid, clip, snap or "-", str(out)], lines,
+                         env={"ANIM_DATA_ROOT": str(data_root()), "ANIM_BPY": py}, cwd=str(REPO))
+                    lines.append("PAINT_DONE " + str(out))
+
+                JOBS.start("local", f"paint {clip} ({snap or 'live'}) → {cid}", work)
                 return self._json({"started": True})
             if url.path == "/api/map_all_pod":
                 cid = str(body.get("character") or "")

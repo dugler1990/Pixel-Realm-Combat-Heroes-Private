@@ -22,5 +22,16 @@ class Step:
     ways: dict = field(default_factory=dict)        # way -> the settings it reads; empty = every way reads all
 
 
+class MissingParts(ValueError):
+    pass
+
+
+def need(step: str, have, names) -> None:
+    """Refuse, naming them, when names a step works from are not in `have`."""
+    missing = [n for n in dict.fromkeys(names) if n not in have]
+    if missing:
+        raise MissingParts(f"{step} needs parts {missing}")
+
+
 def registry(modules) -> dict[str, Step]:
     return {m.STEP.name: m.STEP for m in modules}

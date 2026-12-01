@@ -40,7 +40,12 @@
   #bindtab tr.inherit td:first-child { color:var(--dim); }
   .bad { color:#ff7b7b; }
   .warn { color:#ffcf6b; }
+  .deep { color:#ff5a9a; font-weight:700; }   /* source mesh penetration depth (cm) */
   .ver { padding:3px 0; border-bottom:1px solid #22262f; }
+  .chip { display:inline-block; background:#2a3a52; border-radius:3px; padding:0 4px; margin:1px 2px; font-size:11px; }
+  .chip b { cursor:pointer; color:var(--dim); margin-left:3px; }
+  .tagrow { margin:4px 0; }
+  .tagrow select { max-width:10em; }
 </style>
 </head>
 <body>
@@ -52,7 +57,10 @@
   <button id="stop" style="display:none; background:#5a2630; border-color:#8a3a48">stop</button>
 </header>
 <main>
-  <div id="list"><input id="filter" placeholder="filter"></div>
+  <div id="list"><input id="filter" placeholder="filter">
+    <label title="invalid = the clip's own motion is impossible: the source check found the stick's body through itself (anim_library/source_check.json)"><input id="hideInvalid" type="checkbox"> hide invalid</label>
+    <label title="only clips with this review label: on the stick, or on this character's mapping (current mappings only)">label
+      <select id="labelFilter" style="max-width:9em"><option value="">all</option></select></label></div>
   <div id="views">
     <div class="view" id="stick"><div class="tag">stick</div></div>
     <div class="view" id="mesh"><div class="tag">mapped</div></div>
@@ -61,7 +69,24 @@
   <div id="side">
     <h2 id="title">pick a clip</h2>
     <p id="meta"></p>
+    <h2>labels <span class="small">log only (anim_library/tags.json)</span></h2>
+    <div class="tagrow" title="the stick clip itself, the same for every character"><b>stick</b> <span id="tagSrc"></span><br>
+      <select id="srcType"></select> <select id="srcMove"></select></div>
+    <div class="tagrow" title="this mapping only: a remap or another version starts empty"><b>mapped</b>
+      <select id="tagOf" title="which mapping: the live bake or the snapshot chosen in 'compare with'"><option value="mapped">live bake</option><option value="compare">compare</option></select>
+      <span id="tagMap"></span><br>
+      <select id="mapType"></select> <select id="mapMove"></select></div>
+    <p id="tagHist" class="small"></p>
+    <button id="addMove" title="add a move to the list for all characters: stance/kind/move">+ move</button>
     <button id="map">map this clip</button>
+    <button id="paint" title="build penetration overlay for this clip (on demand), of the mapping chosen in 'of'">build paint</button>
+    <label title="whose penetration: the mapped pane (the live bake) or the compare pane (the snapshot chosen in 'compare with'); each mapping keeps its own result">of
+      <select id="penOf"><option value="mapped">mapped</option><option value="compare">compare</option></select></label>
+    <label title="red overlay of calculated penetration triangles">show penetration <input id="showPen" type="checkbox"></label>
+    <label title="penetration pair from paint sidecar">pair
+      <select id="penPair" style="max-width:12em"><option value="">—</option></select>
+    </label>
+    <button id="penLoop" title="set loop min/max to that pair's frames (hits&gt;0, else all listed)">loop pair</button>
     <button id="mapall" title="every clip in the list (as filtered), not yet baked on this character's current rig">map all shown</button>
     <button id="mapallpod" title="the same clips, baked on the pod set below, many Blender processes in parallel (a CPU pod is enough)">on pod</button>
     <h2>match</h2>
@@ -69,6 +94,8 @@
     <h2>last bake</h2>
     <label>compare with <select id="snap"><option value="">—</option></select></label>
     <label>joint dots <input id="dots" type="checkbox" checked></label>
+    <label title="when paused: a see-through figure in the mapped pane, what a bake would give at this frame with the settings in the form, saved or not. The first time on a clip Blender reads it (about a minute); then a few seconds, no Blender">preview when paused <input id="preview" type="checkbox" checked></label>
+    <span id="previewStat" class="small"></span>
     <p id="bake" class="small">—</p>
     <h2>map settings <span id="tmpl" class="small"></span></h2>
     <div id="form"></div>
@@ -93,6 +120,10 @@
 <footer>
   <button id="play">pause</button>
   <input id="scrub" type="range" min="0" max="1000" value="0" style="flex:1">
+  <span id="frame" style="min-width:7em; font-weight:700">f—</span>
+  <label title="jump to frame (1-based)">go <input id="goto" type="number" min="1" step="1" style="width:4.5em"></label>
+  <label title="loop from frame (empty = start)">min <input id="loopMin" type="number" min="1" step="1" style="width:4.5em" placeholder="—"></label>
+  <label title="loop to frame (empty = end)">max <input id="loopMax" type="number" min="1" step="1" style="width:4.5em" placeholder="—"></label>
   <span id="stat"></span>
 </footer>
 <script type="importmap">
@@ -134,6 +165,9 @@ const stick = pane($("stick"));
 const mesh = pane($("mesh"));
 const before = pane($("before"));     // an earlier bake of the same clip, side by side (plan 6.0 / 6.1)
 let pristine = null;                   // the base mesh as loaded, cloned for the before pane
+let ghost = null;                      // the preview figure: a see-through clone posed from /api/preview
+let ghostRest = [];                    // [bone, its rest in the ghost's space, its parent's], parents first
+let previewKey = "", previewTimer = null, previewBusy = false;
 
 function resize(v) {
   const w = v.el.clientWidth, h = v.el.clientHeight;
@@ -237,6 +271,7 @@ function entryFlag(e, ch) {
 
 async function showMesh(character, entry) {
   clearRoot(mesh);
+  dropGhost();
   const glbPath = entryGlb(entry);
   const basePath = entryBase(entry);
   const base = await gltfLoader.loadAsync("/glb?path=" + encodeURIComponent(basePath));
@@ -257,23 +292,214 @@ async function showMesh(character, entry) {
   frame(mesh, base.scene, 0.55);
 }
 
+function dropGhost() {
+  if (ghost) mesh.scene.remove(ghost);
+  ghost = null; ghostRest = []; previewKey = "";
+  $("previewStat").textContent = "";
+}
+
+function makeGhost() {
+  ghost = cloneSkinned(pristine);
+  const look = new THREE.MeshStandardMaterial({ color: 0x5ad1ff, transparent: true, opacity: 0.4, depthWrite: false });
+  ghost.traverse((o) => { if (o.isMesh) { o.material = look; o.frustumCulled = false; } });
+  ghost.visible = false;
+  mesh.scene.add(ghost);
+  ghost.updateMatrixWorld(true);
+  const inv = ghost.matrixWorld.clone().invert();
+  const inRoot = (o) => inv.clone().multiply(o.matrixWorld);
+  ghostRest = [];
+  ghost.traverse((o) => { if (o.isBone) ghostRest.push([o, inRoot(o), inRoot(o.parent)]); });
+}
+
+/** bones: {Blender bone name: 4x4 rows}, each bone's move from rest in the world (glTF axes). */
+function poseGhost(bones) {
+  if (!ghost) makeGhost();
+  const moves = new Map(Object.entries(bones).map(([k, m]) => [THREE.PropertyBinding.sanitizeNodeName(k), new THREE.Matrix4().set(...m.flat())]));
+  const placed = new Map();
+  for (const [b, rest, parentRest] of ghostRest) {
+    const parent = placed.get(b.parent) || parentRest;
+    const move = moves.get(b.name);
+    const at = move ? move.clone().multiply(rest) : parent.clone().multiply(parentRest.clone().invert()).multiply(rest);
+    placed.set(b, at);
+    parent.clone().invert().multiply(at).decompose(b.position, b.quaternion, b.scale);
+  }
+  ghost.updateMatrixWorld(true);
+  ghost.visible = true;
+}
+
+/** While paused: ask for the frame shown, with the form as it stands, once it has stopped changing. */
+function watchPreview() {
+  const ch = character();
+  if (playing || !$("preview").checked || !current || !ch || !draft || !mesh.action || !pristine) {
+    if (ghost) ghost.visible = false;
+    previewKey = "";
+    clearTimeout(previewTimer);
+    return;
+  }
+  const ask = { character: ch.id, clip: current.id, frame: displayFrame() - 1, patch: patchFromDraft() };
+  const key = JSON.stringify(ask);
+  if (key === previewKey) return;
+  previewKey = key;
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => askPreview(ask, key), 300);
+}
+
+async function askPreview(ask, key) {
+  if (previewBusy) { previewKey = ""; return; }      // asked again once the one running is back
+  previewBusy = true;
+  const t0 = performance.now();
+  $("previewStat").textContent = "preview f" + (ask.frame + 1) + ": working…";
+  try {
+    const r = await post("/api/preview", ask);
+    if (key === previewKey && !playing) {
+      poseGhost(r.bones);
+      $("previewStat").textContent = "preview f" + (ask.frame + 1) + " · " + ((performance.now() - t0) / 1000).toFixed(1) + "s";
+    }
+  } catch (err) {
+    $("previewStat").textContent = "preview: " + String(err);
+  } finally {
+    previewBusy = false;
+  }
+}
+
 function character() {
   return state.characters.find((c) => c.id === $("char").value) || null;
 }
 
-function drawList() {
+/** The clip's own motion is impossible (source check; a stale note alone is not). */
+function invalid(c) { return (c.source_problems || []).some((x) => !x.stale); }
+
+/** Clips the list shows: the text filter, and without the invalid ones when "hide invalid" is on. */
+function shown() {
   const q = $("filter").value.toLowerCase();
+  const lf = $("labelFilter").value;
+  const want = lf === "_none" ? null : lf ? labelled(lf) : null;
+  const any = lf === "_none" ? new Set(Object.keys(tagSummary).flatMap((k) => [...labelled(k)])) : null;
+  return state.clips.filter((c) => (!q || c.id.toLowerCase().includes(q)) && !($("hideInvalid").checked && invalid(c))
+    && (!want || want.has(c.id)) && (!any || !any.has(c.id)));
+}
+
+// ---- review labels (rigging/bake/tags.py): log only ----
+let moveList = null;        // {moves: moves.json, status: [...]}
+let tagSummary = {};        // label -> {source: [clip], mapped: [clip@version]} for this character
+let tagNow = null;          // this clip's labels: {source, mapped, mapped_exists, history}
+const enc = encodeURIComponent;
+const typeOf = (x) => x.split("/").slice(0, 2).join(" · ");
+const nice = (x) => x.split("/").join(" · ");
+
+/** Clips with this label on the stick or on a current mapping of this character. */
+function labelled(label) {
+  const s = tagSummary[label] || { source: [], mapped: [] };
+  return new Set([...s.source, ...s.mapped.map((x) => x.split("@")[0])]);
+}
+
+/** Moves this character is offered (moves.json "characters" prefixes; not listed = every move). */
+function offered() {
+  const m = moveList.moves, ch = character();
+  const pre = ch && (m.characters || {})[ch.id];
+  return m.moves.filter((x) => !pre || pre.some((p) => x === p || x.startsWith(p + "/")));
+}
+
+function fillPick(typeSel, moveSel, list) {
+  const keep = typeSel.value;
+  const ts = ["status", ...new Set(list.map(typeOf))];
+  typeSel.innerHTML = ts.map((t) => `<option>${t}</option>`).join("");
+  if (ts.includes(keep)) typeSel.value = keep;
+  const ms = typeSel.value === "status" ? moveList.status : list.filter((x) => typeOf(x) === typeSel.value);
+  moveSel.innerHTML = `<option value="">+ add…</option>` + ms.map((x) => `<option value="${x}">${x.split("/").pop()}</option>`).join("");
+}
+
+function chips(el, labels, remove) {
+  el.innerHTML = "";
+  if (!labels.length) { el.innerHTML = "<span class='small'>none</span>"; return; }
+  for (const x of labels) {
+    const c = document.createElement("span");
+    c.className = "chip" + (x === "garbage" ? " bad" : "");
+    c.textContent = nice(x);
+    const b = document.createElement("b"); b.textContent = "×"; b.title = "remove"; b.onclick = () => remove(x);
+    c.appendChild(b);
+    el.appendChild(c);
+  }
+}
+
+function fillLabelFilter() {
+  const keep = $("labelFilter").value;
+  const n = (x) => labelled(x).size;
+  const all = [...moveList.status, ...offered()];
+  $("labelFilter").innerHTML = `<option value="">all</option><option value="_none">unlabelled</option>`
+    + all.map((x) => `<option value="${x}">${nice(x)} (${n(x)})</option>`).join("");
+  if ([...$("labelFilter").options].some((o) => o.value === keep)) $("labelFilter").value = keep;
+}
+
+async function loadMoves() {
+  const ch = character();
+  try {
+    const j = await (await fetch("/api/moves" + (ch ? "?character=" + enc(ch.id) : ""))).json();
+    moveList = j;
+    tagSummary = j.summary || {};
+    fillLabelFilter();
+    drawList();
+    if (tagNow) drawTags();
+  } catch (err) { $("tagHist").textContent = String(err); }
+}
+
+/** Which mapping the mapped labels belong to: "live" or the compare snapshot ("" = none chosen). */
+function tagVersion() { return $("tagOf").value === "compare" ? $("snap").value : "live"; }
+
+async function loadTags() {
+  if (!current || !moveList) return;
+  const ch = character(), ver = tagVersion();
+  const q = "/api/tags?clip=" + enc(current.id) + (ch && ver ? "&character=" + enc(ch.id) + "&version=" + enc(ver) : "");
+  try { tagNow = await (await fetch(q)).json(); drawTags(); }
+  catch (err) { $("tagHist").textContent = String(err); }
+}
+
+function drawTags() {
+  fillPick($("srcType"), $("srcMove"), moveList.moves.moves);
+  fillPick($("mapType"), $("mapMove"), offered());
+  chips($("tagSrc"), tagNow.source, (x) => saveTags(false, tagNow.source.filter((y) => y !== x)));
+  const has = !!tagNow.mapped_exists;
+  $("mapType").disabled = $("mapMove").disabled = !has;
+  if (has) chips($("tagMap"), tagNow.mapped || [], (x) => saveTags(true, (tagNow.mapped || []).filter((y) => y !== x)));
+  else $("tagMap").innerHTML = "<span class='small'>no " + ($("tagOf").value === "compare" ? ($("snap").value || "compare") : "live") + " mapping</span>";
+  const h = tagNow.history || [];
+  $("tagHist").textContent = h.length ? "not this mapping: " + h.map((e) => (e.old ? "earlier " : "") + e.version
+    + (e.at ? " (" + e.at + ")" : "") + ": " + e.labels.map(nice).join(", ")).join(" · ") : "";
+}
+
+async function saveTags(mapped, labels) {
+  const ch = character();
+  const body = { clip: current.id, labels };
+  if (mapped) { body.character = ch.id; body.version = tagVersion(); }
+  try { await post("/api/tags", body); await loadTags(); await loadMoves(); }
+  catch (err) { $("tagHist").textContent = String(err); }
+}
+
+function drawList() {
   const have = $("list");
   [...have.querySelectorAll(".clip")].forEach((n) => n.remove());
-  const rows = state.clips.filter((c) => !q || c.id.toLowerCase().includes(q));
+  const rows = shown();
   $("count").textContent = rows.length + " / " + state.clips.length;
   for (const c of rows) {
     const el = document.createElement("div");
     el.className = "clip" + (current && current.id === c.id ? " on" : "");
     const ch = character();
     const flag = ch && c.maps ? entryFlag(c.maps[ch.id], ch) : "";
-    const bad = (c.source_problems || []).map((x) => x.what + " " + x.span).join(" · ");
-    el.innerHTML = (bad ? "<small class='warn' style='margin-right:4px' title='the clip itself: " + bad + "'>!</small>" : "")
+    const probs = (c.source_problems || []).filter((x) => !x.stale);
+    const staleSrc = (c.source_problems || []).some((x) => x.stale);
+    const bad = probs.map((x) => x.what + " " + x.span).join(" · ");
+    const depths = probs.map((x) => x.depth_cm).filter((v) => v != null && Number.isFinite(+v));
+    const deepCm = depths.length ? Math.max(...depths.map(Number)) : null;
+    const deepTip = deepCm == null ? "" : probs
+      .filter((x) => x.depth_cm != null)
+      .map((x) => x.what + " " + Number(x.depth_cm).toFixed(1) + "cm " + (x.span || ""))
+      .join(" · ");
+    el.innerHTML = (staleSrc ? "<small class='warn' style='margin-right:4px' title='source check is stale: the clip file changed since; rebuild'>?</small>" : "")
+      + (bad ? "<small class='bad' style='margin-right:4px;font-weight:700' title='invalid, the clip itself is impossible: " + bad + "'>INVALID</small>" : "")
+      + (deepCm != null
+        ? "<small class='deep' style='margin-right:4px' title='deepest source mesh penetration: " + deepTip + "'>!"
+          + deepCm.toFixed(1) + "cm</small>"
+        : "")
       + "<span></span><small class='" + (flag === "stale" ? "bad" : flag && flag !== "mapped" ? "warn" : "")
       + "'>" + flag + "</small>";
     el.querySelector("span").textContent = c.id;
@@ -282,19 +508,233 @@ function drawList() {
   }
 }
 
-let showTime = 0;
+let showFrame = 1;          // canonical 1-based frame (float while playing); not wall-clock
+let crossData = null;       // sidecar .cross.json for current clip
+let penOverlay = null;      // THREE.Mesh under mesh.root
+let penFrame = -1;
+let timingWarn = "";        // stick vs mesh fps / n mismatch, shown in footer
+
+function clearPenOverlay() {
+  penFrame = -1;
+  if (penOverlay && penOverlay.parent) penOverlay.parent.remove(penOverlay);
+  if (penOverlay) {
+    penOverlay.geometry?.dispose?.();
+    penOverlay.material?.dispose?.();
+  }
+  penOverlay = null;
+}
+
+/** Whose penetration: {snap: "" for the live bake or the compare pane's snapshot name, root: that pane's figure}. */
+function penTarget() {
+  const compare = $("penOf").value === "compare" && $("snap").value && before.root;
+  return compare ? { snap: $("snap").value, root: before.root } : { snap: "", root: mesh.root };
+}
+
+function updatePenOverlay(force) {
+  if (!$("showPen").checked || !crossData || !penTarget().root) { clearPenOverlay(); return; }
+  const fr = displayFrame();
+  if (!force && fr === penFrame) return;
+  clearPenOverlay();
+  penFrame = fr;
+  const entry = (crossData.frames || {})[String(fr)];
+  if (!entry) {
+    $("stat").textContent = ( $("stat").textContent || "" );
+    return;
+  }
+  const tris = [];
+  let hits = 0, any = false;
+  for (const lab of Object.keys(entry)) {
+    any = true;
+    hits += entry[lab].hits || 0;
+    for (const t of (entry[lab].tris || [])) tris.push(t);
+  }
+  if (any && hits === 0) {
+    $("stat").dataset.pen = "0 hits";
+  } else {
+    $("stat").dataset.pen = hits ? (hits + " hit tris") : "";
+  }
+  if (!tris.length) return;
+  const pos = new Float32Array(tris.length * 9);
+  let k = 0;
+  for (const t of tris) {
+    for (let i = 0; i < 3; i++) {
+      pos[k++] = t[i][0]; pos[k++] = t[i][1]; pos[k++] = t[i][2];
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.MeshBasicMaterial({ color: 0xff2030, depth: true, opacity: 0.85, depthTest: false, side: THREE.DoubleSide });
+  penOverlay = new THREE.Mesh(geo, mat);
+  penOverlay.renderOrder = 10;
+  penOverlay.frustumCulled = false;
+  penTarget().root.add(penOverlay);
+}
+
+function fillPenPairs() {
+  const sel = $("penPair");
+  if (!sel) return;
+  const keep = sel.value;
+  sel.innerHTML = '<option value="">—</option>';
+  if (!crossData || !crossData.frames) return;
+  const by = {};
+  for (const [fr, labs] of Object.entries(crossData.frames)) {
+    const f = parseInt(fr, 10);
+    for (const [lab, v] of Object.entries(labs)) {
+      if (!by[lab]) by[lab] = { all: [], hit: [] };
+      by[lab].all.push(f);
+      if ((v.hits || 0) > 0) by[lab].hit.push(f);
+    }
+  }
+  for (const lab of Object.keys(by).sort()) {
+    const o = document.createElement("option");
+    o.value = lab;
+    const n = by[lab].hit.length || by[lab].all.length;
+    o.textContent = lab + " (" + n + "f)";
+    sel.appendChild(o);
+  }
+  if (keep && by[keep]) sel.value = keep;
+}
+
+function loopPenPair() {
+  if (!crossData || !crossData.frames) return;
+  const lab = $("penPair").value;
+  if (!lab) return;
+  const hit = [], all = [];
+  for (const [fr, labs] of Object.entries(crossData.frames)) {
+    if (!labs[lab]) continue;
+    const f = parseInt(fr, 10);
+    all.push(f);
+    if ((labs[lab].hits || 0) > 0) hit.push(f);
+  }
+  const use = (hit.length ? hit : all).sort((a, b) => a - b);
+  if (!use.length) return;
+  $("loopMin").value = use[0];
+  $("loopMax").value = use[use.length - 1];
+  showFrame = use[0];
+  playing = false;
+  $("play").textContent = "play";
+  pose();
+}
+
+async function loadCross(cid, clipId) {
+  crossData = null;
+  clearPenOverlay();
+  fillPenPairs();
+  try {
+    const snap = penTarget().snap;
+    const r = await fetch("/api/cross?character=" + encodeURIComponent(cid) + "&clip=" + encodeURIComponent(clipId)
+      + (snap ? "&snapshot=" + encodeURIComponent(snap) : ""));
+    if (r.status === 409) { $("stat").dataset.pen = "paint stale: build again"; return; }
+    if (!r.ok) { $("stat").dataset.pen = ""; return; }
+    crossData = await r.json();
+    fillPenPairs();
+    updatePenOverlay();
+  } catch (_) { /* no paint yet */ }
+}
+
+/** Per-clip timing from track key times (glTF/BVH), cached on clip.userData._timing. */
+function timingOf(v) {
+  if (!v || !v.action) return null;
+  const clip = v.action.getClip();
+  if (!clip) return null;
+  if (clip.userData && clip.userData._timing) return clip.userData._timing;
+  let times = null;
+  for (const tr of clip.tracks || []) {
+    if (tr.times && tr.times.length) { times = tr.times; break; }
+  }
+  const duration = clip.duration || 1;
+  let n, fps;
+  if (times && times.length) {
+    n = times.length;
+    const span = times[n - 1] - times[0];
+    fps = (n > 1 && span > 0) ? (n - 1) / span : ((clip.userData && clip.userData.fps) || 30);
+  } else {
+    fps = (clip.userData && clip.userData.fps) || 30;
+    // BVH-style duration (n-1)/fps when no times exposed
+    n = Math.max(1, Math.round(duration * fps) + 1);
+  }
+  const t = { n, fps, times, duration };
+  if (!clip.userData) clip.userData = {};
+  clip.userData._timing = t;
+  return t;
+}
+
+function masterTiming() {
+  return timingOf(stick) || timingOf(mesh) || { n: 1, fps: 30, times: null, duration: 1 };
+}
+
+function clipFrames() {
+  return masterTiming().n;
+}
+
+/** Mixer time on this pane for canonical frame f (1-based, may be fractional). */
+function timeForTiming(timing, f) {
+  if (!timing) return 0;
+  const n = timing.n;
+  const fr = Math.max(1, Math.min(n, f));
+  if (timing.times && timing.times.length) {
+    const i = fr - 1;
+    const i0 = Math.max(0, Math.min(n - 1, Math.floor(i)));
+    const i1 = Math.min(n - 1, i0 + 1);
+    const u = i - i0;
+    return timing.times[i0] + (timing.times[i1] - timing.times[i0]) * u;
+  }
+  return (fr - 1) / timing.fps;
+}
+
+function displayFrame() {
+  return Math.min(clipFrames(), Math.max(1, Math.round(showFrame)));
+}
+
+function loopBounds() {
+  const n = clipFrames();
+  let a = parseInt($("loopMin").value, 10), b = parseInt($("loopMax").value, 10);
+  if (!Number.isFinite(a)) a = 1;
+  if (!Number.isFinite(b)) b = n;
+  a = Math.max(1, Math.min(n, a));
+  b = Math.max(1, Math.min(n, b));
+  if (b < a) { const t = a; a = b; b = t; }
+  // inclusive frames a..b; while playing, float range is [a, b+1)
+  return { a, b, n, span: b - a + 1 };
+}
+
+function wrapFrame(f) {
+  const { a, b, span } = loopBounds();
+  if (!(span > 0)) return 1;
+  if (f < a || f >= b + 1) {
+    const u = ((f - a) % span + span) % span;
+    return a + u;
+  }
+  return f;
+}
+
+function refreshTimingWarn() {
+  const s = timingOf(stick), m = timingOf(mesh);
+  const bits = [];
+  if (s && m) {
+    if (s.n !== m.n) bits.push("n stick " + s.n + " ≠ mesh " + m.n);
+    if (Math.abs(s.fps - m.fps) > 0.05)
+      bits.push("fps stick " + s.fps.toFixed(0) + " ≠ mesh " + m.fps.toFixed(0) + " (frame-index drive)");
+  }
+  timingWarn = bits.join(" · ");
+  if (timingWarn) console.info("[anim] timeline", timingWarn, { stick: s, mesh: m, paintFps: crossData && crossData.fps });
+}
 
 function pose() {
+  // wrap into min/max only while playing so goto outside the window sticks when paused
+  if (playing) showFrame = wrapFrame(showFrame);
   for (const v of [stick, mesh, before]) {
     if (!v.mixer || !v.action) continue;
-    const d = v.action.getClip().duration || 1;
-    const t = ((showTime % d) + d) % d;
-    v.mixer.setTime(t);
+    const timing = timingOf(v);
+    // each clip uses its own key times / fps — same showFrame, not shared seconds
+    v.mixer.setTime(timeForTiming(timing, showFrame));
   }
+  if ($("showPen") && $("showPen").checked) updatePenOverlay();
 }
 
 async function pick(c) {
-  showTime = 0;
+  showFrame = 1;
+  timingWarn = "";
   current = c;
   drawList();
   $("title").textContent = c.id;
@@ -302,7 +742,11 @@ async function pick(c) {
   if (c.prompt) bits.push(c.prompt);
   if (c.model) bits.push(c.model);
   if (c.duration) bits.push(c.duration);
-  if (c.source_problems) bits.push("IMPOSSIBLE SOURCE: " + c.source_problems.map((x) => x.what + " " + x.span).join(" · "));
+  if (c.source_problems) {
+    const real = c.source_problems.filter((x) => !x.stale);
+    if (c.source_problems.some((x) => x.stale)) bits.push("SOURCE CHECK STALE (clip file changed since; rebuild)");
+    if (real.length) bits.push("IMPOSSIBLE SOURCE: " + real.map((x) => x.what + " " + x.span).join(" · "));
+  }
   $("meta").textContent = bits.join(" · ");
   const ch = character();
   try {
@@ -310,13 +754,19 @@ async function pick(c) {
   } catch (err) {
     $("stat").textContent = String(err);
   }
+  clearPenOverlay();
+  crossData = null;
   if (ch && c.maps && entryGlb(c.maps[ch.id])) {
-    try { await showMesh(ch, c.maps[ch.id]); }
-    catch (err) { $("stat").textContent = String(err); }
+    try {
+      await showMesh(ch, c.maps[ch.id]);
+      await loadCross(ch.id, c.id);
+    } catch (err) { $("stat").textContent = String(err); }
   } else {
     clearRoot(mesh);
     pristine = null;
   }
+  refreshTimingWarn();
+  pose();
   if (ch) {
     try {
       const r = await fetch("/api/match?clip=" + encodeURIComponent(c.id) + "&character=" + encodeURIComponent(ch.id));
@@ -332,6 +782,7 @@ async function pick(c) {
     await loadBake();
   }
   drawForm();
+  loadTags();
 }
 
 let lastMatch = null;
@@ -478,7 +929,10 @@ async function loadBake() {
   const keep = $("snap").value;
   $("snap").innerHTML = "<option value=''>—</option>" + snaps.map((x) => "<option>" + x.name + "</option>").join("");
   $("snap").value = snaps.some((x) => x.name === keep) ? keep : (snaps[0] ? snaps[0].name : "");
-  try { await showBefore(snaps.find((x) => x.name === $("snap").value)); }
+  try {
+    await showBefore(snaps.find((x) => x.name === $("snap").value));
+    if ($("penOf").value === "compare" && current && character()) await loadCross(character().id, current.id);
+  }
   catch (err) { hideBefore(); $("stat").textContent = String(err); }
 }
 
@@ -749,7 +1203,20 @@ async function post(path, body) {
 }
 
 $("filter").oninput = drawList;
-$("char").onchange = () => { localStorage.setItem("animChar", $("char").value); draft = null; stepDraft = {}; lastBake = null; lastMatch = null; if (current) pick(current); else { drawList(); drawForm(); } };
+$("hideInvalid").onchange = drawList;
+$("labelFilter").onchange = drawList;
+$("srcType").onchange = () => fillPick($("srcType"), $("srcMove"), moveList.moves.moves);
+$("mapType").onchange = () => fillPick($("mapType"), $("mapMove"), offered());
+$("srcMove").onchange = () => { const v = $("srcMove").value; if (v && current) saveTags(false, [...tagNow.source, v]); };
+$("mapMove").onchange = () => { const v = $("mapMove").value; if (v && current) saveTags(true, [...(tagNow.mapped || []), v]); };
+$("tagOf").onchange = loadTags;
+$("addMove").onclick = async () => {
+  const m = window.prompt("new move, stance/kind/move (e.g. sword_1h/attack/slash_1):");
+  if (!m) return;
+  try { await post("/api/moves", { move: m }); await loadMoves(); if (current) await loadTags(); }
+  catch (err) { $("tagHist").textContent = String(err); }
+};
+$("char").onchange = () => { loadMoves(); localStorage.setItem("animChar", $("char").value); draft = null; stepDraft = {}; lastBake = null; lastMatch = null; if (current) pick(current); else { drawList(); drawForm(); } };
 $("map").onclick = async () => {
   if (!current || !character()) return;
   $("job").textContent = "starting " + current.id + " → " + character().id;
@@ -757,6 +1224,19 @@ $("map").onclick = async () => {
   try { await post("/api/map", { clip: current.id, character: character().id }); }
   catch (err) { $("log").textContent = String(err); $("job").textContent = String(err); }
 };
+$("paint").onclick = async () => {
+  const ch = character();
+  if (!current || !ch) return;
+  const snap = penTarget().snap;
+  $("job").textContent = "paint " + current.id + " (" + (snap || "live bake") + ") → " + ch.id;
+  $("log").textContent = "Building penetration paint of " + (snap || "the live bake") + " (Blender, every frame). Overlay loads when the job finishes.";
+  try { await post("/api/paint_crossing", { clip: current.id, character: ch.id, snapshot: snap }); }
+  catch (err) { $("log").textContent = String(err); $("job").textContent = String(err); }
+};
+$("showPen").onchange = () => updatePenOverlay(true);
+$("penOf").onchange = () => { if (current && character()) loadCross(character().id, current.id); };
+$("penLoop").onclick = loopPenPair;
+
 async function saveMap(rebake) {
   const ch = character();
   if (!ch || !draft) return;
@@ -770,9 +1250,7 @@ async function saveMap(rebake) {
 function todo() {
   const ch = character();
   if (!ch) return [];
-  const q = $("filter").value.toLowerCase();
-  return state.clips.filter((c) => (!q || c.id.toLowerCase().includes(q))
-    && (!c.maps || entryFlag(c.maps[ch.id], ch) !== "mapped" || typeof c.maps[ch.id] === "string"))
+  return shown().filter((c) => (!c.maps || entryFlag(c.maps[ch.id], ch) !== "mapped" || typeof c.maps[ch.id] === "string"))
     .map((c) => c.id);
 }
 $("mapall").onclick = async () => {
@@ -807,7 +1285,8 @@ $("dots").onchange = setDots;
 $("snap").onchange = () => {
   const b = lastBake;
   const x = b && (b.snapshots || []).find((y) => y.name === $("snap").value);
-  showBefore(x).catch((err) => { hideBefore(); $("stat").textContent = String(err); });
+  showBefore(x).then(() => { loadTags(); if ($("penOf").value === "compare" && current && character()) loadCross(character().id, current.id); })
+    .catch((err) => { hideBefore(); $("stat").textContent = String(err); });
 };
 $("apply").onclick = () => saveMap(true);
 $("gen").onclick = async () => {
@@ -820,16 +1299,27 @@ $("gen").onclick = async () => {
 };
 $("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "pause" : "play"; };
 $("scrub").oninput = (e) => {
-  const d = stick.action ? stick.action.getClip().duration : 1;
-  showTime = (e.target.value / 1000) * d;
+  const { a, b } = loopBounds();
+  showFrame = a + (e.target.value / 1000) * ((b + 1) - a);
   playing = false;
   $("play").textContent = "play";
   pose();
 };
+function goFrame() {
+  if (!stick.action && !mesh.action) return;
+  showFrame = Math.round(+($("goto").value) || 1);
+  playing = false;
+  $("play").textContent = "play";
+  pose();
+}
+$("goto").onchange = goFrame;
+$("goto").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); goFrame(); } };
+for (const id of ["loopMin", "loopMax"]) {
+  $(id).onchange = () => { if (playing) showFrame = wrapFrame(showFrame); pose(); };
+}
 addEventListener("keydown", (e) => {
   if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-  const q = $("filter").value.toLowerCase();
-  const rows = state.clips.filter((c) => !q || c.id.toLowerCase().includes(q));
+  const rows = shown();
   const i = rows.findIndex((c) => current && c.id === current.id);
   const n = e.key === "ArrowDown" ? i + 1 : i - 1;
   if (rows[n]) { e.preventDefault(); pick(rows[n]); }
@@ -838,13 +1328,33 @@ addEventListener("keydown", (e) => {
 function tick() {
   requestAnimationFrame(tick);
   const dt = clock.getDelta();
-  if (playing) showTime += dt;
+  if (playing) showFrame += dt * masterTiming().fps;
   pose();
-  if (stick.action) {
-    const d = stick.action.getClip().duration || 1;
-    const t = ((showTime % d) + d) % d;
-    if (document.activeElement !== $("scrub")) $("scrub").value = Math.round((t / d) * 1000);
-    $("stat").textContent = t.toFixed(2) + " / " + d.toFixed(2) + "s";
+  watchPreview();
+  if (stick.action || mesh.action) {
+    const { a, b, n, span } = loopBounds();
+    const fr = displayFrame();
+    if (document.activeElement !== $("scrub")) {
+      const u = span > 0 ? (wrapFrame(showFrame) - a) / span : 0;
+      $("scrub").value = Math.round(Math.max(0, Math.min(1, u)) * 1000);
+    }
+    $("frame").textContent = "f" + fr + " / " + n;
+    const s = timingOf(stick), m = timingOf(mesh);
+    const bits = [];
+    if (a !== 1 || b !== n) bits.push("loop f" + a + "-" + b);
+    if (s) bits.push("stick " + s.fps.toFixed(0) + "fps " + s.duration.toFixed(2) + "s");
+    if (m) bits.push("mesh " + m.fps.toFixed(0) + "fps " + m.duration.toFixed(2) + "s");
+    if (crossData && crossData.fps) bits.push("paint " + Number(crossData.fps).toFixed(0));
+    if (s && m) {
+      bits.push("t " + timeForTiming(s, showFrame).toFixed(2) + "/" + timeForTiming(m, showFrame).toFixed(2) + "s");
+    }
+    if (timingWarn) bits.push("⚠ " + timingWarn);
+    const pen = ($("showPen").checked && $("stat").dataset.pen) ? $("stat").dataset.pen : "";
+    if (pen) bits.push(pen);
+    $("stat").textContent = bits.join(" · ");
+    if (document.activeElement !== $("goto")) $("goto").value = fr;
+  } else if ($("frame")) {
+    $("frame").textContent = "f—";
   }
   const pin = new THREE.Vector3();
   const off = new THREE.Vector3();
@@ -869,7 +1379,7 @@ function tick() {
     v.renderer.render(v.scene, v.camera);
   }
 }
-refresh().then(resizeAll);
+refresh().then(resizeAll).then(loadMoves);
 setInterval(refresh, 1500);
 tick();
 </script>

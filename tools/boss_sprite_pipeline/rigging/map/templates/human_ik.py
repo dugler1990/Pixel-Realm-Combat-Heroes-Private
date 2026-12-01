@@ -10,7 +10,7 @@ from ..template import Ask, Template, Use, take
 SETTINGS = (
     take("align", "reference_pose"),
     take("align", "bind_default"),
-    take("align", "bind", default={"root": False, "neck": False}),
+    take("align", "bind", default={"pelvis": False, "neck": False}),
     take("align", "bind_axis"),
     take("place", "follow", "root_loc"),
     take("place", "ik_body"),

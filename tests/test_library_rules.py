@@ -20,7 +20,7 @@ BLENDER = {"bpy", "bmesh", "mathutils"}
 ON = {1: ORDER, 2: ["rig/steps", "rig/checks", "map/steps", "map/checks"], 3: ORDER[1:], 4: ["rig/steps", "map/steps"],
       5: ["rig/checks", "map/checks"]}         # rule -> folders it is on for
 
-NAMES = {"root", "spine", "spine2", "chest", "neck", "neck2", "head", "head_end", "jaw", "eye", "snout", "clavicle", "upper_arm",
+NAMES = {"pelvis", "spine", "spine2", "chest", "neck", "neck2", "head", "head_end", "jaw", "eye", "snout", "clavicle", "upper_arm",
          "forearm", "hand", "hand_end", "fingers", "thigh", "shin", "ankle", "foot", "toe", "wing", "tail", "torso"}
 MAY_NAME = {"find_parts.py", "parts_found.py"}
 STEP_FOLDERS = ("map/steps", "rig/steps")

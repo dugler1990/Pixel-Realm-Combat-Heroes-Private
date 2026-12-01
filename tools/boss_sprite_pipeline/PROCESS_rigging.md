@@ -65,7 +65,7 @@ or an idle pose file. Until a shared idle is the reference, the page shows propo
 clip and does not save them.
 
 Templates (`map/templates/`, how they work: `map/template.py`):
-- **human**: placement by body size, tubes; bind on for all, `bind_axis` joint (icewiz, barb).
+- **human**: sized by `proportion`, hung by `anchor` (PLAN_place_proportions.md), tubes; bind on for all, `bind_axis` joint (icewiz, barb).
 - **human_ik** = barb bake graded good 2026-11-15 (`barb/anim_test/retarget_ik2`): IK body 0.35, bind on except root and neck (anun0-3).
 - **human_rot**: rotation copy only. **demon**: rotation copy, bind off, arm cap 35, jaw closed 14.
 
@@ -117,6 +117,34 @@ record.
 - `limit` reach writes the eased target, not the target: `solve` bends to the eased one and aims the second part at the real one (0.65-0.76 deg off if not).
 - The stick's copied matrices are not exactly orthonormal (1e-6): keep the order of the products or the locks fail.
 - Bakes read clips through Blender (`blender/read_write.read_clip`); `sources/bvh.py` gives the same positions, not the same bone axes, which `align` uses.
+
+### Source validity (clip's own motion, before mapping)
+
+`bake/all.source_problems` → `crossing.own` with `method=tubes|mesh` (default mesh). Tubes: assumed radii,
+margin 1.0, min 2 frames. Mesh: Kimodo SOMA skin, `mesh_cm` 2.0. Mark only. Cache VERSION 3.
+
+Penetration paint (on demand): `bake/paint_crossing.py` / runner `paint_crossing` →
+`characters/<id>/view/v<N>/clips/<clip>.cross.json` (posed hit tris, Y-up; clip.glb untouched). Pose from
+the baked clip; `skin.crossings(..., only=, return_faces=True)` + inside via soma_body `_closed`/`_winding`
+(every near vert); rest-skip. Anim web: **build paint** + **show penetration** (red overlay, depthTest false);
+**pair** dropdown + **loop pair** (min/max from frames with hits>0, else all listed for that label).
+Proof `roll_back_00` icewiz f20 `forearm.L / head`: cut before rest-skip 434 = `crossings()` 434; after skip 278 tris.
+Timeline: drive by **canonical 1-based frame index** (marks/paint); each pane maps frame→mixer time via its own track key times / fps (stick BVH often 30, baked glTF often 24). Shared seconds was wrong when fps differed. Footer: stick/mesh fps+dur, paint fps, per-pane times, warn on n/fps mismatch. Goto sticks when paused (wrap min–max only while playing).
+List: yellow `!` = source problem; pink `!Ncm` = deepest `depth_cm` from mesh source_check (tooltip lists pairs). Mesh check ~24 s/clip (bpy). Seeded 2026-11-26: 312/312 (`done=297 skipped=15 failed=0`, 3756 s) → full `source_check.json`.
+
+### Method: seed all source mesh marks (`source_check.json`)
+Worktree: `Pixel-Realm-anim-suite` (code). Data: Boss via `ANIM_DATA_ROOT`.
+```
+cd C:\Users\Douglas\Pixel-Realm-anim-suite
+set ANIM_DATA_ROOT=C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss
+set PYTHONPATH=%CD%
+"%ANIM_DATA_ROOT%\tools\boss_sprite_pipeline\.venv-bpy\Scripts\python.exe" -m tools.boss_sprite_pipeline.rigging.bake.seed_source_mesh
+```
+- Resume-safe (skips matching keys). `--force` redo all. Optional clip ids: `... seed_source_mesh roll_back_00 idle_v1_00`.
+- Writes after each clip → `generated/bosses/anim_library/source_check.json` (same key as `bake/all.check_all` VERSION 3).
+- Expect ~24 s/clip, ~2 h for ~300. Log lines: `CLEAN` / `FLAG max Ncm`.
+- After: restart `anim_web` (or touch `anim_library/index.json`) so pink `!Ncm` appears.
+- Do not edit other agents' files; leave cache committed only if user asks.
 
 ### Locked references (tests/test_rigging_motion_locks.py, test_rigging_locks.py)
 
@@ -384,7 +412,7 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
 - 2026-11-23: barb measured against the stick for that grade (joint positions of the page clips, every frame;
   median unless said; stick / old ik / new body). All three complaints show; none is one of our checks:
   - feet too close for his hips: walk ankle gap in hip widths 1.83 / 1.62 / 1.43 (his rest 2.06). His hips are
-    wider for his legs (0.298 of the leg, stick 0.235); body mode scales the sideways foot position by leg
+    wider for his legs (0.298 of the leg, stick 0.235); body mode scaled the sideways foot position by leg
     length only (0.426 of the leg, stick 0.430). Hip tilt range same (12.8 / 12.0 / 12.3°).
   - head pitched further off the torso line: ma_combo 20 / 41 / 41°, walk 11 / 22 / 23°, shield 10 / 21 / 23°
     (his rest 6°). Head top above the neck, in torso lengths: ma_combo 0.57 / 0.48 / 0.44, lowest 0.33 / 0.17 /
@@ -415,6 +443,30 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
 - 2026-11-24: refactor steps 7-8. `bake/` (one, all, pod, compare), `blender/` (runner, edit_rig, read_write, skin); every rule test on for every folder; files =
   STRUCTURE (74) with 11 not built. Whole path run in Blender's memory, nothing saved: keys read back within 1e-7, icewiz shield's numbers equal
   pre_refactor. Not run: a bake to disk through `bake/one`, `bake/all` and the split; the pod; the gargoyle converter (no source).
+- 2026-11-24: PLAN #1 source validity. `BodyType.joined()`; `crossing.own` is general assumed tubes (radius = share of segment
+  length, margin 1.0 thinner-radii, min 2 frames); hands-together aside; arm-only own_top/own_trunk gone. `bake/all.source_problems`
+  VERSION 2; bend/jolt/slide/loop run, mark only on crossing. Rolls vs old arm-only: back 00/01/02, side 02, dodge 01 still FLAG;
+  side 00/01, dodge 00 still CLEAN; **dodge_02 now FLAG** (hand.L through thigh/shin — old check only looked at head/torso).
+  Mark only, not block. Assumed tubes; Kimodo skin added 2026-11-25 as method=mesh.
+
+- 2026-11-25: PLAN #1 mesh method. Kimodo SOMA skin in `sources/soma_skin/` (npz + offsets). `crossing` setting
+  `method=tubes|mesh` (default mesh). `mesh_cm` 2.0, same `frames` min-run. `sources/soma_body.py` poses the skin;
+  mark skips joined + hands + upper_arm/chest. bake/all VERSION 3. Tubes path unchanged.
+- 2026-11-25: penetration paint. `skin.crossings` optional `only` + `return_faces`; `bake/paint_crossing` sidecar;
+  anim web build paint / show penetration. Proof icewiz `roll_back_00` f20 forearm.L/head cut=434=crossings.
+- 2026-11-28: PLAN_place_proportions.md built. `place` keeps `root_height`, `blend` (human_ik, human_rot); `human` places by
+  `proportion` (sizes: base, corrections {axis, size, per}) then `anchor` (near / far, bend, hand direction). Root and feet: base
+  `leg`, across x `hips`/`leg`, lift by leg; hands: base `arm`, across x `shoulders`/`arm`. Widths `shoulders`, `hips`
+  (`half_shoulder`, `half_hip` gone); `measure.sizes` = every width of the type. `root_loc` on `human` = switch "place root" off.
+  Settings `contact_near/far` -> `anchor_near/far` (rig_bakes case names kept until the locks are recorded again).
+  Part `root` -> `pelvis` (root = the role, `pose.root`); files written before read as `pelvis` (`body_type.current_names`,
+  `compare.renamed_parts`), roles_hash of the file as written, so no bake goes stale.
+  Tests: rename alone left every lock but `human`'s equal (rot, ik, demon, g1, gargoyle: 43 cases). The 25 `human` cases
+  change by design; not recorded again until the user's grade. Fixtures, median: barb walk ankle gap in hip widths
+  (thigh joints) stick 3.43, leg only 2.69, now 2.87; icewiz 3.71. Foot slide worst (% leg) barb L/R 2.14 / 2.33 (was
+  2.15 / 1.52), icewiz 2.69 / 1.77 (2.72 / 2.0).
+- 2026-11-28: `proportion` setting `spread` (user): corrected direction times it, default 1 (locks unchanged); page per use,
+  "place feet proportion.spread" widens or narrows the feet from the hips. tests: test_rigging_checks pass; rules only the 4 old.
 
 ## Tried and dropped
 
@@ -454,5 +506,11 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
 - Reading or rendering `bakes/<clip>/animated.blend`: can be an older bake (Known errors).
 - Keep-out on a clip whose stick goes through its own head (roll_back_00): pushes the hand round the far side,
   the shoulder swings 49° up and across the body. Not a fix for a bad source: check the source first.
+- Feet across by `half_hip` as a replaced axis, `across` choice setting (2026-11-27): replaced by `proportion`'s base +
+  correction (plan: no replaced axis, no method choice).
+- `proportion` reading a fixed point's offset (feet, root) in each frame's trunk directions (2026-11-28, not kept): as the hips
+  turn, a planted foot's fixed offset is sized differently across and forward: slide worst barb 10.4 / 18.4 % leg (was
+  2.15 / 1.52), icewiz 3.7 / 7.3. First frame's directions: 2.14 / 2.33. Limit: a clip that turns keeps the first frame's
+  across for its stance.
 - Trusting the eye at full speed (2026-11-23): 0.2 s of hands through each other was missed in a grade;
   use the mesh check and its frame numbers, then look at those frames.

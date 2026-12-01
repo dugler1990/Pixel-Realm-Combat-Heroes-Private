@@ -37,7 +37,7 @@ BARB = {
     "leg_l": {"hip": "bone_20", "knee": "bone_21", "ankle": "bone_22", "foot": "bone_23"},
     "leg_r": {"hip": "bone_24", "knee": "bone_25", "ankle": "bone_26", "foot": "bone_27"},
 }
-DEMON_20 = {"root", "spine", "chest", "head"} | {p + s for p in LIMB_PARTS for s in SIDES}
+DEMON_20 = {"pelvis", "spine", "chest", "head"} | {p + s for p in LIMB_PARTS for s in SIDES}
 HUMAN_22 = DEMON_20 | {"spine2", "neck"}
 
 
@@ -116,17 +116,17 @@ def test_bind_flags_and_the_g1_demon_pair(tmp_path, monkeypatch):
     assert C.bind_flags(demon.values("g1"), ["ankle.L", "thigh.L"]) == {"ankle.L": False, "thigh.L": False}
     assert "pair:g1" in demon.resolve("g1")["bind"]["from"] and "pair" not in demon.resolve("soma")["bind"]["from"]
     ik = Character.create("barb", "human_ik", rig=1)
-    f = C.bind_flags(ik.values("soma"), ["root", "neck", "head", "forearm.L"])
-    assert f == {"root": False, "neck": False, "head": True, "forearm.L": True}
-    c = ik.set_map({"bind": {"neck": True, "root": None}, "arm_cap": 80})
+    f = C.bind_flags(ik.values("soma"), ["pelvis", "neck", "head", "forearm.L"])
+    assert f == {"pelvis": False, "neck": False, "head": True, "forearm.L": True}
+    c = ik.set_map({"bind": {"neck": True, "pelvis": None}, "arm_cap": 80})
     assert c.map["bind"] == {"neck": True} and c.map["arm_cap"] == 80
-    assert C.bind_flags(Character.load("barb").values(), ["root", "neck"]) == {"root": False, "neck": True}   # merged per part
+    assert C.bind_flags(Character.load("barb").values(), ["pelvis", "neck"]) == {"pelvis": False, "neck": True}   # merged per part
     with pytest.raises(SettingError):
         c.set_map({"arm_cap": 500})
 
 
 def test_proportions_compare_lengths_over_height():
-    src = {"root": (0, 0, 1), "head": (0, 0, 2), "foot.L": (0, 0, 0),
+    src = {"pelvis": (0, 0, 1), "head": (0, 0, 2), "foot.L": (0, 0, 0),
            "clavicle.L": (-0.1, 0, 1.6), "clavicle.R": (0.1, 0, 1.6),
            "upper_arm.L": (-0.2, 0, 1.6), "forearm.L": (-0.5, 0, 1.6), "hand.L": (-0.8, 0, 1.6)}
     tgt = {k: (x * 2, y, z) for k, (x, y, z) in src.items()}     # twice as wide, same height
@@ -145,13 +145,13 @@ def test_rig_versions_number_link_and_gate(tmp_path, monkeypatch):
     from tools.boss_sprite_pipeline.rigging.rig import version as V
     monkeypatch.setenv("ANIM_DATA_ROOT", str(tmp_path))
     glb = _tiny_glb(tmp_path / "a.glb", ["bone_0", "bone_1"])
-    v1 = V.import_v1("x", str(glb), {"root": "bone_0", "spine": "bone_1"}, "history text")
+    v1 = V.import_v1("x", str(glb), {"pelvis": "bone_0", "spine": "bone_1"}, "history text")
     assert v1["version"] == 1 and v1["accepted"] and v1["input"] is None
     n, d = V.begin("x")
     assert n == 2
     _tiny_glb(d / "rig.glb", ["bone_0", "bone_1", "jaw"])
     V.finish("x", n, step="add_bone", kind="bone_set", settings={}, input_n=1,
-             roles={"root": "bone_0", "jaw": "jaw"}, checks={"pose_sheet": {"gate": True, "pass": False}})
+             roles={"pelvis": "bone_0", "jaw": "jaw"}, checks={"pose_sheet": {"gate": True, "pass": False}})
     assert [r["version"] for r in V.chain("x", 2)] == [2, 1]
     assert V.load("x", 2)["bone_hash"] != v1["bone_hash"]
     with pytest.raises(ValueError):
@@ -159,7 +159,7 @@ def test_rig_versions_number_link_and_gate(tmp_path, monkeypatch):
     n3, _ = V.begin("x")
     assert n3 == 3                                # 2 is taken even before it is accepted
     with pytest.raises(ValueError):               # roles must name real bones
-        V.finish("x", n3, step="m", kind="weights", settings={}, input_n=2, roles={"root": "nope"}, glb=glb)
+        V.finish("x", n3, step="m", kind="weights", settings={}, input_n=2, roles={"pelvis": "nope"}, glb=glb)
 
 
 def test_a_step_makes_an_unaccepted_version_with_evaluated_checks(tmp_path, monkeypatch):
@@ -171,7 +171,7 @@ def test_a_step_makes_an_unaccepted_version_with_evaluated_checks(tmp_path, monk
     from tools.boss_sprite_pipeline.rigging.rig import version as V
     monkeypatch.setenv("ANIM_DATA_ROOT", str(tmp_path))
     glb = _tiny_glb(tmp_path / "a.glb", ["bone_0", "bone_1"])
-    V.import_v1("x", str(glb), {"root": "bone_0"}, "h")
+    V.import_v1("x", str(glb), {"pelvis": "bone_0"}, "h")
 
     def run(ctx):
         out = _tiny_glb(ctx.dir / "rig.glb", ["bone_0", "bone_1"])

@@ -61,7 +61,7 @@ def find(shape: dict, settings: dict | None = None) -> dict:
     if len(clavs) != 2:
         raise UnexpectedSkeleton(f"chest fork: {fork}")
     up = chain(neck, s["neck_bones"])
-    parts = {"root": root, "spine": spine[0], "chest": spine[-1], "neck": up[0], "head": up[1] if len(up) > 1 else up[0]}
+    parts = {"pelvis": root, "spine": spine[0], "chest": spine[-1], "neck": up[0], "head": up[1] if len(up) > 1 else up[0]}
     if len(spine) > 2:
         parts["spine2"] = spine[1]
     for rows, names in ((clavs, ("clavicle", "upper_arm", "forearm", "hand")), (legs, ("thigh", "shin", "ankle", "foot"))):

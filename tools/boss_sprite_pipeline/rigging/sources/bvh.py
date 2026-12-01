@@ -56,8 +56,8 @@ def read(text: str) -> Bvh:
     return b
 
 
-def positions(b: Bvh) -> dict:
-    """{joint: (frames, 3)} in the file's units and axes."""
+def world(b: Bvh) -> tuple[dict, dict]:
+    """({joint: (frames, 3, 3) world rotation}, {joint: (frames, 3) position in file units})."""
     data = np.array([[float(x) for x in r.split()] for r in b.lines])
     col = {key: i for i, key in enumerate(b.channels)}
     by_joint = {j: [c for jj, c in b.channels if jj == j] for j in b.names}
@@ -78,4 +78,9 @@ def positions(b: Bvh) -> dict:
         else:
             rot[j] = rot[up] @ r
             pos[j] = pos[up] + np.einsum("nij,nj->ni", rot[up], t)
-    return pos
+    return rot, pos
+
+
+def positions(b: Bvh) -> dict:
+    """{joint: (frames, 3)} in the file's units and axes."""
+    return world(b)[1]

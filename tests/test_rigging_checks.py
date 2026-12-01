@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 import rig_bakes as RB
 from tools.boss_sprite_pipeline.rigging.body.types import HUMAN as HUMAN_TYPE
@@ -17,7 +18,7 @@ DT = 1.0 / 30.0
 N = 40
 
 REST = {
-    "root": (0, 0, 1.0), "neck": (0, 0, 1.5), "head": (0, 0, 1.55), "head_end": (0, 0, 1.75),
+    "pelvis": (0, 0, 1.0), "neck": (0, 0, 1.5), "head": (0, 0, 1.55), "head_end": (0, 0, 1.75),
     "upper_arm.L": (0.2, 0, 1.45), "forearm.L": (0.45, 0, 1.45), "hand.L": (0.7, 0, 1.45), "hand_end.L": (0.85, 0, 1.45),
     "thigh.L": (0.1, 0, 1.0), "shin.L": (0.1, 0, 0.55), "ankle.L": (0.1, 0, 0.1), "foot.L": (0.1, 0.15, 0.02),
 }
@@ -138,8 +139,11 @@ def test_a_fixture_without_frame_time_skips_the_body_check():
 # ---- body mode (plan 6.2) -------------------------------------------------------------------------
 
 from tools.boss_sprite_pipeline.rigging.blocks.vectors import frame
-from tools.boss_sprite_pipeline.rigging.map.steps import place as PL
-from tools.boss_sprite_pipeline.rigging.map.templates.human import BACK
+from types import SimpleNamespace
+
+from tools.boss_sprite_pipeline.rigging.map.steps import anchor as AN
+from tools.boss_sprite_pipeline.rigging.map.steps import proportion as PR
+from tools.boss_sprite_pipeline.rigging.map.templates.human import ARM, BACK, LEG
 from tools.boss_sprite_pipeline.rigging.body.measure import sizes
 from tools.boss_sprite_pipeline.rigging.blocks.smoothing import soft_reach
 
@@ -147,26 +151,39 @@ ICEWIZ_BODY = dict(ICEWIZ_ROT, mode="body")
 
 
 def test_a_scaled_copy_of_the_body_places_the_hand_at_the_scaled_place_near_and_far():
+    """Every size 0.6 of the source's: base and corrections give 0.6 in every direction, and the hand sized from between
+    the shoulders and from its own shoulder both land at 0.6 of the source's, so anchor's blend can not move it."""
     w = {k: np.array(v, float) for k, v in REST.items()}
     small = {k: v * 0.6 for k, v in w.items()}
-    L_s, L_h = sizes(w, HUMAN_TYPE), sizes(small, HUMAN_TYPE)
-    F = frame(w["neck"] - w["root"], w["upper_arm.L"] - w["upper_arm.R"])
+    pose = SimpleNamespace(his_sizes=sizes(small, HUMAN_TYPE), source_sizes=sizes(w, HUMAN_TYPE))
+    k = PR.times(pose, ARM)
+    assert np.allclose(k, 0.6) and np.allclose(PR.times(pose, LEG), 0.6)
+    F = frame(w["neck"] - w["pelvis"], w["upper_arm.L"] - w["upper_arm.R"])[None]
     mid_s = (w["upper_arm.L"] + w["upper_arm.R"]) / 2
     for hand in (np.array([0.1, -0.15, 1.4]), np.array([0.7, -0.4, 1.6])):        # near the chest, reaching out
-        for d in (0.0, 1.0):
-            scale = np.array([L_h[k] / L_s[k] for k in ("half_shoulder", "torso", "arm")])
-            t = PL.near_or_far(hand, w["upper_arm.L"], mid_s, d, small["upper_arm.L"], mid_s * 0.6,
-                               F, F, scale, L_h["arm"] / L_s["arm"], 0.25, 0.6)
-            assert np.allclose(t, hand * 0.6, atol=1e-9)
+        near = mid_s * 0.6 + PR.sized([hand - mid_s], F, F, k)[0]
+        far = small["upper_arm.L"] + PR.sized([hand - w["upper_arm.L"]], F, F, k)[0]
+        assert np.allclose(near, hand * 0.6, atol=1e-9) and np.allclose(far, hand * 0.6, atol=1e-9)
+
+
+def test_a_correction_changes_only_its_own_direction():
+    pose = SimpleNamespace(his_sizes={"leg": 0.5, "hips": 0.3}, source_sizes={"leg": 1.0, "hips": 0.2})
+    assert np.allclose(PR.times(pose, LEG), [1.5, 0.5, 0.5])        # across by the hips, up and forward by the leg
+
+
+def test_a_missing_size_is_refused_not_replaced():
+    pose = SimpleNamespace(his_sizes={"leg": 0.5, "hips": None}, source_sizes={"leg": 1.0, "hips": 0.2})
+    with pytest.raises(PR.MissingParts, match="hips"):
+        PR.times(pose, LEG)
 
 
 def test_elbow_direction_follows_a_bent_stick_and_falls_back_when_straight():
     F = np.eye(3)
     s, e, h = np.zeros(3), np.array([0.25, 0.0, -0.1]), np.array([0.5, 0.0, 0.0])
-    assert np.allclose(PL.bend_side(s, e, h, F, F, BACK, 0.1, 0.5), [0, 0, -1])
+    assert np.allclose(AN.bend_side(s, e, h, F, F, BACK, 0.1, 0.5), [0, 0, -1])
     e_up = np.array([0.25, 0.0, 0.1])
-    assert np.allclose(PL.bend_side(s, e_up, h, F, F, BACK, 0.1, 0.5), [0, 0, 1])     # bent the other way
-    straight = PL.bend_side(s, np.array([0.25, 0.0, 0.0]), h, F, F, BACK, 0.1, 0.5)
+    assert np.allclose(AN.bend_side(s, e_up, h, F, F, BACK, 0.1, 0.5), [0, 0, 1])     # bent the other way
+    straight = AN.bend_side(s, np.array([0.25, 0.0, 0.0]), h, F, F, BACK, 0.1, 0.5)
     assert np.allclose(straight, F @ np.array(BACK))
 
 
@@ -202,7 +219,7 @@ def test_body_placement_without_the_trunk_parts_says_so(monkeypatch):
     import pytest
     src, rig, parts, source = RB.load("icewiz_walk")
     monkeypatch.setattr(RB, "load", lambda name: (src, rig, {k: v for k, v in parts.items() if k != "spine"}, source))
-    with pytest.raises(ValueError, match="place needs parts"):
+    with pytest.raises(ValueError, match="proportion needs parts"):
         _bake("icewiz_walk", ICEWIZ_BODY)
 
 

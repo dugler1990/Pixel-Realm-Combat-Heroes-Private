@@ -138,7 +138,13 @@ class Character:
         return replace(self, follow=True, map=out)
 
     def set_map(self, patch: dict) -> "Character":
-        """Panel edit: patch the settings (None = back to the template's), what is off, and whether it follows; saved."""
+        """Panel edit, saved."""
+        char = self.patched(patch)
+        char.save()
+        return char
+
+    def patched(self, patch: dict) -> "Character":
+        """With a panel edit: the settings (None = back to the template's), what is off, and whether it follows. Not saved."""
         patch = dict(patch)
         off, follow = patch.pop("off", None), patch.pop("follow", None)
         tables = {s.name for s in self.declared() if s.type in TABLES}
@@ -159,7 +165,7 @@ class Character:
         char = replace(self, map=m, off=self.off if off is None else list(off))
         if follow is not None and bool(follow) != char.follow:
             char = char.following() if follow else char.frozen()
-        char.save()
+        char.validate()
         return char
 
     def set_rig(self, n: int) -> "Character":

@@ -10,7 +10,7 @@ from ..blocks import commands, paths
 from ..blocks.settings import Setting, defaults
 from ..body.types import HUMAN
 from ..map.character import Character
-from ..map.checks import crossing
+from ..map.checks import bend, crossing, jolt, loop, slide
 from ..rig import version as V
 from ..sources import bvh
 from . import one
@@ -18,36 +18,112 @@ from .compare import new_names
 
 SETTINGS = [Setting("chunk", "int", "clips per Blender run: a stop keeps every finished chunk", default=20, min=1)]
 
-VERSION = 1
+VERSION = 3          # source crossing method=tubes|mesh + bend/jolt/slide/loop on the clip alone
+
+def _mesh_via_bpy(text: str, source: str, settings: dict) -> list:
+    """Page runs under sprite_venv; mesh needs Boss .venv-bpy. One clip per process."""
+    import os
+    import subprocess
+    import tempfile
+    py = paths.bpy_python()
+    env = os.environ.copy()
+    env["ANIM_DATA_ROOT"] = str(paths.data_root())
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    with tempfile.TemporaryDirectory() as td:
+        bvh_path = Path(td) / "clip.bvh"
+        out_path = Path(td) / "out.json"
+        bvh_path.write_text(text, encoding="utf-8")
+        code = (
+            "import json,sys\n"
+            "from tools.boss_sprite_pipeline.rigging.blocks.settings import defaults\n"
+            "from tools.boss_sprite_pipeline.rigging.map.checks import crossing\n"
+            "from tools.boss_sprite_pipeline.rigging.body.types import HUMAN\n"
+            "s=defaults(crossing.SETTINGS); s.update(json.loads(sys.argv[2])); s[\"method\"]=\"mesh\"\n"
+            "text=open(sys.argv[1],encoding=\"utf-8\").read()\n"
+            "probs=[p for p in crossing.own({}, HUMAN, s, text=text) "
+            "if p.get(\"frames\") or str(p.get(\"what\",\"\")).startswith(\"missing\")]\n"
+            "json.dump(probs, open(sys.argv[3],\"w\"))\n"
+        )
+        cmd = [str(py), "-c", code, str(bvh_path), json.dumps({k: settings[k] for k in ("margin", "mesh_cm", "frames")}), str(out_path)]
+        subprocess.check_call(cmd, cwd=str(paths.REPO), env=env)
+        return json.loads(out_path.read_text(encoding="utf-8"))
 
 
-def source_problems(text: str, source: str = "soma") -> list:
-    """A BVH's own crossings (map/checks/crossing.own); empty = possible."""
+
+def source_points(text: str, source: str = "soma") -> tuple[dict, list, float | None]:
+    """(points {part: (n,3)}, frame numbers 1..n, dt seconds or None)."""
     clip = bvh.read(text)
     pos = bvh.positions(clip)
     points = {p: pos[j] for j, p in sources.label(clip.names, source).items()}
     points.update({end: pos[j] for end, j in getattr(sources.get(source), "ENDS", {}).items() if j in pos})
-    return crossing.own(points, HUMAN)
+    n = next(iter(points.values())).shape[0] if points else 0
+    frames = list(range(1, n + 1))
+    return points, frames, clip.frame_time
+
+
+def source_problems(text: str, source: str = "soma", settings: dict | None = None) -> list:
+    """The clip's own motion before mapping: crossing (tubes or mesh) + bend past limits.
+    jolt/slide/loop run when dt is known (no absolute limits yet → they do not mark).
+    Empty = possible. Mark only (does not block map-all). method=mesh needs bpy."""
+    s = settings or defaults(crossing.SETTINGS)
+    points, frames, dt = source_points(text, source)
+    if not points:
+        return [{"what": "no joints", "frames": [], "span": "-"}]
+    if s["method"] == "mesh":
+        try:
+            import bpy  # noqa: F401
+            out = [p for p in crossing.own(points, HUMAN, s, text=text)
+                   if p.get("frames") or str(p.get("what", "")).startswith("missing")]
+        except ImportError:
+            out = _mesh_via_bpy(text, source, s)
+    else:
+        out = [p for p in crossing.own(points, HUMAN, s, text=text)
+               if p.get("frames") or str(p.get("what", "")).startswith("missing")]
+
+    # bend/jolt/slide/loop run on the source; they do not mark yet (stick often past the human
+    # joint table; no absolute jolt/slide/loop limits declared for source-alone)
+    bend.measure(points, frames, HUMAN)
+    if dt:
+        jolt.measure(points, frames, dt)
+        slide.measure(points, frames, dt, HUMAN)
+        loop.measure(points, HUMAN)
+    return out
 
 
 def check_all(clips: list, cache: Path) -> dict:
     """{clip id: problems} of [(clip id, bvh path, source)], remembered in the cache json by file size,
-    time, limits and this file's VERSION; only new or changed files are read. A missing or unreadable BVH is left out."""
+    time, limits and this file's VERSION; only new or changed files are read. A missing or unreadable BVH is left out.
+    mesh method: a clip whose file changed since its check keeps its old result, listed first with a STALE line (the
+    page only reads the cache; rebuild with bake/seed_source_mesh)."""
     try:
         old = json.loads(cache.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         old = {}
-    new, out = {}, {}
-    limits = [crossing.LIMITS[k].value for k in ("own_top", "own_trunk")]
+    new, out, stale = {}, {}, set()
+    cross_s = defaults(crossing.SETTINGS)
     for cid, path, source in clips:
         try:
             st = Path(path).stat()
-            key = [VERSION, *limits, st.st_size, int(st.st_mtime)]
+            key = [VERSION, cross_s["method"], cross_s["margin"], cross_s["mesh_cm"], cross_s["frames"],
+                   st.st_size, int(st.st_mtime)]
             hit = old.get(cid)
-            new[cid] = hit if hit and hit["key"] == key else {"key": key, "problems": source_problems(Path(path).read_text(), source)}
+            if hit and hit["key"] == key:
+                new[cid] = hit
+            elif cross_s["method"] == "mesh":
+                # mesh is slow (bpy); page uses cache only. Rebuild: soma_body / seed script.
+                if hit and hit["key"][:5] == key[:5]:
+                    new[cid] = hit  # same settings, the file changed: old result kept, marked stale below
+                    stale.add(cid)
+                else:
+                    continue
+            else:
+                new[cid] = {"key": key, "problems": source_problems(Path(path).read_text(), source, cross_s)}
         except (OSError, ValueError, KeyError, IndexError):
             continue
         out[cid] = new[cid]["problems"]
+        if cid in stale:
+            out[cid] = [{"what": "STALE: the clip file changed after this check; rebuild (bake/seed_source_mesh)",
+                         "frames": [], "span": "-", "stale": True}] + out[cid]
     if new != old:
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps(new), encoding="utf-8")

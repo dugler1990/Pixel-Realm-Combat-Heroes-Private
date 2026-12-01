@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 
 from ..blocks import paths
+from ..body.body_type import current_names
 from . import glb as _glb
 
 KINDS = ("weights", "bone_set")
@@ -92,11 +93,12 @@ def finish(cid: str, n: int, *, step: str, kind: str, settings: dict, input_n: i
 def load(cid: str, n: int) -> dict:
     d = vdir(cid, n)
     rec = json.loads((d / "record.json").read_text(encoding="utf-8"))
-    rec["roles"] = json.loads((d / "roles.json").read_text(encoding="utf-8"))
+    roles = json.loads((d / "roles.json").read_text(encoding="utf-8"))
+    rec.setdefault("roles_hash", roles_hash(roles))     # of the file as written: a part renamed since leaves its bakes current
+    rec["roles"] = current_names(roles)
     rec["glb_path"] = str(paths.resolve(rec["glb"]))
     body = body_file(cid, n)
     rec["body"] = json.loads(body.read_text(encoding="utf-8")) if body.is_file() else None
-    rec.setdefault("roles_hash", roles_hash(rec["roles"]))
     return rec
 
 

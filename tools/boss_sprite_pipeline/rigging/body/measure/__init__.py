@@ -8,10 +8,10 @@ from . import lengths, widths
 
 
 def sizes(joints: dict, kind: BodyType) -> dict:
-    """half_shoulder, torso, and each limb group's length (both sides averaged); None where a part is missing.
-    Lengths do not depend on the pose; the shoulder width does a little (collarbones)."""
-    w = widths.width(joints, kind.widths["arms"])
-    out = {"half_shoulder": None if w is None else w / 2, "torso": lengths.line(joints, *kind.torso)}
+    """Each of the body type's widths (by its name), the torso, and each limb group's length (both sides averaged); None
+    where a part is missing. Lengths do not depend on the pose; widths do a little."""
+    out = {name: widths.width(joints, pairs) for name, pairs in kind.widths.items()}
+    out["torso"] = lengths.line(joints, *kind.torso)
     out.update({g: lengths.limb(joints, kind, g) for g in kind.limb_groups})
     return out
 

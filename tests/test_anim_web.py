@@ -30,7 +30,7 @@ def server(tmp_path, monkeypatch):
          "model": None, "duration": None, "maps": {}}
     ]), encoding="utf-8")
     glb = _tiny_glb(bosses / "barb" / "rig.glb", ["bone_0", "bone_5"])
-    V.import_v1("barb", str(glb), {"root": "bone_0", "head": "bone_5"}, "test")
+    V.import_v1("barb", str(glb), {"root": "bone_0", "head": "bone_5"}, "test")      # written before root became pelvis
     C.Character.create("barb", "human", rig=1)
     aw.JOBS = aw.Jobs()
     srv = aw.make_server(0)
@@ -108,7 +108,7 @@ def test_panel_edits_are_decisions_in_the_character_file(server, monkeypatch):
     base, _ = server
     monkeypatch.setattr(aw, "run_map", lambda c, k, lines: {"glb": "x", "rig": 1, "bone_hash": "h", "bake": "x"})
     code, r = post(base + "/api/character", {"character": "barb",
-                                            "patch": {"arm_cap": 80, "bind": {"neck": True, "root": None}}})
+                                            "patch": {"arm_cap": 80, "bind": {"neck": True, "pelvis": None}}})
     assert code == 200, r
     m = C.Character.load("barb").map
     assert m["arm_cap"] == 80 and m["bind"] == {"neck": True}
@@ -202,4 +202,4 @@ def test_match_reads_the_rig_version_roles(server):
     status, body = get(base + "/api/match?clip=walk_v1_00&character=barb")
     assert status == 200
     report = json.loads(body)
-    assert set(report["roles"]) == {"root", "head"} and report["rig"] == 1
+    assert set(report["roles"]) == {"pelvis", "head"} and report["rig"] == 1      # an old file read as today's

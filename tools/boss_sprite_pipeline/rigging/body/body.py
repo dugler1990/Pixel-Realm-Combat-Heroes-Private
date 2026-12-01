@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .body_type import BodyType
+from .body_type import BodyType, current_names
 from .label import from_skin
 from .measure import sizes, thickness
 from .part import Part, Tube
@@ -43,12 +43,13 @@ class Body:
 
     @classmethod
     def from_rig(cls, rig: dict, bones: dict, kind: BodyType, measured: dict | None = None) -> "Body":
-        """rig: blender/read_write's rig. measured: a rig version's body.json."""
+        """rig: blender/read_write's rig. measured: a rig version's body.json. Part names written before a rename are read
+        as today's."""
         frame = np.asarray(rig["tw"], float)
         m = measured or {}
-        return cls(kind, dict(bones), {b: frame @ np.asarray(x, float) for b, x in rig["rest_arm"].items()},
+        return cls(kind, current_names(bones), {b: frame @ np.asarray(x, float) for b, x in rig["rest_arm"].items()},
                    dict(rig["parent"]), list(rig["order"]), dict(rig["length"]), frame, float(rig["height"]),
-                   tubes_from_json(m.get("tubes")), dict(m.get("tops") or {}))
+                   tubes_from_json(current_names(m.get("tubes"))), current_names(m.get("tops")))
 
     @classmethod
     def from_source(cls, clip: dict, joints: dict, kind: BodyType, ends: dict | None = None) -> "Body":

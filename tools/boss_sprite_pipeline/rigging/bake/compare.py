@@ -17,6 +17,7 @@ import numpy as np
 
 from ..blocks import paths
 from ..blocks.settings import Setting, defaults
+from ..body.body_type import RENAMED
 from ..rig.glb import CHUNK, HEADER
 
 SETTINGS = [Setting("show", "int", "rows printed of each list", default=5, min=1)]
@@ -96,8 +97,18 @@ OLD_ENTRIES = {"bend": "joint_bend", "reach": "placement", "gap": "gap", "mirror
 OLD_PLAIN = ("frame_time", "height", "head_end")
 
 
+def renamed_parts(d):
+    """d with every part renamed since (body_type.RENAMED), as a key or a value, in today's name, at any depth."""
+    if isinstance(d, dict):
+        return {RENAMED.get(k, k): renamed_parts(v) for k, v in d.items()}
+    if isinstance(d, list):
+        return [renamed_parts(v) for v in d]
+    return RENAMED.get(d, d) if isinstance(d, str) else d
+
+
 def new_names(entry: dict) -> dict:
-    """One clip's entry of a run.json with one entry per check, whatever its age."""
+    """One clip's entry of a run.json with one entry per check, in today's check and part names, whatever its age."""
+    entry = renamed_parts(entry)
     if not set(entry) & {"pose_check", "body_check", "mesh_check"}:
         return entry
     body = entry.get("body_check") or {}

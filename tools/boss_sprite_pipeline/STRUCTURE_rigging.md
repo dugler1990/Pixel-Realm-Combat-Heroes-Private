@@ -1,6 +1,8 @@
 # Target structure: rigging library
 
-Agreed with the user 2026-11-23 (working pose, template order, rules 2, 3, 6 and loose files added the same day, with his ok). Built
+Agreed with the user 2026-11-23 (working pose, template order, rules 2, 3, 6 and loose files added the same day, with his ok);
+`proportion` and `anchor` in place of `place`'s hand, foot and leg-root ways, and the part `pelvis` (was `root`) added
+2026-11-28 with his ok (PLAN_place_proportions.md). Built
 2026-11-24 but the pieces under Not built; how it is used: PROCESS_rigging.md. What is left: PLAN_rigging_unfinished.md. How it was built:
 PLAN_rigging_refactor.md. Change it only with the user's ok, here first.
 
@@ -88,7 +90,9 @@ rigging/
 │   ├── steps/
 │   │   ├── align.py               line parts up with the source
 │   │   ├── copy.py                copy parts' rotation
-│   │   ├── place.py               put parts where they go, by body size
+│   │   ├── place.py               put the root and limb ends where they go, by height or a blend (old modes)
+│   │   ├── proportion.py          size the root's travel and the limb ends' places to his body
+│   │   ├── anchor.py              hang limb ends from the trunk or their own limb root; how they bend
 │   │   ├── push.py                move parts out of each other
 │   │   ├── swivel.py              turn a limb's middle joint clear
 │   │   ├── limit.py               cap an angle or a reach
@@ -142,7 +146,7 @@ rigging/
 | `BodyType` | human, demon...: its parts, limbs, groups (core, limbs, limb ends), which parts are joined |
 | `Body` | one body type with its own sizes (long, skinny, wide). The source of a clip is a `Body` too |
 | `Motion` | every part over every frame |
-| `Pose` | the working pose: parts per frame, and per limb the placed target, current target, eased target, bend direction, limb end's direction, push, swing. Steps hand each other only this. A limb is a list of parts |
+| `Pose` | the working pose: parts per frame, and per limb the sized places (`proportion`'s, one per point it is measured from), placed target, current target, eased target, bend direction, limb end's direction, push, swing. Steps hand each other only this. A limb is a list of parts. The root is the part the body hangs from (the trunk's first: `pelvis` on a human) |
 | `Step` | one change to a motion or a rig: name, settings, run |
 | `Check` | one number with a limit; blocks or only reports |
 | `Template` | the ordered steps for a body type |
@@ -158,7 +162,11 @@ The human template (parts by group, no hand or torso named):
 ```
 align   all
 copy    all
-place   root, limb ends          by body sizes, with the limb ends' starting direction
+proportion  root                 its travel by body size (base and corrections)
+proportion  hands                sized from between the limb roots and from their own
+anchor      hands                from the trunk when near it, from their limb root when away; bend, starting direction
+proportion  feet                 sized from the root's first place, as the root
+anchor      feet                 from that one place; bend
 repeat  3x, every round from the placed target; today arms only
         push    limb ends out of core, then apart
         limit   reach
@@ -197,6 +205,8 @@ orient  limb ends (today hands; feet stay as copied)
 | `ops`, `pose_io` | `blender/edit_rig`, `blender/read_write` |
 | `skeleton.py` (`load_bvh`), `g1_to_bvh`, `gargoyle_to_bvh` | `sources/` |
 | `proc.py` | `blocks/commands` |
+| `place` ways `contact`, `floor`, `root_limb` | `proportion` (sizes), `anchor` (what a place hangs from, bend) |
+| the part `root` | `pelvis`; root is only the role (the part the body hangs from). Files written before are read as `pelvis` |
 | `migrate.py` | deleted (one-time job) |
 
 ## Outside on purpose
@@ -209,4 +219,4 @@ repaint.
 - `from_sam`, `posture`, `render`, enforced joint limits, `make_skeleton` as a step, `move_skin`, `change_parent`, `copy_skeleton`; checks `bone_count`,
   `owner_map`, `stretch`, `pose_sheet`. `add_bone` has 1 of its 3 ways (source joint; not geometry or SAM).
 - Pushing legs (arms only today), forearm against forearm, three-part legs (`solve` is two-bone).
-- `human` needs a neck, so it refuses G1 clips; `place` must not need a part the source lacks.
+- `human` needs a neck, so it refuses G1 clips; `proportion` and `anchor` must not need a part the source lacks.

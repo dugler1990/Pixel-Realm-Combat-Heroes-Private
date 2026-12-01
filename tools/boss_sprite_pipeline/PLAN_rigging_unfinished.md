@@ -57,7 +57,7 @@ shape we are not fully accounting for". Measured (PROCESS_rigging.md Log, stick 
 
 | Fault | Numbers | Cause |
 |---|---|---|
-| Feet too close | walk gap in hip widths 1.83 / 1.62 / 1.43 | `place` scales the sideways foot position by leg length, not hip width |
+| Feet too close | walk gap in hip widths 1.83 / 1.62 / 1.43 | `place` scaled the sideways foot position by leg length, not hip width. Built 2026-11-28: PLAN_place_proportions.md (across by hip width); not graded |
 | Head too far forward | ma_combo tilt off the torso 20 / 41 / 41°, walk 11 / 22 / 23° | not proven (same in the old bakes); suspect the head's `align` (no joint below it) |
 | Knees never straight | walk least bend L 4 / 2 / 17°, R 3 / 2 / 15° | suspect `reach_soft` 0.05 in `limit`; not proven |
 

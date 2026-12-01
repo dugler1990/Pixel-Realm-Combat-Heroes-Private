@@ -6,6 +6,12 @@ from dataclasses import dataclass, field
 from .part import Joint
 
 SIDES = (".L", ".R")
+RENAMED = {"root": "pelvis"}        # parts renamed since files were written (2026-11-28); those files keep the old names
+
+
+def current_names(by_part: dict | None) -> dict:
+    """A {part: ...} read from a file, in today's part names."""
+    return {RENAMED.get(p, p): v for p, v in (by_part or {}).items()}
 
 
 def both(*names) -> tuple:
@@ -63,6 +69,31 @@ class BodyType:
         """The children a part's line may run to (the chest has a neck and two collarbones)."""
         s = side_of(part)
         return [n if n in self.core else n + s for n in self.next.get(base(part), ())]
+
+    def joined(self) -> frozenset:
+        """Unordered pairs of parts that meet at a joint (what is joined). Built from next, limbs, ends."""
+        pairs: set = set()
+
+        def link(a: str, b: str):
+            if a and b and a != b:
+                pairs.add(frozenset((a, b)))
+
+        def expand(name: str) -> list:
+            if name in self.core or side_of(name) or name in self.face:
+                return [name]
+            return [name + s for s in SIDES]
+
+        for p, kids in self.next.items():
+            for k in kids:
+                for a in expand(p):
+                    for b in expand(k):
+                        link(a, b)
+        for parts in self.limbs.values():
+            for a, b in zip(parts, parts[1:]):
+                link(a, b)
+        for end, part in self.ends:
+            link(part, end)
+        return frozenset(pairs)
 
     def from_old(self, old: dict) -> dict[str, str]:
         """An old roles file (anun_roles.py style) -> {part: bone}. Its arm and leg keys are off by one; that is

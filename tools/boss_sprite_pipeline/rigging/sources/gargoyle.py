@@ -17,7 +17,7 @@ REST = "Biped"
 STATIC = set()
 
 JOINTS = {
-    "Bip01-Pelvis_03": "root",
+    "Bip01-Pelvis_03": "pelvis",
     "Bip01-Spine_00": "spine",
     "Bip01-Spine2_05": "chest",
     "Bip01-Head_09": "head",

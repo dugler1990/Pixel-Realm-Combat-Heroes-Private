@@ -6,7 +6,7 @@ from dataclasses import replace
 from ..body_type import SIDES, both
 from .human import HUMAN
 
-CORE = ("root", "spine", "chest", "head")
+CORE = ("pelvis", "spine", "chest", "head")
 LIMBS = {f"leg{s}": (f"thigh{s}", f"shin{s}", f"ankle{s}") for s in SIDES}
 LIMBS.update({f"wing{s}": (f"wing{s}", f"wing{s}.tip") for s in SIDES})
 
