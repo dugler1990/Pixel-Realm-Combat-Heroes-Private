@@ -533,6 +533,8 @@ class Studio:
 
     def save_state(self, body: dict[str, Any]) -> dict[str, Any]:
         keep = {key: str(body.get(key) or "") for key in ("world", "chunk", "level", "step")}
+        if body.get("cell"):
+            keep["cell"] = _safe_name(str(body["cell"]))  # a cell folder other than the default
         self.runs_root.mkdir(parents=True, exist_ok=True)
         (self.runs_root / "studio_state.json").write_text(json.dumps(keep, indent=2) + "\n", encoding="utf-8")
         return keep

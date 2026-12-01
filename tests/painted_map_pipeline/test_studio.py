@@ -594,3 +594,11 @@ def test_a_leonardo_cell_whose_land_fills_its_canvas_is_not_refused(tmp_path):
     resolved.write_text(json.dumps(config), encoding="utf-8")
     with pytest.raises(PreflightRejected, match="covers"):
         create_job(job_dir, "01")
+
+
+def test_the_page_keeps_a_cell_folder_typed_in(tmp_path):
+    studio = Studio(tmp_path)
+    kept = studio.save_state({"world": "frost", "chunk": "07", "level": "02", "step": "grid", "cell": "frost_07_02_leo"})
+    assert kept["cell"] == "frost_07_02_leo" and Studio(tmp_path).state()["cell"] == "frost_07_02_leo"
+    with pytest.raises(ValueError):
+        studio.save_state({"cell": "../elsewhere"})
