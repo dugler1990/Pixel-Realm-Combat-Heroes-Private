@@ -189,7 +189,9 @@ _JOB_FILES = {
 }
 
 
-KEYS = {"openai": ("OPENAI_API_KEY", "sk-"), "leonardo": ("LEONARDO_API_KEY", "")}
+# Keys from the clipboard, all set in the top bar. The Hugging Face token (FLUX.1-dev is gated) is
+# not put in the environment: it stays in memory (FluxRuns.token) for the pod install only.
+KEYS = {"openai": ("OPENAI_API_KEY", "sk-"), "leonardo": ("LEONARDO_API_KEY", ""), "hf": ("", "hf_")}
 
 
 class _LineLog(io.TextIOBase):
@@ -363,6 +365,7 @@ class Studio:
         snap = self.job.snapshot()
         snap["openai_key"] = bool(os.environ.get("OPENAI_API_KEY"))
         snap["leonardo_key"] = bool(os.environ.get("LEONARDO_API_KEY"))
+        snap["hf_key"] = bool(self.flux.token)
         if snap.get("running") and snap.get("started"):
             snap["elapsed"] = round(time.time() - snap["started"])
         snap["log"] = self.log[-120:]
@@ -678,6 +681,9 @@ class Studio:
             except LeonardoApiError as exc:
                 code = "401" if "(401)" in str(exc) else "error"
                 raise ValueError(f"Leonardo did not accept the clipboard as a key ({code})") from None
+        if which == "hf":
+            self.flux.set_token(value)
+            return {"hf_key": True}
         os.environ[KEYS[which][0]] = value
         return {f"{which}_key": True}
 
@@ -1315,18 +1321,14 @@ def dispatch_flux(studio: Studio, parts: list[str], body: dict) -> Any:
     command slot; a test or full run is then followed in its own thread (FluxRuns)."""
     flux = studio.flux
     action = parts[0] if parts else ""
-    if action not in ("settings", "approve", "token", "leonardo", "test", "run", "stop", "follow"):
+    if action not in ("settings", "approve", "leonardo", "test", "run", "stop", "follow"):
         raise KeyError(action)
-    name = _safe_name(body.get("name")) if action != "token" else ""
-    if name:
-        studio.check_method(name, "flux")  # a Cells folder takes no Flux action
+    name = _safe_name(body.get("name"))
+    studio.check_method(name, "flux")  # a Cells folder takes no Flux action
     if action == "settings":
         return flux.save_settings(name, body.get("input"), body.get("settings"))
     if action == "approve":
         return flux.approve(name, int(body.get("test") or 0))
-    if action == "token":
-        flux.set_token(read_clipboard())
-        return {"token": True}
     if studio.busy():
         raise Busy()
     label = lambda text: (studio.job.update(label=text), studio._note(text))  # noqa: E731

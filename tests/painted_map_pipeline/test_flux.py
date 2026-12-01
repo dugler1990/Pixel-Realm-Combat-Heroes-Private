@@ -246,14 +246,25 @@ def test_the_whole_flow_test_tile_approve_run_cut(tmp_path, monkeypatch):
     assert "lvl_flux: input composed.png, 4 tiles" in (runs / flux_run.RUNS_LOG).read_text()
 
 
-def test_the_token_is_kept_but_never_shown(tmp_path):
+def test_the_token_is_set_in_the_top_bar_kept_but_never_shown(tmp_path, monkeypatch):
+    import os
+
+    from tools.painted_map_pipeline.world_levels import studio as studio_mod
+
     runs, name = _level(tmp_path)
-    flux = flux_run.FluxRuns(runs)
-    with pytest.raises(ValueError, match="Hugging Face"):
-        flux.set_token("sk-not-it")
+    studio = studio_mod.Studio(tmp_path)
+    monkeypatch.setattr(studio_mod, "read_clipboard", lambda: "sk-not-it-" + "x" * 20)
+    with pytest.raises(ValueError, match="hf key"):
+        studio_mod.dispatch_studio(studio, "POST", ["key"], {}, {"which": "hf"})
     token = "hf_" + "b" * 34
-    flux.set_token(token)
-    assert flux.state(name)["token"] is True and token not in json.dumps(flux.state(name))
+    monkeypatch.setattr(studio_mod, "read_clipboard", lambda: token)
+    answer = studio_mod.dispatch_studio(studio, "POST", ["key"], {}, {"which": "hf"})
+    assert answer == {"hf_key": True} and studio.flux.token == token
+    shown = json.dumps([studio.status(), studio.flux.state(name)])
+    assert token not in shown and studio.status()["hf_key"] is True
+    assert token not in json.dumps(dict(os.environ))
+    with pytest.raises(KeyError):
+        studio_mod.dispatch_studio(studio, "POST", ["flux", "token"], {}, {})
 
 def test_one_input_image_any_picture_and_the_leonardo_upscale_is_one_of_them(tmp_path, monkeypatch):
     _identity(monkeypatch)

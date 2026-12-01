@@ -60,6 +60,8 @@
   <button id="keybtn" title="Copy your OpenAI key (sk-...), then press: the server uses it until it stops. The key is never shown.">key from clipboard</button>
   <span id="leokey" class="muted"></span>
   <button id="leokeybtn" title="Copy your Leonardo API key, then press: it is checked with Leonardo (a free call) and used until the server stops. The key is never shown.">Leonardo key from clipboard</button>
+  <span id="hfkey" class="muted"></span>
+  <button id="hfkeybtn" title="Copy your Hugging Face token (hf_..., FLUX.1-dev licence accepted), then press. Kept in memory until the server stops, never shown; needed only for the first Flux install on a pod.">HF token from clipboard</button>
   <span id="busy" class="muted"></span>
   <span id="runs" class="muted" title="Long runs followed by this server (Flux on the pod)."></span>
   <span id="podstate" class="muted"></span>
@@ -182,7 +184,6 @@
         </details>
         <h3>Pod</h3>
         <div class="row">
-          <button id="fxtoken" title="Copy your Hugging Face token (hf_..., licence of FLUX.1-dev accepted), then press. Kept in memory until the server stops; never shown. Needed only for the first install on a pod.">HF token from clipboard</button>
           <span id="fxpod" class="muted"></span>
         </div>
         <h3>Test tile</h3>
@@ -496,6 +497,7 @@ function post(path, body) {
   return api(path, body).catch((error) => fail(error));
 }
 $("keybtn").onclick = () => post("/api/studio/key", { which: "openai" });
+$("hfkeybtn").onclick = () => post("/api/studio/key", { which: "hf" });
 $("podbtn").onclick = () => { const bar = $("podbar"); bar.style.display = bar.style.display === "none" ? "" : "none"; };
 $("podconnect").onclick = () => post("/api/studio/pod/connect", { ssh: $("podssh").value }).then(() => { $("podbar").style.display = "none"; });
 $("poddisconnect").onclick = () => post("/api/studio/pod/disconnect", {});
@@ -624,7 +626,8 @@ async function fxLoad() {
     + `${p.cols} x ${p.rows} = ${p.tiles} tiles, about ${hms(p.seconds)} on an A40.` : "");
   $("fxplan").className = flux.error ? "err" : "muted";
   $("fxuntested").textContent = p && p.untested.length ? "Untested: " + p.untested.join(", ") : "";
-  $("fxpod").textContent = (flux.pod.connected ? `Pod: ${flux.pod.host}` : "Pod: not connected (top bar: Pod)") + (flux.token ? ", HF token set" : "");
+  $("fxpod").textContent = (flux.pod.connected ? `Pod: ${flux.pod.host}` : "Pod: not connected (top bar: Pod)")
+    + (flux.token ? ", HF token set" : ", HF token not set (top bar; needed only for the first install on a pod)");
   if (!$("fxpick").src && level()) $("fxpick").src = img(`/api/studio/img?run=${q(splitRun())}&level=${state.level}&kind=locked`);
   fxTests();
   fxRunState();
@@ -695,7 +698,6 @@ $("fxleo").onclick = () => {
   if (confirm("One Leonardo call on the whole level (about $3). It makes one more picture to pick as the input image. Go?"))
     post("/api/studio/flux/leonardo", { name: fxName(), creativity: $("fxcreat").value });
 };
-$("fxtoken").onclick = () => post("/api/studio/flux/token", {}).then(fxLoad);
 $("fxpick").onclick = (event) => {
   if (!flux || !flux.map_px) return;
   const r = $("fxpick").getBoundingClientRect();
@@ -799,6 +801,7 @@ async function poll() {
     $("key").className = status.openai_key ? "muted" : "err";
     $("leokey").textContent = status.leonardo_key ? "Leonardo key set" : "Leonardo key not set";
     $("leokey").className = status.leonardo_key ? "muted" : "err";
+    $("hfkey").textContent = status.hf_key ? "HF token set" : "HF token not set";
     const log = $("log");
     const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
     log.textContent = (status.log || []).join("\n");
