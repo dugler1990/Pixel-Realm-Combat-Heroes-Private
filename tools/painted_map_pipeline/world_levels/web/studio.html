@@ -61,6 +61,7 @@
   <span id="leokey" class="muted"></span>
   <button id="leokeybtn" title="Copy your Leonardo API key, then press: it is checked with Leonardo (a free call) and used until the server stops. The key is never shown.">Leonardo key from clipboard</button>
   <span id="busy" class="muted"></span>
+  <span id="runs" class="muted" title="Long runs followed by this server (Flux on the pod)."></span>
   <span id="bar"><span></span></span>
   <span style="margin-left:auto">
     <a href="http://127.0.0.1:8765/">SAM</a>
@@ -781,6 +782,7 @@ async function poll() {
       : (status.message ? "last: " + status.message : "");
     $("busy").className = "muted";
     $("bar").classList.toggle("on", !!status.running);
+    $("runs").textContent = (status.runs || []).join(" | ");
     $("failed").classList.toggle("on", !status.running && !!status.error);
     $("failed").textContent = status.error ? `Failed: ${status.label}: ${status.error}  (full trace in the Log below)` : "";
     $("key").textContent = status.openai_key ? "OpenAI key set" : "OpenAI key not set";

@@ -194,3 +194,41 @@ def test_read_json_gives_missing_for_an_optional_file(tmp_path):
         read_json(tmp_path / "none.json")
     (tmp_path / "a.json").write_text('{"x": 1}')
     assert read_json(tmp_path / "a.json", missing={}) == {"x": 1}
+
+
+def test_one_status_for_the_studio_and_its_review_pages(tmp_path, monkeypatch):
+    import threading
+
+    gate = threading.Event()
+
+    class SlowPage(ReviewPage):
+        def __init__(self, root, levels, **kwargs):
+            super().__init__(root, levels, **kwargs,
+                             assemble=lambda root, fallback=True: (gate.wait(5), (Image.new("RGB", (4, 3)), {}))[1])
+
+    monkeypatch.setattr(studio_mod, "ReviewPage", SlowPage)
+    job = _folder(tmp_path, "frost_07_02", method="cells")
+    (job / "run.json").write_text(json.dumps({"levels": {"01": {"state": "accepted"}}}))
+    studio = Studio(tmp_path)
+    studio.open_review("frost_07_02")
+    studio.review.assemble_map()  # the review page's own button
+    status = studio.status()
+    assert status["running"] and "Stitching" in status["label"] and "started" in status
+    with pytest.raises(studio_mod.Busy):
+        dispatch_studio(studio, "POST", ["snap"], {}, {"name": "frost_07_02"})
+    gate.set()
+    assert _wait(studio)["error"] is None
+
+
+def test_a_followed_flux_run_shows_in_the_status(tmp_path):
+    import threading
+
+    studio = Studio(tmp_path)
+    hold = threading.Event()
+    thread = threading.Thread(target=hold.wait, args=(5,), daemon=True)
+    thread.start()
+    studio.flux.following["lvl_flux"] = thread
+    studio.flux.live["lvl_flux"] = {"done_tiles": 37, "total": 220, "failed": None, "kind": "full run",
+                                    "seconds_per_tile": 62.0}
+    assert studio.status()["runs"] == ["Flux lvl_flux full run: 37/220 tiles, ~3.2 h left"]
+    hold.set()

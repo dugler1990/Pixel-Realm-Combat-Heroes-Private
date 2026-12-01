@@ -329,6 +329,23 @@ class FluxRuns:
         self._follow(name, run)
         return "following the run"
 
+    def runs(self) -> list[str]:
+        """One line per run being followed, for the header on every tab."""
+        lines = []
+        for name, thread in list(self.following.items()):
+            live = self.live.get(name) or {}
+            if not thread.is_alive() or not live:
+                continue
+            if live.get("error"):
+                lines.append(f"Flux {name}: {live['error']}")
+                continue
+            done, total = live.get("done_tiles", 0), live.get("total")
+            text = f"Flux {name} {live.get('kind', '')}: {done}/{total or '?'} tiles"
+            if total:
+                text += f", ~{(total - done) * live['seconds_per_tile'] / 3600:.1f} h left"
+            lines.append(text)
+        return lines
+
     # -- following a launch -----------------------------------------------------------------------
 
     def _follow(self, name: str, record_path: Path) -> None:
@@ -351,7 +368,10 @@ class FluxRuns:
                 self.live[name] = {"error": f"lost the pod: {exc}", "at": fx.now()}
                 time.sleep(self.poll_seconds)
                 continue
-            self.live[name] = {k: seen[k] for k in ("done_tiles", "total", "failed")} | {"at": fx.now()}
+            secs = list(seen["seconds"].values())
+            self.live[name] = {k: seen[k] for k in ("done_tiles", "total", "failed")} | {
+                "at": fx.now(), "kind": f"test {data['test']}" if "test" in data else "full run",
+                "seconds_per_tile": sum(secs) / len(secs) if secs else fx.SECONDS_PER_TILE}
             full = "only" not in data and "test" not in data
             if full:
                 self._copy_pieces(name, remote, data, seen)

@@ -84,6 +84,7 @@
     <span id="levelname"></span>
     <button id="next" title="Next level (skip)">&#9654;</button>
     <span>attempt</span><select id="attempt"></select><span id="attemptcost" style="color:#888"></span>
+    <span id="runs" style="color:#888"></span>
     <span class="row" id="tabs">
       <button class="tab" data-view="align" title="Raw generation with the padding over it">Align</button>
       <button class="tab" data-view="result" title="The placed image">Result</button>
@@ -1457,6 +1458,9 @@ $('retry').onclick = () => {
     retry: true, r1: $('r1').checked, reason: $('reason').value, image: $('image').value, note: $('note').value,
   }, null);
 };
+
+// Long runs followed by the studio (shown when the page is served by it; empty alone).
+setInterval(async () => { try { const p = await api('progress'); $('runs').textContent = (p.runs || []).join(' | '); } catch (e) { /* page busy */ } }, 10000);
 
 (async () => {
   try {

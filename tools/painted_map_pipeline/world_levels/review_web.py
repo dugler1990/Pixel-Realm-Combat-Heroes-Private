@@ -19,6 +19,7 @@ import io
 import json
 import re
 import threading
+import time
 import traceback
 import webbrowser
 from http import HTTPStatus
@@ -139,7 +140,7 @@ class RunProgress:
     def start(self, level_id: str, label: str) -> None:
         with self._lock:
             self._data = {"running": True, "level": level_id, "label": label,
-                          "error": None, "message": None}
+                          "error": None, "message": None, "started": time.time()}
 
     def update(self, **values: Any) -> None:
         with self._lock:
@@ -240,6 +241,7 @@ class ReviewPage:
         existing: Callable[..., Any] | None = None,
         remote_factory: Callable[..., Any] | None = None,
         repo: str | Path | None = None,
+        progress: RunProgress | None = None,
     ) -> None:
         self.root = Path(root).resolve()
         # The game repo Add to menu writes into: the studio's --repo; alone, the repo of this code.
@@ -263,7 +265,8 @@ class ReviewPage:
         self.remote_factory = remote_factory or SystemRemote
         self.pod = _PodSession()
         self.lock = threading.Lock()
-        self.run = RunProgress()
+        # One status for the server when the studio hands its own in; alone, the page's own.
+        self.run = progress or RunProgress()
         self.settings: dict[str, dict[str, Any]] = {}
         self.reports: dict[tuple[str, int], str] = {}
         self._padding_cache: dict[tuple[str, int, int], bytes] = {}

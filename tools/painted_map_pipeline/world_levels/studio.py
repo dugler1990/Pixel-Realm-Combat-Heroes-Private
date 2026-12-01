@@ -360,6 +360,7 @@ class Studio:
         if snap.get("running") and snap.get("started"):
             snap["elapsed"] = round(time.time() - snap["started"])
         snap["log"] = self.log[-120:]
+        snap["runs"] = self.flux.runs()  # long runs followed beside the one command
         snap["review"] = str(self.review.root) if self.review else None
         return snap
 
@@ -1113,7 +1114,7 @@ class Studio:
         if self.review is not None and self.review.root == job.resolve():
             return self.review
         run = read_json(job / "run.json", missing={})
-        return ReviewPage(job, sorted(run.get("levels", {})), repo=self.repo)
+        return ReviewPage(job, sorted(run.get("levels", {})), repo=self.repo, progress=self.job)
 
     def build_info(self, name: str, slug: str = "") -> dict[str, Any]:
         job = self._job_dir(name)
@@ -1154,7 +1155,7 @@ class Studio:
         levels = sorted(run["levels"])
         if not levels:
             raise ValueError("the run has no levels")
-        self.review = ReviewPage(job, levels, repo=self.repo)
+        self.review = ReviewPage(job, levels, repo=self.repo, progress=self.job)
         self.review.pod = self.flux.pod  # one pod connection for the studio and the review page
         return {"root": str(job), "levels": levels, "url": "/review"}
 
@@ -1405,7 +1406,9 @@ def make_handler(studio: Studio) -> type[BaseHTTPRequestHandler]:
         def _review(self, method: str, parts: list[str], query: dict[str, list[str]]) -> None:
             page = studio.review
             if parts == ["progress"]:
-                self._json(page.run.snapshot() if page else {"running": False})
+                snap = page.run.snapshot() if page else {"running": False}
+                snap["runs"] = studio.flux.runs()
+                self._json(snap)
                 return
             # Answered outside dispatch in review_web too; the page's startup needs it.
             if method == "GET" and parts == ["upscale", "status"] and page is not None:
