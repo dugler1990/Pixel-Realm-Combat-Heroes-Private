@@ -1,6 +1,6 @@
 # Plan: studio clean-up: one of each (repo, pod, keys, status, readers, limits), a bug first
 
-Status: 2026-12-01, agreed with the user (the list in chat); not built. Branch `feat/leo-cells`
+Status: 2026-12-01, built (tests and headless Edge; not yet used on real data). Branch `feat/leo-cells`
 (worktree `C:\Users\Douglas\Pixel-Realm-leo-cells`).
 Read first: `PROCESS_level_studio.md`, `PLAN_studio_tabs.md` (built), `PLAN_leo_cells.md`.
 
@@ -125,3 +125,13 @@ here changes what a level looks like or any tested setting.
 
 ## Log
 - 2026-12-01: plan written from the chat list (items 4-14), as agreed.
+- 2026-12-01: built, one commit per item: 9 18498e5d, 10 2f6e5383, 11 e1c01e13 (same values in both
+  copies: 3840 / 8,300,000), 12 a7fa57b7, 13+6 3567dad1, 4 05373232, 5 230caa9f, 8 88acb73a (before 7,
+  which uses it), 7 96060137, 14 8c1b45d0. Choices made while building: `pod_upscale.connect_session`
+  takes the parsed target (a proxy Connect line is asked once, not twice); the review page alone keeps
+  its own Connect forms and status; under the studio its forms hide (CSS injected by the studio) and a
+  note points to the top bar; `pod_tool` is imported inside `prepare_pod` (it builds on `pod_upscale`).
+  Suites: studio, flux, tabs, review, pod, edge colour: 102 passed. Headless Edge on a fake repo: top
+  bar shows OpenAI / Leonardo / HF keys, pod state, runs; the Flux panel has no Connect or token; the
+  cells panel restores saved settings and shows "factor 6 (tested 3)"; the review page under the
+  studio hides its pod forms.

@@ -46,6 +46,15 @@ Read first: [GRID_PLAN_NOTES.md](GRID_PLAN_NOTES.md) (scale and grid). It covers
      own Build box runs the same code.
 - `OPENAI_API_KEY` is read from the environment, or set with "key from clipboard" (same check as the entity page, `tools/review_web.py`: `sk-`, no spaces, 20+ chars). The page shows whether it is set, never the value. Set this way it lasts until the server stops.
 - `LEONARDO_API_KEY` the same way with "Leonardo key from clipboard": no prefix to check, so it is tried on the free `GET /v1/me` (401 = not a key).
+- Top bar (`PLAN_studio_cleanup.md`): the three keys (OpenAI, Leonardo, "HF token from clipboard": hf_..., kept
+  in memory only, for the first Flux install on a pod), the pod (Pod: state; the Pod button opens the SSH line
+  box: Connect / Disconnect; one connection for Flux and the review page's Upscale and Blend; the review page's
+  own forms hide under the studio), the running command, and every long run followed (Flux: tiles, time left).
+  Review-page commands show there too (one status for the server, one command at a time).
+- Add to menu writes the playable level into the studio's `--repo` folder (the review page alone: the repo of
+  its code).
+- Cells (Leonardo): settings saved on change in `<folder>/cells_settings.json` and used by Lay grid; "untested"
+  names what differs from the pad test (factor 3, detail 1, padding 256, low).
 - Leonardo cells (tab 4 Upscale, Cells, review page): Generate / Retry as for gpt-image-2. No prompt is sent; a Retry is a new roll and its reason only goes to `rejection.txt` (the page says so). Only the input canvas is uploaded (PNG, RGB), never `previous_attempt.png`. Result URL = `generated_image_variation_generics[*].url` (the plain `generated_images[*].url` is the upload). Leonardo returns JPEG bytes; the client writes a real PNG. A returned size other than C / k is an error naming both. Cost per attempt (`cost_usd` in `generation_result.json`) shows next to the attempt picker.
 - Build map / Add to menu refuse a stitched map that is not `studio.json`'s `map_px`.
 - Flux upscale (tab 4 Upscale, Method "Flux upscale (pod, whole map)"; `PLAN_leo_cells.md`). Own folder
@@ -92,3 +101,4 @@ Read first: [GRID_PLAN_NOTES.md](GRID_PLAN_NOTES.md) (scale and grid). It covers
 - 2026-12-01: Flux whole-map method built (tests only). `test_flux.py` 13 passed (fake pod: test tile, approve, guard, full run, cut, run record). Studio + review + pod + flux: 85 passed. Headless Edge on a fake repo: Flux panel shows plan, test with Approve, running run with Follow. The 25-tile seam result was not on disk: not judged.
 - 2026-12-01: Flux input = one input image (list or path), no routes; Leonardo upscale a separate step. `test_flux.py` 14 passed; headless Edge: the list and the Leonardo line show.
 - 2026-12-01: tabs 3 Size / 4 Upscale / 5 Build, one method per folder, Build in the studio (`PLAN_studio_tabs.md`). 91 passed (studio, flux, tabs, review, pod). Headless Edge: old step grid -> Size; Flux folder Upscale and Build as planned.
+- 2026-12-01: clean-up built (`PLAN_studio_cleanup.md`, items 4-14, one commit each). 102 passed (studio, flux, tabs, review, pod, edge colour); headless Edge: top bar, Flux panel, cells labels, review page forms hidden.
