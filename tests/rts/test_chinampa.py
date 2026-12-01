@@ -339,6 +339,91 @@ def test_kept_up_block_feeds_about_four_mouths():
     assert 3.2 <= rate <= 4.6, rate
 
 
+def test_tend_on_a_real_grid_delivers_food():
+    """Worker paths around the chinampa obstacle; plots leave sunk; food arrives."""
+    from hashRect import HashableRect
+    from navigation.walk_grid import WalkGrid
+    from QuadTree import QuadTree, QuadTreeManager
+
+    _pygame()
+    cols, rows, cell = 16, 12, 50
+    blocked = [[False] * cols for _ in range(rows)]
+    # Chinampa centered near (400, 250); block its footprint on the grid.
+    block_left, block_top = 6, 3
+    block_w, block_h = 4, 2
+    for row in range(block_top, block_top + block_h):
+        for col in range(block_left, block_left + block_w):
+            blocked[row][col] = True
+    grid = WalkGrid(blocked, cell, cell, cols * cell, rows * cell)
+    obstacles = pygame.sprite.Group()
+    block_rect = pygame.Rect(
+        block_left * cell, block_top * cell, block_w * cell, block_h * cell
+    )
+    wall = pygame.sprite.Sprite()
+    wall.rect = block_rect
+    obstacles.add(wall)
+    quad = QuadTree(
+        items=[HashableRect(block_rect)],
+        depth=4,
+        bounding_rect=pygame.Rect(0, 0, cols * cell, rows * cell),
+        manager=QuadTreeManager(),
+    )
+
+    class _Cache:
+        def get(self, footprint_w, footprint_h):
+            return grid
+
+    registry = RtsWorldRegistry()
+    cfg = ChinampaConfig(rng=_SeqRng([0.1] * 12))
+    cfg.dredge_sec = 0.4
+    cfg.sow_sec = 0.25
+    cfg.cut_sec = 0.35
+    cfg.clear_sec = 0.2
+    cfg.sown_sec = 2.5
+    cfg.standing_sec = 3.0
+    cfg.ripe_sec = 6.0
+    cfg.mud_sink_sec = 8.0
+    cfg.failed_standing_sec = 2.0
+    cfg.spoil_sec = 1.5
+    cfg.width = block_w * cell
+    cfg.height = block_h * cell
+    center = block_rect.center
+    block = ChinampaBlock(center, [], cfg, registry, faction_id="jungle_tribe")
+    hearth = DropoffBuilding(
+        (center[0], block.rect.bottom + 40),
+        [],
+        dropoff_config("village_hearth", "jungle_tribe"),
+        registry,
+    )
+    worker = RtsWorker(
+        (center[0], block.rect.top - 40),
+        [obstacles],
+        "jungle_tribe",
+        "worker_jungle",
+    )
+    wallet = ResourceWallet()
+    controller = TendController(registry)
+    controller.set_wallet_resolver(lambda fid: wallet)
+    controller.set_navigation(walk_grid_cache=_Cache(), obstacle_quad_tree=quad)
+    controller.assign(worker, block)
+    saw_path = bool(worker._walk_path)
+
+    for _ in range(1200):
+        _tick_tend(controller, 0.05)
+        if worker._walk_path:
+            saw_path = True
+        if worker.move_target is not None:
+            worker.steer_toward(worker.move_target)
+            if worker.status in ("move", "haul_ice") and worker.direction.length_squared() > 0:
+                worker.move(worker.speed, quad, quad)
+        if wallet.get(FOOD) > 0:
+            break
+
+    assert any(plot.state != SUNK for plot in block.plots)
+    assert wallet.get(FOOD) > 0
+    assert saw_path
+
+
 def test_chinampa_walk_is_opt_in():
     from rts_validation_driver import RtsValidationDriver
     from rts_validation_runtime import RTS_VALIDATION_RUNTIME
