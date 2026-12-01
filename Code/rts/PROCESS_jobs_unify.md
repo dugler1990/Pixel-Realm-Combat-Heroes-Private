@@ -31,4 +31,5 @@ One walker, one haul, one assign entry. Three controllers stay separate. Farms s
 
 ## Log
 
-- 2026-12-01 s0: `pytest tests\rts -q` → **101 passed, 1 failed** (`test_gather_paths_around_wall`). That failure is the known pre-existing gather wall case; do not “fix” it by changing numbers. Waiting on user: commit the uncommitted chinampa first-slice as one commit, or leave it and start s1 on top?
+- 2026-12-01 s0: baseline 101 passed / 1 failed (`test_gather_paths_around_wall`). User: commit chinampa first, then continue.
+- 2026-12-01: `d9d914ee` first-slice commit. s1–s6 committed (`b2ce90cf`…`05d8b358`). Suite still 101/1 wall. s7 watch = user.
