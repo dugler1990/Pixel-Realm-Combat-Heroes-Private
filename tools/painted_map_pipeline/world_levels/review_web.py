@@ -33,9 +33,10 @@ from PIL import Image
 from .assemble import assemble_world
 from .checks import format_report, run_checks
 from .pod_upscale import (
-    PROBE_SH,
     PodError,
     SystemRemote,
+    connect_session,
+    host_of,
     prepare_pod,
     run_hypir,
     target_for,
@@ -1121,26 +1122,12 @@ class ReviewPage:
         """``install`` (default): HYPIR too, for the Upscale tab. The Blend tab connects only; each
         step installs what it needs on its first run. One connection for both tabs."""
         target = target_for(str(body.get("ssh") or ""))
-        host = f"{target.user}@{target.host}:{target.port}"
+        host = host_of(target)
         install = bool(body.get("install", True))
         self.pod.mark("installing" if install else "connecting", f"Connecting to {host}")
-
-        def work() -> str:
-            try:
-                remote = self.remote_factory(target)
-                if install:
-                    detail = prepare_pod(remote, label=lambda text: self.run.update(label=text))
-                else:
-                    if "CONNECTED" not in remote.run(PROBE_SH, timeout=40):
-                        raise PodError("the pod did not answer")
-                    detail = "Connected."
-            except Exception:
-                self.pod.mark("idle", "Connect failed. The pod was left as it was.")
-                raise
-            self.pod.ready(host, remote, detail)
-            return detail
-
-        return self._start("upscale", f"Connecting to {host}", work)
+        hypir = (lambda remote: prepare_pod(remote, label=lambda text: self.run.update(label=text))) if install else None
+        return self._start("upscale", f"Connecting to {host}",
+                           lambda: connect_session(self.pod, target, self.remote_factory, install=hypir))
 
     def disconnect_pod(self) -> dict[str, Any]:
         if self.run.running:

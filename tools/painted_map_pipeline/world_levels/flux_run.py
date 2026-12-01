@@ -27,7 +27,6 @@ from typing import Any, Callable
 from PIL import Image
 
 from . import flux_upscale as fx
-from .pod_upscale import PROBE_SH, PodError, SystemRemote, target_for
 from .review_web import _PodSession
 from .state_store import read_json
 
@@ -38,14 +37,14 @@ RUNS_LOG = "flux_runs.md"  # one line per full run, in generated/world_levels/
 
 
 class FluxRuns:
-    def __init__(self, runs_root: Path, *, remote_factory: Callable[[Any], Any] | None = None,
+    def __init__(self, runs_root: Path, *, pod: _PodSession | None = None,
                  leonardo: Callable[..., dict] | None = None, poll_seconds: float = 15.0,
                  claim: Callable[[str], None] | None = None) -> None:
         self.runs_root = Path(runs_root)
         # Marks the folder as a Flux folder (the studio's one method per folder); refuses a Cells folder.
         self.claim = claim or (lambda name: None)
-        self.remote_factory = remote_factory or SystemRemote
-        self.pod = _PodSession()
+        # The studio's one pod connection (top bar); connected there, not here.
+        self.pod = pod or _PodSession()
         self.token: str | None = None
         self.lock = threading.Lock()
         self.poll_seconds = poll_seconds
@@ -169,20 +168,6 @@ class FluxRuns:
 
     # -- the pod and the token ----------------------------------------------------------------
 
-    def connect(self, line: str, label=None) -> str:
-        target = target_for(line)
-        host = f"{target.user}@{target.host}:{target.port}"
-        self.pod.mark("connecting", f"Connecting to {host}")
-        try:
-            remote = self.remote_factory(target)
-            if "CONNECTED" not in remote.run(PROBE_SH, timeout=40):
-                raise PodError("the pod did not answer")
-        except Exception:
-            self.pod.mark("idle", "Connect failed. The pod was left as it was.")
-            raise
-        self.pod.ready(host, remote, "Connected.")
-        return f"connected to {host}"
-
     def set_token(self, value: str) -> None:
         """The Hugging Face token (FLUX.1-dev is gated). Kept in memory only, never returned."""
         value = (value or "").strip()
@@ -193,7 +178,7 @@ class FluxRuns:
     def _remote(self):
         remote = self.pod.snapshot()
         if not remote["connected"]:
-            raise ValueError("connect to the pod first")
+            raise ValueError("connect the pod first (top bar)")
         return self.pod.remote
 
     # -- the Leonardo whole-level upscale: makes one more picture to pick as input ----------------------

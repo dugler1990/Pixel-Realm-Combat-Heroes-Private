@@ -232,3 +232,26 @@ def test_a_followed_flux_run_shows_in_the_status(tmp_path):
                                     "seconds_per_tile": 62.0}
     assert studio.status()["runs"] == ["Flux lvl_flux full run: 37/220 tiles, ~3.2 h left"]
     hold.set()
+
+
+def test_one_pod_connection_for_flux_and_the_review_page(tmp_path, monkeypatch):
+    from tools.painted_map_pipeline.world_levels.pod_upscale import SshTarget
+
+    class Remote:
+        def run(self, script, timeout=None):
+            return "CONNECTED\nGPU 0: fake"
+
+    monkeypatch.setattr(studio_mod, "target_for", lambda line: SshTarget("root", "pod", 22, Path("k")))
+    studio = Studio(tmp_path)
+    studio.remote_factory = lambda target: Remote()
+    dispatch_studio(studio, "POST", ["pod", "connect"], {}, {"ssh": "ssh root@pod -p 22 -i k"})
+    assert _wait(studio)["error"] is None
+    assert studio.status()["pod"]["connected"] and studio.flux.pod is studio.pod
+    job = _folder(tmp_path, "frost_07_02", method="cells")
+    (job / "run.json").write_text(json.dumps({"levels": {"01": {"state": "accepted"}}}))
+    studio.open_review("frost_07_02")
+    assert studio.review.pod is studio.pod and studio.review.pod.snapshot()["connected"]
+    dispatch_studio(studio, "POST", ["pod", "disconnect"], {}, {})
+    assert not studio.flux.pod.snapshot()["connected"]
+    with pytest.raises(KeyError):
+        dispatch_studio(studio, "POST", ["flux", "connect"], {}, {"ssh": "x"})

@@ -16,7 +16,7 @@ import pytest
 from PIL import Image
 
 from tools.painted_map_pipeline.world_levels import flux_run, flux_tiles_pod as pod, flux_upscale as fx
-from tools.painted_map_pipeline.world_levels.pod_upscale import PodError, SshTarget
+from tools.painted_map_pipeline.world_levels.pod_upscale import PodError, SshTarget, connect_session
 
 
 def test_the_07_02_grid_matches_the_handoff():
@@ -207,9 +207,8 @@ def test_the_whole_flow_test_tile_approve_run_cut(tmp_path, monkeypatch):
     _identity(monkeypatch)
     runs, name = _level(tmp_path)
     fake = FakePod(tmp_path / "pod")
-    monkeypatch.setattr(flux_run, "target_for", lambda line: SshTarget("root", "pod", 22, Path("k")))
-    flux = flux_run.FluxRuns(runs, remote_factory=lambda target: fake, poll_seconds=0.01)
-    flux.connect("ssh root@pod -p 22 -i k")
+    flux = flux_run.FluxRuns(runs, poll_seconds=0.01)
+    connect_session(flux.pod, SshTarget("root", "pod", 22, Path("k")), lambda target: fake)
     folder = runs / name / "flux"
 
     # a test tile at a spot, compared with the plain stretch; then approved

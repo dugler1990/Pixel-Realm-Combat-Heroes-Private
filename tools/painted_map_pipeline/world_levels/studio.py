@@ -51,12 +51,14 @@ from .state_store import read_json
 from .config import load_config
 from .make_grid_plan import DEFAULT_CROP_MARGIN, DEFAULT_OVERLAP_BUFFER, EDGE_MULTIPLE, round_up, write_plan
 from .package_builder import prepare_run
+from .pod_upscale import SystemRemote, connect_session, host_of, target_for
 from .review_web import (
     STATIC,
     WEB_DIR,
     ReviewPage,
     RunProgress,
     _OwnPortServer,
+    _PodSession,
     dispatch,
 )
 from .snap_landmass import snap_map
@@ -255,7 +257,11 @@ class Studio:
         self.review: ReviewPage | None = None
         self.log: list[str] = []
         # The whole-map Flux upscale; its pod connection is also the review page's.
-        self.flux = flux_run.FluxRuns(self.runs_root, claim=lambda name: self.claim_method(name, "flux"))
+        # One pod connection for the server (top bar): Flux, and the review pages' Upscale and Blend.
+        self.pod = _PodSession()
+        self.remote_factory = SystemRemote
+        self.flux = flux_run.FluxRuns(self.runs_root, pod=self.pod,
+                                      claim=lambda name: self.claim_method(name, "flux"))
 
     # -- files ----------------------------------------------------------------------------
 
@@ -361,6 +367,7 @@ class Studio:
             snap["elapsed"] = round(time.time() - snap["started"])
         snap["log"] = self.log[-120:]
         snap["runs"] = self.flux.runs()  # long runs followed beside the one command
+        snap["pod"] = self.pod.snapshot()
         snap["review"] = str(self.review.root) if self.review else None
         return snap
 
@@ -1145,6 +1152,18 @@ class Studio:
             raise ValueError("the Flux run has not finished: no map yet")
         return self.start(*self._page(name).menu_add_job(body))
 
+    def connect_pod(self, line: str) -> dict[str, Any]:
+        target = target_for(line)
+        host = host_of(target)
+        self.pod.mark("connecting", f"Connecting to {host}")
+        return self.start(f"pod connect {host}", lambda: connect_session(self.pod, target, self.remote_factory))
+
+    def disconnect_pod(self) -> dict[str, Any]:
+        if self.busy():
+            raise ValueError("A command is running.")
+        self.pod.clear()
+        return self.pod.snapshot()
+
     def open_review(self, name: str) -> dict[str, Any]:
         """The review page on a cell run, or on a chunk's split to generate its levels."""
         job = self.runs_root / _run_name(name)
@@ -1156,7 +1175,7 @@ class Studio:
         if not levels:
             raise ValueError("the run has no levels")
         self.review = ReviewPage(job, levels, repo=self.repo, progress=self.job)
-        self.review.pod = self.flux.pod  # one pod connection for the studio and the review page
+        self.review.pod = self.pod  # one pod connection for the studio and the review page
         return {"root": str(job), "levels": levels, "url": "/review"}
 
 
@@ -1205,6 +1224,12 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
             studio.runs_root, _safe_name(_query_value(query, "name")), _query_value(query, "file"))))
     if method == "POST" and parts[:1] == ["flux"]:
         return dispatch_flux(studio, parts[1:], body)
+    if method == "POST" and parts == ["pod", "connect"]:
+        if studio.busy():
+            raise Busy()
+        return studio.connect_pod(str(body.get("ssh") or ""))
+    if method == "POST" and parts == ["pod", "disconnect"]:
+        return studio.disconnect_pod()
     if method == "POST" and parts[:1] == ["menu"]:
         if studio.busy():
             raise Busy()
@@ -1290,7 +1315,9 @@ def dispatch_flux(studio: Studio, parts: list[str], body: dict) -> Any:
     command slot; a test or full run is then followed in its own thread (FluxRuns)."""
     flux = studio.flux
     action = parts[0] if parts else ""
-    name = _safe_name(body.get("name")) if action not in ("connect", "token") else ""
+    if action not in ("settings", "approve", "token", "leonardo", "test", "run", "stop", "follow"):
+        raise KeyError(action)
+    name = _safe_name(body.get("name")) if action != "token" else ""
     if name:
         studio.check_method(name, "flux")  # a Cells folder takes no Flux action
     if action == "settings":
@@ -1302,9 +1329,6 @@ def dispatch_flux(studio: Studio, parts: list[str], body: dict) -> Any:
         return {"token": True}
     if studio.busy():
         raise Busy()
-    if action == "connect":
-        line = str(body.get("ssh") or "")
-        return studio.start("flux connect", lambda: flux.connect(line))
     label = lambda text: (studio.job.update(label=text), studio._note(text))  # noqa: E731
     if action == "leonardo":
         creativity = str(body.get("creativity") or "")
@@ -1352,6 +1376,9 @@ def make_handler(studio: Studio) -> type[BaseHTTPRequestHandler]:
                 '<div id="top"><a href="/" style="color:#c9a227;margin-right:8px">Steps</a>',
                 1,
             )
+            # The pod is connected in the studio's top bar: this page's own Connect forms hide.
+            html = html.replace(
+                "</head>", "<style>.podform{display:none}.studionote{display:block !important}</style></head>", 1)
             return html.encode("utf-8")
 
         def _handle(self, method: str) -> None:

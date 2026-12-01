@@ -62,12 +62,19 @@
   <button id="leokeybtn" title="Copy your Leonardo API key, then press: it is checked with Leonardo (a free call) and used until the server stops. The key is never shown.">Leonardo key from clipboard</button>
   <span id="busy" class="muted"></span>
   <span id="runs" class="muted" title="Long runs followed by this server (Flux on the pod)."></span>
+  <span id="podstate" class="muted"></span>
+  <button id="podbtn" title="The one pod connection: Flux, and the review page's Upscale and Blend.">Pod</button>
   <span id="bar"><span></span></span>
   <span style="margin-left:auto">
     <a href="http://127.0.0.1:8765/">SAM</a>
     <a href="http://127.0.0.1:8767/">Outfits</a>
   </span>
 </header>
+<div id="podbar" style="display:none; padding:6px 14px; background:#2a2a2a; border-bottom:1px solid #444">
+  <input id="podssh" type="text" placeholder="RunPod Connect SSH line (a pod with public IP and TCP port 22)" style="width:520px" spellcheck="false">
+  <button id="podconnect">Connect</button>
+  <button id="poddisconnect" title="Drops the connection. Does not stop the pod: stop it in RunPod.">Disconnect</button>
+</div>
 <div id="failed"></div>
 <div id="trail"></div>
 <main>
@@ -175,8 +182,6 @@
         </details>
         <h3>Pod</h3>
         <div class="row">
-          <input id="fxssh" type="text" placeholder="RunPod Connect SSH line (pod with public IP and TCP port 22)" style="width:420px" spellcheck="false">
-          <button id="fxconnect">Connect</button>
           <button id="fxtoken" title="Copy your Hugging Face token (hf_..., licence of FLUX.1-dev accepted), then press. Kept in memory until the server stops; never shown. Needed only for the first install on a pod.">HF token from clipboard</button>
           <span id="fxpod" class="muted"></span>
         </div>
@@ -491,6 +496,9 @@ function post(path, body) {
   return api(path, body).catch((error) => fail(error));
 }
 $("keybtn").onclick = () => post("/api/studio/key", { which: "openai" });
+$("podbtn").onclick = () => { const bar = $("podbar"); bar.style.display = bar.style.display === "none" ? "" : "none"; };
+$("podconnect").onclick = () => post("/api/studio/pod/connect", { ssh: $("podssh").value }).then(() => { $("podbar").style.display = "none"; });
+$("poddisconnect").onclick = () => post("/api/studio/pod/disconnect", {});
 $("leokeybtn").onclick = () => post("/api/studio/key", { which: "leonardo" });
 $("splitbtn").onclick =() => post("/api/studio/split", { world: state.world, chunk: state.chunk, provider: $("provider").value });
 async function openReview(run, where) {
@@ -616,7 +624,7 @@ async function fxLoad() {
     + `${p.cols} x ${p.rows} = ${p.tiles} tiles, about ${hms(p.seconds)} on an A40.` : "");
   $("fxplan").className = flux.error ? "err" : "muted";
   $("fxuntested").textContent = p && p.untested.length ? "Untested: " + p.untested.join(", ") : "";
-  $("fxpod").textContent = (flux.pod.connected ? `Pod: ${flux.pod.host}` : "Pod: not connected") + (flux.token ? ", HF token set" : "");
+  $("fxpod").textContent = (flux.pod.connected ? `Pod: ${flux.pod.host}` : "Pod: not connected (top bar: Pod)") + (flux.token ? ", HF token set" : "");
   if (!$("fxpick").src && level()) $("fxpick").src = img(`/api/studio/img?run=${q(splitRun())}&level=${state.level}&kind=locked`);
   fxTests();
   fxRunState();
@@ -687,7 +695,6 @@ $("fxleo").onclick = () => {
   if (confirm("One Leonardo call on the whole level (about $3). It makes one more picture to pick as the input image. Go?"))
     post("/api/studio/flux/leonardo", { name: fxName(), creativity: $("fxcreat").value });
 };
-$("fxconnect").onclick = () => post("/api/studio/flux/connect", { ssh: $("fxssh").value });
 $("fxtoken").onclick = () => post("/api/studio/flux/token", {}).then(fxLoad);
 $("fxpick").onclick = (event) => {
   if (!flux || !flux.map_px) return;
@@ -783,6 +790,9 @@ async function poll() {
     $("busy").className = "muted";
     $("bar").classList.toggle("on", !!status.running);
     $("runs").textContent = (status.runs || []).join(" | ");
+    const pod = status.pod || {};
+    $("podstate").textContent = pod.connected ? `Pod: ${pod.host}` : (pod.phase && pod.phase !== "idle" ? `Pod: ${pod.detail}` : "Pod: not connected");
+    $("podstate").className = pod.connected ? "muted" : "err";
     $("failed").classList.toggle("on", !status.running && !!status.error);
     $("failed").textContent = status.error ? `Failed: ${status.label}: ${status.error}  (full trace in the Log below)` : "";
     $("key").textContent = status.openai_key ? "OpenAI key set" : "OpenAI key not set";

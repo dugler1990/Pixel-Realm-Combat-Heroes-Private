@@ -185,6 +185,29 @@ def target_for(line: str) -> SshTarget:
     return target
 
 
+def host_of(target: SshTarget) -> str:
+    return f"{target.user}@{target.host}:{target.port}"
+
+
+def connect_session(session, target: SshTarget, factory, install=None) -> str:
+    """The one way a page connects its pod session (``review_web._PodSession``): open the remote,
+    probe it (or run ``install(remote)``, which returns the detail line), then mark it ready.
+    A failure leaves the session idle and the pod as it was."""
+    try:
+        remote = factory(target)
+        if install is not None:
+            detail = install(remote)
+        else:
+            if "CONNECTED" not in remote.run(PROBE_SH, timeout=40):
+                raise PodError("the pod did not answer")
+            detail = "Connected."
+    except Exception:
+        session.mark("idle", "Connect failed. The pod was left as it was.")
+        raise
+    session.ready(host_of(target), remote, detail)
+    return detail
+
+
 def _ask_proxy(user_at_proxy: str, key: Path) -> tuple[str, str]:
     cmd = 'echo "POD_ADDR=$RUNPOD_PUBLIC_IP:$RUNPOD_TCP_PORT_22"; exit\n'
     try:

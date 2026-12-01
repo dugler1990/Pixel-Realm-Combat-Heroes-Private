@@ -241,12 +241,15 @@
     <div id="msg"></div>
     <div id="upscalebox">
       <h3>Upscale</h3>
+      <div class="podform">
       <label>RunPod Connect SSH line</label>
       <textarea id="upssh" rows="3" spellcheck="false" placeholder="ssh root@HOST -p PORT -i ~/.ssh/id_ed25519"></textarea>
       <div class="row" style="margin-top:10px">
         <button id="upconnect" type="button">Connect</button>
         <button id="updisconnect" type="button" title="Drops this page's connection. Does not stop the pod.">Disconnect</button>
       </div>
+      </div>
+      <div class="studionote help" style="display:none">The pod: connect it in the studio's top bar (one connection for every tab).</div>
       <div id="upstatus"></div>
       <div class="row" style="margin-top:10px">
         <button id="upsend" type="button" disabled title="Sends the accepted image, or the latest generation if this level is not accepted.">Send this level</button>
@@ -257,12 +260,15 @@
     <div id="blendbox">
       <h3>Blend with padding</h3>
       <div class="help" style="margin-top:4px">Starts from what Re-place gives with the settings on Align / Result and the saved colour fixes. Colour step on this computer, then the seam pass on a pod. PLAN_seam_blend.md.</div>
+      <div class="podform">
       <label>RunPod Connect SSH line (one connection with Upscale)</label>
       <textarea id="blssh" rows="3" spellcheck="false" placeholder="ssh root@HOST -p PORT -i ~/.ssh/id_ed25519   or   ssh ID@ssh.runpod.io -i ~/.ssh/id_ed25519"></textarea>
       <div class="row" style="margin-top:6px">
         <button id="blconnect" type="button">Connect</button>
         <button id="bldisconnect" type="button" title="Drops this page's connection. Does not stop the pod.">Disconnect</button>
       </div>
+      </div>
+      <div class="studionote help" style="display:none">The pod: connect it in the studio's top bar (one connection for every tab).</div>
       <div id="blpod"></div>
       <div id="blstop">Stop the pod in RunPod when you are done: it bills until then.</div>
       <h3>Colour step</h3>
