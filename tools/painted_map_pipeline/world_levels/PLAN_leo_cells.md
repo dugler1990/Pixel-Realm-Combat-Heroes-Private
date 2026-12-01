@@ -7,7 +7,10 @@ Read first: `PROCESS_level_studio.md` and `PLAN_level_studio_flow.md` (this fold
 ## Why
 - Today each cell of a level is redrawn by gpt-image-2 (Cells tab). The user wants Leonardo's
   **Pro Upscaler Creative** (`aurora-upscaler-creative`) as an alternative cell model: it adds real
-  painted detail that our open-model upscale tests did not.
+  painted detail that the first open-model upscale tests (edge-guided, 2026-11-30) did not.
+- Later the same day (2026-12-01), Flux.1-dev + jasperai Upscaler ControlNet was approved by the user on
+  single 1408 px test tiles, from both inputs (composed, and Leonardo's whole-level 104 MP upscale).
+  Joined tiles are not proven yet: see "Whole-map Flux upscale on the pod".
 - Proven 2026-12-01 (pad test): an upscaled neighbour's padding, shrunk back and pasted into the next
   piece's input, comes back from Leonardo with the same shapes and colours; fine detail is redrawn
   (mean difference 16/255 in the overlap). The user judged it good enough to build on. Files:
@@ -172,21 +175,37 @@ Flow (Grid tab, a second method beside "Cells"):
 2. **Input**: A `composed.png` (07/02 3648 x 2000, stretch x6.37) or B one Leonardo call on the whole
    composed at its largest size (stretch x1.68). Shown before anything runs: input size, stretch,
    tiles (07/02: 20 x 11 = 220), time (~62 s a tile on an A40: ~3.8 h), Leonardo cost (B).
+   - Settings, under an "Advanced" fold; the defaults are the tested values and are marked "tested",
+     anything else "untested": strength 0.6, steps 28, overlap 256 (or 512), seed fixed 5227 (or one
+     per tile: seed + tile index), Leonardo creativity low (route B).
    - B uses the built client path (`leonardo_api.upscale_image`, exact size check). Input size: the
      smallest allowed factor whose largest 105 MP input is not bigger than the composed; that input is
      the composed shrunk, aspect kept, edges multiples of 16 (07/02: x4, 3456 x 1888 -> 13824 x 7552,
      104.4 MP, $2.79). The aspect change of the shrink (0.4 %) cancels in the stretch to `map_px`.
      Written to `<folder>/flux/input_leonardo.png`.
 3. **Pod**: the review page's connection code (`pod_upscale.target_from_line`, `SystemRemote`,
-   `_PodSession`), shown on the Grid tab. It needs a pod deployed with public IP + TCP 22 (scp); the
-   handoff's TTY base64 copy (`podio.py`) is not used. New `flux_upscale.py` shaped like
+   `_PodSession`), shown on the Grid tab. It needs a pod deployed with public IP + TCP 22 (scp): the
+   pod of the 2026-12-01 tests is proxy-only, so the next pod is deployed with them. The handoff's TTY
+   base64 copy (`podio.py`) is not used (fine for inputs, tens of minutes for a full-map result). New `flux_upscale.py` shaped like
    `seam_blend.py`: CHECK / SETUP scripts from `setup_pod.sh`, ComfyUI pinned to one commit.
    Hugging Face token: "HF token from clipboard" on the page, sent once through `Remote.run` stdin
    (`bash -s`, no history) into a 600 file, deleted when the download finishes, never in a log or error.
+3a. **Test tile** (before any full run): the user clicks a spot on the level picture; the pod runs
+   one 1408 tile there, or a 2 x 2 area (one join each way), with the current input and settings,
+   about a minute a tile. Shown at 100 % beside the plain stretch. Kept in `flux/tests/` with its
+   settings. **Approve** marks those settings approved for this folder.
+   - A full run whose settings differ from the last approved test tile asks first, naming the
+     differences ("strength 0.7: no approved test tile").
 4. **Run**: `tiles_run.py` moved into the repo as `flux_tiles_pod.py` (fixes below), started with
    `nohup` so it survives the page and SSH; the job name is the folder + a hash of input and settings,
    so a resume never reuses pieces of another input. The page polls the log (`TILE i/N`), shows
-   tiles done and time left, and can stop the run. Result copied back with scp (longer timeout: a
+   tiles done and time left, and can stop the run.
+   - **Live preview**: finished tiles (~5 MB each) are copied back during the run and shown stitched
+     so far, shrunk, with a 100 % view on click, so a bad run is stopped early.
+   - **Run record** `flux/run.json`: route, input file and its sha256, Leonardo job id and cost (B),
+     every setting, seconds per tile, GPU (`nvidia-smi -L`), ComfyUI commit, start and end, tiles,
+     result size, cut or not. The pod's run log is copied back beside it (`flux/pod_log.txt`). Each
+     run adds one line to `PROCESS_level_studio.md`'s Log. Result copied back with scp (longer timeout: a
    full map is hundreds of MB), checked to be exactly `map_px`, else refused with both sizes.
 5. **Cut to the shape** (decided by the user 2026-12-01): the result is cut to the shape the map was
    meant to have, the snapped landmass polygon, as the cell flow does: `masks.rasterize_polygon`
@@ -218,7 +237,9 @@ Fixes when the scripts move into the repo (review 2026-12-01):
 Tests (no pod, no API): tile starts and ramps (flush last tile, overlap wider than 256), output exactly
 W x H, refusal under 1408, resume key changes with input or settings, a fake `Remote` run from upload
 to size check, the cut leaves black outside the polygon and the land untouched, the token never in
-returned text or logs, route B input size rule (07/02 -> 3456 x 1888).
+returned text or logs, route B input size rule (07/02 -> 3456 x 1888), a test tile at a clicked spot
+crops the right 1408 box of the stretched input, a full run with settings unlike the approved test
+tile needs the confirm flag, `flux/run.json` holds every field above.
 
 ## Tests (no real API calls)
 `Code\sprite_venv\Scripts\python.exe -m pytest tests/painted_map_pipeline/test_studio.py tests/painted_map_pipeline/test_review_web.py`
@@ -255,3 +276,4 @@ plus the new ones:
 - 2026-12-01: built. Change from the plan: `mask_edits: true` for Leonardo (no mask sent; off, the warp renderer refuses a cell whose polygon covers over 98% of its canvas; proven by test). Leonardo returns JPEG bytes: the client writes PNG. `prepare()` lost its `model` argument (the cell model comes from `grid.json`).
 - 2026-12-01: Flux whole-map handoff reviewed; plan section added, gated on the 25-tile seams (result not on disk yet). Pod as a per-cell model (PLAN_cell_scaling_ui.md part 2) replaced by it.
 - 2026-12-01: user: the Flux map is cut to the snapped landmass polygon (the intended shape), as the cells are.
+- 2026-12-01: review of the Flux section (the agent that ran the tests): advanced knobs with tested defaults, test-tile button with approve, guard on unapproved settings, live preview, run record + pod log + a Log line per run, new pod needs public IP + TCP 22, Why updated.
