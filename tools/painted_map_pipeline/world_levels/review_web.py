@@ -179,8 +179,9 @@ def _call_here(*args: str, fatal: bool = False, cwd: str | Path | None = None,
     return _payload(printed.getvalue())
 
 
-def _publish_playable(png: Path, slug: str, title: str, slot: tuple[int, int] | None) -> dict:
-    """Build the playable TMX from the stitched image and put it on the selection grid.
+def _publish_playable(png: Path, slug: str, title: str, slot: tuple[int, int] | None,
+                      repo: Path = REPO) -> dict:
+    """Build the playable TMX from the stitched image and put it on ``repo``'s selection grid.
 
     Same path as ``orchestrate assemble --level-dir``. Tile size 150, so the ground draws at
     the size it was stitched. A level that already has a slot keeps it when ``slot`` is None.
@@ -193,16 +194,16 @@ def _publish_playable(png: Path, slug: str, title: str, slot: tuple[int, int] | 
         tile_size=150,
         width_tiles=None,
         height_tiles=None,
-        level_dir=str(REPO / "levels" / "Frostreach" / slug),
-        template_dir=str(REPO / "levels" / "Frostreach" / "ice_wall_gate"),
+        level_dir=str(repo / "levels" / "Frostreach" / slug),
+        template_dir=str(repo / "levels" / "Frostreach" / "ice_wall_gate"),
         no_register=False,
         level_number=None,
         slot=None if slot is None else f"{slot[0]},{slot[1]}",
     )
     with Image.open(png) as opened:
         size = opened.size
-    result = _build_and_register(args, None, Path(png), size)
-    if ensure_name(REPO, int(result["level_number"]), title):
+    result = _build_and_register(args, None, Path(png), size, repo=repo)
+    if ensure_name(repo, int(result["level_number"]), title):
         result.setdefault("changed", []).append(str(Path("Code") / "level_layouts.py"))
     result["card_name"] = title
     return result
@@ -238,8 +239,11 @@ class ReviewPage:
         slots: Callable[[Path], set] | None = None,
         existing: Callable[..., Any] | None = None,
         remote_factory: Callable[..., Any] | None = None,
+        repo: str | Path | None = None,
     ) -> None:
         self.root = Path(root).resolve()
+        # The game repo Add to menu writes into: the studio's --repo; alone, the repo of this code.
+        self.repo = Path(repo).resolve() if repo else REPO
         self.levels = list(levels)
         self.default_feather = int(feather)
         self.prompt_file = prompt_file
@@ -251,7 +255,8 @@ class ReviewPage:
         self.checks_fn = checks
         # The whole run, not the level on screen. Image only: no TMX, no game tables.
         self.assemble_fn = assemble or assemble_world
-        self.publish_fn = publish or _publish_playable
+        self.publish_fn = publish or (lambda png, slug, title, slot:
+                                      _publish_playable(png, slug, title, slot, self.repo))
         self.slots_fn = slots or taken_slots
         self.existing_fn = existing or find_existing
         # Builds the SSH remote for a parsed Connect line. Tests pass a fake.
@@ -996,8 +1001,8 @@ class ReviewPage:
         slug = slug or self._default_slug()
         if not _SLUG.fullmatch(slug):
             raise ValueError("the folder name is letters, digits and underscores")
-        taken = self.slots_fn(REPO)
-        found = self.existing_fn(REPO, slug)
+        taken = self.slots_fn(self.repo)
+        found = self.existing_fn(self.repo, slug)
         current = None
         if found and found[1]:
             current = {"number": found[0], "slot": [found[1][0], found[1][1]]}
@@ -1008,7 +1013,7 @@ class ReviewPage:
             "current": current,
             "rows": MENU_ROWS,
             "columns": MENU_COLS,
-            "repo": REPO.name,
+            "repo": self.repo.name,
         }
 
     def add_to_menu(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -1057,7 +1062,7 @@ class ReviewPage:
             verb = "updated" if current else "added"
             return (
                 f"{verb} level {result['level_number']} ({title}) at {where} "
-                f"in {REPO.name}.{stitched}"
+                f"in {self.repo.name}.{stitched}"
             )
 
         label = f"Updating {slug} on the level menu" if current else f"Adding {slug} to the level menu"

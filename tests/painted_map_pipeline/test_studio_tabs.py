@@ -86,9 +86,9 @@ def _fake_pages(monkeypatch, published: _Published, world_size=(4, 3)):
     """The studio's Build routes on review pages whose stitch, publish, slots and card lookup are fakes."""
 
     class FakePage(ReviewPage):
-        def __init__(self, root, levels):
+        def __init__(self, root, levels, **kwargs):
             super().__init__(
-                root, levels,
+                root, levels, **kwargs,
                 assemble=lambda root, fallback=True: (Image.new("RGB", world_size, (1, 2, 3)),
                                                       {"levels_placed": 1, "levels_total": 2, "missing": ["02"]}),
                 publish=lambda png, slug, title, slot: (published.update(png=Path(png), slug=slug, title=title, slot=slot)
@@ -158,3 +158,29 @@ def test_the_page_remembers_the_method_and_old_tab_names_still_open(tmp_path):
     html = (Path(studio_mod.__file__).parent / "web" / "studio.html").read_text(encoding="utf-8")
     assert '({ grid: "size", cells: "upscale" })' in html
     assert 'data-step="size"' in html and 'data-step="upscale"' in html and 'data-step="build"' in html
+
+
+def test_add_to_menu_writes_into_the_studios_repo(tmp_path, monkeypatch):
+    """The studio run with --repo <folder> publishes into that folder, not the repo of its code."""
+    from tools.painted_map_pipeline.world_levels import orchestrate, review_web
+
+    seen = {}
+    monkeypatch.setattr(review_web, "taken_slots", lambda repo: seen.setdefault("slots", repo) and {(0, 0)})
+    monkeypatch.setattr(review_web, "find_existing", lambda repo, slug: seen.setdefault("existing", repo) and None)
+    monkeypatch.setattr(review_web, "ensure_name", lambda repo, number, title: seen.setdefault("names", repo) and False)
+
+    def build(args, root, png, size, repo=None):
+        seen.update(level_dir=Path(args.level_dir), repo=repo)
+        return {"level_number": 13, "slot": [0, 1]}
+
+    monkeypatch.setattr(orchestrate, "_build_and_register", build)
+    job = _folder(tmp_path, "frost_07_02_flux", method="flux")
+    Image.new("RGB", (4, 3)).save(job / "assembled_world.png")
+    studio = Studio(tmp_path)
+    info = studio.build_info("frost_07_02_flux")
+    assert info["repo"] == tmp_path.name and seen["slots"] == tmp_path.resolve()
+    studio.add_to_menu("frost_07_02_flux", {"slug": "glacier_play", "name": "Glacier", "slot": [0, 1]})
+    assert _wait(studio)["error"] is None
+    assert seen["repo"] == tmp_path.resolve() and seen["names"] == tmp_path.resolve()
+    assert seen["level_dir"] == tmp_path.resolve() / "levels" / "Frostreach" / "glacier_play"
+    assert ReviewPage(job, []).repo == review_web.REPO  # the review page on its own: unchanged

@@ -1116,7 +1116,7 @@ class Studio:
         if self.review is not None and self.review.root == job.resolve():
             return self.review
         run = _read_json_file(job / "run.json")
-        return ReviewPage(job, sorted(run.get("levels", {})))
+        return ReviewPage(job, sorted(run.get("levels", {})), repo=self.repo)
 
     def build_info(self, name: str, slug: str = "") -> dict[str, Any]:
         job = self._job_dir(name)
@@ -1157,7 +1157,7 @@ class Studio:
         levels = sorted(run["levels"])
         if not levels:
             raise ValueError("the run has no levels")
-        self.review = ReviewPage(job, levels)
+        self.review = ReviewPage(job, levels, repo=self.repo)
         self.review.pod = self.flux.pod  # one pod connection for the studio and the review page
         return {"root": str(job), "levels": levels, "url": "/review"}
 

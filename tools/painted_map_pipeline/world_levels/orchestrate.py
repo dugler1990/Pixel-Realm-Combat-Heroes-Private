@@ -241,8 +241,9 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _build_and_register(args, root, world_png, world_size) -> dict:
-    """Turn the stitched PNG into a playable TMX, and put it in the game's level tables.
+def _build_and_register(args, root, world_png, world_size, repo: Path | None = None) -> dict:
+    """Turn the stitched PNG into a playable TMX, and put it in the game's level tables of ``repo``
+    (default: the repo this code is in).
 
     Tile geometry defaults to the run's own, so ``bootstrap_level`` writes the background at
     exactly the size it was handed and nothing is resampled.
@@ -269,7 +270,7 @@ def _build_and_register(args, root, world_png, world_size) -> dict:
     if args.no_register:
         return result
 
-    repo = Path(__file__).resolve().parents[3]
+    repo = Path(repo).resolve() if repo else Path(__file__).resolve().parents[3]
     # Rebuilding an existing level must land on the number and slot it already has, never
     # allocate new ones -- see find_existing.
     already = find_existing(repo, level_dir.name)
