@@ -243,7 +243,8 @@ plus the new ones:
 `PROCESS_level_studio.md`: Method (the controls, sizes, key button), Known errors (as found), Log.
 
 ## Out of this
-- Open-model upscaling (Flux.1 jasperai, Z-Image Tile, SDXL tile) is a separate pod test, not here.
+- Z-Image Tile and SDXL tile (dropped in the pod test). Flux.1 jasperai is in: "Whole-map Flux upscale
+  on the pod" above.
 - HYPIR (Upscale tab) is not used.
 
 ## Log
