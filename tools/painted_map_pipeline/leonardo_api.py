@@ -607,6 +607,51 @@ def upscale_image(
     }
 
 
+def upscale_exact(
+    *,
+    picture,
+    sent_size: tuple[int, int],
+    factor: int,
+    creativity: str,
+    dest: Path,
+    config: dict,
+    enlarge_to: tuple[int, int] | None = None,
+    upscale=None,
+) -> dict:
+    """One picture through the upscaler, sizes held exactly: ``picture`` (a PIL image) is shrunk with
+    Lanczos to ``sent_size`` and sent as PNG; the return must be exactly ``sent_size`` x ``factor``
+    (else LeonardoApiError naming both); it is written to ``dest`` as a real PNG (Leonardo sends JPEG
+    bytes), enlarged plainly to ``enlarge_to`` when given. The one path for the cell model and the
+    whole-level upscale. ``upscale`` replaces ``upscale_image`` (tests)."""
+    import tempfile
+
+    from PIL import Image
+
+    sent_size = (int(sent_size[0]), int(sent_size[1]))
+    expected = (sent_size[0] * int(factor), sent_size[1] * int(factor))
+    with tempfile.TemporaryDirectory() as tmp:
+        sent = Path(tmp) / "sent.png"
+        picture.convert("RGB").resize(sent_size, Image.LANCZOS).save(sent)
+        raw = Path(tmp) / "returned"
+        result = (upscale or upscale_image)(input_image=sent, output_path=raw, factor=int(factor),
+                                            creativity=creativity, config=config)
+        with Image.open(raw) as returned:
+            got = returned.size
+            if got != expected:
+                raise LeonardoApiError(
+                    f"Leonardo returned {got[0]}x{got[1]}, expected {expected[0]}x{expected[1]} "
+                    f"({sent_size[0]}x{sent_size[1]} x{factor})")
+            out = returned.convert("RGB")
+    if enlarge_to and tuple(enlarge_to) != expected:
+        out = out.resize((int(enlarge_to[0]), int(enlarge_to[1])), Image.LANCZOS)
+    Path(dest).parent.mkdir(parents=True, exist_ok=True)
+    out.save(dest, format="PNG")
+    result = dict(result)
+    result.update({"output_path": str(dest), "sent_size": list(sent_size), "returned_size_leonardo": list(got),
+                   "written_size": list(out.size)})
+    return result
+
+
 def _cost_usd(create_response) -> float | None:
     """The generation's price in dollars, if the API reported one."""
     cost = ((create_response or {}).get("generate") or {}).get("cost") or {}

@@ -15,7 +15,7 @@ from .leonardo_api import (
     generate_with_content_reference,
     generate_with_image_reference,
     is_v2_config,
-    upscale_image,
+    upscale_exact,
 )
 from .openai_api import OpenAIApiError
 from .openai_api import edit_image as openai_edit_image
@@ -261,33 +261,13 @@ class LeonardoImageClient(ImageClient):
         step = factor * divisor
         if step <= 0 or width % step or height % step:
             raise ImageClientError(f"canvas {width}x{height} is not a whole multiple of factor {factor} x {divisor}")
-        sent = (width // step, height // step)
-        expected = (width // divisor, height // divisor)
-        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
-            sent_path = Path(tmp.name)
         try:
-            image.resize(sent, _resample_filter()).save(sent_path)
-            try:
-                result = upscale_image(input_image=sent_path, output_path=output, factor=factor,
-                                       creativity=str(self.config.get("creativity") or "low"),
-                                       config=self.config)
-            except LeonardoApiError as exc:
-                raise ImageClientError(str(exc)) from exc
-        finally:
-            sent_path.unlink(missing_ok=True)
-        # Leonardo sends JPEG bytes; the attempt's file is written as a real PNG.
-        with Image.open(output) as returned:
-            got = returned.size
-            if got != expected:
-                raise ImageClientError(
-                    f"Leonardo returned {got[0]}x{got[1]}, expected {expected[0]}x{expected[1]} "
-                    f"({sent[0]}x{sent[1]} x{factor})")
-            picture = returned.convert("RGB")
-        if divisor > 1:
-            picture = picture.resize((width, height), _resample_filter())
-        picture.save(output, format="PNG")
-        result.update({"returned_size_leonardo": list(got), "detail_divisor": divisor,
-                       "generation_size": [width, height]})
+            result = upscale_exact(picture=image, sent_size=(width // step, height // step), factor=factor,
+                                   creativity=str(self.config.get("creativity") or "low"), dest=output,
+                                   config=self.config, enlarge_to=(width, height))
+        except LeonardoApiError as exc:
+            raise ImageClientError(str(exc)) from exc
+        result.update({"detail_divisor": divisor, "generation_size": [width, height]})
         return result
 
 

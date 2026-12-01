@@ -19,7 +19,6 @@ from __future__ import annotations
 import json
 import re
 import shutil
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -206,27 +205,23 @@ class FluxRuns:
             raise ValueError(f"creativity is one of {', '.join(UPSCALE_CREATIVITY)}")
         self.claim(name)
         source = self.composed(name)
+        from ..leonardo_api import LeonardoApiError, upscale_exact
+
         with Image.open(source) as opened:
             composed = opened.convert("RGB")
         factor, size = fx.leonardo_input(composed.size)
         expected = (size[0] * factor, size[1] * factor)
         folder = self.folder(name)
-        folder.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory() as tmp:
-            sent = Path(tmp) / "sent.png"
-            composed.resize(size, Image.LANCZOS).save(sent)
-            raw = Path(tmp) / "returned"
-            if label:
-                label(f"Leonardo: {size[0]}x{size[1]} x{factor} -> {expected[0]}x{expected[1]} (a few minutes)")
-            result = self.leonardo(input_image=sent, output_path=raw, factor=factor, creativity=creativity,
+        if label:
+            label(f"Leonardo: {size[0]}x{size[1]} x{factor} -> {expected[0]}x{expected[1]} (a few minutes)")
+        try:
+            result = upscale_exact(picture=composed, sent_size=size, factor=factor, creativity=creativity,
+                                   dest=folder / "input_leonardo.png", upscale=self.leonardo,
                                    config={"base_url": "https://cloud.leonardo.ai/api/rest/v2",
                                            "upload_base_url": "https://cloud.leonardo.ai/api/rest/v1",
                                            "poll_timeout_seconds": 3000})
-            with Image.open(raw) as returned:
-                if returned.size != expected:
-                    raise ValueError(f"Leonardo returned {returned.size[0]}x{returned.size[1]}, "
-                                     f"expected {expected[0]}x{expected[1]}")
-                returned.convert("RGB").save(folder / "input_leonardo.png")  # Leonardo sends JPEG bytes
+        except LeonardoApiError as exc:
+            raise ValueError(str(exc)) from None
         self._write(folder / "leonardo.json", {
             "generation_id": result.get("generation_id"), "cost_usd": result.get("cost_usd"),
             "factor": factor, "sent": list(size), "returned": list(expected), "creativity": creativity,

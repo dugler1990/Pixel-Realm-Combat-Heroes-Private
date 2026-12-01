@@ -289,3 +289,24 @@ def test_one_input_image_any_picture_and_the_leonardo_upscale_is_one_of_them(tmp
     assert picked[0]["label"] == "picked by path" and picked[0]["stretch"] == 2.0
     with pytest.raises(ValueError, match="not a picture"):
         flux.save_settings(name, str(tmp_path / "missing.png"), {})
+
+
+def test_upscale_exact_holds_the_sizes_and_writes_png(tmp_path):
+    from tools.painted_map_pipeline.leonardo_api import LeonardoApiError, upscale_exact
+
+    def fake(*, input_image, output_path, factor, creativity, config, extra=0):
+        with Image.open(input_image) as sent:
+            assert sent.format == "PNG" and sent.size == (40, 30)
+            sent.resize((sent.width * factor + extra, sent.height * factor)).save(output_path, format="JPEG")
+        return {"cost_usd": 0.5}
+
+    picture = Image.new("RGB", (400, 300), (10, 20, 30))
+    out = upscale_exact(picture=picture, sent_size=(40, 30), factor=4, creativity="low", dest=tmp_path / "a.png",
+                        config={}, enlarge_to=(320, 240), upscale=fake)
+    with Image.open(tmp_path / "a.png") as written:
+        assert written.format == "PNG" and written.size == (320, 240)
+    assert out["returned_size_leonardo"] == [160, 120] and out["cost_usd"] == 0.5
+    with pytest.raises(LeonardoApiError, match=r"returned 168x120, expected 160x120"):
+        upscale_exact(picture=picture, sent_size=(40, 30), factor=4, creativity="low", dest=tmp_path / "b.png",
+                      config={}, upscale=lambda **k: fake(**k, extra=8))
+    assert not (tmp_path / "b.png").exists()
