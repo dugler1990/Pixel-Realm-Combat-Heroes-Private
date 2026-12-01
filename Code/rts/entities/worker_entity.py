@@ -64,11 +64,9 @@ class RtsWorkerEntity(RtsTribeMember):
         self._build_world_adapter = None
         self._timer = 0.0
         self._registered = False
-        self._delivery_category = ""
-        self._delivery_amount = 0
+        self.carry = None
         self.tend_state = "idle"
         self.assigned_farm = None
-        self._tend_carry = []
         self._tend_plot = None
         self._tend_action = ""
         self._tend_timer = 0.0

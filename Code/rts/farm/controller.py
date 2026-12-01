@@ -1,10 +1,11 @@
-"""One worker tends one chinampa. Walk uses the shared jobs walker."""
+"""One worker tends one chinampa. Walk and haul use the shared jobs helpers."""
 
 import pygame
 
 from game_logging import get_debug_logger
 
-from ..jobs import walker
+from ..jobs import haul, walker
+from ..jobs.haul import Carry
 from .plot import FAILED, FULL, MUD, RIPE, STANDING, SUNK, THIN
 from .task import ACT, CLEAR, CUT, DELIVER, DREDGE, HOLD, IDLE, SOW, WALK_HEARTH, WALK_PLOT
 
@@ -53,7 +54,7 @@ class TendController:
         block.tender_id = id(worker)
         worker.assigned_farm = block
         worker.tend_state = IDLE
-        worker._tend_carry = []
+        worker.carry = None
         worker._tend_plot = None
         worker._tend_action = ""
         worker._tend_timer = 0.0
@@ -72,7 +73,7 @@ class TendController:
             block.tender_id = None
         worker.assigned_farm = None
         worker.tend_state = IDLE
-        worker._tend_carry = []
+        worker.carry = None
         worker._tend_plot = None
         worker._tend_action = ""
         worker._tend_timer = 0.0
@@ -92,15 +93,17 @@ class TendController:
             self._step(worker, dt, obstacle_sprites)
 
     def _carry_count(self, worker):
-        return len(getattr(worker, "_tend_carry", None) or [])
+        carry = getattr(worker, "carry", None)
+        if carry is None:
+            return 0
+        return int(carry.pieces or 0)
 
     def _lookup_dropoff(self, worker, block):
-        if self.registry is None:
-            return None
-        return self.registry.find_nearest_dropoff(
-            worker.faction_id,
+        return haul.pick_dropoff(
+            self.registry,
+            worker,
             block.config.dropoff_kind,
-            worker.rect.center,
+            block.config.category,
         )
 
     def _next_job(self, worker, block):
@@ -137,7 +140,7 @@ class TendController:
         mud = [i for i, plot in enumerate(plots) if plot.state == MUD]
         if mud:
             return SOW, nearest(mud)
-        if self._carry_count(worker) > 0:
+        if worker.carry is not None:
             return "haul", None
         return "idle", None
 
@@ -192,7 +195,9 @@ class TendController:
             elif action == CUT:
                 amount = plot.cut()
                 if amount:
-                    worker._tend_carry.append(amount)
+                    if worker.carry is None:
+                        worker.carry = Carry(block.config.category)
+                    worker.carry.add(amount)
             elif action == CLEAR:
                 plot.clear()
             block.mark_drawn()
@@ -203,10 +208,7 @@ class TendController:
 
     def _deliver(self, worker, block):
         wallet = self._wallet_for(worker)
-        amount = sum(worker._tend_carry)
-        if wallet is not None and amount and block.config.category:
-            wallet.add(block.config.category, amount)
-        worker._tend_carry = []
+        haul.deliver(worker, wallet)
         worker.assigned_dropoff = None
         self._choose(worker, block)
 
@@ -248,13 +250,17 @@ class TendController:
             return
 
         if state == WALK_HEARTH:
-            dropoff = self._lookup_dropoff(worker, block)
+            dropoff = worker.assigned_dropoff
+            if dropoff is None or not haul.dropoff_still_there(
+                self.registry, worker, dropoff, block.config.dropoff_kind
+            ):
+                dropoff = self._lookup_dropoff(worker, block)
+                worker.assigned_dropoff = dropoff
             if dropoff is None:
                 worker.tend_state = HOLD
                 worker.assigned_dropoff = None
                 worker.move_target = None
                 return
-            worker.assigned_dropoff = dropoff
             if walker.step(
                 worker,
                 self._dropoff_goal(dropoff),

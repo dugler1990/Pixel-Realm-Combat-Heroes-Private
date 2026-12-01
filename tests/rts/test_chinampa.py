@@ -177,12 +177,12 @@ def test_tend_delivers_and_holds_without_a_hearth():
         controller.update(1.0)
     assert wallet.get(FOOD) == 0
     assert worker.tend_state == HOLD
-    assert sum(worker._tend_carry) == 18
+    assert worker.carry.amount == 18
     _hearth(registry, block.idle_point)
     for _ in range(5):
         controller.update(1.0)
     assert wallet.get(FOOD) == 18
-    assert worker._tend_carry == []
+    assert worker.carry is None
 
 
 def test_second_tender_replaces_the_first():
@@ -287,7 +287,7 @@ def test_clear_timer_is_shorter_than_a_cut():
     block.plots[0].state = RIPE
     block.plots[0].roll = FULL
     block.plots[0]._timer = 45
-    worker._tend_carry = []
+    worker.carry = None
     controller.assign(worker, block)
     controller.update(0.01)
     assert worker._tend_action == "cut"

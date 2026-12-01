@@ -7,13 +7,15 @@ from game_logging import get_debug_logger
 from ..entities.gather_states import (
     DELIVERING,
     GATHERING,
+    HOLDING,
     IDLE,
     LOST,
     MOVING_TO_DROPOFF,
     MOVING_TO_NODE,
     WAITING_AT_NODE,
 )
-from ..jobs import walker
+from ..jobs import haul, walker
+from ..jobs.haul import Carry
 
 _rts_log = get_debug_logger("rts")
 _MOVE_LOG_INTERVAL = 0.5
@@ -63,43 +65,27 @@ class GatherController:
             return False
         if wallet is not None:
             self._wallet = wallet
-        dropoff = None
-        if self.registry is not None:
-            from_pos = getattr(worker, "rect", None) and worker.rect.center
-            if from_pos is None:
-                from_pos = node.gather_point
-            dropoff = self.registry.find_nearest_dropoff(
-                worker.faction_id, node.dropoff_kind, from_pos
-            )
         worker.assigned_node = node
-        worker.assigned_dropoff = dropoff
+        worker.assigned_dropoff = None
         worker.gather_lost = False
         worker.gather_state = MOVING_TO_NODE
         worker._registered = False
         worker._timer = 0.0
-        worker._delivery_category = node.resource_category
-        worker._delivery_amount = node.yield_amount
+        worker.carry = None
         worker._dropoff_path_planned = False
         walker.clear(worker)
         self.tasks[id(worker)] = worker
         self._move_log_next.pop(id(worker), None)
         self._log_state(worker, "assign")
         _rts_log.debug(
-            "assign ok worker@%s faction=%s -> node=%s cat=%s dropoff=%s wallet_id=%s",
+            "assign ok worker@%s faction=%s -> node=%s cat=%s wallet_id=%s",
             worker.rect.center,
             worker.faction_id,
             getattr(node, "node_kind", "?"),
             node.resource_category,
-            getattr(dropoff, "dropoff_kind", None) if dropoff else "MISSING",
             id(self._wallet),
         )
-        if dropoff is None:
-            _rts_log.warning(
-                "assign: no dropoff for faction=%s dropoff_kind=%s (worker will LOST on update)",
-                worker.faction_id,
-                node.dropoff_kind,
-            )
-        elif self._walk_grid_cache is not None and not walker.plan(
+        if self._walk_grid_cache is not None and not walker.plan(
             worker, self._node_goal(worker, node), self._walk_grid_cache
         ):
             worker.gather_state = LOST
@@ -133,6 +119,7 @@ class GatherController:
         worker.gather_state = IDLE
         worker._registered = False
         worker._dropoff_path_planned = False
+        worker.carry = None
         walker.clear(worker)
         self.tasks.pop(id(worker), None)
         self._last_logged_state.pop(id(worker), None)
@@ -165,24 +152,44 @@ class GatherController:
             getattr(worker, "gather_lost", False),
         )
 
+    def _begin_haul(self, worker, node):
+        dropoff_kind = getattr(node, "dropoff_kind", "")
+        category = getattr(worker.carry, "category", "") if worker.carry else ""
+        dropoff = haul.pick_dropoff(self.registry, worker, dropoff_kind, category)
+        worker.assigned_dropoff = dropoff
+        worker._dropoff_path_planned = False
+        if dropoff is None:
+            worker.gather_state = HOLDING
+            worker.move_target = None
+            self._log_state(worker, "holding_no_dropoff")
+            return
+        worker.gather_state = MOVING_TO_DROPOFF
+        self._log_state(worker, "gather_done")
+
     def _step_worker(self, worker, dt, obstacle_sprites):
         node = worker.assigned_node
-        dropoff = worker.assigned_dropoff
         state = worker.gather_state
 
         if state == LOST:
             return
 
-        if dropoff is None:
-            worker.gather_state = LOST
-            worker.gather_lost = True
-            self._log_state(worker, "no_dropoff")
-            _rts_log.warning(
-                "gather LOST: no dropoff faction=%s node=%s",
-                worker.faction_id,
+        if state == HOLDING:
+            worker.move_target = None
+            if node is None:
+                return
+            dropoff = haul.pick_dropoff(
+                self.registry,
+                worker,
                 getattr(node, "dropoff_kind", ""),
+                getattr(worker.carry, "category", "") if worker.carry else "",
             )
-            return
+            if dropoff is None:
+                return
+            worker.assigned_dropoff = dropoff
+            worker.gather_state = MOVING_TO_DROPOFF
+            worker._dropoff_path_planned = False
+            self._log_state(worker, "dropoff_found")
+            state = MOVING_TO_DROPOFF
 
         if state == MOVING_TO_NODE:
             if not worker._registered:
@@ -222,12 +229,26 @@ class GatherController:
                 if worker._registered:
                     node.unregister_worker(worker)
                     worker._registered = False
-                worker.gather_state = MOVING_TO_DROPOFF
-                worker._dropoff_path_planned = False
-                self._log_state(worker, "gather_done")
+                worker.carry = Carry(node.resource_category)
+                worker.carry.add(node.yield_amount)
+                self._begin_haul(worker, node)
             return
 
         if state == MOVING_TO_DROPOFF:
+            dropoff_kind = getattr(node, "dropoff_kind", "") if node is not None else ""
+            category = getattr(worker.carry, "category", "") if worker.carry else ""
+            dropoff = worker.assigned_dropoff
+            if dropoff is None or not haul.dropoff_still_there(
+                self.registry, worker, dropoff, dropoff_kind
+            ):
+                dropoff = haul.pick_dropoff(self.registry, worker, dropoff_kind, category)
+                worker.assigned_dropoff = dropoff
+                worker._dropoff_path_planned = False
+            if dropoff is None:
+                worker.gather_state = HOLDING
+                worker.move_target = None
+                self._log_state(worker, "holding_no_dropoff")
+                return
             if not worker._dropoff_path_planned:
                 worker._dropoff_path_planned = True
                 drop_goal = self._dropoff_goal(dropoff)
@@ -255,32 +276,26 @@ class GatherController:
             worker._timer -= dt
             if worker._timer > 0:
                 return
-            if not dropoff.accepts(worker._delivery_category):
+            dropoff = worker.assigned_dropoff
+            category = getattr(worker.carry, "category", "") if worker.carry else ""
+            if dropoff is not None and not dropoff.accepts(category):
                 worker.gather_state = LOST
                 worker.gather_lost = True
                 self._log_state(worker, "dropoff_reject")
                 _rts_log.warning(
                     "gather LOST: dropoff %s rejects %s",
                     dropoff.dropoff_kind,
-                    worker._delivery_category,
+                    category,
                 )
                 return
+            amount = getattr(worker.carry, "amount", 0) if worker.carry else 0
             wallet = self._wallet_for_worker(worker)
-            if wallet is not None:
-                before = wallet.get(worker._delivery_category)
-                wallet.add(worker._delivery_category, worker._delivery_amount)
-                after = wallet.get(worker._delivery_category)
-                _rts_log.debug(
-                    "deliver %s +%s wallet %s->%s (wallet_id=%s)",
-                    worker._delivery_category,
-                    worker._delivery_amount,
-                    before,
-                    after,
-                    id(wallet),
-                )
+            delivered = haul.deliver(worker, wallet)
+            if delivered:
                 self._log_state(worker, "deliver")
             if node is not None and hasattr(node, "drain_ice"):
-                node.drain_ice(worker._delivery_amount)
+                node.drain_ice(amount)
+            worker.assigned_dropoff = None
             if node is None or not node.is_active():
                 worker.gather_state = LOST
                 return
