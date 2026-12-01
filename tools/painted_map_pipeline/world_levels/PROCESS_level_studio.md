@@ -38,11 +38,25 @@ Read first: [GRID_PLAN_NOTES.md](GRID_PLAN_NOTES.md) (scale and grid). It covers
 - `LEONARDO_API_KEY` the same way with "Leonardo key from clipboard": no prefix to check, so it is tried on the free `GET /v1/me` (401 = not a key).
 - Leonardo cells (Cells tab): Generate / Retry as for gpt-image-2. No prompt is sent; a Retry is a new roll and its reason only goes to `rejection.txt` (the page says so). Only the input canvas is uploaded (PNG, RGB), never `previous_attempt.png`. Result URL = `generated_image_variation_generics[*].url` (the plain `generated_images[*].url` is the upload). Leonardo returns JPEG bytes; the client writes a real PNG. A returned size other than C / k is an error naming both. Cost per attempt (`cost_usd` in `generation_result.json`) shows next to the attempt picker.
 - Build map / Add to menu refuse a stitched map that is not `studio.json`'s `map_px`.
+- Flux upscale (Grid tab, Method "Flux upscale (pod, whole map)"; `PLAN_leo_cells.md`). Own cell folder
+  (e.g. `_flux`), Scale + Snap first. Input: composed, or "Make Leonardo input" (one call on the whole
+  level, 105 MP; 07/02 x4, 3456 x 1888 -> 13824 x 7552). Advanced: strength 0.6, steps 28, overlap
+  256/512, seed 5227 (or per tile), creativity low = tested; others shown as untested.
+  - Pod: Connect line of a pod with public IP + TCP 22 (scp). "HF token from clipboard" (hf_..., memory
+    only) is needed only for the first install (~36 GB, ComfyUI in /workspace/comfy).
+  - Test tile: click a spot, 1 tile or 2 x 2, ~1 min a tile; shown beside the plain stretch; Approve.
+    A full run with other settings or another input asks first.
+  - Run full map: nohup on the pod; the page follows it (tiles back as they finish, 1/8 preview), Stop,
+    Follow (after a server restart). Result checked = `map_px`, cut to `scale/landmass_polygon.json`
+    (black outside), copied to `assembled_world.png`. Files in `<folder>/flux/` (`run.json`,
+    `pod_log.txt`, tests, preview); one line per run in `generated/world_levels/flux_runs.md`.
+  - Tab 5 Build -> Open opens the review page on a Flux folder for Add to menu only.
 - While a command runs: its name, a running timer and a bar in the header; the Log shows its output as it prints. A failure: red banner (command and error), full traceback in the Log.
 - Tests: `Code\sprite_venv\Scripts\python.exe -m pytest tests/painted_map_pipeline/test_studio.py`
 - A real compose is a button press. The tests do not call the API.
 
 ## Known errors
+- Flux test area darker at its outer corners: the blend floor 1e-6 was above the corner weight (~9e-7). Fixed (1e-12). Test: `test_flux.py`.
 - Leonardo config with `mask_edits: false`: the warp renderer refuses a cell whose polygon covers over 98% of its canvas (PreflightRejected, "covers"). Prepare writes `mask_edits: true` for Leonardo: no mask is sent (the client ignores it), it tells the renderer the outline is the polygon, which holds because the upscaler keeps every pixel in place. Test: `test_a_leonardo_cell_whose_land_fills_its_canvas_is_not_refused`.
 - Prompt with a non-ASCII character: the image call rejects it. Retype the prompt in ASCII.
 - Scale into a folder that is already a generation run (it has accepted levels and no `studio.json`): refused. Pick a new folder name.
@@ -61,3 +75,4 @@ Read first: [GRID_PLAN_NOTES.md](GRID_PLAN_NOTES.md) (scale and grid). It covers
 - Known error: review page on the studio all black, no level opened. Cause: the page's startup asks for upscale/status, which review_web answers outside dispatch; the studio did not, 404, startup stopped. Fixed 2026-11-22 (studio _review answers it). Checked with headless Edge: cell 01 shows.
 - 2026-12-01: Leonardo upscaler as cell model built (`feat/leo-cells`, plan `PLAN_leo_cells.md`). Grid tab: level width in tiles, cell model, factor, detail, creativity, padding; Leonardo key button. `test_studio.py` + `test_review_web.py`: 60 passed (9 new; no API call: Leonardo faked at upload / `_request_json` / download, one end-to-end through Prepare, job, backend, ingest). Headless Edge on a fake repo: Grid tab restores a laid Leonardo grid and shows canvas 384, sent 48, returned 192 at F4 D1/2. No real call yet.
 - 2026-12-01: cell folder editable (was fixed, so a Leonardo grid on 07/02 would overwrite the gpt run's plan.csv / grid.json). `test_studio.py` 23 passed. Headless Edge: page reopens on the typed folder.
+- 2026-12-01: Flux whole-map method built (tests only). `test_flux.py` 13 passed (fake pod: test tile, approve, guard, full run, cut, run record). Studio + review + pod + flux: 85 passed. Headless Edge on a fake repo: Flux panel shows plan, test with Approve, running run with Follow. The 25-tile seam result was not on disk: not judged.

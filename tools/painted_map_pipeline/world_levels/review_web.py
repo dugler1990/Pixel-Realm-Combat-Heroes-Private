@@ -35,10 +35,9 @@ from .pod_upscale import (
     PROBE_SH,
     PodError,
     SystemRemote,
-    parse_ssh_line,
     prepare_pod,
     run_hypir,
-    target_from_line,
+    target_for,
 )
 from .register_level import ensure_name, find_existing, taken_slots
 from .job_builder import canvas_asset
@@ -699,6 +698,8 @@ class ReviewPage:
     # -- what the page shows ----------------------------------------------------------------
 
     def level_list(self) -> dict[str, Any]:
+        if not self.levels:  # a whole-map (Flux) folder: no cells, Add to menu only
+            return {"cell_model": self.cell_model(), "levels": []}
         states = read_json(self.root / "run.json").get("levels", {})
         later = self._padding().later()
         return {
@@ -1097,10 +1098,7 @@ class ReviewPage:
     def connect_pod(self, body: dict[str, Any]) -> dict[str, Any]:
         """``install`` (default): HYPIR too, for the Upscale tab. The Blend tab connects only; each
         step installs what it needs on its first run. One connection for both tabs."""
-        line = str(body.get("ssh") or "")
-        target = target_from_line(line) if "ssh.runpod.io" in line else parse_ssh_line(line)
-        if not target.key.is_file():
-            raise ValueError(f"SSH key not found: {target.key}")
+        target = target_for(str(body.get("ssh") or ""))
         host = f"{target.user}@{target.host}:{target.port}"
         install = bool(body.get("install", True))
         self.pod.mark("installing" if install else "connecting", f"Connecting to {host}")

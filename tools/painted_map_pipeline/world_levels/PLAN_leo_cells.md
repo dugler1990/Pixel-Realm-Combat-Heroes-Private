@@ -154,7 +154,7 @@ Read first: `PROCESS_level_studio.md` and `PLAN_level_studio_flow.md` (this fold
    (`colour_align.py`, `edge_colour.py`), padding paste and feather, seam blend (`seam_blend.py`,
    SDXL pass on the pod, optional), Accept, Build map, Add to menu, the warp renderer, `prepare_run`.
 
-## Whole-map Flux upscale on the pod (from the handoff, not built)
+## Whole-map Flux upscale on the pod (from the handoff; built 2026-12-01, tests only, no pod run yet)
 Source: `Downloads\open_models_test_2026-11-30\FLUX_JASPERAI_HANDOFF\` (README + 4 scripts, another
 agent's, reviewed 2026-12-01, notes below). One process, always the same: an input picture is
 stretched (Lanczos) to exactly the level's `map_px` (from Scale), then Flux.1-dev + jasperai Upscaler
@@ -277,3 +277,21 @@ plus the new ones:
 - 2026-12-01: Flux whole-map handoff reviewed; plan section added, gated on the 25-tile seams (result not on disk yet). Pod as a per-cell model (PLAN_cell_scaling_ui.md part 2) replaced by it.
 - 2026-12-01: user: the Flux map is cut to the snapped landmass polygon (the intended shape), as the cells are.
 - 2026-12-01: review of the Flux section (the agent that ran the tests): advanced knobs with tested defaults, test-tile button with approve, guard on unapproved settings, live preview, run record + pod log + a Log line per run, new pod needs public IP + TCP 22, Why updated.
+- 2026-12-01: Flux whole-map built on the user's go (the seams gate not yet judged: the 25-tile result was
+  still not on disk). `flux_tiles_pod.py` (pod), `flux_upscale.py` (sizes, settings, pod scripts, cut),
+  `flux_run.py` (connection, token, Leonardo input, tests, approve, run, follow), studio routes
+  `/api/studio/flux*`, Grid tab Method select + Flux panel. Changes from the plan:
+  - Token: only in the environment of the install script sent on stdin to `bash -s` (no file on the pod
+    at all), instead of a 600 file deleted after.
+  - ComfyUI pin: `COMFY_COMMIT` empty (the tested commit is not known here); the commit used is recorded
+    in each test and run. To pin: the test pod's `git -C /workspace/comfy rev-parse HEAD`.
+  - Runs log: one line per full run in `generated/world_levels/flux_runs.md`, not in this repo's
+    `PROCESS_level_studio.md` (the app must not edit tracked files).
+  - A test tile is that tile of the full run's grid (same pod job folder), so an approved test tile's
+    pieces are reused by the full run.
+  - Control images cut per tile (`resize(box=...)`), never the whole stretch: within 2/255 of cutting
+    a full stretch.
+  - Blend: the handoff's `max(wsum, 1e-6)` darkened the outer corners of a test area (weight ~9e-7
+    there); now 1e-12. A full run was not affected (weights sum to ~1).
+  - One pod connection for the studio and the review page it opens (seam blend, Upscale).
+  - The Grid tab remembers its method (`studio_state.json` `method`).

@@ -177,6 +177,14 @@ def target_from_line(line: str, ask_proxy=None) -> SshTarget:
     return SshTarget("root", host, int(port), key)
 
 
+def target_for(line: str) -> SshTarget:
+    """The pod of a pasted Connect line, either kind; refused when the key file is not on this machine."""
+    target = target_from_line(line) if "ssh.runpod.io" in (line or "") else parse_ssh_line(line)
+    if not target.key.is_file():
+        raise ValueError(f"SSH key not found: {target.key}")
+    return target
+
+
 def _ask_proxy(user_at_proxy: str, key: Path) -> tuple[str, str]:
     cmd = 'echo "POD_ADDR=$RUNPOD_PUBLIC_IP:$RUNPOD_TCP_PORT_22"; exit\n'
     try:
@@ -238,10 +246,10 @@ class Remote:
     def run(self, script: str, timeout: float | None = None) -> str:
         raise NotImplementedError
 
-    def put(self, local: Path, remote: str) -> None:
+    def put(self, local: Path, remote: str, timeout: float = 300) -> None:
         raise NotImplementedError
 
-    def get(self, remote: str, local: Path) -> None:
+    def get(self, remote: str, local: Path, timeout: float = 300) -> None:
         raise NotImplementedError
 
 
@@ -267,12 +275,12 @@ class SystemRemote(Remote):
             raise PodError(detail or f"ssh exited {done.returncode}")
         return done.stdout.decode("utf-8", "replace")
 
-    def put(self, local: Path, remote: str) -> None:
-        self._copy(str(local), f"{self.target.user}@{self.target.host}:{remote}", timeout=300)
+    def put(self, local: Path, remote: str, timeout: float = 300) -> None:
+        self._copy(str(local), f"{self.target.user}@{self.target.host}:{remote}", timeout=timeout)
 
-    def get(self, remote: str, local: Path) -> None:
+    def get(self, remote: str, local: Path, timeout: float = 300) -> None:
         local.parent.mkdir(parents=True, exist_ok=True)
-        self._copy(f"{self.target.user}@{self.target.host}:{remote}", str(local), timeout=300)
+        self._copy(f"{self.target.user}@{self.target.host}:{remote}", str(local), timeout=timeout)
 
     def _copy(self, source: str, dest: str, timeout: float) -> None:
         try:

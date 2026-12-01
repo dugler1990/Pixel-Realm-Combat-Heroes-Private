@@ -134,6 +134,58 @@
       <p id="scaleplan" class="muted"></p>
       <h3>Snap</h3>
       <button id="snap" title="Trace the outline of the land on the enlarged map (a polygon the grid is cut from). A few minutes; no picture shown.">Snap landmass</button>
+      <h3>Method</h3>
+      <div class="row">
+        <label title="Cells: the map cut into cells, each redrawn by gpt-image-2 or Leonardo, accepted one by one. Flux upscale: the whole map stretched to its final size and redrawn by Flux.1-dev + jasperai on the pod, tile by tile; then cut to the land's shape.">Method <select id="method"><option value="cells">Cells (gpt-image-2 / Leonardo)</option><option value="flux">Flux upscale (pod, whole map)</option></select></label>
+      </div>
+      <div id="fluxmethod" style="display:none">
+        <h3>Flux upscale</h3>
+        <div class="row">
+          <label title="What the pod stretches to the map size. Composed: the level picture as it is. Leonardo: one Leonardo call on the whole level at its largest size first (a few dollars), so the pod stretches less.">Input <select id="fxroute"><option value="composed">composed picture</option><option value="leonardo">Leonardo whole-level upscale</option></select></label>
+          <button id="fxleo" title="One Leonardo Pro Upscaler call on the whole composed picture, as big as one call allows (105 MP). Paid.">Make Leonardo input</button>
+        </div>
+        <p id="fxplan" class="muted"></p>
+        <details id="fxadv"><summary>Advanced (tested values are the defaults)</summary>
+          <div class="row">
+            <label>Strength <input id="fxstrength" type="number" step="0.05" min="0.1" max="1"></label>
+            <label>Steps <input id="fxsteps" type="number" step="1" min="8" max="60"></label>
+            <label>Overlap <select id="fxoverlap"><option>256</option><option>512</option></select></label>
+            <label>Seed <input id="fxseed" type="number" step="1"></label>
+            <label title="Off: every tile the same seed (tested). On: seed + tile number.">Seed per tile <input id="fxseedtile" type="checkbox"></label>
+            <label title="Leonardo's creativity for the Leonardo input.">Creativity <select id="fxcreat"><option>low</option><option>mid</option><option>high</option></select></label>
+            <button id="fxreset">Tested values</button>
+          </div>
+          <p id="fxuntested" class="err"></p>
+        </details>
+        <h3>Pod</h3>
+        <div class="row">
+          <input id="fxssh" type="text" placeholder="RunPod Connect SSH line (pod with public IP and TCP port 22)" style="width:420px" spellcheck="false">
+          <button id="fxconnect">Connect</button>
+          <button id="fxtoken" title="Copy your Hugging Face token (hf_..., licence of FLUX.1-dev accepted), then press. Kept in memory until the server stops; never shown. Needed only for the first install on a pod.">HF token from clipboard</button>
+          <span id="fxpod" class="muted"></span>
+        </div>
+        <h3>Test tile</h3>
+        <p class="muted">Click a spot on the picture, then Run test: the tile there (or 2 x 2 tiles, with their joins), about a minute a tile. Approve the settings you like; a full run with other settings asks first.</p>
+        <div class="row">
+          <label>Size <select id="fxtestsize"><option value="1">1 tile</option><option value="2">2 x 2 tiles</option></select></label>
+          <button id="fxtest">Run test</button>
+          <span id="fxspot" class="muted">no spot picked</span>
+        </div>
+        <div style="position:relative; display:inline-block; max-width:100%">
+          <img id="fxpick" alt="" style="max-width:100%; cursor:crosshair; display:block">
+          <div id="fxmark" style="position:absolute; border:2px solid #f0f; pointer-events:none; display:none"></div>
+        </div>
+        <div id="fxtests"></div>
+        <h3>Full run</h3>
+        <div class="row">
+          <button id="fxrun">Run full map</button>
+          <button id="fxstop">Stop</button>
+          <button id="fxfollow" title="Follow a run started before the server restarted.">Follow</button>
+        </div>
+        <p id="fxstatus" class="muted"></p>
+        <figure><img id="fxpreview" alt="" style="max-width:100%"><figcaption>Tiles back so far (1/8 size)</figcaption></figure>
+      </div>
+      <div id="cellsmethod">
       <h3>Grid</h3>
       <div class="row">
         <label title="What redraws each cell. gpt-image-2: the cell at map size, masked. Leonardo upscaler (Pro Upscaler Creative): the cell shrunk by the factor, upscaled back, no prompt. Chosen before Lay grid: the grid depends on it.">Cell model <select id="cellmodel"><option value="gpt-image-2">gpt-image-2</option><option value="leonardo">Leonardo upscaler</option></select></label>
@@ -158,6 +210,7 @@
       <label>Cell pass: sharpen, don't invent. This is not the style prompt (that is tab 2).</label>
       <textarea id="style" spellcheck="false" readonly></textarea>
       <div class="row"><button id="editstyle" title="Edit unlocks the style text; Lock makes it read-only again. Nothing is saved until Prepare cells.">Edit</button><button id="prepare" title="Write the cell run (settings + this style text) and cut each cell's picture and masks, ready to generate. No model call.">Prepare cells</button></div>
+      </div>
     </section>
     <section id="cells" class="panel">
       <h2>4 Cells: generate each cell at high res</h2>
@@ -296,6 +349,7 @@ async function pickLevel(id) {
 
 async function setCellName() {
   $("name").value = "";
+  if ($("fxpick")) { $("fxpick").removeAttribute("src"); $("fxmark").style.display = "none"; fxSpot = null; }
   if (level()) {
     const data = await api(`/api/studio/cellname?run=${q(splitRun())}&level=${state.level}`);
     // A folder typed in for this level (default name + suffix) is kept; another level's is not.
@@ -352,6 +406,7 @@ async function loadJob() {
   if (!ready) { $("canvas").textContent = `Level ${state.level} has no accepted compose yet (tab 2).`; return; }
   await loadScalePlan();
   const name = $("name").value;
+  fxLoad();
   try {
     const job = await api("/api/studio/job?name=" + q(name));
     const done = ["scaled", "snapped", "planned", "prepared"].filter((k) => job[k]).join(", ");
@@ -484,6 +539,126 @@ $("name").onchange = () => {
   trail();
   loadJob();
 };
+// -- Flux upscale (whole map, pod) ---------------------------------------------------------
+let flux = null;
+let fxSpot = null;
+const fxName = () => $("name").value;
+function fxSettings() {
+  return { strength: Number($("fxstrength").value), steps: Number($("fxsteps").value),
+           overlap: Number($("fxoverlap").value), seed: Number($("fxseed").value),
+           seed_per_tile: $("fxseedtile").checked, creativity: $("fxcreat").value };
+}
+function fxFill(s) {
+  $("fxstrength").value = s.strength; $("fxsteps").value = s.steps; $("fxoverlap").value = String(s.overlap);
+  $("fxseed").value = s.seed; $("fxseedtile").checked = !!s.seed_per_tile; $("fxcreat").value = s.creativity;
+}
+function hms(seconds) { const h = Math.floor(seconds / 3600), m = Math.round((seconds % 3600) / 60); return h ? `${h} h ${m} min` : `${m} min`; }
+async function fxSave() {
+  try { await api("/api/studio/flux/settings", { name: fxName(), route: $("fxroute").value, settings: fxSettings() }); }
+  catch (error) { fail(error); }
+  await fxLoad();
+}
+async function fxLoad() {
+  if (state.method && $("method").value !== state.method) $("method").value = state.method;
+  const isFlux = $("method").value === "flux";
+  $("fluxmethod").style.display = isFlux ? "" : "none";
+  $("cellsmethod").style.display = isFlux ? "none" : "";
+  if (!isFlux || !fxName()) return;
+  if (!level() || !level().composed) { $("fxplan").textContent = "Pick a level with an accepted compose (tab 2)."; return; }
+  try { flux = await api(`/api/studio/flux?name=${q(fxName())}`); } catch (error) { $("fxplan").textContent = error.message; return; }
+  $("fxroute").value = flux.route;
+  if (document.activeElement === null || !$("fxadv").contains(document.activeElement)) fxFill(flux.settings);
+  const p = flux.plan;
+  const leo = flux.leonardo_plan;
+  $("fxplan").textContent = flux.error ? flux.error : (p ? `Input ${p.input_px[0]} x ${p.input_px[1]} -> map ${p.map_px[0]} x ${p.map_px[1]} (stretch x${p.stretch}). `
+    + `${p.cols} x ${p.rows} = ${p.tiles} tiles, about ${hms(p.seconds)} on an A40.` : "")
+    + (leo && flux.route === "leonardo" ? ` Leonardo: ${leo.input[0]} x ${leo.input[1]} x${leo.factor} -> ${leo.returned[0]} x ${leo.returned[1]}`
+      + (flux.leonardo ? ` (made, $${flux.leonardo.cost_usd}).` : " (not made yet).") : "");
+  $("fxplan").className = flux.error ? "err" : "muted";
+  $("fxleo").style.display = flux.route === "leonardo" ? "" : "none";
+  $("fxuntested").textContent = p && p.untested.length ? "Untested: " + p.untested.join(", ") : "";
+  $("fxpod").textContent = (flux.pod.connected ? `Pod: ${flux.pod.host}` : "Pod: not connected") + (flux.token ? ", HF token set" : "");
+  if (!$("fxpick").src && level()) $("fxpick").src = img(`/api/studio/img?run=${q(splitRun())}&level=${state.level}&kind=locked`);
+  fxTests();
+  fxRunState();
+}
+function fxTests() {
+  const box = $("fxtests");
+  box.innerHTML = "";
+  (flux.tests || []).slice().reverse().forEach((t) => {
+    const div = document.createElement("div");
+    const approved = flux.approved && flux.approved.test === t.test;
+    const s = t.settings;
+    div.innerHTML = `<h4>Test ${t.test}: ${t.state}${approved ? " (approved)" : ""}, ${t.tiles.length} tile(s) at ${t.spot[0]}, ${t.spot[1]}; `
+      + `strength ${s.strength}, steps ${s.steps}, overlap ${s.overlap}, seed ${s.seed}${s.seed_per_tile ? " per tile" : ""}, input ${t.route}`
+      + `${t.error ? " - " + t.error : ""}</h4>`;
+    if (t.state === "done") {
+      const file = `tests/test_${String(t.test).padStart(3, "0")}`;
+      const v = q(t.ended || "");  // fixed per test: the pictures do not reload every few seconds
+      div.innerHTML += `<div class="row"><figure><img style="max-width:48%" src="/api/studio/fluximg?name=${q(fxName())}&file=${file}_stretch.png&v=${v}"><figcaption>Plain stretch</figcaption></figure>`
+        + `<figure><img style="max-width:48%" src="/api/studio/fluximg?name=${q(fxName())}&file=${file}.png&v=${v}"><figcaption>Flux</figcaption></figure></div>`;
+      if (!approved) {
+        const b = document.createElement("button");
+        b.textContent = `Approve test ${t.test}'s settings`;
+        b.onclick = async () => { try { await api("/api/studio/flux/approve", { name: fxName(), test: t.test }); } catch (e) { fail(e); } fxLoad(); };
+        div.appendChild(b);
+      }
+    }
+    box.appendChild(div);
+  });
+}
+function fxRunState() {
+  const r = flux.run, live = flux.live;
+  let text = r ? `Full run: ${r.state}, ${r.tiles} tiles, started ${r.started}` + (r.ended ? `, ended ${r.ended}` : "") : "No full run yet.";
+  if (live && r && r.state === "running") text += `. ${live.done_tiles}/${live.total || r.tiles} tiles` + (live.error ? `; ${live.error}` : "");
+  if (r && r.state === "running" && !flux.following) text += ". Not followed by this server: press Follow (pod connected).";
+  if (r && r.error) text += `. ${r.error}`;
+  if (flux.result) text += ". Result cut to the land's shape: tab 5 Build, Add to menu.";
+  $("fxstatus").textContent = text;
+  if (r) {
+    // Reloaded only when another tile has come back or the run has ended.
+    const v = `${live ? live.done_tiles : ""}_${r.ended || ""}`;
+    const src = `/api/studio/fluximg?name=${q(fxName())}&file=` + (flux.result ? "flux_map_small.png" : "preview.png") + `&v=${q(v)}`;
+    if (!$("fxpreview").src.endsWith(src)) $("fxpreview").src = src;
+  }
+}
+$("method").onchange = () => { state.method = $("method").value; save(); fxLoad(); };
+$("fxroute").onchange = fxSave;
+["fxstrength", "fxsteps", "fxoverlap", "fxseed", "fxseedtile", "fxcreat"].forEach((id) => { $(id).onchange = fxSave; });
+$("fxreset").onclick = () => { fxFill(flux.tested); fxSave(); };
+$("fxleo").onclick = () => { if (confirm("One Leonardo call on the whole level (about $3). Go?")) post("/api/studio/flux/leonardo", { name: fxName() }); };
+$("fxconnect").onclick = () => post("/api/studio/flux/connect", { ssh: $("fxssh").value });
+$("fxtoken").onclick = () => post("/api/studio/flux/token", {}).then(fxLoad);
+$("fxpick").onclick = (event) => {
+  if (!flux || !flux.map_px) return;
+  const r = $("fxpick").getBoundingClientRect();
+  const fx = (event.clientX - r.left) / r.width, fy = (event.clientY - r.top) / r.height;
+  fxSpot = [Math.round(fx * flux.map_px[0]), Math.round(fy * flux.map_px[1])];
+  const n = Number($("fxtestsize").value), side = 1408 * n - (n - 1) * Number($("fxoverlap").value);
+  const m = $("fxmark");
+  m.style.display = "block";
+  m.style.width = `${side / flux.map_px[0] * r.width}px`; m.style.height = `${side / flux.map_px[1] * r.height}px`;
+  m.style.left = `${(fx * r.width) - side / flux.map_px[0] * r.width / 2}px`; m.style.top = `${(fy * r.height) - side / flux.map_px[1] * r.height / 2}px`;
+  $("fxspot").textContent = `spot ${fxSpot[0]}, ${fxSpot[1]} (map px)`;
+};
+$("fxtest").onclick = () => {
+  if (!fxSpot) { fail(new Error("click a spot on the picture first")); return; }
+  post("/api/studio/flux/test", { name: fxName(), x: fxSpot[0], y: fxSpot[1], size: Number($("fxtestsize").value) });
+};
+$("fxrun").onclick = async () => {
+  const p = flux && flux.plan;
+  if (!p || !confirm(`Run the whole map: ${p.tiles} tiles, about ${hms(p.seconds)} of pod time. Go?`)) return;
+  try { await api("/api/studio/flux/run", { name: fxName() }); }
+  catch (error) {
+    if (!error.message.startsWith("CONFIRM: ")) { fail(error); return; }
+    if (!confirm(`These settings were not approved on a test tile:\n${error.message.slice(9)}\nRun anyway?`)) return;
+    post("/api/studio/flux/run", { name: fxName(), confirm: true });
+  }
+};
+$("fxstop").onclick = () => { if (confirm("Stop the run on the pod?")) post("/api/studio/flux/stop", { name: fxName() }); };
+$("fxfollow").onclick = () => post("/api/studio/flux/follow", { name: fxName() }).then(fxLoad);
+setInterval(() => { if (state.step === "grid" && $("method").value === "flux") fxLoad(); }, 5000);
+
 $("snap").onclick = () => post("/api/studio/snap", { name: $("name").value });
 $("gridbtn").onclick = () => post("/api/studio/grid", {
   name: $("name").value, cols: Number($("cols").value), rows: Number($("rows").value),

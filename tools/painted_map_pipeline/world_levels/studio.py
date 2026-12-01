@@ -59,6 +59,7 @@ from .review_web import (
     dispatch,
 )
 from .snap_landmass import snap_map
+from . import flux_run
 
 Image.MAX_IMAGE_PIXELS = None
 
@@ -250,6 +251,8 @@ class Studio:
         self.lock = threading.Lock()
         self.review: ReviewPage | None = None
         self.log: list[str] = []
+        # The whole-map Flux upscale; its pod connection is also the review page's.
+        self.flux = flux_run.FluxRuns(self.runs_root)
 
     # -- files ----------------------------------------------------------------------------
 
@@ -535,6 +538,8 @@ class Studio:
         keep = {key: str(body.get(key) or "") for key in ("world", "chunk", "level", "step")}
         if body.get("cell"):
             keep["cell"] = _safe_name(str(body["cell"]))  # a cell folder other than the default
+        if body.get("method") in ("cells", "flux"):
+            keep["method"] = body["method"]  # the Grid tab's method
         self.runs_root.mkdir(parents=True, exist_ok=True)
         (self.runs_root / "studio_state.json").write_text(json.dumps(keep, indent=2) + "\n", encoding="utf-8")
         return keep
@@ -1052,6 +1057,11 @@ class Studio:
         """The review page on a cell run, or on a chunk's split to generate its levels."""
         job = self.runs_root / _run_name(name)
         run_path = job / "run.json"
+        if not run_path.is_file() and (job / "flux" / "flux_map.png").is_file():
+            # A Flux folder has no cells: the page opens for Add to menu only.
+            self.review = ReviewPage(job, [])
+            self.review.pod = self.flux.pod
+            return {"root": str(job), "levels": [], "url": "/review"}
         if not run_path.is_file():
             raise ValueError("prepare the run first")
         run = json.loads(run_path.read_text(encoding="utf-8"))
@@ -1059,6 +1069,7 @@ class Studio:
         if not levels:
             raise ValueError("the run has no levels")
         self.review = ReviewPage(job, levels)
+        self.review.pod = self.flux.pod  # one pod connection for the studio and the review page
         return {"root": str(job), "levels": levels, "url": "/review"}
 
 
@@ -1098,6 +1109,13 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
         return studio.job_state(_query_value(query, "name"))
     if method == "GET" and parts == ["img"]:
         return studio.image_for(query)
+    if method == "GET" and parts == ["flux"]:
+        return studio.flux.state(_safe_name(_query_value(query, "name")))
+    if method == "GET" and parts == ["fluximg"]:
+        return studio.resolve_image(str(flux_run.image_path(
+            studio.runs_root, _safe_name(_query_value(query, "name")), _query_value(query, "file"))))
+    if method == "POST" and parts[:1] == ["flux"]:
+        return dispatch_flux(studio, parts[1:], body)
     if method != "POST":
         raise KeyError("/".join(parts))
     if studio.busy():
@@ -1165,6 +1183,43 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
         )
     if action == "review":
         return studio.open_review(str(body.get("name") or ""))
+    raise KeyError(action)
+
+
+def dispatch_flux(studio: Studio, parts: list[str], body: dict) -> Any:
+    """The Grid tab's Flux method. Settings and approve answer at once; pod work goes through the
+    command slot; a test or full run is then followed in its own thread (FluxRuns)."""
+    flux = studio.flux
+    action = parts[0] if parts else ""
+    name = _safe_name(body.get("name")) if action not in ("connect", "token") else ""
+    if action == "settings":
+        return flux.save_settings(name, str(body.get("route") or "composed"), body.get("settings"))
+    if action == "approve":
+        return flux.approve(name, int(body.get("test") or 0))
+    if action == "token":
+        flux.set_token(read_clipboard())
+        return {"token": True}
+    if studio.busy():
+        raise Busy()
+    if action == "connect":
+        line = str(body.get("ssh") or "")
+        return studio.start("flux connect", lambda: flux.connect(line))
+    label = lambda text: (studio.job.update(label=text), studio._note(text))  # noqa: E731
+    if action == "leonardo":
+        return studio.start(f"leonardo input {name}", lambda: flux.make_leonardo_input(name, label))
+    if action == "test":
+        x, y, size = float(body["x"]), float(body["y"]), int(body.get("size") or 1)
+        return studio.start(f"flux test {name}", lambda: flux.start_test(name, x, y, size, label))
+    if action == "run":
+        # Checked here so the page can ask; the launch itself checks again.
+        differs = flux.differences(name)
+        if differs and not body.get("confirm"):
+            raise ValueError("CONFIRM: " + "; ".join(differs))
+        return studio.start(f"flux run {name}", lambda: flux.start_run(name, True, label))
+    if action == "stop":
+        return studio.start(f"flux stop {name}", lambda: flux.stop(name))
+    if action == "follow":
+        return {"message": flux.follow(name)}
     raise KeyError(action)
 
 
