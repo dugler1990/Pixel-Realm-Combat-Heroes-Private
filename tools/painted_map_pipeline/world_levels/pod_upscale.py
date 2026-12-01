@@ -329,17 +329,9 @@ def prepare_pod(remote: Remote, label=None) -> str:
     probe = remote.run(PROBE_SH, timeout=40)
     if "CONNECTED" not in probe:
         raise PodError(_tail(probe) or "the pod did not answer")
-    if label:
-        label("Checking HYPIR on the pod")
-    state = remote.run(CHECK_SH, timeout=40)
-    if "READY" in state.split():
-        return "HYPIR is already on the pod."
-    if label:
-        label("Installing HYPIR on the pod")
-    installed = remote.run(INSTALL_SH, timeout=3600)
-    if "READY" not in installed.split():
-        raise PodError(_tail(installed) or "HYPIR install did not finish")
-    return "HYPIR is installed on the pod."
+    from .pod_tool import PodTool  # here: pod_tool builds on this module
+
+    return PodTool("HYPIR", CHECK_SH, INSTALL_SH).prepare(remote, label)
 
 
 def run_hypir(remote: Remote, source: Path, dest_dir: Path, label=None) -> tuple[Path, Path]:

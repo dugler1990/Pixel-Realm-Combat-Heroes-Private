@@ -14,7 +14,8 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from .pod_upscale import PodError, Remote, _tail
+from .pod_tool import PodTool
+from .pod_upscale import Remote
 
 POD_ROOT = "/workspace/seam_blend"
 POD_SCRIPT = Path(__file__).resolve().parent / "seam_pod.py"
@@ -73,18 +74,13 @@ def band_weight(padding_mask: np.ndarray, land: np.ndarray, band: int) -> np.nda
     return (np.clip((band - distance) / (band * 0.5), 0.0, 1.0) * centre).astype(np.float32)
 
 
+TOOL = PodTool("the seam pass", CHECK_SH, SETUP_SH,
+               install_label="Installing the seam pass on the pod (about 4 minutes the first time)")
+
+
 def prepare(remote: Remote, label=None) -> str:
     """Install the seam pass on the pod once (~4 min: libraries and the ~7 GB model)."""
-    if label:
-        label("Checking the seam pass on the pod")
-    if "READY" in remote.run(CHECK_SH, timeout=60).split():
-        return "The seam pass is already on the pod."
-    if label:
-        label("Installing the seam pass on the pod (about 4 minutes the first time)")
-    done = remote.run(SETUP_SH, timeout=3600)
-    if "READY" not in done.split():
-        raise PodError(_tail(done) or "the seam pass install did not finish")
-    return "The seam pass is installed on the pod."
+    return TOOL.prepare(remote, label)
 
 
 def run(remote: Remote, picture: np.ndarray, padding_mask: np.ndarray, weight: np.ndarray,
@@ -107,10 +103,9 @@ def run(remote: Remote, picture: np.ndarray, padding_mask: np.ndarray, weight: n
         remote.put(POD_SCRIPT, f"{POD_ROOT}/seam_pod.py")
     if label:
         label(f"Seam pass on the pod ({s['size']}x, about a minute)")
-    done = remote.run(f"cd {POD_ROOT} && HF_HOME=/workspace/.cache/huggingface "
-                      f"venv/bin/python -u seam_pod.py {job} 2>&1 | grep -v '%|' | tail -40", timeout=3600)
-    if "SEAM_OK" not in done:
-        raise PodError(_tail(done) or "the seam pass did not finish")
+    PodTool.run(remote, f"cd {POD_ROOT} && HF_HOME=/workspace/.cache/huggingface "
+                        f"venv/bin/python -u seam_pod.py {job} 2>&1 | grep -v '%|' | tail -40",
+                "SEAM_OK", 3600, "the seam pass")
     if label:
         label("Copying the result back")
     dest.parent.mkdir(parents=True, exist_ok=True)

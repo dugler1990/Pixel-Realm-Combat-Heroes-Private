@@ -320,3 +320,26 @@ def test_upscale_exact_holds_the_sizes_and_writes_png(tmp_path):
         upscale_exact(picture=picture, sent_size=(40, 30), factor=4, creativity="low", dest=tmp_path / "b.png",
                       config={}, upscale=lambda **k: fake(**k, extra=8))
     assert not (tmp_path / "b.png").exists()
+
+
+def test_a_pod_tool_installs_once_and_never_shows_its_secret():
+    from tools.painted_map_pipeline.world_levels.pod_tool import PodTool
+
+    class Remote:
+        def __init__(self, ready):
+            self.ready, self.scripts = ready, []
+
+        def run(self, script, timeout=None):
+            self.scripts.append(script)
+            if script == "CHECK":
+                return "READY" if self.ready else "MISSING"
+            raise PodError(f"pip failed; token was {script.split()[-1]}")
+
+    tool = PodTool("the thing", "CHECK", lambda secret: f"install {secret}", needs_secret="need the secret")
+    ready = Remote(True)
+    assert tool.prepare(ready, secret="s3cret-value") == "The thing is already on the pod." and ready.scripts == ["CHECK"]
+    with pytest.raises(ValueError, match="need the secret"):
+        tool.prepare(Remote(False))
+    with pytest.raises(PodError) as caught:
+        tool.prepare(Remote(False), secret="s3cret-value")
+    assert "s3cret-value" not in str(caught.value) and "[secret]" in str(caught.value)

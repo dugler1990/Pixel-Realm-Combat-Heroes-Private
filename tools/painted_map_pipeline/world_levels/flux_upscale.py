@@ -18,7 +18,8 @@ from PIL import Image
 
 from ..leonardo_api import TESTED_CREATIVITY, UPSCALE_FACTORS, UPSCALE_MAX_PIXELS
 from .flux_tiles_pod import starts
-from .pod_upscale import PodError, Remote, _tail
+from .pod_tool import PodTool
+from .pod_upscale import Remote
 
 Image.MAX_IMAGE_PIXELS = None
 
@@ -184,32 +185,23 @@ echo COMFY_DOWN; tail -20 /workspace/comfy.log
 """
 
 
-def prepare(remote: Remote, token: str | None, label=None) -> str:
-    """Install ComfyUI and the models once (~36 GB, a few minutes), then make sure ComfyUI answers."""
-    if label:
-        label("Checking Flux on the pod")
-    if "READY" not in remote.run(CHECK_SH, timeout=60).split():
-        if not token:
-            raise ValueError("Flux is not on the pod yet: set the Hugging Face token first (FLUX.1-dev is gated)")
-        if label:
-            label("Installing ComfyUI and the Flux models on the pod (about 5 minutes, 36 GB)")
-        try:
-            done = remote.run(setup_sh(token), timeout=7200)
-        except PodError as exc:
-            raise PodError(scrub(str(exc), token)) from None
-        if "READY" not in done.split():
-            raise PodError(scrub(_tail(done), token) or "the Flux install did not finish")
-    if label:
-        label("Starting ComfyUI on the pod")
-    up = remote.run(START_SH, timeout=300)
-    if "COMFY_UP" not in up:
-        raise PodError(_tail(up) or "ComfyUI did not start")
-    return "Flux is ready on the pod."
-
-
 def scrub(text: str, token: str | None) -> str:
     text = text.replace(token, "[token]") if token else text
     return HF_TOKEN.sub("[token]", text)
+
+
+TOOL = PodTool("Flux", CHECK_SH, setup_sh, setup_timeout=7200, scrub=scrub,
+               install_label="Installing ComfyUI and the Flux models on the pod (about 5 minutes, 36 GB)",
+               needs_secret="Flux is not on the pod yet: set the Hugging Face token first (FLUX.1-dev is gated)")
+
+
+def prepare(remote: Remote, token: str | None, label=None) -> str:
+    """Install ComfyUI and the models once (~36 GB, a few minutes), then make sure ComfyUI answers."""
+    TOOL.prepare(remote, label, token)
+    if label:
+        label("Starting ComfyUI on the pod")
+    PodTool.run(remote, START_SH, "COMFY_UP", 300, "ComfyUI start")
+    return "Flux is ready on the pod."
 
 
 def pod_facts(remote: Remote) -> dict[str, str]:
