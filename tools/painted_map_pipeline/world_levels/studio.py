@@ -35,6 +35,7 @@ from PIL import Image
 
 from ...review_web import check_key, read_clipboard
 from ..bootstrap_from_png import bootstrap_level
+from ..openai_api import MAX_EDGE as OPENAI_MAX_EDGE, MAX_PIXELS as OPENAI_MAX_PIXELS
 from ..leonardo_api import (
     DEFAULT_V1_BASE_URL,
     DEFAULT_V2_BASE_URL,
@@ -79,9 +80,8 @@ def _read_json_file(path: Path) -> dict[str, Any]:
 # bootstrapped to 22473 px wide: 22473 / 272.2 = 82.6.
 WORLD_SCALE = 82.6
 GAME_TILE = 150  # the game's TILESIZE; the map size is rounded to whole game tiles
-# One gpt-image-2 call (openai_api): the limits a cell plus its overlap must fit.
-MODEL_MAX_EDGE = 3840
-MODEL_MAX_PIXELS = 8_300_000
+# One gpt-image-2 call: the limits a cell plus its overlap must fit (one copy, in openai_api).
+MODEL_MAX_EDGE, MODEL_MAX_PIXELS = OPENAI_MAX_EDGE, OPENAI_MAX_PIXELS
 PRESET_GRID = (7, 6)
 # Cell models. "leonardo" is Leonardo's Pro Upscaler Creative (``UPSCALE_MODEL``): the canvas C is
 # sent at C / (factor x k) and returned at C / k (detail 1/k), then enlarged to C when k > 1.
