@@ -59,8 +59,6 @@ class RtsWorkerEntity(RtsTribeMember):
         self.assigned_dropoff = None
         self.assigned_build_site = None
         self.assigned_building_id = ""
-        self._build_path = []
-        self._build_path_index = 0
         self._build_path_planned = False
         self._build_timer = 0.0
         self._build_world_adapter = None
@@ -74,9 +72,11 @@ class RtsWorkerEntity(RtsTribeMember):
         self._tend_plot = None
         self._tend_action = ""
         self._tend_timer = 0.0
-        self._tend_path = []
-        self._tend_path_index = 0
-        self._tend_path_planned = False
+        self._walk_path = []
+        self._walk_index = 0
+        self._walk_goal = None
+        self._walk_still_time = 0.0
+        self._walk_still_pos = None
         self.rts_definition = {
             "id": "worker",
             "display_name": "Worker",

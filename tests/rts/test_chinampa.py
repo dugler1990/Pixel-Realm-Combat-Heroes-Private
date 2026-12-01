@@ -256,8 +256,6 @@ def test_bank_standoff_counts_as_arrived():
     worker = _worker((point[0], point[1] + 40))
     controller = TendController(registry)
     controller.assign(worker, block)
-    worker._tend_path = [pygame.math.Vector2(9000, 9000), pygame.math.Vector2(point)]
-    worker._tend_path_index = 0
     controller.update(0.05)
     assert worker.tend_state == ACT
     assert worker._tend_action == "dredge"

@@ -3,10 +3,9 @@ import time
 import pygame
 
 from game_logging import get_debug_logger
-from navigation.grid_pathfinder import find_path
-from navigation.unit_footprint import pathfinding_footprint_for_unit
 
 from ..entities import DropoffBuilding, ResourceNode
+from ..jobs import walker
 from ..tmx_config import dropoff_config, resource_node_config
 from .catalog import get_building
 
@@ -25,7 +24,6 @@ class BuildController:
         self._wallet_resolver = None
         self._walk_grid_cache = None
         self._obstacle_quad_tree = None
-        self._stuck_check = {}
         self._last_logged_state = {}
         self._move_log_next = {}
 
@@ -41,12 +39,6 @@ class BuildController:
             self._walk_grid_cache = walk_grid_cache
         if obstacle_quad_tree is not None:
             self._obstacle_quad_tree = obstacle_quad_tree
-
-    def _grid_for_unit(self, unit):
-        if self._walk_grid_cache is None:
-            return None
-        fw, fh = pathfinding_footprint_for_unit(unit)
-        return self._walk_grid_cache.get(fw, fh)
 
     def _wallet_for_worker(self, worker):
         if self._wallet_resolver is not None and worker is not None:
@@ -137,23 +129,21 @@ class BuildController:
         worker.build_lost = False
         worker.build_state = MOVING_TO_SITE
         worker._build_timer = 0.0
-        worker._build_path = []
-        worker._build_path_index = 0
         worker._build_path_planned = False
         worker._build_world_adapter = world_adapter
+        walker.clear(worker)
         self.tasks[id(worker)] = worker
         self._move_log_next.pop(id(worker), None)
-        self._stuck_check.pop(id(worker), None)
         if hasattr(site, "setup_visual_from_building"):
             site.setup_visual_from_building(building)
 
         goal = site.build_center
         path_len = 0
         if self._walk_grid_cache is not None:
-            if not self._plan_path(worker, goal):
+            if not walker.plan(worker, goal, self._walk_grid_cache):
                 self._set_build_lost(worker, "no_path_on_assign")
                 return False
-            path_len = len(getattr(worker, "_build_path", None) or [])
+            path_len = len(getattr(worker, "_walk_path", None) or [])
         self._log_state(worker, "assign")
         _rts_log.debug(
             "build assign ok worker@%s faction=%s -> site@%s building=%s "
@@ -175,14 +165,11 @@ class BuildController:
         worker.assigned_building_id = ""
         worker.build_state = BUILD_IDLE
         worker.build_lost = False
-        worker._build_path = []
-        worker._build_path_index = 0
         worker._build_path_planned = False
         worker._build_world_adapter = None
-        worker.move_target = None
+        walker.clear(worker)
         self.tasks.pop(id(worker), None)
         self._last_logged_state.pop(id(worker), None)
-        self._stuck_check.pop(id(worker), None)
         self._move_log_next.pop(id(worker), None)
         _rts_log.debug(
             "build cancel worker@%s",
@@ -197,42 +184,6 @@ class BuildController:
         for worker in list(self.tasks.values()):
             self._step_worker(worker, float(dt or 0), obstacle_sprites)
 
-    def _plan_path(self, worker, goal_px):
-        grid = self._grid_for_unit(worker)
-        if grid is None:
-            worker._build_path = []
-            worker._build_path_index = 0
-            _rts_log.warning(
-                "build path failed worker@%s -> %s (no walk grid for footprint)",
-                worker.rect.center,
-                goal_px,
-            )
-            return False
-        path = find_path(grid, worker.rect.center, goal_px)
-        if not path:
-            worker._build_path = []
-            worker._build_path_index = 0
-            _rts_log.warning(
-                "build path failed worker@%s -> %s",
-                worker.rect.center,
-                goal_px,
-            )
-            return False
-        path[-1] = pygame.math.Vector2(goal_px[0], goal_px[1])
-        worker._build_path = path
-        worker._build_path_index = 0
-        self._stuck_check[id(worker)] = (
-            time.monotonic(),
-            pygame.math.Vector2(worker.rect.center),
-        )
-        _rts_log.debug(
-            "build path plan %d waypoints worker@%s -> %s",
-            len(path),
-            worker.rect.center,
-            goal_px,
-        )
-        return True
-
     def _should_log_move(self, worker, key, interval=_MOVE_LOG_INTERVAL):
         wid = id(worker)
         now = time.monotonic()
@@ -241,56 +192,6 @@ class BuildController:
             return False
         bucket[key] = now + interval
         return True
-
-    def _move_along_path(self, worker, final_goal, dt, obstacle_sprites):
-        path = getattr(worker, "_build_path", None) or []
-        idx = int(getattr(worker, "_build_path_index", 0))
-        on_last = path and idx >= len(path) - 1
-        if path and idx < len(path) and not on_last:
-            target = (int(path[idx].x), int(path[idx].y))
-        elif on_last and final_goal is not None:
-            target = final_goal
-        else:
-            target = final_goal
-        if target is None:
-            return False
-        dx = target[0] - worker.rect.centerx
-        dy = target[1] - worker.rect.centery
-        dist_sq = dx * dx + dy * dy
-        if dist_sq <= _REACH_RADIUS * _REACH_RADIUS:
-            if path and idx < len(path) - 1:
-                worker._build_path_index = idx + 1
-                if self._should_log_move(worker, "to_site_waypoint", interval=1.0):
-                    _rts_log.debug(
-                        "build waypoint advance %d/%d worker@%s",
-                        idx + 1,
-                        len(path),
-                        worker.rect.center,
-                    )
-                self._stuck_check[id(worker)] = (
-                    time.monotonic(),
-                    pygame.math.Vector2(worker.rect.center),
-                )
-                worker.move_target = None
-                return False
-            if self._should_log_move(worker, "to_site_arrived", interval=1.0):
-                _rts_log.debug(
-                    "move to_site ARRIVED worker@%s goal=%s",
-                    worker.rect.center,
-                    target,
-                )
-            worker.move_target = None
-            return True
-        worker.move_target = pygame.math.Vector2(target)
-        if self._should_log_move(worker, "to_site"):
-            _rts_log.debug(
-                "move to_site worker@%s -> %s dist=%.1f move_target=%s",
-                worker.rect.center,
-                target,
-                dist_sq**0.5,
-                (int(worker.move_target.x), int(worker.move_target.y)),
-            )
-        return False
 
     def _step_worker(self, worker, dt, obstacle_sprites):
         site = worker.assigned_build_site
@@ -315,7 +216,9 @@ class BuildController:
                     worker.rect.center,
                     site.build_center,
                 )
-            if self._move_along_path(worker, site.build_center, dt, obstacle_sprites):
+            if walker.step(
+                worker, site.build_center, _REACH_RADIUS, dt, self._walk_grid_cache
+            ):
                 worker.build_state = CLEARING_SNOW
                 worker._build_timer = building.clear_duration_ms / 1000.0
                 site.state = "clearing"

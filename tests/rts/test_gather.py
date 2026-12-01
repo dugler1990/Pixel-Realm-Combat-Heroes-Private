@@ -129,7 +129,7 @@ def test_gather_paths_around_wall():
     controller.set_navigation(walk_grid_cache=cache, obstacle_quad_tree=quad)
 
     assert controller.assign(worker, node, wallet)
-    assert len(worker._path) >= 2
+    assert len(worker._walk_path) >= 2
 
     for _ in range(400):
         _tick_gather(controller, worker, 0.05, obstacles, wallet=wallet, walk_grid_cache=cache, obstacle_quad_tree=quad)

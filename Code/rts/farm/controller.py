@@ -1,17 +1,14 @@
-"""One worker tends one chinampa. Movement matches the gather controller."""
+"""One worker tends one chinampa. Walk uses the shared jobs walker."""
 
 import pygame
 
 from game_logging import get_debug_logger
-from navigation.grid_pathfinder import find_path
-from navigation.unit_footprint import pathfinding_footprint_for_unit
 
+from ..jobs import walker
 from .plot import FAILED, FULL, MUD, RIPE, STANDING, SUNK, THIN
 from .task import ACT, CLEAR, CUT, DELIVER, DREDGE, HOLD, IDLE, SOW, WALK_HEARTH, WALK_PLOT
 
 _rts_log = get_debug_logger("rts")
-# Same stand-off as gathering. 16px is inside the worker's body once the block
-# is an obstacle, so a real walk never counted as arrived and the strips stayed sunk.
 _REACH = 90.0
 
 
@@ -38,12 +35,6 @@ class TendController:
             return None
         return self._wallet_resolver(getattr(worker, "faction_id", ""))
 
-    def _grid_for_unit(self, unit):
-        if self._walk_grid_cache is None:
-            return None
-        fw, fh = pathfinding_footprint_for_unit(unit)
-        return self._walk_grid_cache.get(fw, fh)
-
     def assign(self, worker, block):
         if worker is None or block is None:
             return False
@@ -66,10 +57,8 @@ class TendController:
         worker._tend_plot = None
         worker._tend_action = ""
         worker._tend_timer = 0.0
-        worker._tend_path = []
-        worker._tend_path_index = 0
-        worker._tend_path_planned = False
         worker.assigned_dropoff = None
+        walker.clear(worker)
         self.tasks[id(worker)] = worker
         self._choose(worker, block)
         return True
@@ -87,10 +76,7 @@ class TendController:
         worker._tend_plot = None
         worker._tend_action = ""
         worker._tend_timer = 0.0
-        worker._tend_path = []
-        worker._tend_path_index = 0
-        worker._tend_path_planned = False
-        worker.move_target = None
+        walker.clear(worker)
         self.tasks.pop(id(worker), None)
 
     def update(self, dt, obstacle_sprites=None, walk_grid_cache=None, obstacle_quad_tree=None):
@@ -166,8 +152,7 @@ class TendController:
                 return
             worker.assigned_dropoff = dropoff
             worker.tend_state = WALK_HEARTH
-            worker._tend_path_planned = False
-            self._plan(worker, self._dropoff_goal(dropoff))
+            walker.plan(worker, self._dropoff_goal(dropoff), self._walk_grid_cache)
             return
         if job == "idle":
             if worker.tend_state != IDLE:
@@ -177,8 +162,7 @@ class TendController:
         worker._tend_plot = index
         worker._tend_action = job
         worker.tend_state = WALK_PLOT
-        worker._tend_path_planned = False
-        self._plan(worker, block.bank_points[index])
+        walker.plan(worker, block.bank_points[index], self._walk_grid_cache)
 
     def _action_still_valid(self, block, worker):
         index = worker._tend_plot
@@ -241,7 +225,14 @@ class TendController:
             goal = None
             if worker._tend_plot is not None:
                 goal = block.bank_points[worker._tend_plot]
-            if self._move(worker, goal, dt, obstacle_sprites):
+            if walker.step(
+                worker,
+                goal,
+                _REACH,
+                dt,
+                self._walk_grid_cache,
+                instant=self.instant_arrival,
+            ):
                 if self._action_still_valid(block, worker):
                     worker.tend_state = ACT
                     worker._tend_timer = block.config.action_seconds(worker._tend_action)
@@ -264,7 +255,14 @@ class TendController:
                 worker.move_target = None
                 return
             worker.assigned_dropoff = dropoff
-            if self._move(worker, self._dropoff_goal(dropoff), dt, obstacle_sprites):
+            if walker.step(
+                worker,
+                self._dropoff_goal(dropoff),
+                _REACH,
+                dt,
+                self._walk_grid_cache,
+                instant=self.instant_arrival,
+            ):
                 worker.tend_state = DELIVER
                 worker._tend_timer = 0.25
             return
@@ -279,41 +277,3 @@ class TendController:
         if dropoff is None:
             return None
         return getattr(dropoff, "dropoff_point", None) or dropoff.rect.center
-
-    def _plan(self, worker, goal):
-        worker._tend_path = []
-        worker._tend_path_index = 0
-        worker._tend_path_planned = True
-        if goal is None or self.instant_arrival or self._walk_grid_cache is None:
-            return
-        grid = self._grid_for_unit(worker)
-        if grid is None:
-            return
-        path = find_path(grid, worker.rect.center, goal)
-        if not path:
-            _rts_log.warning("tend path failed worker@%s -> %s", worker.rect.center, goal)
-            return
-        path[-1] = pygame.math.Vector2(goal[0], goal[1])
-        worker._tend_path = path
-
-    def _move(self, worker, goal, dt, obstacle_sprites):
-        if goal is None:
-            return False
-        if self.instant_arrival:
-            worker.rect.center = (int(goal[0]), int(goal[1]))
-            worker.move_target = None
-            return True
-        # The bank is a straight line just south of the block. A grid path
-        # from that strip walks off around the obstacle and never arrives.
-        if self._at(worker, goal):
-            worker.move_target = None
-            worker._tend_path = []
-            worker._tend_path_index = 0
-            return True
-        worker.move_target = pygame.math.Vector2(goal)
-        return False
-
-    def _at(self, worker, target):
-        pos = pygame.math.Vector2(worker.rect.center)
-        goal = pygame.math.Vector2(target)
-        return pos.distance_to(goal) <= _REACH
