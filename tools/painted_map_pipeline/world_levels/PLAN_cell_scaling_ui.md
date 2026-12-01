@@ -55,3 +55,4 @@ Not a cell model. The pod step (Flux.1-dev + jasperai) runs on the whole map, ti
 ## Log
 - 2026-12-01: draft written after the first look at the Grid tab.
 - 2026-12-01: part 2 replaced by the whole-map Flux section in PLAN_leo_cells.md.
+- 2026-12-01: the Grid tab is now tabs 3 Size and 4 Upscale, and Build moved into the studio: `PLAN_studio_tabs.md`.

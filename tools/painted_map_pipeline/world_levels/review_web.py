@@ -89,6 +89,11 @@ def _parse_offset(text: str | None) -> tuple[int, int]:
     return parts[0], parts[1]
 
 
+def save_small(world: Image.Image, dest: Path, scale: int = 8) -> None:
+    """The stitched map at 1/8, for the studio's Build tab."""
+    world.resize((max(1, world.width // scale), max(1, world.height // scale)), Image.LANCZOS).save(dest)
+
+
 class _PodSession:
     """The Connect line for this page process. Not written to disk."""
 
@@ -698,8 +703,6 @@ class ReviewPage:
     # -- what the page shows ----------------------------------------------------------------
 
     def level_list(self) -> dict[str, Any]:
-        if not self.levels:  # a whole-map (Flux) folder: no cells, Add to menu only
-            return {"cell_model": self.cell_model(), "levels": []}
         states = read_json(self.root / "run.json").get("levels", {})
         later = self._padding().later()
         return {
@@ -957,6 +960,10 @@ class ReviewPage:
 
     def assemble_map(self) -> dict[str, Any]:
         """Stitch every accepted level in the run into one PNG. No API call, no TMX."""
+        return self._start("map", *self.build_map_job())
+
+    def build_map_job(self) -> tuple[str, Callable[[], str]]:
+        """Build map as (label, work): this page runs it, and so does the studio's Build tab."""
         out = self.root / "assembled_world.png"
 
         def work() -> str:
@@ -964,6 +971,7 @@ class ReviewPage:
             self._check_map_size(world)
             out.parent.mkdir(parents=True, exist_ok=True)
             world.save(out)
+            save_small(world, self.root / "assembled_small.png")
             placed = info.get("levels_placed", 0)
             total = info.get("levels_total", placed)
             text = f"stitched {placed}/{total} accepted levels to {out}"
@@ -972,7 +980,7 @@ class ReviewPage:
                 text += f"; not accepted, filled from the source map: {', '.join(missing)}"
             return text
 
-        return self._start("map", "Stitching the accepted levels into one map (no API call)", work)
+        return "Stitching the accepted levels into one map (no API call)", work
 
     def _default_slug(self) -> str:
         name = self.root.name
@@ -1005,6 +1013,11 @@ class ReviewPage:
 
     def add_to_menu(self, body: dict[str, Any]) -> dict[str, Any]:
         """Stitch if needed, build the playable map, and put it on the chosen open slot."""
+        return self._start("map", *self.menu_add_job(body))
+
+    def menu_add_job(self, body: dict[str, Any]) -> tuple[str, Callable[[], str]]:
+        """Add to menu as (label, work), checked before anything runs: this page runs it, and so does
+        the studio's Build tab."""
         slug = str(body.get("slug") or self._default_slug())
         info = self.menu_info(slug)
         title = str(body.get("name") or info["name"]).strip()
@@ -1030,6 +1043,7 @@ class ReviewPage:
                 self._check_map_size(world)
                 png.parent.mkdir(parents=True, exist_ok=True)
                 world.save(png)
+                save_small(world, self.root / "assembled_small.png")
                 missing = assembled.get("missing") or []
                 stitched = (
                     f" Stitched {assembled.get('levels_placed', 0)}/"
@@ -1047,7 +1061,7 @@ class ReviewPage:
             )
 
         label = f"Updating {slug} on the level menu" if current else f"Adding {slug} to the level menu"
-        return self._start("map", label, work)
+        return label, work
 
 
     def _upscale_source(self, level_id: str) -> Path | None:

@@ -1,0 +1,160 @@
+"""PLAN_studio_tabs.md: one method per folder, and Build in the studio for both methods. No API, no pod."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import pytest
+from PIL import Image, ImageDraw
+
+from tools.painted_map_pipeline.world_levels import studio as studio_mod
+from tools.painted_map_pipeline.world_levels.review_web import ReviewPage
+from tools.painted_map_pipeline.world_levels.studio import Studio, dispatch_studio
+
+
+def _wait(studio: Studio) -> dict:
+    for _ in range(500):
+        snapshot = studio.job.snapshot()
+        if not snapshot.get("running"):
+            return snapshot
+        time.sleep(0.02)
+    raise AssertionError("the command never finished")
+
+
+def _folder(tmp_path: Path, name: str, **studio_json) -> Path:
+    job = tmp_path / "generated" / "world_levels" / name
+    job.mkdir(parents=True)
+    (job / "studio.json").write_text(json.dumps({"source_run": "frost/subs/07", "source_level": "02",
+                                                 "map_px": [4, 3], **studio_json}), encoding="utf-8")
+    return job
+
+
+def _snapped(job: Path) -> None:
+    scale = job / "scale"
+    scale.mkdir()
+    image = Image.new("RGB", (80, 48), (0, 0, 0))
+    ImageDraw.Draw(image).rectangle([1, 1, 78, 46], fill=(200, 180, 120))
+    image.save(scale / "background_snapped.png")
+    (scale / "landmass_polygon.json").write_text(json.dumps({"polygon": [[1, 1], [78, 1], [78, 46], [1, 46]]}))
+
+
+def test_a_folders_method_is_stored_by_its_first_action_or_read_from_what_it_holds(tmp_path):
+    studio = Studio(tmp_path)
+    cells = _folder(tmp_path, "frost_07_02")
+    _snapped(cells)
+    assert studio.folder_method("frost_07_02") == ""
+    studio.write_grid("frost_07_02", 2, 2)
+    assert json.loads((cells / "studio.json").read_text())["method"] == "cells"
+
+    old_cells = _folder(tmp_path, "old_cells")
+    (old_cells / "run.json").write_text("{}")
+    old_flux = _folder(tmp_path, "old_flux")
+    (old_flux / "flux").mkdir()
+    (old_flux / "flux" / "settings.json").write_text("{}")
+    assert studio.folder_method("old_cells") == "cells" and studio.folder_method("old_flux") == "flux"
+
+    flux = _folder(tmp_path, "frost_07_02_flux")
+    studio.flux.claim("frost_07_02_flux")
+    assert json.loads((flux / "studio.json").read_text())["method"] == "flux"
+
+
+def test_the_other_method_is_refused_naming_a_free_folder(tmp_path):
+    studio = Studio(tmp_path)
+    cells = _folder(tmp_path, "frost_07_02", method="cells")
+    _snapped(cells)
+    _folder(tmp_path, "frost_07_02_flux", method="cells")  # taken by the other method
+    with pytest.raises(ValueError, match="frost_07_02 is a Cells folder: use frost_07_02_flux_2"):
+        studio.flux.claim("frost_07_02")
+    with pytest.raises(ValueError, match="is a Cells folder"):
+        dispatch_studio(studio, "POST", ["flux", "settings"], {}, {"name": "frost_07_02"})
+    _folder(tmp_path, "frost_07_02_x", method="flux")
+    with pytest.raises(ValueError, match="frost_07_02_x is a Flux folder: use frost_07_02_cells"):
+        studio.write_grid("frost_07_02_x", 2, 2)
+    with pytest.raises(ValueError, match="is a Flux folder"):
+        studio.prepare("frost_07_02_x")
+    state = studio.job_state("frost_07_02")
+    assert state["method"] == "cells" and state["suggest"] == {"cells": "frost_07_02_cells", "flux": "frost_07_02_flux_2"}
+
+
+class _Published(dict):
+    pass
+
+
+def _fake_pages(monkeypatch, published: _Published, world_size=(4, 3)):
+    """The studio's Build routes on review pages whose stitch, publish, slots and card lookup are fakes."""
+
+    class FakePage(ReviewPage):
+        def __init__(self, root, levels):
+            super().__init__(
+                root, levels,
+                assemble=lambda root, fallback=True: (Image.new("RGB", world_size, (1, 2, 3)),
+                                                      {"levels_placed": 1, "levels_total": 2, "missing": ["02"]}),
+                publish=lambda png, slug, title, slot: (published.update(png=Path(png), slug=slug, title=title, slot=slot)
+                                                        or {"level_number": 13, "slot": list(slot or (0, 1))}),
+                slots=lambda repo: {(0, 0)},
+                existing=lambda repo, slug: None,
+            )
+
+    monkeypatch.setattr(studio_mod, "ReviewPage", FakePage)
+
+
+def test_build_for_a_cells_folder_stitches_then_adds_to_the_menu(tmp_path, monkeypatch):
+    published = _Published()
+    _fake_pages(monkeypatch, published)
+    job = _folder(tmp_path, "frost_07_02", method="cells")
+    (job / "run.json").write_text(json.dumps({"levels": {"01": {"state": "accepted"}, "02": {"state": "ready"}}}))
+    studio = Studio(tmp_path)
+    info = dispatch_studio(studio, "GET", ["menu"], {"name": ["frost_07_02"]}, {})
+    assert info["method"] == "cells" and info["cells"] == {"accepted": 1, "total": 2} and info["assembled"] is None
+    assert [0, 0] not in info["open"] and [0, 1] in info["open"]
+
+    dispatch_studio(studio, "POST", ["menu", "build"], {}, {"name": "frost_07_02"})
+    done = _wait(studio)
+    assert done["error"] is None and "stitched 1/2" in done["message"]
+    with Image.open(job / "assembled_world.png") as world:
+        assert world.size == (4, 3)
+    assert (job / "assembled_small.png").is_file()
+    assert dispatch_studio(studio, "GET", ["menu"], {"name": ["frost_07_02"]}, {})["assembled"]["size"] == [4, 3]
+
+    dispatch_studio(studio, "POST", ["menu", "add"], {}, {"name": "frost_07_02", "slug": "frost_07_02_play",
+                                                           "card": "Glacier", "slot": [0, 1]})
+    done = _wait(studio)
+    assert done["error"] is None, done
+    assert published == {"png": job / "assembled_world.png", "slug": "frost_07_02_play", "title": "Glacier", "slot": (0, 1)}
+
+
+def test_build_map_refuses_a_map_that_is_not_the_level_size(tmp_path, monkeypatch):
+    _fake_pages(monkeypatch, _Published(), world_size=(5, 3))
+    job = _folder(tmp_path, "frost_07_02", method="cells")
+    (job / "run.json").write_text(json.dumps({"levels": {"01": {"state": "accepted"}}}))
+    studio = Studio(tmp_path)
+    studio.build_map("frost_07_02")
+    assert "5x3" in _wait(studio)["error"] and not (job / "assembled_world.png").exists()
+
+
+def test_build_for_a_flux_folder_uses_the_flux_map_and_has_no_stitch(tmp_path, monkeypatch):
+    published = _Published()
+    _fake_pages(monkeypatch, published)
+    job = _folder(tmp_path, "frost_07_02_flux", method="flux")
+    studio = Studio(tmp_path)
+    with pytest.raises(ValueError, match="not a Cells folder"):
+        studio.build_map("frost_07_02_flux")
+    with pytest.raises(ValueError, match="has not finished"):
+        studio.add_to_menu("frost_07_02_flux", {"slug": "x_play", "name": "X", "slot": [0, 1]})
+    Image.new("RGB", (4, 3)).save(job / "assembled_world.png")  # what a finished Flux run leaves
+    info = studio.build_info("frost_07_02_flux")
+    assert info["method"] == "flux" and info["assembled"]["size"] == [4, 3] and "cells" not in info
+    studio.add_to_menu("frost_07_02_flux", {"slug": "x_play", "name": "X", "slot": [0, 1]})
+    assert _wait(studio)["error"] is None
+    assert published["png"] == job / "assembled_world.png"
+
+
+def test_the_page_remembers_the_method_and_old_tab_names_still_open(tmp_path):
+    studio = Studio(tmp_path)
+    kept = studio.save_state({"world": "frost", "step": "grid", "method": "flux"})
+    assert kept["method"] == "flux" and kept["step"] == "grid"  # the page maps grid -> size on load
+    html = (Path(studio_mod.__file__).parent / "web" / "studio.html").read_text(encoding="utf-8")
+    assert '({ grid: "size", cells: "upscale" })' in html
+    assert 'data-step="size"' in html and 'data-step="upscale"' in html and 'data-step="build"' in html

@@ -68,6 +68,11 @@ _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")
 _LEVEL = re.compile(r"\d{2}")
 _MODEL = "gpt-image-2"
 _QUALITIES = {"low", "medium", "high"}
+METHODS = ("cells", "flux")
+
+
+def _read_json_file(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 # Game pixels per world-map pixel, one number for every level so the world's proportions hold.
 # Sunspine's: it is split level 01 of world-map area 19 (compose prompt frostreach_19_01.txt),
 # a 3648 px wide level canvas at 5 x 2.6804 = 13.4 level px per world-map px (272 world-map px),
@@ -181,6 +186,7 @@ _JOB_FILES = {
     "snap_overlay.png": ("scale", "snap_overlay.png"),
     "background.png": ("scale", "background.png"),
     "snapped.png": ("scale", "background_snapped.png"),
+    "assembled_small.png": ("assembled_small.png",),
 }
 
 
@@ -252,7 +258,7 @@ class Studio:
         self.review: ReviewPage | None = None
         self.log: list[str] = []
         # The whole-map Flux upscale; its pod connection is also the review page's.
-        self.flux = flux_run.FluxRuns(self.runs_root)
+        self.flux = flux_run.FluxRuns(self.runs_root, claim=lambda name: self.claim_method(name, "flux"))
 
     # -- files ----------------------------------------------------------------------------
 
@@ -644,6 +650,8 @@ class Studio:
             "prepared": (job / "run.json").is_file(),
             "grid": grid,
             "source": source,
+            "method": self.folder_method(name),
+            "suggest": ({m: self.suggest_folder(name, m) for m in METHODS} if source else None),
         }
 
     # -- commands -------------------------------------------------------------------------
@@ -921,6 +929,7 @@ class Studio:
     ) -> dict[str, Any]:
         """Lay the grid over the snapped map. Does not snap and does not prepare. For Leonardo the
         overlap is the padding x factor x k and each canvas edge a multiple of 16 x factor x k."""
+        self.check_method(name, "cells")
         spec = cell_spec(model, factor, detail, padding, creativity)
         if spec["model"] == LEONARDO:
             overlap_buffer = spec["overlap"]
@@ -933,6 +942,7 @@ class Studio:
         if not snapped.is_file() or not polygon_path.is_file():
             raise ValueError("snap the scaled map first")
         polygon = json.loads(polygon_path.read_text(encoding="utf-8"))["polygon"]
+        self.claim_method(name, "cells")
         info = write_plan(
             snapped,
             polygon,
@@ -979,6 +989,7 @@ class Studio:
         if not style_prompt.isascii():
             raise ValueError("the style prompt must be plain ASCII")
         job = self._job_dir(name)
+        self.check_method(name, "cells")
         grid_path = job / "grid.json"
         if not grid_path.is_file() or not (job / "plan.csv").is_file():
             raise ValueError("lay the grid first")
@@ -1053,15 +1064,93 @@ class Studio:
 
         return self.start(f"prepare {name}", work)
 
+    # -- one method per folder (PLAN_studio_tabs.md) --------------------------------------------------
+
+    def folder_method(self, name: str) -> str:
+        """``cells``, ``flux`` or "" (not chosen yet). Stored in studio.json by the first action of a
+        method; a folder made before that is read from what it holds."""
+        job = self._job_dir(name)
+        stored = _read_json_file(job / "studio.json").get("method")
+        if stored in METHODS:
+            return stored
+        if (job / "grid.json").is_file() or (job / "run.json").is_file():
+            return "cells"
+        if (job / "flux").is_dir() and any((job / "flux").iterdir()):
+            return "flux"
+        return ""
+
+    def suggest_folder(self, name: str, method: str) -> str:
+        """A folder for ``method`` beside ``name``: the level's default name + _cells / _flux, then
+        _2, _3 ... while that name is taken by the other method."""
+        studio = _read_json_file(self._job_dir(name) / "studio.json")
+        base = (self.cell_name(studio["source_run"], studio["source_level"])
+                if studio.get("source_run") and studio.get("source_level") else re.sub(r"_(cells|flux)(_\d+)?$", "", name))
+        candidate, n = f"{base}_{method}", 1
+        while self.folder_method(candidate) not in ("", method):
+            n += 1
+            candidate = f"{base}_{method}_{n}"
+        return candidate
+
+    def check_method(self, name: str, method: str) -> None:
+        """Refuse ``method``'s actions on a folder of the other method, naming a folder to use."""
+        found = self.folder_method(name)
+        if found and found != method:
+            raise ValueError(f"{name} is a {found.capitalize()} folder: use {self.suggest_folder(name, method)}")
+
+    def claim_method(self, name: str, method: str) -> None:
+        """The first action of a method writes it into studio.json; never rewritten after."""
+        self.check_method(name, method)
+        path = self._job_dir(name) / "studio.json"
+        studio = _read_json_file(path)
+        if not path.is_file():
+            raise ValueError("scale this level first")
+        if studio.get("method") != method:
+            studio["method"] = method
+            path.write_text(json.dumps(studio, indent=2) + "\n", encoding="utf-8")
+
+    # -- Build tab: the finished map into the game, for both methods -------------------------------------
+
+    def _page(self, name: str) -> ReviewPage:
+        """The review page object of a folder, for Build map and Add to menu (cells or Flux)."""
+        job = self._job_dir(name)
+        if self.review is not None and self.review.root == job.resolve():
+            return self.review
+        run = _read_json_file(job / "run.json")
+        return ReviewPage(job, sorted(run.get("levels", {})))
+
+    def build_info(self, name: str, slug: str = "") -> dict[str, Any]:
+        job = self._job_dir(name)
+        method = self.folder_method(name)
+        info: dict[str, Any] = {"name": name, "method": method}
+        info.update(self._page(name).menu_info(slug or None))
+        png = job / "assembled_world.png"
+        info["assembled"] = None
+        if png.is_file():
+            with Image.open(png) as opened:
+                info["assembled"] = {"size": list(opened.size), "small": (job / "assembled_small.png").is_file()}
+        if method == "cells":
+            levels = _read_json_file(job / "run.json").get("levels", {})
+            info["cells"] = {"accepted": sum(1 for v in levels.values() if v.get("state") == "accepted"),
+                             "total": len(levels)}
+        if method == "flux":
+            run = _read_json_file(job / "flux" / "run.json")
+            info["flux_run"] = {k: run.get(k) for k in ("state", "ended", "tiles")} if run else None
+        return info
+
+    def build_map(self, name: str) -> dict[str, Any]:
+        if self.folder_method(name) != "cells":
+            raise ValueError("Build map stitches accepted cells: this is not a Cells folder")
+        return self.start(*self._page(name).build_map_job())
+
+    def add_to_menu(self, name: str, body: dict[str, Any]) -> dict[str, Any]:
+        if self.folder_method(name) == "flux" and not (self._job_dir(name) / "assembled_world.png").is_file():
+            raise ValueError("the Flux run has not finished: no map yet")
+        return self.start(*self._page(name).menu_add_job(body))
+
     def open_review(self, name: str) -> dict[str, Any]:
         """The review page on a cell run, or on a chunk's split to generate its levels."""
         job = self.runs_root / _run_name(name)
         run_path = job / "run.json"
-        if not run_path.is_file() and (job / "flux" / "flux_map.png").is_file():
-            # A Flux folder has no cells: the page opens for Add to menu only.
-            self.review = ReviewPage(job, [])
-            self.review.pod = self.flux.pod
-            return {"root": str(job), "levels": [], "url": "/review"}
         if not run_path.is_file():
             raise ValueError("prepare the run first")
         run = json.loads(run_path.read_text(encoding="utf-8"))
@@ -1109,6 +1198,8 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
         return studio.job_state(_query_value(query, "name"))
     if method == "GET" and parts == ["img"]:
         return studio.image_for(query)
+    if method == "GET" and parts == ["menu"]:
+        return studio.build_info(_safe_name(_query_value(query, "name")), _query_value(query, "slug"))
     if method == "GET" and parts == ["flux"]:
         return studio.flux.state(_safe_name(_query_value(query, "name")))
     if method == "GET" and parts == ["fluximg"]:
@@ -1116,6 +1207,16 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
             studio.runs_root, _safe_name(_query_value(query, "name")), _query_value(query, "file"))))
     if method == "POST" and parts[:1] == ["flux"]:
         return dispatch_flux(studio, parts[1:], body)
+    if method == "POST" and parts[:1] == ["menu"]:
+        if studio.busy():
+            raise Busy()
+        name = _safe_name(body.get("name"))
+        if parts[1:] == ["build"]:
+            return studio.build_map(name)
+        if parts[1:] == ["add"]:
+            return studio.add_to_menu(name, {"slug": body.get("slug"), "name": body.get("card"),
+                                             "slot": body.get("slot")})
+        raise KeyError("/".join(parts))
     if method != "POST":
         raise KeyError("/".join(parts))
     if studio.busy():
@@ -1192,6 +1293,8 @@ def dispatch_flux(studio: Studio, parts: list[str], body: dict) -> Any:
     flux = studio.flux
     action = parts[0] if parts else ""
     name = _safe_name(body.get("name")) if action not in ("connect", "token") else ""
+    if name:
+        studio.check_method(name, "flux")  # a Cells folder takes no Flux action
     if action == "settings":
         return flux.save_settings(name, body.get("input"), body.get("settings"))
     if action == "approve":

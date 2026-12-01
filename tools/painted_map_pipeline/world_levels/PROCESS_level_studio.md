@@ -25,20 +25,30 @@ Read first: [GRID_PLAN_NOTES.md](GRID_PLAN_NOTES.md) (scale and grid). It covers
      - Mask and cut, as the level pass: the accepted art's painted area is sent as the edit mask (`api_mask.png`, converted by `OpenAIImageClient._alpha_mask` to `api_mask_alpha.png`, opaque = repaint), and the return (`composed.raw.png`) is cut to it into `composed.png`. Nothing outside the shape survives; IoU then only counts holes at the rim. `raw_iou` = the return before the cut.
      - Shape check after every attempt (and on first view of an older one): footprint IoU of the attempt against the accepted art's painted area, same check and floor as the level pass (`execution.rescale_below_iou`, else 0.9). Writes `footprint_overlay.png` (magenta = should be painted, cyan = should be black) and `check.json` in the attempt folder.
      - Retry (API call), built on the newest attempt: sends input + `previous_attempt.png`, plus with r1 `shape_error.png` and the level pass's r1 note and directive, plus an optional attached image with its note. The reason is written to the old attempt's `rejection.txt`. No feather here: that is padding placement, not compose.
-  3. Grid. Enabled when the level has an accepted compose. Cell folder: default `<world>_<chunk>_<level>`; editable, e.g. `_leo` suffix for a second run of the same level beside the first (07/02's default folder holds the gpt-image-2 run, 9 cells accepted). A typed folder is kept in `studio_state.json` (`cell`) for that level only. A new folder needs Scale and Snap again.
-     - Scale: from the world scale (above). `bootstrap_level` writes `generated/world_levels/<name>/scale/`. The `map.tmx` in that folder is the bootstrap shell, not the playable level.
-     - Snap. The slow step, a few minutes on a full-size map. Writes `background_snapped.png` and the landmass polygon.
-     - Grid: cols x rows filled in from the world scale. Writes `plan.csv`, `plan_overlay.png`, and the canvas size.
-     - Level width (tiles), next to World scale: typing either sets the other (width tiles x 150 / world-map px = world scale; height follows the shape). Scale uses the one typed last; `studio.json` records tiles, `map_px`, world scale. Nothing after Scale changes the size.
-     - Cell model, before Lay grid (stored in `grid.json`; Prepare reads it): gpt-image-2, or Leonardo upscaler (`aurora-upscaler-creative`, plan `PLAN_leo_cells.md`). Leonardo: Factor 2/3/4/6/8 (default: largest not above map px / composed px; 07/02 -> 6), Detail 1, 1/2, 1/3, 1/4 (= 1/k), Creativity low/mid/high (default low), Padding in px sent (default 256, the pad test). Map overlap = padding x F x k; canvas edges multiples of 16 x F x k (rounded in `make_grid_plan.build_plan`); sent C / (F x k), returned C / k (cap 105,000,000 px returned, no edge limit), enlarged to C when k > 1. The line under the controls shows final size, canvas, sent, returned, calls.
-     - Prepare. Writes `config.json` (scale 1, explicit canvas, the cell model from `grid.json`, warp) and runs `prepare_run`. Nothing is prepared until this button. The cell pass sharpens; its prompt (read-only until Edit) says not to invent. It is not the style prompt.
-  4. Cells. Opens the existing review page at `/review` on the cell folder. Steps link returns here.
-  5. Build. Same review page: Build map, then Add to menu.
+  3. Size. Enabled when the level has an accepted compose. The folder box (default `<world>_<chunk>_<level>`;
+     a suffix for another run of the level beside the first, e.g. `_flux`; a typed folder is kept in
+     `studio_state.json` `cell` for that level), Scale (world scale or level width in tiles; `bootstrap_level`
+     writes `<folder>/scale/`, the `map.tmx` there is the bootstrap shell, not the playable level), Snap
+     (the slow step: `background_snapped.png` and the landmass polygon).
+  4. Upscale. Needs the folder scaled and snapped. Method first: Cells or Flux; only that method's controls
+     show. One method per folder (`PLAN_studio_tabs.md`): `studio.json` `method`, written by the first Lay
+     grid (cells) or the first Leonardo upscale / test / run (flux); folders from before are read from what
+     they hold (grid.json / run.json = cells, flux/ = flux). The other method is refused naming a free folder
+     (`_cells` / `_flux`, then `_2` ...); on a locked folder the Method dropdown offers that folder.
+     - Cells: cell model (and Leonardo's factor / detail / creativity / padding), Cols x Rows, Lay grid
+       (`plan.csv`, `plan_overlay.png`, canvas), Prepare (`config.json`, `prepare_run`; the cell pass
+       prompt is not the style prompt), Open cell review (`/review`: Generate, Re-place, Accept, Next).
+     - Flux: see the Flux lines below.
+  5. Build. The finished map of the folder, for both methods: what it is made of, a 1/8 preview
+     (`assembled_small.png`), Build map (cells only: stitches the accepted cells into `assembled_world.png`,
+     refused if not `map_px`; a Flux run leaves its cut map there itself), then Add to menu (folder name,
+     card name, slot). Runs in the studio's command slot (header, log, failed banner). The review page's
+     own Build box runs the same code.
 - `OPENAI_API_KEY` is read from the environment, or set with "key from clipboard" (same check as the entity page, `tools/review_web.py`: `sk-`, no spaces, 20+ chars). The page shows whether it is set, never the value. Set this way it lasts until the server stops.
 - `LEONARDO_API_KEY` the same way with "Leonardo key from clipboard": no prefix to check, so it is tried on the free `GET /v1/me` (401 = not a key).
-- Leonardo cells (Cells tab): Generate / Retry as for gpt-image-2. No prompt is sent; a Retry is a new roll and its reason only goes to `rejection.txt` (the page says so). Only the input canvas is uploaded (PNG, RGB), never `previous_attempt.png`. Result URL = `generated_image_variation_generics[*].url` (the plain `generated_images[*].url` is the upload). Leonardo returns JPEG bytes; the client writes a real PNG. A returned size other than C / k is an error naming both. Cost per attempt (`cost_usd` in `generation_result.json`) shows next to the attempt picker.
+- Leonardo cells (tab 4 Upscale, Cells, review page): Generate / Retry as for gpt-image-2. No prompt is sent; a Retry is a new roll and its reason only goes to `rejection.txt` (the page says so). Only the input canvas is uploaded (PNG, RGB), never `previous_attempt.png`. Result URL = `generated_image_variation_generics[*].url` (the plain `generated_images[*].url` is the upload). Leonardo returns JPEG bytes; the client writes a real PNG. A returned size other than C / k is an error naming both. Cost per attempt (`cost_usd` in `generation_result.json`) shows next to the attempt picker.
 - Build map / Add to menu refuse a stitched map that is not `studio.json`'s `map_px`.
-- Flux upscale (Grid tab, Method "Flux upscale (pod, whole map)"; `PLAN_leo_cells.md`). Own cell folder
+- Flux upscale (tab 4 Upscale, Method "Flux upscale (pod, whole map)"; `PLAN_leo_cells.md`). Own folder
   (e.g. `_flux`), Scale + Snap first. One process: the **Input image** is stretched to `map_px`, then
   Flux redraws it. Input image = any picture: picked from the list (composed; the Leonardo upscale once
   made), or "Use this picture" with a full path; each shows its size, stretch, tiles, time. Optional,
@@ -53,12 +63,13 @@ Read first: [GRID_PLAN_NOTES.md](GRID_PLAN_NOTES.md) (scale and grid). It covers
     Follow (after a server restart). Result checked = `map_px`, cut to `scale/landmass_polygon.json`
     (black outside), copied to `assembled_world.png`. Files in `<folder>/flux/` (`run.json`,
     `pod_log.txt`, tests, preview); one line per run in `generated/world_levels/flux_runs.md`.
-  - Tab 5 Build -> Open opens the review page on a Flux folder for Add to menu only.
+  - Tab 5 Build: Add to menu (no Build map: the run left the map).
 - While a command runs: its name, a running timer and a bar in the header; the Log shows its output as it prints. A failure: red banner (command and error), full traceback in the Log.
 - Tests: `Code\sprite_venv\Scripts\python.exe -m pytest tests/painted_map_pipeline/test_studio.py`
 - A real compose is a button press. The tests do not call the API.
 
 ## Known errors
+- Flux state read while the follower writes run.json: JSONDecodeError (1 in 3 test runs). Fixed: one lock for every record read / write in `flux_run`.
 - Flux test area darker at its outer corners: the blend floor 1e-6 was above the corner weight (~9e-7). Fixed (1e-12). Test: `test_flux.py`.
 - Leonardo config with `mask_edits: false`: the warp renderer refuses a cell whose polygon covers over 98% of its canvas (PreflightRejected, "covers"). Prepare writes `mask_edits: true` for Leonardo: no mask is sent (the client ignores it), it tells the renderer the outline is the polygon, which holds because the upscaler keeps every pixel in place. Test: `test_a_leonardo_cell_whose_land_fills_its_canvas_is_not_refused`.
 - Prompt with a non-ASCII character: the image call rejects it. Retype the prompt in ASCII.
@@ -80,3 +91,4 @@ Read first: [GRID_PLAN_NOTES.md](GRID_PLAN_NOTES.md) (scale and grid). It covers
 - 2026-12-01: cell folder editable (was fixed, so a Leonardo grid on 07/02 would overwrite the gpt run's plan.csv / grid.json). `test_studio.py` 23 passed. Headless Edge: page reopens on the typed folder.
 - 2026-12-01: Flux whole-map method built (tests only). `test_flux.py` 13 passed (fake pod: test tile, approve, guard, full run, cut, run record). Studio + review + pod + flux: 85 passed. Headless Edge on a fake repo: Flux panel shows plan, test with Approve, running run with Follow. The 25-tile seam result was not on disk: not judged.
 - 2026-12-01: Flux input = one input image (list or path), no routes; Leonardo upscale a separate step. `test_flux.py` 14 passed; headless Edge: the list and the Leonardo line show.
+- 2026-12-01: tabs 3 Size / 4 Upscale / 5 Build, one method per folder, Build in the studio (`PLAN_studio_tabs.md`). 91 passed (studio, flux, tabs, review, pod). Headless Edge: old step grid -> Size; Flux folder Upscale and Build as planned.

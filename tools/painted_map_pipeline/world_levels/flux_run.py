@@ -39,8 +39,11 @@ RUNS_LOG = "flux_runs.md"  # one line per full run, in generated/world_levels/
 
 class FluxRuns:
     def __init__(self, runs_root: Path, *, remote_factory: Callable[[Any], Any] | None = None,
-                 leonardo: Callable[..., dict] | None = None, poll_seconds: float = 15.0) -> None:
+                 leonardo: Callable[..., dict] | None = None, poll_seconds: float = 15.0,
+                 claim: Callable[[str], None] | None = None) -> None:
         self.runs_root = Path(runs_root)
+        # Marks the folder as a Flux folder (the studio's one method per folder); refuses a Cells folder.
+        self.claim = claim or (lambda name: None)
         self.remote_factory = remote_factory or SystemRemote
         self.pod = _PodSession()
         self.token: str | None = None
@@ -58,7 +61,14 @@ class FluxRuns:
         return self.runs_root / name / "flux"
 
     def _json(self, path: Path) -> dict[str, Any]:
-        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        # One lock for every record read and write: the follower thread rewrites run.json while the
+        # page reads it, and a half-written file is not JSON.
+        with self.lock:
+            return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+    def _write(self, path: Path, data: dict[str, Any]) -> None:
+        with self.lock:
+            fx.record(path, data)
 
     def _studio(self, name: str) -> dict[str, Any]:
         studio = self._json(self.runs_root / name / "studio.json")
@@ -76,7 +86,7 @@ class FluxRuns:
         if text:
             self._check_image(Path(text))
         data = {"input": text, "settings": fx.check(settings)}
-        fx.record(self.folder(name) / "settings.json", data)
+        self._write(self.folder(name) / "settings.json", data)
         return data
 
     @staticmethod
@@ -194,6 +204,7 @@ class FluxRuns:
         creativity = str(creativity or fx.LEONARDO_CREATIVITY).lower()
         if creativity not in UPSCALE_CREATIVITY:
             raise ValueError(f"creativity is one of {', '.join(UPSCALE_CREATIVITY)}")
+        self.claim(name)
         source = self.composed(name)
         with Image.open(source) as opened:
             composed = opened.convert("RGB")
@@ -216,7 +227,7 @@ class FluxRuns:
                     raise ValueError(f"Leonardo returned {returned.size[0]}x{returned.size[1]}, "
                                      f"expected {expected[0]}x{expected[1]}")
                 returned.convert("RGB").save(folder / "input_leonardo.png")  # Leonardo sends JPEG bytes
-        fx.record(folder / "leonardo.json", {
+        self._write(folder / "leonardo.json", {
             "generation_id": result.get("generation_id"), "cost_usd": result.get("cost_usd"),
             "factor": factor, "sent": list(size), "returned": list(expected), "creativity": creativity,
             "source": str(source), "at": fx.now()})
@@ -238,6 +249,7 @@ class FluxRuns:
         return fx.pod_facts(remote)
 
     def start_test(self, name: str, x: float, y: float, size: int, label=None) -> str:
+        self.claim(name)
         remote = self._remote()
         studio, source, digest, job, saved = self._job(name)
         only = fx.tiles_at(studio["map_px"], saved["settings"]["overlap"], int(x), int(y), int(size))
@@ -251,7 +263,7 @@ class FluxRuns:
         record = {"test": number, "name": launch_name, "input": str(source),
                   "input_sha256": digest, "settings": saved["settings"], "tiles": only, "spot": [int(x), int(y)],
                   "job": job, "log": log, "state": "running", "started": fx.now(), **facts}
-        fx.record(tests / f"{launch_name}.json", record)
+        self._write(tests / f"{launch_name}.json", record)
         self._follow(name, tests / f"{launch_name}.json")
         return f"test tile {number} started ({len(only)} tile{'s' if len(only) > 1 else ''})"
 
@@ -261,7 +273,7 @@ class FluxRuns:
             raise ValueError(f"test tile {number} has no result to approve")
         approved = {"test": int(number), "input_sha256": test["input_sha256"], "input": test["input"],
                     "settings": test["settings"], "at": fx.now()}
-        fx.record(self.folder(name) / "approved.json", approved)
+        self._write(self.folder(name) / "approved.json", approved)
         return approved
 
     def differences(self, name: str) -> list[str]:
@@ -282,6 +294,7 @@ class FluxRuns:
         differs = self.differences(name)
         if differs and not confirm:
             raise ValueError("CONFIRM: " + "; ".join(differs))
+        self.claim(name)
         remote = self._remote()
         studio, source, digest, job, saved = self._job(name)
         with Image.open(source) as opened:
@@ -296,7 +309,7 @@ class FluxRuns:
                   "map_px": studio["map_px"], "tiles": plan["tiles"], "grid": [plan["cols"], plan["rows"]],
                   "job": job, "log": log, "state": "running", "started": fx.now(), "ended": None,
                   "seconds_per_tile": {}, "result_px": None, "cut": None, **facts}
-        fx.record(folder / "run.json", record)
+        self._write(folder / "run.json", record)
         self._follow(name, folder / "run.json")
         return f"full run started: {plan['tiles']} tiles, about {plan['seconds'] / 3600:.1f} h"
 
@@ -308,7 +321,7 @@ class FluxRuns:
             data = self._json(path)
             if data.get("state") == "running":
                 data.update(state="stopped", ended=fx.now())
-                fx.record(path, data)
+                self._write(path, data)
         return "stopped"
 
     def follow(self, name: str) -> str:
@@ -347,7 +360,7 @@ class FluxRuns:
             if full:
                 self._copy_pieces(name, remote, data, seen)
                 data["seconds_per_tile"] = seen["seconds"]
-                fx.record(record_path, data)
+                self._write(record_path, data)
             if seen["failed"]:
                 data.update(state="failed", error=seen["failed"], ended=fx.now())
                 self._finish_logs(record_path, remote, data)
@@ -378,7 +391,7 @@ class FluxRuns:
                 .write_text(log, encoding="utf-8")
         except Exception:
             pass
-        fx.record(record_path, data)
+        self._write(record_path, data)
 
     def _collect(self, name: str, remote, record_path: Path, data: dict[str, Any], full: bool) -> None:
         folder = self.folder(name)
@@ -409,6 +422,7 @@ class FluxRuns:
         with Image.open(cut) as opened:
             opened.resize((opened.width // 8, opened.height // 8), Image.LANCZOS).save(folder / "flux_map_small.png")
         shutil.copyfile(cut, self.runs_root / name / "assembled_world.png")
+        shutil.copyfile(folder / "flux_map_small.png", self.runs_root / name / "assembled_small.png")
         data.update(state="done", ended=fx.now(), cut="landmass_polygon")
         self._finish_logs(record_path, remote, data)
         self._log_line(name, data)

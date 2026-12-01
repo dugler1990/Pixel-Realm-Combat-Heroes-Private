@@ -53,9 +53,9 @@
   <b>Level studio</b>
   <button class="on" data-step="world" title="Pick a world run and one of its world-map areas (chunks); split a chunk into levels.">1 World</button>
   <button data-step="compose" title="Pick one level of the split and repaint it in its style (one image-model call per attempt); accept the attempt you want.">2 Compose</button>
-  <button data-step="grid" title="Enlarge the accepted compose to game size, trace its land, cut it into cells, set up the cell jobs.">3 Grid</button>
-  <button data-step="cells" title="Open the review page to generate each cell sharp at full size, one at a time.">4 Cells</button>
-  <button data-step="build" title="Stitch the accepted cells into one map and add it to the game menu.">5 Build</button>
+  <button data-step="size" title="Set the level's final size (Scale) and trace its land's shape (Snap).">3 Size</button>
+  <button data-step="upscale" title="Redraw the level at its final size: Cells (gpt-image-2 / Leonardo, one cell at a time) or Flux (whole map on the pod).">4 Upscale</button>
+  <button data-step="build" title="The finished map: Build map (cells), then Add to menu.">5 Build</button>
   <span id="key" class="muted"></span>
   <button id="keybtn" title="Copy your OpenAI key (sk-...), then press: the server uses it until it stops. The key is never shown.">key from clipboard</button>
   <span id="leokey" class="muted"></span>
@@ -100,7 +100,7 @@
       <div class="row">
         <button id="go" title="One image-model call: repaint the level with the prompt above. Makes a new attempt; nothing is overwritten.">Compose</button>
         <label title="Which attempt the pictures below show, with its shape score (IoU).">Attempt <select id="attempt"></select></label>
-        <button id="accept" title="Use the shown attempt for this level: copies it to composed.png and moves on to tab 3.">Accept</button>
+        <button id="accept" title="Use the shown attempt for this level: copies it to composed.png and moves on to tab 3 Size.">Accept</button>
       </div>
       <div id="shapecheck" class="muted"></div>
       <h3>Retry this attempt (API call)</h3>
@@ -121,9 +121,9 @@
         <figure><img id="playerimg" alt=""><figcaption>With the player, for scale</figcaption></figure>
       </div>
     </section>
-    <section id="grid" class="panel">
-      <h2>3 Grid: scale the composed level and cut it into cells</h2>
-      <p class="muted">Takes this level's accepted compose. Snap is the slow step, a few minutes on a full-size map. Nothing is prepared until Prepare.</p>
+    <section id="size" class="panel">
+      <h2>3 Size: the level's final size and its land's shape</h2>
+      <p class="muted">Takes this level's accepted compose. Scale sets the final map size once; Snap traces the land's shape (a few minutes on a full-size map). Both methods in tab 4 start from here.</p>
       <label title="Where this level's enlarged map, grid and cells are written. Default world_chunk_level; add a suffix (e.g. _leo) for a second run of the same level next to the first. Scale and Snap again into a new folder.">Cell folder <input id="name" type="text" spellcheck="false"></label>
       <h3>Scale</h3>
       <div class="row">
@@ -134,9 +134,15 @@
       <p id="scaleplan" class="muted"></p>
       <h3>Snap</h3>
       <button id="snap" title="Trace the outline of the land on the enlarged map (a polygon the grid is cut from). A few minutes; no picture shown.">Snap landmass</button>
+      <p id="sizestatus" class="muted"></p>
+    </section>
+    <section id="upscale" class="panel">
+      <h2>4 Upscale: redraw the level at its final size</h2>
+      <p id="upscalenote" class="muted"></p>
       <h3>Method</h3>
       <div class="row">
         <label title="Cells: the map cut into cells, each redrawn by gpt-image-2 or Leonardo, accepted one by one. Flux upscale: the whole map stretched to its final size and redrawn by Flux.1-dev + jasperai on the pod, tile by tile; then cut to the land's shape.">Method <select id="method"><option value="cells">Cells (gpt-image-2 / Leonardo)</option><option value="flux">Flux upscale (pod, whole map)</option></select></label>
+        <span id="methodnote" class="muted"></span>
       </div>
       <div id="fluxmethod" style="display:none">
         <h3>Flux upscale</h3>
@@ -219,19 +225,25 @@
       <label>Cell pass: sharpen, don't invent. This is not the style prompt (that is tab 2).</label>
       <textarea id="style" spellcheck="false" readonly></textarea>
       <div class="row"><button id="editstyle" title="Edit unlocks the style text; Lock makes it read-only again. Nothing is saved until Prepare cells.">Edit</button><button id="prepare" title="Write the cell run (settings + this style text) and cut each cell's picture and masks, ready to generate. No model call.">Prepare cells</button></div>
+      <h3>Cells</h3>
+      <p class="muted">The review page on this folder's cells: Generate, Re-place, Accept, Next, one cell at a time. Use the page or the console review, not both, on the same run.</p>
+      <button id="open" title="Open the review page on this folder's cells: Generate, look, Accept, Next, one cell at a time.">Open cell review</button>
+      <p id="reviewmsg" class="muted"></p>
       </div>
     </section>
-    <section id="cells" class="panel">
-      <h2>4 Cells: generate each cell at high res</h2>
-      <p class="muted">The review page on this level's cell folder: Generate, Re-place, Accept, Next, one cell at a time. Use the page or the console review, not both, on the same run.</p>
-      <button id="open" title="Open the review page on this level's cells: Generate, look, Accept, Next, one cell at a time.">Open cell review</button>
-      <p id="reviewmsg" class="muted"></p>
-    </section>
     <section id="build" class="panel">
-      <h2>5 Build: stitch the cells, put the level in the game</h2>
-      <p class="muted">On the review page of the cell folder: Build map stitches every accepted cell into assembled_world.png; Add to menu builds the playable map and gives it a slot.</p>
-      <button id="openbuild" title="Open the review page on this level's cells; Build map and Add to menu are there.">Open cell review</button>
-      <p id="buildmsg" class="muted"></p>
+      <h2>5 Build: the finished map into the game</h2>
+      <p id="buildwhat" class="muted"></p>
+      <div class="row"><button id="buildmap" title="Stitch every accepted cell into assembled_world.png (exactly the level's size). No API call.">Build map</button></div>
+      <figure><img id="buildimg" alt="" style="max-width:100%"><figcaption>The finished map (1/8)</figcaption></figure>
+      <h3>Add to menu</h3>
+      <div class="row">
+        <label title="The playable level's folder name in the game.">Folder name <input id="menuslug" type="text" spellcheck="false"></label>
+        <label title="The name on the level card.">Card name <input id="menucard" type="text"></label>
+        <label title="Where the card goes on the 3 x 4 level menu.">Slot <select id="menuslot"></select></label>
+        <button id="menuadd" title="Build the playable map from the finished map and put it on the menu.">Add to menu</button>
+      </div>
+      <p id="menunote" class="muted"></p>
     </section>
     <h3>Log</h3>
     <div id="msg"></div>
@@ -265,7 +277,7 @@ function trail() {
   if (state.world) parts.push(`<a data-go="world">World ${state.world}</a>`);
   if (chunk()) parts.push(`<a data-go="world">Chunk ${chunk().id} ${chunk().name}</a>`);
   if (level()) parts.push(`<a data-go="compose">Level ${level().id} ${level().name}</a>`);
-  if (level() && $("name").value) parts.push(`<a data-go="grid">Cells ${$("name").value}</a>`);
+  if (level() && $("name").value) parts.push(`<a data-go="size">Folder ${$("name").value}</a>`);
   $("trail").innerHTML = parts.join(" &rsaquo; ") || "Pick a world run.";
   $("trail").querySelectorAll("a").forEach((a) => a.onclick = () => step(a.dataset.go));
 }
@@ -276,7 +288,8 @@ function step(name) {
   document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("on", p.id === name));
   renderList();
   if (name === "compose") loadCompose();
-  if (name === "grid") loadJob();
+  if (name === "size" || name === "upscale") loadJob();
+  if (name === "build") loadBuild();
   save();
 }
 document.querySelectorAll("header button").forEach((b) => b.onclick = () => step(b.dataset.step));
@@ -410,16 +423,24 @@ async function loadJob() {
   $("canvas").textContent = "";
   $("overlay").src = "";
   const ready = level() && level().composed;
-  ["scale", "snap", "gridbtn", "prepare"].forEach((id) => { $(id).disabled = !ready; });
+  ["scale", "snap", "gridbtn", "prepare", "open"].forEach((id) => { $(id).disabled = !ready; });
   if (!level()) { $("canvas").textContent = "Pick a level in tab 2."; return; }
   if (!ready) { $("canvas").textContent = `Level ${state.level} has no accepted compose yet (tab 2).`; return; }
   await loadScalePlan();
   const name = $("name").value;
-  fxLoad();
+  folderMethod = ""; folderSuggest = {};
   try {
     const job = await api("/api/studio/job?name=" + q(name));
     const done = ["scaled", "snapped", "planned", "prepared"].filter((k) => job[k]).join(", ");
     $("canvas").textContent = done ? `${name}: ${done}` : `${name}: not scaled yet`;
+    $("sizestatus").textContent = `${name}: ` + (job.snapped ? "scaled and snapped: ready for tab 4 Upscale." : job.scaled ? "scaled; Snap next." : "not scaled yet.");
+    $("upscalenote").textContent = job.snapped ? "" : `${name} is not scaled and snapped yet: tab 3 Size first.`;
+    $("upscalenote").className = job.snapped ? "muted" : "err";
+    folderMethod = job.method || "";
+    folderSuggest = job.suggest || {};
+    if (folderMethod) { state.method = folderMethod; $("method").value = folderMethod; }
+    $("methodnote").textContent = folderMethod ? `This folder is a ${folderMethod === "cells" ? "Cells" : "Flux"} folder.` : "No method chosen for this folder yet.";
+    fxLoad();
     if (job.grid) {
       const g = job.grid;
       $("canvas").textContent += `. ${g.levels} cells (${g.cell_model || "gpt-image-2"}), canvas ${g.canvas[0]} x ${g.canvas[1]}`
@@ -455,6 +476,7 @@ async function load() {
     select.appendChild(option);
   });
   Object.assign(state, saved || {});
+  state.step = ({ grid: "size", cells: "upscale" })[state.step] || state.step;  // tabs before 2026-12-01
   if (!worlds.worlds.some((w) => w.name === state.world)) state.world = worlds.worlds.length ? worlds.worlds[0].name : "";
   select.value = state.world;
   await loadChunks();
@@ -494,8 +516,8 @@ $("accept").onclick = async () => {
     if (!attempt) throw new Error("no attempt to accept");
     await api("/api/studio/accept", { run: splitRun(), level: state.level, attempt });
     await loadChunks();
-    step("grid");
-    $("msg").textContent = `Attempt ${attempt} accepted. Now tab 3 Grid: Scale, Snap, Lay grid (cols x rows), Prepare.`;
+    step("size");
+    $("msg").textContent = `Attempt ${attempt} accepted. Now tab 3 Size: Scale, Snap; then tab 4 Upscale.`;
     $("msg").className = "";
   } catch (error) { fail(error); }
 };
@@ -638,7 +660,24 @@ function fxRunState() {
     if (!$("fxpreview").src.endsWith(src)) $("fxpreview").src = src;
   }
 }
-$("method").onchange = () => { state.method = $("method").value; save(); fxLoad(); };
+let folderMethod = "", folderSuggest = {};
+$("method").onchange = () => {
+  const wanted = $("method").value;
+  if (folderMethod && wanted !== folderMethod) {
+    // A folder is one method: the other one goes into its own folder.
+    const other = folderSuggest[wanted];
+    $("method").value = folderMethod;
+    if (other && confirm(`This folder is a ${folderMethod === "cells" ? "Cells" : "Flux"} folder. Use a new folder for ${wanted === "cells" ? "Cells" : "Flux"}: ${other}?`)) {
+      $("name").value = other;
+      state.cell = other; state.method = wanted;
+      save(); trail(); step("size");
+      $("msg").textContent = `New folder ${other}: Scale and Snap it here, then tab 4 Upscale.`;
+      $("msg").className = "";
+    }
+    return;
+  }
+  state.method = wanted; save(); fxLoad();
+};
 $("fxinput").onchange = () => fxSave($("fxinput").value);
 $("fxusepath").onclick = () => fxSave($("fxpath").value.trim().replace(/^"|"$/g, ""));
 ["fxstrength", "fxsteps", "fxoverlap", "fxseed", "fxseedtile"].forEach((id) => { $(id).onchange = () => fxSave(); });
@@ -677,7 +716,7 @@ $("fxrun").onclick = async () => {
 };
 $("fxstop").onclick = () => { if (confirm("Stop the run on the pod?")) post("/api/studio/flux/stop", { name: fxName() }); };
 $("fxfollow").onclick = () => post("/api/studio/flux/follow", { name: fxName() }).then(fxLoad);
-setInterval(() => { if (state.step === "grid" && $("method").value === "flux") fxLoad(); }, 5000);
+setInterval(() => { if (state.step === "upscale" && $("method").value === "flux") fxLoad(); }, 5000);
 
 $("snap").onclick = () => post("/api/studio/snap", { name: $("name").value });
 $("gridbtn").onclick = () => post("/api/studio/grid", {
@@ -691,7 +730,46 @@ $("prepare").onclick = () => post("/api/studio/prepare", {
   name: $("name").value, quality: $("quality").value, model: $("model").value, style_prompt: $("style").value,
 });
 $("open").onclick = () => openReview($("name").value, "reviewmsg");
-$("openbuild").onclick = () => openReview($("name").value, "buildmsg");
+
+// -- 5 Build: the finished map into the game (both methods) --------------------------------------------
+async function loadBuild() {
+  const name = $("name").value;
+  $("buildwhat").textContent = ""; $("menunote").textContent = "";
+  if (!name) { $("buildwhat").textContent = "Pick a level and a folder first."; return; }
+  let b;
+  try { b = await api(`/api/studio/menu?name=${q(name)}&slug=${q($("menuslug").value)}`); }
+  catch (error) { $("buildwhat").textContent = error.message; $("buildwhat").className = "err"; return; }
+  $("buildwhat").className = "muted";
+  let what = `${name}: `;
+  if (b.method === "cells") what += `Cells, ${b.cells.accepted} of ${b.cells.total} accepted.`;
+  else if (b.method === "flux") what += b.flux_run ? `Flux, run ${b.flux_run.state}${b.flux_run.ended ? " " + b.flux_run.ended : ""}, ${b.flux_run.tiles} tiles.` : "Flux, no full run yet.";
+  else what += "no method yet (tab 4 Upscale).";
+  what += b.assembled ? ` Finished map ${b.assembled.size[0]} x ${b.assembled.size[1]}.` : " No finished map yet.";
+  $("buildwhat").textContent = what;
+  $("buildmap").style.display = b.method === "cells" ? "" : "none";
+  if (b.assembled && b.assembled.small) {
+    const src = `/api/studio/img?job=${q(name)}&kind=assembled_small.png&v=${q(b.assembled.size.join("x"))}`;
+    if (!$("buildimg").src.endsWith(src)) $("buildimg").src = img(`/api/studio/img?job=${q(name)}&kind=assembled_small.png`);
+  } else $("buildimg").removeAttribute("src");
+  if (!$("menuslug").value || $("menuslug").dataset.folder !== name) { $("menuslug").value = b.slug; $("menuslug").dataset.folder = name; $("menucard").value = b.name; }
+  const slot = $("menuslot");
+  slot.innerHTML = "";
+  if (b.current) {
+    const o = document.createElement("option");
+    o.textContent = `level ${b.current.number}, row ${b.current.slot[0] + 1}, column ${b.current.slot[1] + 1} (already on the menu: updated)`;
+    slot.appendChild(o); slot.disabled = true;
+  } else {
+    slot.disabled = false;
+    b.open.forEach(([r, c]) => { const o = document.createElement("option"); o.value = `${r},${c}`; o.textContent = `row ${r + 1}, column ${c + 1}`; slot.appendChild(o); });
+  }
+  $("menuadd").disabled = !b.assembled && b.method !== "cells";
+  $("menunote").textContent = `Writes the playable level into ${b.repo}.` + (b.assembled ? "" : (b.method === "cells" ? " No finished map yet: Add to menu stitches it first." : ""));
+}
+$("buildmap").onclick = () => post("/api/studio/menu/build", { name: $("name").value });
+$("menuadd").onclick = () => {
+  const slot = $("menuslot").disabled ? null : $("menuslot").value.split(",").map(Number);
+  post("/api/studio/menu/add", { name: $("name").value, slug: $("menuslug").value, card: $("menucard").value, slot });
+};
 
 let seen = "";
 async function poll() {
@@ -720,7 +798,8 @@ async function poll() {
       document.querySelectorAll("#work button").forEach((b) => { b.disabled = false; });
       await loadChunks();
       if (state.step === "compose") loadCompose();
-      if (state.step === "grid") loadJob();
+      if (state.step === "size" || state.step === "upscale") loadJob();
+      if (state.step === "build") loadBuild();
     }
   } catch (error) { /* the page is still opening */ }
   setTimeout(poll, 800);

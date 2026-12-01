@@ -1,6 +1,6 @@
 # Plan: studio tabs by method (Size, Upscale, Build) and one method per folder
 
-Status: 2026-12-01, agreed with the user as written in chat; not built. Branch `feat/leo-cells`
+Status: 2026-12-01, built (tests and headless Edge; not yet used on real data). Branch `feat/leo-cells`
 (worktree `C:\Users\Douglas\Pixel-Realm-leo-cells`).
 Read first: `PROCESS_level_studio.md`, `PLAN_leo_cells.md` (cells with Leonardo, and the whole-map
 Flux method), `PLAN_cell_scaling_ui.md` (draft, items not taken here).
@@ -100,3 +100,15 @@ tested creativity.
 
 ## Log
 - 2026-12-01: plan written from the chat plan (items 1-3 of the UI review), as agreed.
+- 2026-12-01: built. `review_web.ReviewPage.build_map_job` / `menu_add_job` give (label, work); the
+  page's buttons and the studio's `/api/studio/menu*` routes both run them. `Studio.folder_method`,
+  `suggest_folder`, `check_method`, `claim_method`; Lay grid and Prepare check / claim cells; Flux
+  routes check flux, and its Leonardo upscale, test and run claim it (`FluxRuns(claim=...)`).
+  `assembled_small.png` written by Build map and by a finished Flux run. Old steps grid / cells map to
+  size / upscale on load. Found while testing: `flux_run` read run.json while its follower thread was
+  writing it (JSONDecodeError, 1 run in 3 of the whole-flow test); now one lock around every record
+  read and write. Tests: `test_studio_tabs.py` 6; studio + flux + tabs + review + pod 91 passed.
+  Headless Edge on a fake repo: saved step grid opens Size; Upscale on a Flux folder shows only Flux
+  with "This folder is a Flux folder"; Build shows the Flux run and the menu box.
+  Not changed, seen: Add to menu writes the playable level into the repo the studio's code runs from
+  (`review_web.REPO`), not the `--repo` folder; run from the worktree, that is the worktree.

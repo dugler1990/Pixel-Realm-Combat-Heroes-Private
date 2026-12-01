@@ -301,3 +301,4 @@ plus the new ones:
   - One pod connection for the studio and the review page it opens (seam blend, Upscale).
   - The Grid tab remembers its method (`studio_state.json` `method`).
 - 2026-12-01: user: one process, so no "route"; the input image is any picture (list or path) and the Leonardo whole-level upscale is a separate optional step that makes one more picture. Built: `flux_run.inputs`, settings.json `input`, creativity moved to the Leonardo step. `test_flux.py` 14 passed.
+- 2026-12-01: the Grid tab is now tabs 3 Size and 4 Upscale, and Build moved into the studio: `PLAN_studio_tabs.md`.

@@ -193,7 +193,10 @@ def _level(tmp_path: Path) -> tuple[Path, str]:
 
 def _wait(path: Path, state="done") -> dict:
     for _ in range(500):
-        data = json.loads(path.read_text()) if path.is_file() else {}
+        try:
+            data = json.loads(path.read_text()) if path.is_file() else {}
+        except (json.JSONDecodeError, PermissionError):  # the follower is writing it: look again
+            data = {}
         if data.get("state") in (state, "failed"):
             return data
         time.sleep(0.02)
@@ -252,19 +255,6 @@ def test_the_token_is_kept_but_never_shown(tmp_path):
     token = "hf_" + "b" * 34
     flux.set_token(token)
     assert flux.state(name)["token"] is True and token not in json.dumps(flux.state(name))
-
-
-def test_the_review_page_opens_on_a_flux_folder_for_add_to_menu(tmp_path):
-    from tools.painted_map_pipeline.world_levels.studio import Studio
-
-    runs, name = _level(tmp_path)
-    (runs / name / "flux").mkdir()
-    Image.new("RGB", (8, 8)).save(runs / name / "flux" / "flux_map.png")
-    studio = Studio(tmp_path)
-    opened = studio.open_review(name)
-    assert opened["levels"] == [] and studio.review.pod is studio.flux.pod
-    assert studio.review.level_list()["levels"] == []
-
 
 def test_one_input_image_any_picture_and_the_leonardo_upscale_is_one_of_them(tmp_path, monkeypatch):
     _identity(monkeypatch)
