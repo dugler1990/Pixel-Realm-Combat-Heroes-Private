@@ -67,6 +67,14 @@ def _controller(registry, wallet):
     return controller
 
 
+def _tick_tend(controller, dt):
+    """Plots grow in world_sim.tick now; tests that only drive Tend must advance them."""
+    if controller.registry is not None:
+        for block in controller.registry.all_farms():
+            block.update(dt)
+    controller.update(dt)
+
+
 class _BuildSpawnAdapter(FakeWorldAdapter):
     def __init__(self, registry):
         super().__init__()
@@ -174,13 +182,13 @@ def test_tend_delivers_and_holds_without_a_hearth():
     controller = _controller(registry, wallet)
     controller.assign(worker, block)
     for _ in range(40):
-        controller.update(1.0)
+        _tick_tend(controller, 1.0)
     assert wallet.get(FOOD) == 0
     assert worker.tend_state == HOLD
     assert worker.carry.amount == 18
     _hearth(registry, block.idle_point)
     for _ in range(5):
-        controller.update(1.0)
+        _tick_tend(controller, 1.0)
     assert wallet.get(FOOD) == 18
     assert worker.carry is None
 
@@ -256,13 +264,13 @@ def test_bank_standoff_counts_as_arrived():
     worker = _worker((point[0], point[1] + 40))
     controller = TendController(registry)
     controller.assign(worker, block)
-    controller.update(0.05)
+    _tick_tend(controller, 0.05)
     assert worker.tend_state == ACT
     assert worker._tend_action == "dredge"
 
     far = _worker((point[0], point[1] + 200))
     controller.assign(far, block)
-    controller.update(0.05)
+    _tick_tend(controller, 0.05)
     assert far.tend_state == "walk_plot"
 
 
@@ -279,7 +287,7 @@ def test_clear_timer_is_shorter_than_a_cut():
     worker = _worker(block.bank_points[0])
     controller = _controller(registry, ResourceWallet())
     controller.assign(worker, block)
-    controller.update(0.01)
+    _tick_tend(controller, 0.01)
     assert worker.tend_state == ACT
     assert worker._tend_action == "clear"
     assert worker._tend_timer == block.config.clear_sec
@@ -289,7 +297,7 @@ def test_clear_timer_is_shorter_than_a_cut():
     block.plots[0]._timer = 45
     worker.carry = None
     controller.assign(worker, block)
-    controller.update(0.01)
+    _tick_tend(controller, 0.01)
     assert worker._tend_action == "cut"
     assert worker._tend_timer == block.config.cut_sec
 
@@ -326,7 +334,7 @@ def test_kept_up_block_feeds_about_four_mouths():
     controller.assign(worker, block)
     minutes = 60
     for _ in range(minutes * 60):
-        controller.update(1.0)
+        _tick_tend(controller, 1.0)
     rate = wallet.get(FOOD) / float(minutes)
     assert 3.2 <= rate <= 4.6, rate
 

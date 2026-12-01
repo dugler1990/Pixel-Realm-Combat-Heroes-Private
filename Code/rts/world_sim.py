@@ -52,6 +52,8 @@ class RtsWorldSim:
             self.get_wallet(fid)
         for fid in registry.build_sites_by_faction:
             self.get_wallet(fid)
+        for fid in registry.farms_by_faction:
+            self.get_wallet(fid)
 
     def set_registry(self, registry):
         for controller in self._job_controllers.values():
@@ -168,6 +170,9 @@ class RtsWorldSim:
             for cat_list in fac_nodes.values():
                 for node in cat_list:
                     node.update(dt)
+
+        for block in registry.all_farms():
+            block.update(dt)
 
         walk_grid_cache = world_adapter.get_walk_grid_cache()
         obstacle_quad_tree = world_adapter.get_obstacle_quad_tree()

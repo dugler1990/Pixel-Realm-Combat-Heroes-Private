@@ -86,9 +86,6 @@ class TendController:
         if obstacle_quad_tree is not None:
             self._obstacle_quad_tree = obstacle_quad_tree
         dt = float(dt or 0)
-        if self.registry is not None:
-            for block in self.registry.all_farms():
-                block.update(dt)
         for worker in list(self.tasks.values()):
             self._step(worker, dt, obstacle_sprites)
 
