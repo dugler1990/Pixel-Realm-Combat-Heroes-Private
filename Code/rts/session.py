@@ -401,7 +401,7 @@ class RtsSession:
             from_pos = worker.rect.center
             node = registry.nearest_node_with_slot(fid, category, from_pos)
             if node is not None:
-                self.gather_controller.assign(worker, node, wallet)
+                self.world_sim.assign_gather(worker, node, wallet)
             else:
                 _rts_log.warning(
                     "assign_nearest %s: no node with slot faction=%s worker@%s "

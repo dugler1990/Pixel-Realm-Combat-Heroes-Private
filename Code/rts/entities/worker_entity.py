@@ -65,6 +65,7 @@ class RtsWorkerEntity(RtsTribeMember):
         self._timer = 0.0
         self._registered = False
         self.carry = None
+        self.job = None
         self.tend_state = "idle"
         self.assigned_farm = None
         self._tend_plot = None

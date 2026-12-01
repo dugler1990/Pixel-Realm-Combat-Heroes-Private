@@ -138,7 +138,7 @@ def _simulate_gather_until_delivery(level, worker, node, wallet, max_steps=400, 
 
     session = level.rts_session
     _teleport_sprite(worker, node.gather_point)
-    session.gather_controller.assign(worker, node, wallet)
+    session.world_sim.assign_gather(worker, node, wallet)
     cat = node.resource_category
     for _ in range(max_steps):
         if getattr(worker, "gather_state", "") == MOVING_TO_DROPOFF:
@@ -914,7 +914,7 @@ class RtsValidationDriver:
                 return True, False, "no food node"
             worker = workers[0]
             session.pending_workers = [worker]
-            session.gather_controller.assign(worker, nodes[0], session.wallet)
+            session.world_sim.assign_gather(worker, nodes[0], session.wallet)
             ok = id(worker) in session.gather_controller.tasks
             return True, ok, f"assigned={ok}"
 
@@ -939,7 +939,7 @@ class RtsValidationDriver:
             node = reg.nearest_node_with_slot("jungle_tribe", FOOD, pos)
             if node is None:
                 return True, False, "no nearest food node with slot"
-            session.gather_controller.assign(worker, node, session.wallet)
+            session.world_sim.assign_gather(worker, node, session.wallet)
             ok = id(worker) in session.gather_controller.tasks
             return True, ok, f"task_active={ok}"
 
@@ -977,7 +977,7 @@ class RtsValidationDriver:
             pos = worker.rect.center
             node = reg.nearest_node_with_slot(faction_id, category, pos) or nodes[0]
             worker.speed = 200.0
-            session.gather_controller.assign(worker, node, session.wallet)
+            session.world_sim.assign_gather(worker, node, session.wallet)
             return False, False, ""
         if not RTS_VALIDATION_RUNTIME.fast_mode and self._scenario_frame > 5:
             worker = workers[0] if workers else None
@@ -1023,8 +1023,8 @@ class RtsValidationDriver:
             if RTS_VALIDATION_RUNTIME.fast_mode:
                 _teleport_sprite(workers[0], node.gather_point)
                 _teleport_sprite(workers[1], node.gather_point)
-            session.gather_controller.assign(workers[0], node, session.wallet)
-            session.gather_controller.assign(workers[1], node, session.wallet)
+            session.world_sim.assign_gather(workers[0], node, session.wallet)
+            session.world_sim.assign_gather(workers[1], node, session.wallet)
             w2 = workers[1]
             if RTS_VALIDATION_RUNTIME.fast_mode:
                 if getattr(w2, "gather_state", "") == WAITING_AT_NODE:
@@ -1060,7 +1060,7 @@ class RtsValidationDriver:
             return False, False, ""
         workers = reg.workers_by_faction.get("eskimo", [])
         if workers and self._scenario_frame == 7:
-            level.rts_session.gather_controller.assign(
+            level.rts_session.world_sim.assign_gather(
                 workers[0], node, level.rts_session.wallet
             )
             return False, False, ""
@@ -1070,7 +1070,7 @@ class RtsValidationDriver:
             if RTS_VALIDATION_RUNTIME.fast_mode:
                 if workers:
                     _teleport_sprite(workers[0], node.gather_point)
-                    session.gather_controller.assign(
+                    session.world_sim.assign_gather(
                         workers[0], node, session.wallet
                     )
                 for _ in range(80):
@@ -1141,7 +1141,7 @@ class RtsValidationDriver:
             return True, False, "missing worker or node"
         if self._scenario_frame == 5:
             reg.dropoffs_by_faction["eskimo"] = {}
-            session.gather_controller.assign(workers[0], nodes[0], session.wallet)
+            session.world_sim.assign_gather(workers[0], nodes[0], session.wallet)
             return False, False, ""
         if self._scenario_frame == 6:
             for _ in range(12):
