@@ -167,7 +167,8 @@ wider overlap (512; tiles per axis `ceil((size - 1408) / 896) + 1`), then the se
 before looking.
 
 Flow (Grid tab, a second method beside "Cells"):
-1. Cell folder (own folder, e.g. `_flux`), **Scale** as today: fixes `map_px`. Snap: see open question.
+1. Cell folder (own folder, e.g. `_flux`), **Scale** and **Snap** as today: Scale fixes `map_px`, Snap
+   gives the land's intended shape (`scale/landmass_polygon.json`).
 2. **Input**: A `composed.png` (07/02 3648 x 2000, stretch x6.37) or B one Leonardo call on the whole
    composed at its largest size (stretch x1.68). Shown before anything runs: input size, stretch,
    tiles (07/02: 20 x 11 = 220), time (~62 s a tile on an A40: ~3.8 h), Leonardo cost (B).
@@ -187,12 +188,12 @@ Flow (Grid tab, a second method beside "Cells"):
    so a resume never reuses pieces of another input. The page polls the log (`TILE i/N`), shows
    tiles done and time left, and can stop the run. Result copied back with scp (longer timeout: a
    full map is hundreds of MB), checked to be exactly `map_px`, else refused with both sizes.
-5. **Result**: `<folder>/flux/flux_map.png`, then it is the level's map for Build / Add to menu
-   (`assembled_world.png`); Add to menu unchanged.
-
-Open question for the user: the cell flow cuts the land to the snapped landmass polygon (black outside).
-Does the Flux map get the same cut (Snap on the scaled map, polygon applied to the result), or is it
-used as it comes back?
+5. **Cut to the shape** (decided by the user 2026-12-01): the result is cut to the shape the map was
+   meant to have, the snapped landmass polygon, as the cell flow does: `masks.rasterize_polygon`
+   (`map_px`, the polygon) then `land_fit.cut_to_mask` with the run's outside colour (black). The raw
+   return is kept beside it (`flux/flux_raw.png`); nothing is resized.
+6. **Result**: `<folder>/flux/flux_map.png` (cut, exactly `map_px`), then it is the level's map for
+   Build / Add to menu (`assembled_world.png`); Add to menu unchanged.
 
 Fixes when the scripts move into the repo (review 2026-12-01):
 - `tiles_run.py`: no timeout on the ComfyUI history wait (a stuck queue waits forever); an error not
@@ -216,7 +217,8 @@ Fixes when the scripts move into the repo (review 2026-12-01):
 
 Tests (no pod, no API): tile starts and ramps (flush last tile, overlap wider than 256), output exactly
 W x H, refusal under 1408, resume key changes with input or settings, a fake `Remote` run from upload
-to size check, the token never in returned text or logs, route B input size rule (07/02 -> 3456 x 1888).
+to size check, the cut leaves black outside the polygon and the land untouched, the token never in
+returned text or logs, route B input size rule (07/02 -> 3456 x 1888).
 
 ## Tests (no real API calls)
 `Code\sprite_venv\Scripts\python.exe -m pytest tests/painted_map_pipeline/test_studio.py tests/painted_map_pipeline/test_review_web.py`
@@ -251,3 +253,4 @@ plus the new ones:
   moved to `build_plan`, where the real canvas is made. One wait loop, one copy of the limits.
 - 2026-12-01: built. Change from the plan: `mask_edits: true` for Leonardo (no mask sent; off, the warp renderer refuses a cell whose polygon covers over 98% of its canvas; proven by test). Leonardo returns JPEG bytes: the client writes PNG. `prepare()` lost its `model` argument (the cell model comes from `grid.json`).
 - 2026-12-01: Flux whole-map handoff reviewed; plan section added, gated on the 25-tile seams (result not on disk yet). Pod as a per-cell model (PLAN_cell_scaling_ui.md part 2) replaced by it.
+- 2026-12-01: user: the Flux map is cut to the snapped landmass polygon (the intended shape), as the cells are.
