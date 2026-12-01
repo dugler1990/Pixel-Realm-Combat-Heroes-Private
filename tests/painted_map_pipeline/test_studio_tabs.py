@@ -184,3 +184,13 @@ def test_add_to_menu_writes_into_the_studios_repo(tmp_path, monkeypatch):
     assert seen["repo"] == tmp_path.resolve() and seen["names"] == tmp_path.resolve()
     assert seen["level_dir"] == tmp_path.resolve() / "levels" / "Frostreach" / "glacier_play"
     assert ReviewPage(job, []).repo == review_web.REPO  # the review page on its own: unchanged
+
+
+def test_read_json_gives_missing_for_an_optional_file(tmp_path):
+    from tools.painted_map_pipeline.world_levels.state_store import read_json
+
+    assert read_json(tmp_path / "none.json", missing={}) == {}
+    with pytest.raises(FileNotFoundError):
+        read_json(tmp_path / "none.json")
+    (tmp_path / "a.json").write_text('{"x": 1}')
+    assert read_json(tmp_path / "a.json", missing={}) == {"x": 1}

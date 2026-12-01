@@ -71,9 +71,6 @@ _MODEL = "gpt-image-2"
 _QUALITIES = {"low", "medium", "high"}
 METHODS = ("cells", "flux")
 
-
-def _read_json_file(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 # Game pixels per world-map pixel, one number for every level so the world's proportions hold.
 # Sunspine's: it is split level 01 of world-map area 19 (compose prompt frostreach_19_01.txt),
 # a 3648 px wide level canvas at 5 x 2.6804 = 13.4 level px per world-map px (272 world-map px),
@@ -640,8 +637,8 @@ class Studio:
         job = self._job_dir(name)
         grid_path = job / "grid.json"
         studio_path = job / "studio.json"
-        grid = json.loads(grid_path.read_text(encoding="utf-8")) if grid_path.is_file() else None
-        source = json.loads(studio_path.read_text(encoding="utf-8")) if studio_path.is_file() else None
+        grid = read_json(grid_path) if grid_path.is_file() else None
+        source = read_json(studio_path) if studio_path.is_file() else None
         return {
             "name": name,
             "scaled": (job / "scale" / "background.png").is_file(),
@@ -1070,7 +1067,7 @@ class Studio:
         """``cells``, ``flux`` or "" (not chosen yet). Stored in studio.json by the first action of a
         method; a folder made before that is read from what it holds."""
         job = self._job_dir(name)
-        stored = _read_json_file(job / "studio.json").get("method")
+        stored = read_json(job / "studio.json", missing={}).get("method")
         if stored in METHODS:
             return stored
         if (job / "grid.json").is_file() or (job / "run.json").is_file():
@@ -1082,7 +1079,7 @@ class Studio:
     def suggest_folder(self, name: str, method: str) -> str:
         """A folder for ``method`` beside ``name``: the level's default name + _cells / _flux, then
         _2, _3 ... while that name is taken by the other method."""
-        studio = _read_json_file(self._job_dir(name) / "studio.json")
+        studio = read_json(self._job_dir(name) / "studio.json", missing={})
         base = (self.cell_name(studio["source_run"], studio["source_level"])
                 if studio.get("source_run") and studio.get("source_level") else re.sub(r"_(cells|flux)(_\d+)?$", "", name))
         candidate, n = f"{base}_{method}", 1
@@ -1101,7 +1098,7 @@ class Studio:
         """The first action of a method writes it into studio.json; never rewritten after."""
         self.check_method(name, method)
         path = self._job_dir(name) / "studio.json"
-        studio = _read_json_file(path)
+        studio = read_json(path, missing={})
         if not path.is_file():
             raise ValueError("scale this level first")
         if studio.get("method") != method:
@@ -1115,7 +1112,7 @@ class Studio:
         job = self._job_dir(name)
         if self.review is not None and self.review.root == job.resolve():
             return self.review
-        run = _read_json_file(job / "run.json")
+        run = read_json(job / "run.json", missing={})
         return ReviewPage(job, sorted(run.get("levels", {})), repo=self.repo)
 
     def build_info(self, name: str, slug: str = "") -> dict[str, Any]:
@@ -1129,11 +1126,11 @@ class Studio:
             with Image.open(png) as opened:
                 info["assembled"] = {"size": list(opened.size), "small": (job / "assembled_small.png").is_file()}
         if method == "cells":
-            levels = _read_json_file(job / "run.json").get("levels", {})
+            levels = read_json(job / "run.json", missing={}).get("levels", {})
             info["cells"] = {"accepted": sum(1 for v in levels.values() if v.get("state") == "accepted"),
                              "total": len(levels)}
         if method == "flux":
-            run = _read_json_file(job / "flux" / "run.json")
+            run = read_json(job / "flux" / "run.json", missing={})
             info["flux_run"] = {k: run.get(k) for k in ("state", "ended", "tiles")} if run else None
         return info
 

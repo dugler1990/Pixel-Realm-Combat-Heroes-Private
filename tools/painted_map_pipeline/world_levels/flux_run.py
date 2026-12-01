@@ -29,6 +29,7 @@ from PIL import Image
 from . import flux_upscale as fx
 from .pod_upscale import PROBE_SH, PodError, SystemRemote, target_for
 from .review_web import _PodSession
+from .state_store import read_json
 
 Image.MAX_IMAGE_PIXELS = None
 
@@ -63,7 +64,7 @@ class FluxRuns:
         # One lock for every record read and write: the follower thread rewrites run.json while the
         # page reads it, and a half-written file is not JSON.
         with self.lock:
-            return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+            return read_json(path, missing={})
 
     def _write(self, path: Path, data: dict[str, Any]) -> None:
         with self.lock:

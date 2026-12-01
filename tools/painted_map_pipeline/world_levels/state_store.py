@@ -26,7 +26,11 @@ def sha256_json(value: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def read_json(path: str | Path) -> dict[str, Any]:
+def read_json(path: str | Path, missing: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The JSON object in ``path``. A missing file raises, unless ``missing`` is given: then a copy of
+    it is returned (``missing={}`` for optional files)."""
+    if missing is not None and not Path(path).is_file():
+        return dict(missing)
     value = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(value, dict):
         raise ValueError(f"expected JSON object: {path}")
