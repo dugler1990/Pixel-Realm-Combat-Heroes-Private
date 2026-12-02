@@ -79,6 +79,7 @@ class BasePlayer(Entity):
         self.masks = self.convert_animations_to_masks(self.animations)
         # Movement
         self.attacking = False
+        self.attack_kind = "attack"   # "attack" (weapon) or "cast" (magic): set when it starts (abilities/held.py)
         self.attack_cooldown = 400
         self.attack_time = None
 

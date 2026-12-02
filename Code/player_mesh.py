@@ -6,7 +6,8 @@ and gives the camera a facing. It is NOT `.mesh_boss` (that switches collision t
 drops the shadow); the camera draws it from `player.mesh_skin` and blits the sprite if the draw fails
 (CPU backend).
 
-Pack clips: `idle`, `move` (one stride, in place), `attack` (tools/boss_sprite_pipeline/player_clips.py).
+Pack clips (tools/boss_sprite_pipeline/player_clips.py): `idle`, `move` and `run` (one stride each, in place),
+`attack` (weapon) and `cast` (magic), `jump` (the leap). A pack without one plays the clip it stands in for.
 """
 from __future__ import annotations
 
@@ -23,10 +24,27 @@ CARDINAL_DEG = {"right": 0.0, "down": 90.0, "left": 180.0, "up": 270.0}
 MODEL_FORWARD_DEG = -90.0
 
 
-def choose_clip(attacking, moving):
+# A clip a pack may lack (an older pack, a piece not re-exported yet) plays the one it stands in for.
+CLIP_FALLBACK = {"cast": "attack", "run": "move", "jump": "idle"}
+
+
+def clip_in(ranges, clip):
+    """`clip`, else what it falls back to, the first one `ranges` has; None if none."""
+    while clip is not None and clip not in ranges:
+        clip = CLIP_FALLBACK.get(clip)
+    return clip
+
+
+def choose_clip(attacking, moving, attack_kind="attack", running=False, jumping=False):
+    """The clip his state plays: the leap (charge or air), then the attack's kind (attack or cast), then run or
+    move, then idle."""
+    if jumping:
+        return "jump"
     if attacking:
-        return "attack"
-    return "move" if moving else "idle"
+        return attack_kind
+    if moving:
+        return "run" if running else "move"
+    return "idle"
 
 
 def next_facing(last_deg, dx, dy, attacking, status):
@@ -71,8 +89,10 @@ class PlayerMesh:
         screen = project_model_points(rest, pack.pivot, yaw_for_heading(90.0, self.forward_deg), 1.0)
         scale = float(figure_px) / max(float(np.ptp(screen[:, 1])), 1e-6)   # screen px per model unit
         self.height_px = scale * pack.height_units               # what MeshBoss.draw takes
-        travel = float((clips.get("move") or {}).get("travel_per_frame", 0.0))
-        self.px_per_frame = travel * scale                       # ground px walked per move frame
+        # Ground px covered per frame of each stride clip (move, run): the stride matches the ground covered.
+        self.stride_px = {name: float((clips.get(name) or {}).get("travel_per_frame", 0.0)) * scale
+                          for name in ("move", "run")}
+        self.px_per_frame = self.stride_px["move"]
         self.facing_deg = 90.0
         self._attack_time = None
         self.pieces = {}                 # worn pieces drawn now: pack name -> MeshBoss
@@ -86,11 +106,15 @@ class PlayerMesh:
         direction = player.direction
         self.facing_deg = next_facing(self.facing_deg, direction.x, direction.y, attacking, player.status)
         skin = self.skin
-        clip = choose_clip(attacking, moved > 0.0)
-        if clip == "attack":
+        jumping = (getattr(player, "_charge_runtime", None) is not None
+                   or getattr(player, "_leap_runtime", None) is not None)
+        clip = clip_in(skin.pack.ranges, choose_clip(
+            attacking, moved > 0.0, getattr(player, "attack_kind", "attack"),
+            bool(getattr(player, "running", False)), jumping))
+        if clip in ("attack", "cast"):
             if player.attack_time != self._attack_time:          # a new swing: from its first frame
                 self._attack_time = player.attack_time
-                skin.set_action("attack")
+                skin.set_action(clip)
                 skin.frame = 0.0
             lo, hi = skin.pack.ranges[skin.action]
             from Settings import weapon_data
@@ -98,10 +122,11 @@ class PlayerMesh:
             skin.advance(dt, fps=(hi - lo + 1) / max(ms / 1000.0, 1e-3), loop=False)
             return
         skin.set_action(clip)
-        if clip == "move" and self.px_per_frame > 0:
-            skin.advance_frames(moved / self.px_per_frame)        # the stride matches the ground covered
+        stride = self.stride_px.get(clip, 0.0)
+        if stride > 0:
+            skin.advance_frames(moved / stride)                  # the stride matches the ground covered
         else:
-            skin.advance(dt)
+            skin.advance(dt, loop=clip != "jump")                # the jump plays once and holds its last pose
 
     def yaw_deg(self):
         return yaw_for_heading(self.facing_deg, self.forward_deg)
@@ -133,7 +158,8 @@ class PlayerMesh:
         frame = self.skin.frame_index
         out = []
         for name, piece in self.pieces.items():
-            lo, hi = piece.pack.ranges.get(action, (frame, frame))
+            clip = clip_in(piece.pack.ranges, action)              # a piece without the clip: its stand-in
+            lo, hi = piece.pack.ranges[clip] if clip is not None else (frame, frame)
             out.append((name, piece, min(lo + step, hi)))
         return out
 

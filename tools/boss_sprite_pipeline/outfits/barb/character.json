@@ -32,19 +32,26 @@
   }
  },
  "clips": {
-  "idle": "settle_01",
-  "move": "jokesillyrun",
-  "attack": "overheadchop",
+  "view": "generated/bosses/characters/barb/view/v1",
+  "source": "generated/bosses/kimodo_new_blender",
+  "idle": "idle_v1_00",
+  "move": "walk_v1_02",
+  "run": "run_v1_02",
+  "attack": "sword_slash_v1_00",
   "attack_frames": [
    [
-    45,
-    60
-   ],
-   [
-    108,
-    138
+    5,
+    36
    ]
-  ]
+  ],
+  "cast": "cast_overhead_v1_00",
+  "cast_frames": [
+   [
+    44,
+    67
+   ]
+  ],
+  "jump": "jump_up_00"
  },
  "retarget": {
   "bind_match": true,

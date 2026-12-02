@@ -55,7 +55,9 @@ FIELDS = (
           "base_stats, evasion_loadout.",
           steps=('export', 'install')),
     Field("clips", "character", (), "dict",
-          "player_clips.py's picks: idle, move, attack (retargeted clip names), attack_frames ([[from, to], ...])."),
+          "player_clips.py's picks: view (the rigging library's mapped clips, base.glb + clips/), source (the clips' "
+          "BVH folder), idle, move, run, attack, cast, jump (clip names), attack_frames and cast_frames "
+          "([[from, to], ...])."),
     Field("retarget", "character", (), "dict", "retarget_bvh.py's quirks: bind_match, arm_elev_cap, digitigrade."),
     # --- outfit ----------------------------------------------------------------------------------------------
     Field("character", "outfit", KINDS, "text", "The character folder this outfit belongs to."),

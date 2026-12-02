@@ -26,13 +26,17 @@ pygame.display.set_mode((64, 64))
 
 import player_mesh  # noqa: E402
 from body_contact import model_to_ground  # noqa: E402
-from player_mesh import PlayerMesh, choose_clip, next_facing, yaw_for_heading  # noqa: E402
+from player_mesh import PlayerMesh, choose_clip, clip_in, next_facing, yaw_for_heading  # noqa: E402
 
 
 def test_choose_clip():
     assert choose_clip(True, True) == "attack"
+    assert choose_clip(True, True, "cast") == "cast"
     assert choose_clip(False, True) == "move"
+    assert choose_clip(False, True, running=True) == "run"
+    assert choose_clip(True, True, jumping=True) == "jump"
     assert choose_clip(False, False) == "idle"
+    assert clip_in({"idle": 0, "move": 0, "attack": 0}, "run") == "move"      # an older pack: the stand-in
 
 
 def test_facing_diagonals_and_latch():
@@ -60,7 +64,7 @@ def test_yaw_turns_the_model_forward_onto_the_heading(heading):
 def test_barb_pack_loads_with_its_clips(pack_name):
     mesh = PlayerMesh(pack_name, figure_px=56)
     ranges = mesh.skin.pack.ranges
-    assert set(ranges) == {"idle", "move", "attack"}
+    assert set(ranges) == {"idle", "move", "run", "attack", "cast", "jump"}
     assert mesh.px_per_frame > 0
     # His rest pose facing the camera stands as tall on screen as the sprite figure.
     from mesh_boss import project_model_points

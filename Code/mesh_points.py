@@ -255,11 +255,13 @@ class WornCloud(PointCloud):
         body = self.packs[0]
         clip = next((name for name, (lo, hi) in body.ranges.items() if lo <= frame <= hi), None)
         out = [frame]
+        from player_mesh import clip_in
         for pack in self.packs[1:]:
-            if clip is None or clip not in pack.ranges:
+            own = clip_in(pack.ranges, clip)                       # a piece without the clip: its stand-in
+            if own is None:
                 out.append(frame)
             else:
-                lo, hi = pack.ranges[clip]
+                lo, hi = pack.ranges[own]
                 out.append(min(lo + frame - body.ranges[clip][0], hi))
         return out
 
