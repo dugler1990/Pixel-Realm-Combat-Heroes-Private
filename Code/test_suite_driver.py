@@ -689,6 +689,47 @@ class Venom(Scene):
         venom_module.forget(hero)
 
 
+class SwordSwing(Scene):
+    """PLAN_weapons.md step 3: the sword worn in his right hand slot, slashing in the four facings."""
+
+    NAME = "sword_swing"
+    WATCH = "the barb holds the sword in a closed hand and slashes twice each facing down, left, up, right"
+    SECONDS = FAST_SECONDS = 9.0
+    SWORD, PIECE = "barb_weapons_sword", "barb_weapons/sword"
+    FACINGS = ("down", "left", "up", "right")
+    SWINGS = 8
+
+    def setup(self, level):
+        wear(level, [self.SWORD])
+        self.swings, self.attack_frames, self.next_at = 0, 0, 0.5
+
+    def tick(self, level, dt):
+        hero = level.player
+        skin = getattr(hero, "mesh_skin", None)
+        if self.swings < self.SWINGS and self.t >= self.next_at and not hero.attacking:
+            hero.status = self.FACINGS[self.swings * len(self.FACINGS) // self.SWINGS]
+            if hero.action_controller.try_use_slot(hero, "weapon"):
+                self.swings += 1
+            self.next_at = self.t + 1.0
+        if skin is not None and skin.skin.action == "attack":
+            self.attack_frames += 1
+        closed = skin is not None and skin.skin.pack.name.endswith("@" + self.PIECE)
+        self.lines = [f"weapon {hero.weapon}   swing {self.swings}/{self.SWINGS}   facing {str(hero.status).split('_')[0]}",
+                      f"hand {'closed' if closed else 'OPEN'}"]
+
+    def decide(self, level):
+        hero = level.player
+        skin = getattr(hero, "mesh_skin", None)
+        if skin is None:
+            return "fail", "no mesh hero"
+        held = self.PIECE in skin.pieces
+        closed = skin.skin.pack.name.endswith("@" + self.PIECE)
+        not_body = self.PIECE in skin.held
+        ok = held and closed and not_body and hero.weapon == "sword" and self.swings == self.SWINGS and self.attack_frames
+        return ("pass" if ok else "fail"), (f"held {held}, hand closed {closed}, out of his hurtbox {not_body}, "
+                                            f"weapon {hero.weapon}, swings {self.swings}, attack frames {self.attack_frames}")
+
+
 class StuckArrows(Scene):
     """Archers round the barb in half plate (chest, legs) over the loincloth; head and arms bare.
     Arrows that go in stay; plate glances. Walk and turn: they move with him, the ones behind hide."""
@@ -727,7 +768,7 @@ class StuckArrows(Scene):
 
 
 SCENARIOS = (KnockbackMass, ArrowsStop, PlateShove, ArrowsWhereDrawn, PointsVsCapsules, PlateStops,
-             Haste, Fire, Ice, IceNaked, Desert, Lava, Holy, Venom, StuckArrows)
+             Haste, Fire, Ice, IceNaked, Desert, Lava, Holy, Venom, StuckArrows, SwordSwing)
 # Named only. A full combat run does not dig a hole.
 EXTRA_SCENARIOS = (WaterHole,)
 

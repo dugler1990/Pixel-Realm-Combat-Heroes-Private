@@ -74,7 +74,7 @@ User answers 2026-12-02 in D4, D7-D11.
 
 ## Steps
 
-Done: 0, 1, 2, D15 (closed hand). Next: 3.
+Done: 0, 1, 2, D15 (closed hand), 3 (sword in the game; scene `sword_swing`). Next: 4.
 
 0. **Branch.** Worktree per docs/WORKTREES.md (venv junction). This plan + `PROCESS_weapons.md`, committed.
 1. **Pod print fix.** `pod.py` log lines printed without crashing on the console's code page. Check: a non-cp1252

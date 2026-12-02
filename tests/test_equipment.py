@@ -53,9 +53,23 @@ def test_armour_fits_its_kind_and_side():
     assert not equipment.fits("boots", "r", boot_l)                  # his left boot, not on his right foot
     assert equipment.fits("boots", "r", piece("boots", "old_boot"))  # an item with no side fits either
     assert not equipment.fits("armor", None, POTION)
-    assert not equipment.fits("weapon", "r", chest) and equipment.fits("weapon", "r", POTION)
+    assert not equipment.fits("weapon", "r", chest) and not equipment.fits("weapon", "r", POTION)   # weapons only
     assert equipment.fits("pack", None, chest)
     assert equipment.fits("belt", None, POTION) and not equipment.fits("belt", None, chest)
+
+
+SWORD = SimpleNamespace(item_id="barb_weapons_sword", effect_type="weapon_equip", image_path=None,
+                        effect={"weapon": "sword", "side": "r", "mesh_piece": "barb_weapons/sword"})
+
+
+def test_a_weapon_fits_his_right_hand_and_is_his_weapon():
+    assert equipment.wearable(SWORD) == ("weapon", "r")
+    assert equipment.fits("weapon", "r", SWORD) and not equipment.fits("weapon", "l", SWORD)
+    assert not equipment.fits("armor", None, SWORD) and not equipment.fits("belt", None, SWORD)
+    worn = [waist("simple_belt", 1), SWORD]
+    assert equipment.worn_pieces(worn) == ["barb_weapons/sword"]
+    assert equipment.held_pieces(worn) == ["barb_weapons/sword"] and equipment.held_weapon(worn) == "sword"
+    assert equipment.held_weapon([waist("simple_belt", 1)]) is None
 
 
 def test_waist_items_are_one_kind_and_open_pockets():

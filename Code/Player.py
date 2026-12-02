@@ -22,6 +22,8 @@ from Interaction import InteractionContext
 from damage_data import body
 from conditions import speed_of
 import defence_profile
+import equipment
+import logging
 from abilities.registry import build_action_controller, load_evasion_loadout
 from stamina import max_stamina, recover
 
@@ -338,7 +340,8 @@ class BasePlayer(Entity):
 
     def _worn_cloud(self, skin):
         """His body and the pieces he wears now, as one point cloud (mesh_points.worn_cloud)."""
-        return mesh_points.worn_cloud(skin.skin.pack, [(name, piece.pack) for name, piece in skin.pieces.items()])
+        return mesh_points.worn_cloud(skin.skin.pack, [(name, piece.pack) for name, piece in skin.pieces.items()
+                                                        if name not in skin.held])   # a held weapon is not his body
 
     def hit_outline(self):
         """(mesh_points.Outline, feet) of his pose now, worn pieces in it, for the points path; None
@@ -380,6 +383,13 @@ class BasePlayer(Entity):
         skin = getattr(self, "mesh_skin", None)
         if skin is not None:
             skin.set_pieces(self.inventory.worn_pieces())
+            skin.held = set(equipment.held_pieces(worn))
+            # A mesh hero's weapon is the one in his hand slot (PLAN_weapons.md D4); an empty hand: unarmed.
+            weapon = equipment.held_weapon(worn) or "unarmed"
+            if weapon not in weapon_data:
+                logging.getLogger(__name__).warning("worn weapon %r has no weapon_data entry: unarmed", weapon)
+                weapon = "unarmed"
+            self.weapon, self.weapon_index = weapon, list(weapon_data).index(weapon)
 
     def can_pickup(self, item):
         """Non-mutating: would pickup_item() succeed? Gold always fits; other

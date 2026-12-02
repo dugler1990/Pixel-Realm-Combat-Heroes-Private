@@ -24,6 +24,13 @@ Check: pack.json bones / frames / ranges equal the body's (30 / 285 / attack 0-3
 `$B\bosses\barb\outfits\sword_a\grip\GRIP_CHECK.png` (with hand close-ups), `...\sword_a\draw\` (game draw: the
 fingers there come from grip.json at draw time). One-off close-up test: `...\sword_a\grip\fist_test.py`.
 
+Game (step 3): item `barb_weapons_sword` (`weapon_equip` {weapon, side r, mesh_piece}, no base) made by
+`equip_install barb sword_a --items-only` (outfit `pack` barb_weapons, `weapon` sword); icon: `piece_icons.py
+<game_clips> <abs out dir> sword` -> `Graphics\Standard_Items\outfits\barb_weapons_sword.png` (give an absolute out dir).
+The mesh barb starts wearing it (PlayerSelectionDict barb_mesh). Worn: `player.weapon` = its weapon_data key, Q switch
+off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: from `Code`,
+`.\sprite_venv\Scripts\python.exe test_suite.py --scenario sword_swing` (window; `--headless` for the check only).
+
 ## Known errors
 
 | Symptom | Cause | Fix |
@@ -61,6 +68,14 @@ fingers there come from grip.json at draw time). One-off close-up test: `...\swo
   Game draw at 400 px: fist round the hilt at idle and slash top. Tests: test_mesh_player, test_equipment,
   test_new_character 38 passed; test_outfit_pipeline + test_hero_mesh_hits 40 passed, 4 failed = the known ones
   (3 x paint_look, bind_match; PROCESS_barb_clips.md).
+
+- 2026-12-02: step 3: equipment `weapon_equip` (weapon slot takes weapons only: D5; held_weapon / held_pieces), Player
+  sets his weapon from the hand slot and keeps the piece out of _worn_cloud, Q switch off for mesh heroes, item + icon +
+  start gear, scene sword_swing. Headless: PASS (held, hand closed, out of hurtbox, weapon sword, 8 swings, 107 attack
+  frames). Tests: test_equipment (weapon fits test updated to D5, sword test added), test_inventory_nav,
+  test_mesh_player 38 passed; hero mesh hits + abilities + armour hits + outfit + new character: 90 passed, 6 failed =
+  the known ones (enemy dash, charge controller launch, 4 x test_outfit_pipeline; PROCESS_barb_clips.md).
+- 2026-12-02: piece_icons with a relative out dir (PowerShell Set-Location): the icon did not land there; absolute path works.
 
 ## Tried and dropped
 

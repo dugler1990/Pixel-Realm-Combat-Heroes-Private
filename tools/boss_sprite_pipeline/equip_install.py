@@ -2,13 +2,14 @@
 
     python -m tools.boss_sprite_pipeline.equip_install <character> <outfit> [--items-only]
 
-For an armour or cut outfit whose export made <run>/packs/<slot>/:
+For an armour or cut outfit whose export made <run>/packs/<slot>/ (a weapon outfit: one slot, its "weapon"):
 - each pack copied to Graphics/Meshes/<pack>/<slot>/ (the game loads it as "<pack>/<slot>");
 - an icon per slot (explode2/piece_icons.py) -> Graphics/Standard_Items/outfits/<pack>_<slot>.png;
 - one item per slot in Graphics/Standard_Items/outfit_items.json (this outfit's entries replaced, others kept),
   item_id <pack>_<slot>, from Code/equipment.py PIECES: armour "armour_equip" {"slot", "side", "mesh_piece"},
   waist pieces "waist_equip" {"belt_slots", "mesh_piece"}; "base": the stats in item_bases.json
-  (equipment.piece_base: the outfit's "material" + the piece, left and right sharing one, e.g. plate_boot).
+  (equipment.piece_base: the outfit's "material" + the piece, left and right sharing one, e.g. plate_boot);
+  weapons "weapon_equip" {"weapon", "side", "mesh_piece"}, no base (not armour: PLAN_weapons.md D2).
 --items-only: only the items, from the packs already in Graphics/Meshes/<pack>/ (no run folder, no Blender).
 A hero gets them from its PlayerSelectionDict.json entry's "start_equipment" (equipment.start_equipment).
 """
@@ -31,6 +32,11 @@ import equipment  # noqa: E402  (the game's table: piece -> item type, body slot
 def item(character: str, outfit: str, pack: str, piece: str, material: str | None = None) -> dict:
     kind_type, kind, side = equipment.PIECES[piece]
     effect = {"mesh_piece": f"{pack}/{piece}"}
+    if kind_type == equipment.WEAPON:
+        return {"item_id": f"{pack}_{piece}", "item_type": "weapon", "spawn_type": "droppable", "positions": [],
+                "image_path": f"../Graphics/Standard_Items/outfits/{pack}_{piece}.png",
+                "effect": {**effect, "weapon": piece, **({"side": side} if side else {})},
+                "effect_type": kind_type, "outfit": f"{character}/{outfit}"}
     if kind_type == equipment.WAIST:
         effect["belt_slots"] = equipment.BELT_POCKETS.get(piece, 1)
     else:
@@ -45,7 +51,9 @@ def install(character: str, outfit: str, items_only: bool = False) -> dict:
     ctx = of.Ctx(character, outfit)
     pack = ctx.o["pack"]
     dst_root = REPO / "Graphics" / "Meshes" / pack
-    if items_only:
+    if items_only and ctx.o.get("kind") == "weapon":                       # a weapons pack holds many outfits' weapons
+        slots = [ctx.o["weapon"]] if (dst_root / ctx.o["weapon"] / "skin.npz").is_file() else []
+    elif items_only:
         slots = sorted(p.name for p in dst_root.iterdir() if (p / "skin.npz").is_file())
     else:
         packs = ctx.work / "packs"

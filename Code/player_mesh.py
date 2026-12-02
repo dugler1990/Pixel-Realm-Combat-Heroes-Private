@@ -99,6 +99,7 @@ class PlayerMesh:
         self.facing_deg = 90.0
         self._attack_time = None
         self.pieces = {}                 # worn pieces drawn now: pack name -> MeshBoss
+        self.held = set()                # those that are held weapons (not part of his body for hits)
         self._piece_cache = {}           # every piece loaded so far (None: failed to load)
 
     def update(self, player, dt=None):
