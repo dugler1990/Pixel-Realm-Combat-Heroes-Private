@@ -14,6 +14,12 @@ Plan: `PLAN_footprints.md` (rev 3). Branch `feat/footprints`, folder `..\Pixel-R
   ground draw through `PlayerMesh.draw` in print mode (`GPUBackend.begin_print` ... `end_print`,
   `_print_mesh`: skinned packs only). Texture R16F, camera-local, row = world y (no flip).
   `prints_contact` reports hero height, press px, raw standing blobs and every read in its details.
+- Model + draw (step 2): `_model_step` (camera-following R32F map, N = `map_texels`, world texel at
+  (x mod N, y mod N); scrolled-in strips cleared; contact x material thickness max-blended in) and
+  `after_ground` -> `GPUBackend.print_overlay` (2x multiply after the ground chunks). Material map:
+  camera-local R8 at `mask_px`, rebuilt from `set_surface` rects each frame.
+- Look at prints_walk: `$env:PRCH_PRINTS_DUMP = "<dir>"` saves walk_before/after/depth (3x), walk_closeup
+  (4x, before over after) and the sand depth array (.npy).
 - Scenes are not in the full run (`EXTRA_SCENARIOS`); name them. From `Code`:
   ```
   .\sprite_venv\Scripts\python.exe test_suite.py --scenario prints_ground --hold-seconds 2
@@ -23,6 +29,8 @@ Plan: `PLAN_footprints.md` (rev 3). Branch `feat/footprints`, folder `..\Pixel-R
 - First game start in a fresh worktree: Main2 sits in `ImageCache.load_image` (player frames) for minutes at
   ~1 s CPU. Cause: cold disk reads of files git just wrote (the checkout itself took >2 min). Not a hang:
   the second start loaded normally. Fix: wait; a faulthandler dump (`dump_traceback_later`) shows where.
+- Overlay wrote 0.5 on unprinted pixels: in an 8-bit target 0.5 is 128/255, so 2x multiply brightened by
+  1 (far pixels max diff 1). Fix: discard where there is no print (max diff 0 since).
 
 ## Log
 - 2026-12-02: plan rev 1 → rev 3 after four reviews (two Sonnet, two Opus high). Step 0 written:
@@ -40,5 +48,16 @@ Plan: `PLAN_footprints.md` (rev 3). Branch `feat/footprints`, folder `..\Pixel-R
   hero size.
 - For step 2: standing closeness max 0.31 means a standing print would be only ~31% deep with
   `press_curve` 2. Look at it in step 2 before changing `press_curve` or `press_height_frac`.
+- 2026-12-02: step 2 built (model A without fill, material map, overlay, capture hook, `prints_walk`).
+  `prints_walk` FAIL: "prints 32, median gap 10.3 px vs step 27.3; stone max 0.00; deep mean lum 294 -> 226;
+  far pixels max diff 0; brighter px 1767; max depth 4.07". Works: write, stone excluded, darker inside,
+  lit edges, unprinted ground unchanged. Fails: prints break into small pieces, spacing not the stride.
+- Cause, measured on barb `skin.npz`, `move` clip (frames 287-304) at the hero's 88 px: left foot's lowest
+  point reaches 0-0.9 px only in frames 297-299, else 1.7-4 px; right foot never below 1.86 px (frame 287),
+  mostly 4-11 px; idle soles 1.7-1.85 px above the pivot. So the clip's feet hover and the right foot never
+  plants: with press 4.4 px the left plant prints deep (~4 px), the right only faintly (~1.6), and swings
+  under 4.4 px smear. Depth rows: two foot lines ~16 px apart, period 27 texels (54 px = one cycle).
+- Look (4x close-up): a dotted line of small dents with bright rim specks. A print is ~8x4 px at this hero
+  size, i.e. 4x2 texels at `texel_px` 2.
 
 ## Tried and dropped

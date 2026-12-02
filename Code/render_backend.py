@@ -444,6 +444,108 @@ void main()
 """
 
 
+# Footprints quad passes: one vertex shader that places a unit quad over `u_rect` (target px, y = row).
+_PRINT_QUAD_VERTEX_SHADER = """
+#version 330 core
+layout(location = 0) in vec2 a_corner;
+uniform vec4 u_rect;
+uniform vec2 u_target_size;
+void main()
+{
+    vec2 pix = u_rect.xy + a_corner * u_rect.zw;
+    gl_Position = vec4(pix / u_target_size * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+
+# Shared by the model write and the overlay: the material (index into the u_ arrays) at a world position.
+_PRINT_MATERIAL_GLSL = """
+uniform sampler2D u_mat;
+uniform vec2  u_mat_origin;
+uniform float u_mask_px;
+uniform ivec2 u_mat_size;
+uniform float u_thick[8];
+int material_at(vec2 world)
+{
+    ivec2 t = ivec2(floor((world - u_mat_origin) / u_mask_px));
+    if (any(lessThan(t, ivec2(0))) || any(greaterThanEqual(t, u_mat_size))) return 0;
+    return int(texelFetch(u_mat, t, 0).r * 255.0 + 0.5);
+}
+"""
+
+# Method A write: model = max(model, contact * thickness). Drawn as the contact rect placed in the model
+# map (several copies at -N offsets so the wrap is handled by clipping). Blend MAX.
+_PRINT_MODEL_A_FRAGMENT_SHADER = """
+#version 330 core
+uniform sampler2D u_contact;
+uniform vec2  u_copy;
+uniform vec2  u_contact_origin;
+uniform float u_texel;
+""" + _PRINT_MATERIAL_GLSL + """
+out vec4 frag_color;
+void main()
+{
+    ivec2 c = ivec2(floor(gl_FragCoord.xy - u_copy));
+    float k = texelFetch(u_contact, c, 0).r;
+    if (k <= 0.0) discard;
+    float th = u_thick[material_at(u_contact_origin + (vec2(c) + 0.5) * u_texel)];
+    if (th <= 0.0) discard;
+    frag_color = vec4(k * th, 0.0, 0.0, 1.0);
+}
+"""
+
+# Overlay: one quad over the screen after the ground, blend 2x multiply (0.5 = unchanged; pixels with
+# no print are discarded, so they stay exactly as drawn).
+# Depth d (true px, dent) from the model map; light from its slope; shadow tint by d / thickness; a rim
+# from a ring average of d around the pixel. World y px are ground y * sin(elev): slopes in y * sin(elev).
+_PRINT_OVERLAY_FRAGMENT_SHADER = """
+#version 330 core
+uniform sampler2D u_model;
+uniform int   u_N;
+uniform vec2  u_offset;
+uniform float u_win_h;
+uniform float u_texel;
+uniform float u_sin_elev;
+uniform vec3  u_light;
+uniform float u_relief;
+uniform float u_rim_r;
+uniform vec3  u_shadow[8];
+uniform vec3  u_rimtint[8];
+uniform float u_rim[8];
+""" + _PRINT_MATERIAL_GLSL + """
+out vec4 frag_color;
+float depth_at(ivec2 w)
+{
+    ivec2 m = ivec2(((w.x % u_N) + u_N) % u_N, ((w.y % u_N) + u_N) % u_N);
+    return texelFetch(u_model, m, 0).r;
+}
+void main()
+{
+    // Untouched pixels are not written at all: 0.5 in an 8-bit target is 128/255, which brightens by 1.
+    vec2 world = u_offset + vec2(gl_FragCoord.x, u_win_h - gl_FragCoord.y);
+    int mat = material_at(world);
+    float th = u_thick[mat];
+    if (th <= 0.0) discard;
+    ivec2 w = ivec2(floor(world / u_texel));
+    float d = depth_at(w);
+    float ring = 0.0;
+    for (int i = 0; i < 8; i++) {
+        float a = float(i) * 0.785398;
+        ring += depth_at(w + ivec2(round(vec2(cos(a), sin(a)) * u_rim_r)));
+    }
+    ring /= 8.0;
+    if (d <= 0.0 && ring <= 0.0) discard;
+    float gx = (depth_at(w + ivec2(1, 0)) - depth_at(w - ivec2(1, 0))) / (2.0 * u_texel);
+    float gy = (depth_at(w + ivec2(0, 1)) - depth_at(w - ivec2(0, 1))) / (2.0 * u_texel) * u_sin_elev;
+    vec3 n = normalize(vec3(gx, gy, 1.0));
+    float lit = mix(1.0, max(dot(n, u_light), 0.0) / u_light.z, u_relief);
+    vec3 f = vec3(lit);
+    f *= mix(vec3(1.0), u_shadow[mat], clamp(d / th, 0.0, 1.0));
+    f *= mix(vec3(1.0), u_rimtint[mat], clamp(u_rim[mat] * max(ring - d, 0.0) / th, 0.0, 1.0));
+    frag_color = vec4(clamp(f * 0.5, 0.0, 1.0), 1.0);
+}
+"""
+
+
 class GPUBackend(RenderBackend):
     """PyOpenGL batched sprite renderer. raw_surface is None by design."""
 
@@ -1393,6 +1495,185 @@ class GPUBackend(RenderBackend):
         self._push_batch(target["tex"], dest_rect, (0.0, 0.0, 1.0, 1.0))
         self._flush_batch()
         glBlendFunc(*_DEFAULT_BLEND_FUNC)
+
+    def print_float_target(self, name, n, internal=None):
+        """An n x n float target (R32F by default) with framebuffer; cleared to 0 when made."""
+        t = self._print_targets.get(name)
+        if t is not None and t["w"] == n:
+            return t
+        if t is not None:
+            glDeleteFramebuffers(1, [t["fbo"]])
+            glDeleteTextures([t["tex"]])
+        tex = glGenTextures(1)
+        glBindTexture(GL_TEXTURE_2D, tex)
+        glTexImage2D(GL_TEXTURE_2D, 0, internal or GL_R32F, n, n, 0, GL_RED, GL_FLOAT, None)
+        for p, v in ((GL_TEXTURE_MIN_FILTER, GL_NEAREST), (GL_TEXTURE_MAG_FILTER, GL_NEAREST),
+                     (GL_TEXTURE_WRAP_S, GL_REPEAT), (GL_TEXTURE_WRAP_T, GL_REPEAT)):
+            glTexParameteri(GL_TEXTURE_2D, p, v)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        fbo = glGenFramebuffers(1)
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0)
+        complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE
+        if complete:
+            glClearColor(0.0, 0.0, 0.0, 0.0)
+            glClear(GL_COLOR_BUFFER_BIT)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        if not complete:
+            glDeleteFramebuffers(1, [fbo])
+            glDeleteTextures([tex])
+            self._print_targets.pop(name, None)
+            return None
+        t = self._print_targets[name] = {"fbo": fbo, "tex": tex, "w": n, "h": n}
+        return t
+
+    def print_clear_rects(self, target, rects):
+        """Clear (x, y, w, h) rects of `target` (texels, y = row) to 0."""
+        if not rects:
+            return
+        self._flush_batch()
+        glBindFramebuffer(GL_FRAMEBUFFER, target["fbo"])
+        glViewport(0, 0, target["w"], target["h"])
+        glClearColor(0.0, 0.0, 0.0, 0.0)
+        glEnable(GL_SCISSOR_TEST)
+        for x, y, w, h in rects:
+            glScissor(int(x), int(y), int(w), int(h))
+            glClear(GL_COLOR_BUFFER_BIT)
+        glDisable(GL_SCISSOR_TEST)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        glViewport(0, 0, self._width, self._height)
+
+    def print_material_texture(self, array):
+        """Upload a (h, w) uint8 array of material indices; returns the texture's size."""
+        h, w = array.shape
+        tex = getattr(self, "_print_mat_tex", None)
+        if tex is None:
+            tex = self._print_mat_tex = glGenTextures(1)
+            self._print_mat_size = None
+        glBindTexture(GL_TEXTURE_2D, tex)
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
+        data = np.ascontiguousarray(array, dtype=np.uint8)
+        if self._print_mat_size != (w, h):
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, w, h, 0, GL_RED, GL_UNSIGNED_BYTE, data)
+            for p, v in ((GL_TEXTURE_MIN_FILTER, GL_NEAREST), (GL_TEXTURE_MAG_FILTER, GL_NEAREST),
+                         (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)):
+                glTexParameteri(GL_TEXTURE_2D, p, v)
+            self._print_mat_size = (w, h)
+        else:
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RED, GL_UNSIGNED_BYTE, data)
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
+        glBindTexture(GL_TEXTURE_2D, 0)
+
+    def _print_quad_program(self, key, fragment_src):
+        progs = self.__dict__.setdefault("_print_quad_programs", {})
+        prog = progs.get(key)
+        if prog is None:
+            prog = progs[key] = compileProgram(
+                compileShader(_PRINT_QUAD_VERTEX_SHADER, GL_VERTEX_SHADER),
+                compileShader(fragment_src, GL_FRAGMENT_SHADER),
+            )
+        if getattr(self, "_print_quad_vao", None) is None:
+            corners = np.array([0, 0, 1, 0, 0, 1, 1, 1], dtype=np.float32)
+            self._print_quad_vao = glGenVertexArrays(1)
+            self._print_quad_vbo = glGenBuffers(1)
+            glBindVertexArray(self._print_quad_vao)
+            glBindBuffer(GL_ARRAY_BUFFER, self._print_quad_vbo)
+            glBufferData(GL_ARRAY_BUFFER, corners.nbytes, corners, GL_STATIC_DRAW)
+            glEnableVertexAttribArray(0)
+            glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, ctypes.c_void_p(0))
+            glBindVertexArray(0)
+            glBindBuffer(GL_ARRAY_BUFFER, 0)
+        return prog
+
+    @staticmethod
+    def _print_material_uniforms(prog, mat):
+        """mat: {"origin", "mask_px", "size", "thick": [8]} plus, for the overlay, shadow/rimtint/rim."""
+        u = lambda n: glGetUniformLocation(prog, n)  # noqa: E731
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D, mat["tex"])
+        glUniform1i(u("u_mat"), 1)
+        glUniform2f(u("u_mat_origin"), *[float(v) for v in mat["origin"]])
+        glUniform1f(u("u_mask_px"), float(mat["mask_px"]))
+        glUniform2i(u("u_mat_size"), *[int(v) for v in mat["size"]])
+        glUniform1fv(u("u_thick"), 8, np.asarray(mat["thick"], dtype=np.float32))
+
+    def print_model_write_a(self, model, contact, copies, contact_origin, texel, mat):
+        """Method A: max the contact (x material thickness) into `model` at each copy position (texels)."""
+        prog = self._print_quad_program("model_a", _PRINT_MODEL_A_FRAGMENT_SHADER)
+        self._flush_batch()
+        glBindFramebuffer(GL_FRAMEBUFFER, model["fbo"])
+        glViewport(0, 0, model["w"], model["h"])
+        glDisable(GL_DEPTH_TEST)
+        glBlendEquation(GL_MAX)
+        glBlendFunc(GL_ONE, GL_ONE)
+        glUseProgram(prog)
+        u = lambda n: glGetUniformLocation(prog, n)  # noqa: E731
+        glUniform2f(u("u_target_size"), float(model["w"]), float(model["h"]))
+        glUniform2f(u("u_contact_origin"), float(contact_origin[0]), float(contact_origin[1]))
+        glUniform1f(u("u_texel"), float(texel))
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, contact["tex"])
+        glUniform1i(u("u_contact"), 0)
+        self._print_material_uniforms(prog, mat)
+        glActiveTexture(GL_TEXTURE0)
+        glBindVertexArray(self._print_quad_vao)
+        for cx, cy in copies:
+            glUniform4f(u("u_rect"), float(cx), float(cy), float(contact["w"]), float(contact["h"]))
+            glUniform2f(u("u_copy"), float(cx), float(cy))
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        glBindVertexArray(0)
+        glUseProgram(0)
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glBlendEquation(GL_FUNC_ADD)
+        glBlendFunc(*_DEFAULT_BLEND_FUNC)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        glViewport(0, 0, self._width, self._height)
+
+    def print_overlay(self, model, offset, texel, sin_elev, light, relief, rim_r, mat):
+        """The prints over the drawn ground: 2x multiply (0.5 = unchanged) over the whole window."""
+        prog = self._print_quad_program("overlay", _PRINT_OVERLAY_FRAGMENT_SHADER)
+        self._flush_batch()
+        glBlendFuncSeparate(GL_DST_COLOR, GL_SRC_COLOR, GL_ZERO, GL_ONE)
+        glUseProgram(prog)
+        u = lambda n: glGetUniformLocation(prog, n)  # noqa: E731
+        glUniform2f(u("u_target_size"), float(self._width), float(self._height))
+        glUniform4f(u("u_rect"), 0.0, 0.0, float(self._width), float(self._height))
+        glUniform1i(u("u_N"), int(model["w"]))
+        glUniform2f(u("u_offset"), float(offset[0]), float(offset[1]))
+        glUniform1f(u("u_win_h"), float(self._height))
+        glUniform1f(u("u_texel"), float(texel))
+        glUniform1f(u("u_sin_elev"), float(sin_elev))
+        glUniform3f(u("u_light"), *[float(v) for v in light])
+        glUniform1f(u("u_relief"), float(relief))
+        glUniform1f(u("u_rim_r"), float(rim_r))
+        glUniform3fv(u("u_shadow"), 8, np.asarray(mat["shadow"], dtype=np.float32))
+        glUniform3fv(u("u_rimtint"), 8, np.asarray(mat["rimtint"], dtype=np.float32))
+        glUniform1fv(u("u_rim"), 8, np.asarray(mat["rim"], dtype=np.float32))
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, model["tex"])
+        glUniform1i(u("u_model"), 0)
+        self._print_material_uniforms(prog, mat)
+        glActiveTexture(GL_TEXTURE0)
+        glBindVertexArray(self._print_quad_vao)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        glBindVertexArray(0)
+        glUseProgram(0)
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glBlendFunc(*_DEFAULT_BLEND_FUNC)
+
+    def read_screen(self, rect):
+        """(h, w, 4) uint8 of the default framebuffer over screen rect (x, y, w, h), top row first."""
+        self._flush_batch()
+        x, y, w, h = (int(v) for v in rect)
+        glPixelStorei(GL_PACK_ALIGNMENT, 1)
+        raw = glReadPixels(x, self._height - (y + h), w, h, GL_RGBA, GL_UNSIGNED_BYTE)
+        return np.flipud(np.frombuffer(raw, dtype=np.uint8).reshape(h, w, 4)).copy()
 
     def _print_mesh(self, pack, frame_index, feet, facing_deg, scale, elevation_deg, pivot):
         """Print mode body: `feet` in world px from the target's origin. Skinned packs only for now (the

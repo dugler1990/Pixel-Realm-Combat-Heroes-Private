@@ -225,10 +225,11 @@ textures of a ping-pong pair). Model passes run with blending off and only over 
 | `height_px_per_step` | 0.5 | world px per height-map step (0..255); not defined anywhere today |
 | `terrain_shade_step_px` | 12 | slope sample distance for shading |
 | `relief_gain` | 1.0 | how strongly slope turns into light and shadow |
-| `rim_blur_px` | 6 | A: rim width |
-| `materials.snow` | thickness 10 px, repose 60°, settle 0.05/s, push_out 0.5, pack_gain 1.0, shadow (0.72, 0.80, 0.95), rim (1.06, 1.06, 1.08), packed (0.85, 0.90, 1.00) | |
-| `materials.sand` | thickness 6 px, repose 34°, settle 0.5/s, push_out 0.9, pack_gain 0.3, shadow (0.80, 0.70, 0.58), rim (1.04, 1.02, 0.98), packed (0.86, 0.79, 0.69) | |
-| `materials.mud` | thickness 6 px, repose 20°, settle 0.02/s, push_out 0.7, pack_gain 0.5, shadow (0.60, 0.50, 0.42), rim (1.0, 1.0, 1.0), packed (0.70, 0.62, 0.55) | |
+| `rim_blur_px` | 6 | A: rim width (ring radius the draw averages depth over) |
+| `materials.*.rim_amount` | snow 0.5, sand 0.3, mud 0.2 (rev 1's values, dropped in rev 2, back 2026-12-02) | A: rim strength, × (ring average − depth) / thickness |
+| `materials.snow` | thickness 10 px, repose 60°, settle 0.05/s, push_out 0.5, rim_amount 0.5, pack_gain 1.0, shadow (0.72, 0.80, 0.95), rim (1.06, 1.06, 1.08), packed (0.85, 0.90, 1.00) | |
+| `materials.sand` | thickness 6 px, repose 34°, settle 0.5/s, push_out 0.9, rim_amount 0.3, pack_gain 0.3, shadow (0.80, 0.70, 0.58), rim (1.04, 1.02, 0.98), packed (0.86, 0.79, 0.69) | |
+| `materials.mud` | thickness 6 px, repose 20°, settle 0.02/s, push_out 0.7, rim_amount 0.2, pack_gain 0.5, shadow (0.60, 0.50, 0.42), rim (1.0, 1.0, 1.0), packed (0.70, 0.62, 0.55) | |
 | `materials.ice` | look scuff, scuff 0.4, tint (1.25, 1.25, 1.30) | white scratches only |
 | `materials.stone` | thickness 0 | nothing |
 | `max_pile_px` | 4 | B: highest a rim can stand above rest |
@@ -253,6 +254,7 @@ textures of a ping-pong pair). Model passes run with blending off and only over 
 | `tests.stand_read_s`, `walk_read_every_s` | 1.2 s, 0.25 s | contact scene: when to read standing, how often while walking |
 | `tests.walk_stop_dx` | 420 | contact scene: walk right until this far from the start (past the stone strip) |
 | `tests.follow_tol_px` | 40 | contact centre within this of the feet; strip edges skipped by this |
+| `tests.capture_after_s` | 0.5 | walk scene: wait after stopping before the before/after screen capture |
 | `tests.spacing_tol` | ±20% | print spacing vs stride |
 | `tests.groove_gap_texels` | 1 | largest gap allowed in a slide groove |
 | `tests.leap_exclusion_px` | 1 × foot length | around take-off and landing |

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import math
+import os
 import time
 
 import pygame
@@ -607,8 +608,9 @@ def clear_test_ground(level):
     footprints.reset()
 
 
-def _blobs(on, min_size):
-    """Sizes of the 4-connected True regions of `on` (2D numpy bool) with at least `min_size` cells."""
+def _blobs(on, min_size, centres=False):
+    """Sizes of the 4-connected True regions of `on` (2D numpy bool) with at least `min_size` cells; with
+    `centres`, (size, row, col) of each, the centre in `on`'s own indices."""
     import numpy as np
 
     ys, xs = np.nonzero(on)
@@ -622,16 +624,18 @@ def _blobs(on, min_size):
         if not sub[sy, sx]:
             continue
         sub[sy, sx] = False
-        stack, n = [(sy, sx)], 0
+        stack, n, ry, rx = [(sy, sx)], 0, 0.0, 0.0
         while stack:
             y, x = stack.pop()
             n += 1
+            ry += y
+            rx += x
             for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
                 if 0 <= ny < h and 0 <= nx < w and sub[ny, nx]:
                     sub[ny, nx] = False
                     stack.append((ny, nx))
         if n >= min_size:
-            sizes.append(n)
+            sizes.append((n, y0 + ry / n, x0 + rx / n) if centres else n)
     return sizes
 
 
@@ -810,6 +814,157 @@ class PrintsGround(Scene):
         clear_test_ground(level)
 
 
+class PrintsWalk(Scene):
+    """Footprints step 2: first visible prints. Method A without fill, drawn by the overlay."""
+
+    NAME = "prints_walk"
+    WATCH = "he walks right over the sand: prints stay behind him, darker inside, lit edges; none on the stone"
+    SECONDS = 9.0
+    FAST_SECONDS = 9.0
+    GRASS = False
+
+    def setup(self, level):
+        import footprints
+
+        self.error = ""
+        self.result = None
+        self.phase = "walk"
+        self.cfg = footprints.config()
+        self.tests = self.cfg["tests"]
+        try:
+            lay_test_ground(level)
+        except FileNotFoundError as missing:
+            self.error = f"art missing: {missing}"
+            return
+        hero = level.player
+        self.ax, self.ay = hero.hitbox.midbottom
+        hero.hitbox.midbottom = (self.ax + self.tests["walk_start_dx"], self.ay)
+        hero.plant_sprite_on_hitbox()
+        footprints.enabled = True
+
+    def tick(self, level, dt):
+        import footprints
+
+        keys = level.input_manager.current_key_states
+        if self.error:
+            self.lines = [self.error]
+            return
+        group = level.layout_manager.visible_sprites
+        if not getattr(group.backend, "supports_prints", False):
+            self.error = "no GPU print support (CPU backend: run windowed)"
+            return
+        if level.input_manager.is_key_just_pressed(pygame.K_c):
+            footprints.debug_contact = not footprints.debug_contact
+        dx = level.player.hitbox.midbottom[0] - self.ax
+        end = self.tests["walk_start_dx"] + self.tests["walk_px"]
+        if self.phase == "walk":
+            keys[pygame.K_RIGHT] = dx < end
+            if not keys[pygame.K_RIGHT]:
+                self.phase, self.stopped_at = "stopped", self.t
+        elif self.phase == "stopped" and self.t - self.stopped_at >= self.tests["capture_after_s"]:
+            # Twice the reach of a print (path band + rim), so the far rows show unprinted ground.
+            band = 2 * (self.tests["follow_tol_px"] + 2 * self.cfg["rim_blur_px"])
+            x0 = self.ax + self.tests["walk_start_dx"] - band - group.offset.x
+            x1 = self.ax + end + band - group.offset.x
+            y0 = self.ay - band - group.offset.y
+            win_w, win_h = group.backend.get_size()
+            rect = pygame.Rect(int(x0), int(y0), int(x1 - x0), int(2 * band)).clip((0, 0, win_w, win_h))
+            footprints.capture_request = tuple(rect)
+            self.capture_rect = rect
+            self.phase = "capturing"
+        elif self.phase == "capturing" and footprints.capture_result is not None:
+            self.result = self._measure(level, footprints.capture_result, footprints.read_model())
+            footprints.capture_result = None
+            self.phase = "done"
+        self.lines = [f"phase {self.phase}  dx {dx:.0f}", "C: contact view on/off"]
+        if self.result:
+            self.lines.append(self.result["text"])
+
+    def _measure(self, level, capture, got):
+        import numpy as np
+
+        before, after, (offx, offy) = capture
+        arr, texel = got
+        n = arr.shape[0]
+        mats = self.cfg["materials"]
+        tol = self.tests["follow_tol_px"]
+        thr = self.tests["none_below"] * mats["sand"]["thickness_px"]
+        x0s, x1s = self.cfg["test_ground"]["stone_strip_dx"]
+
+        def crop(wx0, wx1, wy0, wy1):
+            xs = np.arange(int(wx0 // texel), int(wx1 // texel))
+            ys = np.arange(int(wy0 // texel), int(wy1 // texel))
+            return arr[np.ix_(ys % n, xs % n)], xs, ys
+
+        start = self.ax + self.tests["walk_start_dx"]
+        sand, xs, ys = crop(start - tol, self.ax + x0s - tol, self.ay - tol, self.ay + tol)
+        prints = _blobs(sand > thr, self.tests["sole_min_texels"], centres=True)
+        centres = sorted(float((xs[0] + c) * texel) for _, _, c in prints)
+        gaps = np.diff(centres) if len(centres) > 1 else np.array([])
+        skin = level.player.mesh_skin
+        lo, hi = skin.skin.pack.ranges["move"]
+        step = (hi - lo + 1) * skin.px_per_frame / 2.0
+        median_gap = float(np.median(gaps)) if gaps.size else 0.0
+        spacing_ok = gaps.size > 0 and abs(median_gap - step) <= self.tests["spacing_tol"] * step
+        stone, _, _ = crop(self.ax + x0s + tol, self.ax + self.tests["walk_start_dx"] + self.tests["walk_px"],
+                           self.ay - tol, self.ay + tol)
+        stone_ok = float(stone.max()) == 0.0 if stone.size else False
+
+        # Screen pixels: world texel of each, its depth, before/after luminance.
+        r = self.capture_rect
+        sx = np.arange(r.width) + r.x
+        sy = np.arange(r.height) + r.y
+        wx = ((sx + offx) // texel).astype(int)
+        wy = ((sy + offy) // texel).astype(int)
+        depth = arr[np.ix_(wy % n, wx % n)]
+        lum_b = before[..., :3].astype(np.int32).sum(axis=2)
+        lum_a = after[..., :3].astype(np.int32).sum(axis=2)
+        deep = depth > 0.5 * float(sand.max()) if sand.size and sand.max() > 0 else np.zeros_like(depth, bool)
+        darker = deep.any() and float(lum_a[deep].mean()) < float(lum_b[deep].mean())
+        far = np.abs((sy + offy) - self.ay)[:, None] > tol + 2 * self.cfg["rim_blur_px"] + 2 * texel
+        far = np.broadcast_to(far, depth.shape)
+        diff = np.abs(after[..., :3].astype(np.int32) - before[..., :3].astype(np.int32)).max(axis=2)
+        same_far = far.any() and int(diff[far].max()) == 0
+        brighter = int((lum_a > lum_b).sum())
+        ok = len(prints) >= 2 and spacing_ok and stone_ok and darker and same_far and brighter > 0
+        dump = os.environ.get("PRCH_PRINTS_DUMP")
+        if dump:                                       # for looking: before, after, depth, 3x
+            os.makedirs(dump, exist_ok=True)
+            big = lambda a: np.repeat(np.repeat(a, 3, axis=0), 3, axis=1)  # noqa: E731
+            for name, img in (("before", before[..., :3]), ("after", after[..., :3])):
+                pygame.image.save(pygame.surfarray.make_surface(big(img).swapaxes(0, 1)),
+                                  os.path.join(dump, f"walk_{name}.png"))
+            np.save(os.path.join(dump, "walk_sand_depth.npy"), sand)
+            np.save(os.path.join(dump, "walk_sand_origin.npy"), np.array([xs[0], ys[0], texel, self.ax, self.ay]))
+            # A close look: 4x around the deepest print, before | after.
+            iy, ix = np.unravel_index(int(np.argmax(depth)), depth.shape)
+            ya, xa = max(0, iy - 25), max(0, ix - 90)
+            pair = np.concatenate([before[ya:ya + 50, xa:xa + 180, :3], after[ya:ya + 50, xa:xa + 180, :3]], axis=0)
+            pygame.image.save(pygame.surfarray.make_surface(np.repeat(np.repeat(pair, 4, 0), 4, 1).swapaxes(0, 1)),
+                              os.path.join(dump, "walk_closeup.png"))
+            top = float(depth.max()) or 1.0
+            grey = (np.clip(depth / top, 0, 1) * 255).astype(np.uint8)
+            pygame.image.save(pygame.surfarray.make_surface(big(np.dstack([grey] * 3)).swapaxes(0, 1)),
+                              os.path.join(dump, "walk_depth.png"))
+        text = (f"prints {len(prints)}, median gap {median_gap:.1f} px vs step {step:.1f}; stone max "
+                f"{float(stone.max()) if stone.size else -1:.2f}; deep mean lum {float(lum_b[deep].mean()) if deep.any() else -1:.0f}"
+                f" -> {float(lum_a[deep].mean()) if deep.any() else -1:.0f}; far pixels max diff "
+                f"{int(diff[far].max()) if far.any() else -1}; brighter px {brighter}; max depth {float(sand.max()) if sand.size else 0:.2f}")
+        return {"ok": ok, "text": text}
+
+    def decide(self, level):
+        level.input_manager.current_key_states[pygame.K_RIGHT] = False
+        if self.error:
+            return "fail", self.error
+        if self.result is None:
+            return "fail", f"never measured (phase {self.phase})"
+        return ("pass" if self.result["ok"] else "fail"), self.result["text"]
+
+    def teardown(self, level):
+        level.input_manager.current_key_states[pygame.K_RIGHT] = False
+        clear_test_ground(level)
+
+
 def _strike(level, target, name, team="enemy_1"):
     """One hit of attack `name` on `target`; the health it cost."""
     before = target.health
@@ -956,7 +1111,7 @@ class StuckArrows(Scene):
 SCENARIOS = (KnockbackMass, ArrowsStop, PlateShove, ArrowsWhereDrawn, PointsVsCapsules, PlateStops,
              Haste, Fire, Ice, IceNaked, Desert, Lava, Holy, Venom, StuckArrows)
 # Named only. A full combat run does not dig a hole.
-EXTRA_SCENARIOS = (WaterHole, PrintsGround, PrintsContact)
+EXTRA_SCENARIOS = (WaterHole, PrintsGround, PrintsContact, PrintsWalk)
 
 
 # --- conditions ------------------------------------------------------------------------------------
