@@ -68,6 +68,8 @@ User answers 2026-12-02 in D4, D7-D11.
 | D10 | Club speed | `weapon_data` `club` cooldown 350 (heavier than the axe's 300) |
 | D11 | Weapon kind views | front + back for now; which views a weapon uses is a setting (sides added later) |
 | D12 | Pack place | `Graphics\Meshes\barb_weapons\<weapon>` (sword, club), as armour slots |
+| D13 | Grip: which end is the handle | the bottom end of the drawing (`--handle bottom`; `top` for one drawn the other way up), not the thinner end (user 2026-12-02) |
+| D14 | Grip sheet with `--save-blend` | rendered with the body, before it is removed (user 2026-12-02) |
 
 ## Steps
 

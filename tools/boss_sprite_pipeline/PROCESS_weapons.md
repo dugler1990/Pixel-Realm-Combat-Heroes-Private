@@ -4,27 +4,47 @@ Plan: PLAN_weapons.md. Branch `feat/weapons`, worktree `C:\Users\Douglas\Pixel-R
 
 ## Method that works
 
-Blender: the Boss `.venv-bpy` (none in this worktree).
+Blender: the Boss `.venv-bpy` (none in this worktree). From the worktree root:
 ```
 $bpy = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss\tools\boss_sprite_pipeline\.venv-bpy\Scripts\python.exe"
 $B = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss\generated"
-& $bpy tools\boss_sprite_pipeline\explode2\weapon_grip.py "$B\pod_sync\20261115\out\trellis_sword\front_back_from_front.glb" "$B\bosses\barb\game_clips\clips.blend" "$B\bosses\barb\gear_test\barb_roles.json" "$B\bosses\barb\outfits\sword_a\grip" --length 0.45 --offset 0.12 --turn 0 --hand r --save-blend "$B\bosses\barb\game_clips\sword.blend"
+# grip (~1 min with the sheet): handle = the bottom end of the drawing
+& $bpy tools\boss_sprite_pipeline\explode2\weapon_grip.py "$B\pod_sync\20261115\out\trellis_sword\front_back_from_front.glb" "$B\bosses\barb\game_clips\clips.blend" "$B\bosses\barb\gear_test\barb_roles.json" "$B\bosses\barb\outfits\sword_a\grip" --length 0.45 --offset 0.12 --turn 0 --hand r --handle bottom --save-blend "$B\bosses\barb\game_clips\sword.blend"
+# pack (~50 s)
+& $bpy tools\boss_sprite_pipeline\export_mesh_runtime.py "$B\bosses\barb\game_clips\sword.blend" Graphics\Meshes\barb_weapons\sword 3500 1024 --skin --only idle,move,run,attack,cast,jump
+Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.bake_body_capsules sword --mesh-root Graphics\Meshes\barb_weapons
+# clips.json from barb's: export_outfit.clips_json(Path("Graphics/Meshes/barb_weapons/sword"), <made_by>, "barb")
+# look (GPU): six clips, and the slash frame by frame
+Code\sprite_venv\Scripts\python.exe tools\boss_sprite_pipeline\_checks\draw_equipment.py <out.png> --pieces barb_weapons/sword --px 64 --clips idle,move,run,attack,cast,jump
+Code\sprite_venv\Scripts\python.exe tools\boss_sprite_pipeline\_checks\draw_equipment.py <out.png> --pieces barb_weapons/sword --px 200 --strip attack
 ```
-Sheet render: minutes (body 700k verts, 6 renders).
+Check: pack.json bones / frames / ranges equal the body's (30 / 285 / attack 0-31). Pictures:
+`$B\bosses\barb\outfits\sword_a\grip\GRIP_CHECK.png`, `...\sword_a\draw\`.
 
 ## Known errors
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| sword held by the blade tip, hilt forward | grip's handle = thinner end; a pommel makes the hilt end wider | open (asked) |
-| GRIP_CHECK.png shows no body | `--save-blend` deletes the body before the sheet renders | open (asked) |
+| sword held by the blade tip, hilt forward | grip's handle = thinner end; a pommel makes the hilt end wider | `--handle bottom` (default): the end at the bottom of the drawing (user 2026-12-02) |
+| GRIP_CHECK.png shows no body | `--save-blend` deleted the body before the sheet rendered | sheet renders first, then the body goes (user 2026-12-02) |
+| sword pack 33,355 tris, not 3,500 | COLLAPSE decimate stops at the TRELLIS mesh's seams (759,200 tris, 534,845 verts) | open: first test runs at 33k |
+| a pod log line crashed the local driver (UnicodeEncodeError) | plain print to a cp1252 pipe | pod.py / outfit.py print UTF-8 (step 1) |
 
 ## Log
 
-- 2026-12-02: worktree off feat/barb-clips 533d8358. Grip, TRELLIS sword, defaults 0.45 / 0.12 / 0: hand bone_16,
-  scale 0.450, axis handle->tip (0, 0, -1) = wrong end (handle radius 0.014 vs 0.018). Mesh profile (20 slices up
-  its height): pommel 0.057, grip 0.039, crossguard 0.152 at 20-30 %, blade 0.06 -> 0.035 at the top. sword.blend saved.
+- 2026-12-02: worktree off feat/barb-clips 533d8358.
+- 2026-12-02: step 1: pipe check, plain print of a block / tick line: exit 1, UnicodeEncodeError; reconfigured: exit 0,
+  line intact.
+- 2026-12-02: grip, TRELLIS sword, defaults 0.45 / 0.12 / 0, thinner end: hand bone_16, scale 0.450, axis handle->tip
+  (0, 0, -1) = wrong end (handle radius 0.014 vs 0.018). Mesh profile (20 slices up its height): pommel 0.057, grip
+  0.039, crossguard 0.152 at 20-30 %, blade 0.06 -> 0.035 at the top.
+- 2026-12-02: grip again, `--handle bottom`: axis (0, 0, +1), hilt in his right hand, pointing forward at rest, follows
+  the raised arm (sheet, with body). 56 s.
+- 2026-12-02: pack: 33,355 tris, 86,695 verts, 1024 albedo, 285 frames x 30 bones, skin error 0.0, 47 s; 1 capsule;
+  bones / frames / ranges equal barb and gauntlet_r. draw_equipment: six clips at 64 px, slash strip at 64 and 200 px
+  (4 facings x 32 frames): in his hand on every frame. No older picture to compare (the 2026-11-15 box-sword images
+  were not kept); body alone: `sword_a\draw\body_strip.png`.
 
 ## Tried and dropped
 
-- Handle = the thinner end (weapon_grip.py, 2026-11-14): works on a box sword; picks the tip on the TRELLIS sword.
+- Handle = the thinner end (weapon_grip.py, 2026-11-14): worked on a box sword; picked the tip on the TRELLIS sword.
