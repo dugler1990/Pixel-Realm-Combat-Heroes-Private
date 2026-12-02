@@ -52,19 +52,34 @@
    ]
   ],
   "jump": "jump_up_00",
-  "jump_phases": {
-   "crouch": [
-    1,
-    19
-   ],
-   "air": [
-    20,
-    42
-   ],
-   "land": [
-    43,
-    60
-   ]
+  "jump_timing": {
+   "crouch": {
+    "frames": [
+     1,
+     19
+    ],
+    "curve": "ease_out",
+    "power": 3
+   },
+   "spring": {
+    "frames": [
+     20,
+     26
+    ],
+    "ms": [
+     230,
+     115
+    ]
+   },
+   "air": {
+    "hold": 26
+   },
+   "land": {
+    "frames": [
+     43,
+     60
+    ]
+   }
   }
  },
  "retarget": {

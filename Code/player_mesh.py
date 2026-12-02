@@ -93,9 +93,10 @@ class PlayerMesh:
         self.stride_px = {name: float((clips.get(name) or {}).get("travel_per_frame", 0.0)) * scale
                           for name in ("move", "run")}
         self.px_per_frame = self.stride_px["move"]
-        # The jump clip's parts (clip frames from 1): crouch, air, land; None in an older pack (played once).
-        self.jump_phases = (clips.get("jump") or {}).get("phases")
+        # The jump clip's timed parts (clip_timing): crouch, spring, air, land; None in an older pack (played once).
+        self.jump_timing = (clips.get("jump") or {}).get("timing")
         self._landing = False            # the leap just ended: the jump's land part plays out while he stands
+        self._spring_from = None         # the crouch frame shown at launch: the spring starts there
         self.facing_deg = 90.0
         self._attack_time = None
         self.pieces = {}                 # worn pieces drawn now: pack name -> MeshBoss
@@ -115,9 +116,10 @@ class PlayerMesh:
         clip = clip_in(skin.pack.ranges, choose_clip(
             attacking, moved > 0.0, getattr(player, "attack_kind", "attack"),
             bool(getattr(player, "running", False)), jumping))
-        if clip == "jump" and self.jump_phases:
+        if clip == "jump" and self.jump_timing:
             self._jump_pose(charge, leap)
             return
+        self._spring_from = None
         if self._landing and clip == "idle":                       # standing after the leap: land, then idle
             skin.advance(dt, loop=False)
             self._landing = not skin.clip_finished
@@ -141,21 +143,34 @@ class PlayerMesh:
             skin.advance(dt, loop=clip != "jump")                # the jump plays once and holds its last pose
 
     def _jump_pose(self, charge, leap):
-        """The jump clip set by the leap: the crouch deepens with the charge, the air part spans the flight; the
-        land part starts when he is in the air and plays out at its own pace once the leap ends (update)."""
+        """The jump clip set by the leap (clip_timing parts): the crouch eases down with the charge, bottom at a full
+        bar; on launch the spring plays from the crouch shown, faster the stronger the leap; the air part holds for
+        the rest of the flight; at the impact the land part starts, and plays out at its own pace (update)."""
         import pygame
-        skin = self.skin
+        from clip_timing import part_frame
+        from Settings import ability_data
+        parts, skin = self.jump_timing, self.skin
         skin.set_action("jump")
         if charge is not None:
-            (a, b), t = self.jump_phases["crouch"], float(charge.get("charge_ratio", 0.0))
+            frame = part_frame(parts["crouch"], charge.get("charge_ratio", 0.0))
+            self._spring_from = frame
         else:
-            span = max(float(leap["end_time"] - leap["start_time"]), 1.0)
-            (a, b), t = self.jump_phases["air"], (pygame.time.get_ticks() - leap["start_time"]) / span
             self._landing = True
-        t = min(1.0, max(0.0, t))
-        skin.frame = (a - 1) + t * (b - a)
-        if leap is not None and t >= 1.0:
-            skin.frame = float(self.jump_phases["land"][0] - 1)
+            now = pygame.time.get_ticks()
+            spring = parts["spring"]
+            low = float(ability_data["leap_slam"].get("min_charge_ratio", 0.0))   # the weakest leap
+            power = (float(leap.get("charge_ratio", 1.0)) - low) / max(1.0 - low, 1e-6)
+            weakest, strongest = spring["ms"]
+            ms = weakest + (strongest - weakest) * min(1.0, max(0.0, power))
+            t = (now - leap["start_time"]) / max(float(ms), 1.0)
+            if now >= leap["end_time"]:
+                frame = int(parts["land"]["frames"][0])
+            elif t < 1.0:
+                start = None if self._spring_from is None else min(self._spring_from, int(spring["frames"][0]))
+                frame = part_frame(spring, t, start=start)
+            else:
+                frame = part_frame(parts["air"], 0.0)
+        skin.frame = float(frame - 1)
 
     def yaw_deg(self):
         return yaw_for_heading(self.facing_deg, self.forward_deg)

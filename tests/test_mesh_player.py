@@ -100,6 +100,29 @@ def test_move_is_phased_on_distance_and_attack_restarts():
     assert mesh.skin.frame < 10
 
 
+def test_crouch_eases_to_the_bottom_at_a_full_bar():
+    from clip_timing import part_frame
+    crouch = {"frames": [1, 19], "curve": "ease_out", "power": 3}
+    assert part_frame(crouch, 0.0) == 1
+    assert part_frame(crouch, 0.978) == 19          # the last ratio stored before the auto-launch
+    assert part_frame(crouch, 0.5) > part_frame({"frames": [1, 19]}, 0.5)   # fast first
+
+
+def test_leap_springs_holds_then_lands():
+    mesh = PlayerMesh("barb", figure_px=56)
+    parts = mesh.jump_timing
+    now = pygame.time.get_ticks()
+    mesh._jump_pose({"charge_ratio": 1.0}, None)
+    assert mesh.skin.frame_index - mesh.skin.pack.ranges["jump"][0] + 1 == parts["crouch"]["frames"][1]
+    shown = lambda: int(mesh.skin.frame) + 1                                   # noqa: E731
+    mesh._jump_pose(None, {"charge_ratio": 1.0, "start_time": now, "end_time": now + 650})
+    assert shown() <= parts["spring"]["frames"][0]                             # the spring starts at the crouch
+    mesh._jump_pose(None, {"charge_ratio": 1.0, "start_time": now - 300, "end_time": now + 350})
+    assert shown() == parts["air"]["hold"]
+    mesh._jump_pose(None, {"charge_ratio": 1.0, "start_time": now - 650, "end_time": now})
+    assert shown() == parts["land"]["frames"][0]
+
+
 def test_missing_pack_stays_a_sprite():
     from Player import SpecificPlayer
     class _Stub:      # a real player is a sprite: hit_core keeps a weak reference to it

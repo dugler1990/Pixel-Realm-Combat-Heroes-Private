@@ -28,7 +28,11 @@ then each pack's clips.json from barb's (`export_outfit.clips_json(<pack>, <its 
 equip_install re-renders the item icons: byte noise only; restore them (`git restore Graphics/Standard_Items/outfits`).
 
 Game: walk / run `Settings.WALK_SPEED_FACTOR` 0.5, `RUN_DOUBLE_TAP_MS` 250 (`Player._update_running`), no stamina
-cost. Jump: `clips.json` jump `phases` (crouch with the charge, air over the flight, land after; `player_mesh._jump_pose`).
+cost. Jump: character.json `jump_timing` -> `clips.json` jump `timing`, parts read by `Code/clip_timing.py`
+(`part_frame`: frames + curve, or a held frame), driven in `player_mesh._jump_pose`: crouch f1-19 ease_out power 3
+on the charge; spring f20-26 from the crouch shown, 230 ms (weakest leap, charge 0.25) to 115 ms (full); air holds
+f26 (first frame with both legs straight, 0.996) to the impact; land f43-60 at the clip's pace (update).
+Another timed move: a `timing` block of parts + its drivers in player_mesh. Other packs' clips.json: same block.
 
 ## Known errors
 
@@ -58,5 +62,16 @@ cost. Jump: `clips.json` jump `phases` (crouch with the charge, air over the fli
   mesh_points: frame 295 -> 244, move step 8). Then 9 failed, 468 passed; main, same set, same 9 (15 min run):
   test_bodies layer fields, enemy dash, charge controller launch, 4 x test_outfit_pipeline, 2 x test_temperature
   (those two pass alone and in tests/damage: order-dependent).
+
+- 2026-12-02: jump timing. Leg extension per frame (hip to ankle / rest, game pack skin.npz + capsules; scratch
+  leg_probe.py): straight f1-9, bends f10-19 (bottom 0.67), straightens f20-26 (0.996 at f26-28), tucks f29-38
+  (0.38 at f34), straight f41. f33 (top of the clip's rise) is tucked: hold f26. Rounding fixed: every frame of a
+  part gets an equal share (before, f19 never showed: the charge auto-launches at 0.978). Timeline (scratch
+  jump_timeline.py, fake clock, 33 ms ticks): full bar crouch f1,4,7,10,12,14,15,17,18 then f19 from ~1.0 s,
+  flight 650 ms: f19-25 in 4 ticks, f26 held 16 ticks, f43; 100 ms tap: f4 -> f26 in 7 ticks, held 5, f43.
+  The clip's crouch already slows near its bottom (legs f16 0.73, f18 0.68, f19 0.67): with power 3 the last
+  ~1/3 of the bar shows f19 only. 13 clips.json: `phases` -> `timing` (builder output == old barb apart from it).
+  Tests: test_mesh_player, test_hero_mesh_hits, test_outfit_pipeline 60 passed, 4 failed (as on main: 3 x
+  paint_look, bind_match).
 
 ## Tried and dropped

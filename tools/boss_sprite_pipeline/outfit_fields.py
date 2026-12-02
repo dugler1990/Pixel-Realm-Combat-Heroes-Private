@@ -57,7 +57,9 @@ FIELDS = (
     Field("clips", "character", (), "dict",
           "player_clips.py's picks: view (the rigging library's mapped clips, base.glb + clips/), source (the clips' "
           "BVH folder), idle, move, run, attack, cast, jump (clip names), attack_frames and cast_frames "
-          "([[from, to], ...]), jump_phases ({crouch, air, land: [from, to]}: the leap's charge, flight, landing)."),
+          "([[from, to], ...]), jump_timing (the leap's timed parts, Code/clip_timing.py: crouch {frames, curve, power} "
+          "with the charge, spring {frames, ms: [weakest, strongest leap]} from launch, air {hold: the spring's last "
+          "frame} for the rest of the flight, land {frames} at the clip's pace)."),
     Field("retarget", "character", (), "dict", "retarget_bvh.py's quirks: bind_match, arm_elev_cap, digitigrade."),
     # --- outfit ----------------------------------------------------------------------------------------------
     Field("character", "outfit", KINDS, "text", "The character folder this outfit belongs to."),

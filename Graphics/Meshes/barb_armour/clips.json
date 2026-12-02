@@ -74,24 +74,39 @@
       1,
       60
     ],
-    "phases": {
-      "crouch": [
-        1,
-        19
-      ],
-      "air": [
-        20,
-        42
-      ],
-      "land": [
-        43,
-        60
-      ]
-    },
     "frames": [
       1,
       60
-    ]
+    ],
+    "timing": {
+      "crouch": {
+        "frames": [
+          1,
+          19
+        ],
+        "curve": "ease_out",
+        "power": 3
+      },
+      "spring": {
+        "frames": [
+          20,
+          26
+        ],
+        "ms": [
+          230,
+          115
+        ]
+      },
+      "air": {
+        "hold": 26
+      },
+      "land": {
+        "frames": [
+          43,
+          60
+        ]
+      }
+    }
   },
   "fps": 30,
   "made_by": "Boss generated/bosses/barb/game_clips/clips.blend (the barb clips, see barb/clips.json) with its body swapped by tools/boss_sprite_pipeline/swap_body.py for explode2/v9_fb/paint/result/fullplate_rigged_painted.glb (the v9 full plate on his skeleton)"

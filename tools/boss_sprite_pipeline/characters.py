@@ -61,11 +61,11 @@ def retarget_target(character: str) -> dict | None:
 
 
 CLIP_FIELDS = ("view", "source", "idle", "move", "run", "attack", "attack_frames", "cast", "cast_frames", "jump",
-               "jump_phases")
+               "jump_timing")
 
 
 def clip_choice(character: str) -> dict:
     """player_clips.py's picks: the mapped clips' folder (view), the source BVH folder, a clip per game clip and the
-    attack's and cast's frame ranges, the jump's parts (crouch, air, land)."""
+    attack's and cast's frame ranges, the jump's timed parts (crouch, spring, air, land)."""
     c = load(character)
     return {k: need(c, character, f"clips.{k}") for k in CLIP_FIELDS}
