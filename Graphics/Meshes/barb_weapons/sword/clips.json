@@ -94,5 +94,5 @@
     ]
   },
   "fps": 30,
-  "made_by": "weapon_grip.py + export_mesh_runtime.py: sword_a (TRELLIS 2026-11-15) in game_clips/sword.blend"
+  "made_by": "export_outfit.py barb/sword_a weapon sword"
 }

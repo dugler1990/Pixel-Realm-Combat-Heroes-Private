@@ -150,16 +150,17 @@ def test_the_base_run_fills_the_character_file(tmp_path, monkeypatch):
     assert "rig" in of.POD_STEPS and of.NOT_BUILT["character"] == {"clips", "sprites", "export", "install"}
 
 
-def test_a_weapon_needs_its_holder_rig_only_at_the_grip():
+def test_a_weapon_needs_its_holder_clips_only_from_the_grip():
     o = {"character": "barb", "kind": "weapon", "pack": "barb_sword", "concept_prompt": "a short iron sword",
          "view_prompts": "tools/boss_sprite_pipeline/view_prompts/weapon.json",
          "concept_config": "tools/painted_map_pipeline/openai.gpt-image-2.json", "weapon_length": 0.45}
     assert outfit_fields.problems(o) == []
     for step in ("concept", "front", "back", "sides", "trellis"):
         assert outfit_fields.missing(o, step) == [], step
-    assert {f.name for f in outfit_fields.needed(o, "grip")} == {"rig_fit", "roles"}
+    assert {f.name for f in outfit_fields.needed(o, "grip")} == {"clips_blend", "roles"}      # held on his clips
+    assert {f.name for f in outfit_fields.needed(o, "export")} == {"clips_blend", "clips_from", "roles", "weapon"}
     assert "weapon_length" in {f.name for f in outfit_fields.needed({k: v for k, v in o.items() if k != "weapon_length"})}
-    assert of.STEPS["weapon"][-3:] == ["grip", "export", "install"] and of.NOT_BUILT["weapon"] == {"export", "install"}
+    assert of.STEPS["weapon"][-3:] == ["grip", "export", "install"] and "weapon" not in of.NOT_BUILT
     assert set(of.STEPS["weapon"]) <= set(ow.STEP_UI) and "grip" in of.RUN
 
 

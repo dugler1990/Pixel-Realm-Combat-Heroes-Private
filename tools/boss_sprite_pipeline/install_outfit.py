@@ -34,7 +34,8 @@ def slots(ctx) -> list[str]:
 
 
 def needed_bases(ctx) -> list[str]:
-    return sorted({equipment.piece_base(s, ctx.o.get("material")) for s in slots(ctx) if s in equipment.PIECES})
+    return sorted({equipment.piece_base(s, ctx.o.get("material")) for s in slots(ctx)
+                   if s in equipment.PIECES and equipment.PIECES[s][0] != equipment.WEAPON})   # weapons: no armour base
 
 
 def missing_bases(ctx) -> list[str]:

@@ -9,6 +9,9 @@ body    the painted body into the clips blend (swap_body.py), exported as Graphi
 armour  one pack per slot (explode2/slot_packs.py: rigid on the clips' skeleton) in <run>/packs/<slot>/;
 cut     the game cannot draw slot packs yet, so they stay out of Graphics/. Check: every pack loads as a
         PlayerMesh, frames and size printed.
+weapon  the grip step's weapon.blend (rigid on the hand bone, on the clips' skeleton) as one slot pack
+        <run>/packs/<weapon>/ (WEAPON_TRIS, TEX, the clips_from clips), capsules, clips.json, and the closed hand
+        (grip/hand_grip.json) as its grip.json; <run>/packs/<weapon>.blend for its icon (PLAN_weapons.md).
 """
 from __future__ import annotations
 
@@ -22,6 +25,7 @@ from tools.boss_sprite_pipeline import outfit as of
 
 REPO = Path(__file__).resolve().parents[2]
 TRIS, TEX, TRIS_MIN = 40000, 1024, 3000
+WEAPON_TRIS = 3500             # a held weapon's pack: as the armour pieces (PLAN_weapons.md D7)
 
 
 def clip_names(clips_from: str) -> str:
@@ -105,6 +109,25 @@ def export_slots(o: dict, ctx: of.Ctx) -> dict:
     return {"packs": result}
 
 
+def export_weapon(o: dict, ctx: of.Ctx) -> dict:
+    grip, packs, slot = ctx.work / "grip", ctx.work / "packs", o["weapon"]
+    dst = packs / slot
+    if dst.exists():
+        shutil.rmtree(dst)
+    packs.mkdir(parents=True, exist_ok=True)
+    out = run([ctx.bpy, of.TOOLS / "export_mesh_runtime.py", grip / "weapon.blend", dst, WEAPON_TRIS, TEX, "--skin",
+               "--only", clip_names(o["clips_from"])])
+    run([sys.executable, "-m", "tools.boss_sprite_pipeline.bake_body_capsules", slot, "--mesh-root", packs], ok="baked")
+    clips_json(dst, f"export_outfit.py {ctx.character}/{ctx.outfit} weapon {slot}", o["clips_from"])
+    shutil.copy(grip / "hand_grip.json", dst / "grip.json")
+    shutil.copy(grip / "weapon.blend", packs / f"{slot}.blend")
+    tris = json.loads((dst / "pack.json").read_text(encoding="utf-8"))["tris"]
+    (packs / "slot_packs.json").write_text(json.dumps({slot: {"tris": tris}}, indent=1), encoding="utf-8")
+    return {"packs": {slot: {"pack": str(dst), "tris": tris, "load": load_check(str(dst)),
+                             "max_err": next((l.split("max_err")[1].strip() for l in out.splitlines()
+                                              if "wrote skin.npz" in l), None)}}}
+
+
 def load_check(pack: str) -> dict:
     """The pack loads as the game loads a mesh player: frames per clip, height on screen for a 56 px figure."""
     code = ("import os,sys,json; os.environ.setdefault('SDL_VIDEODRIVER','dummy'); sys.path.insert(0,'Code'); "
@@ -121,7 +144,8 @@ def main(argv=None) -> None:
     character, outfit = (argv or sys.argv[1:])[:2]
     ctx = of.Ctx(character, outfit)
     o = ctx.o
-    result = export_body(o, ctx) if o["kind"] == "body" else export_slots(o, ctx)
+    result = (export_body(o, ctx) if o["kind"] == "body" else export_weapon(o, ctx) if o["kind"] == "weapon"
+              else export_slots(o, ctx))
     print("EXPORT_OK", json.dumps(result)[:400])
 
 

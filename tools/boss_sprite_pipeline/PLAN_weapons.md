@@ -66,7 +66,7 @@ User answers 2026-12-02 in D4, D7-D11.
 | D8 | Grip start values | broad defaults, refined by eye as we go: length 0.45 of his height, offset 0.12 (the 2026-11-15 values); club length set at its grip. `turn` dropped: the closed hand sets the angle (D15) |
 | D9 | Grip numbers in code (palm 0.4, ends 0.15, grip window 0.03) | left as they are |
 | D10 | Club speed | `weapon_data` `club` cooldown 350 (heavier than the axe's 300) |
-| D11 | Weapon kind views | front + back for now; which views a weapon uses is a setting (sides added later) |
+| D11 | Weapon kind views | front + back for now; the setting already exists: the outfit's `trellis_models` (`front_back`: the sides step skips itself; `front_back_sides` / `eight_views` add them) |
 | D12 | Pack place | `Graphics\Meshes\barb_weapons\<weapon>` (sword, club), as armour slots |
 | D13 | Grip: which end is the handle | the bottom end of the drawing (`--handle bottom`; `top` for one drawn the other way up), not the thinner end (user 2026-12-02) |
 | D14 | Grip sheet with `--save-blend` | rendered with the body, before it is removed (user 2026-12-02) |
@@ -74,7 +74,7 @@ User answers 2026-12-02 in D4, D7-D11.
 
 ## Steps
 
-Done: 0, 1, 2, D15 (closed hand), 3 (sword in the game; scene `sword_swing`), D3 (swing = mesh + weapon). Next: 4.
+Done: 0, 1, 2, D15 (closed hand), 3 (sword in the game; scene `sword_swing`), D3 (swing = mesh + weapon), 4 (weapon kind exports and installs; sword_a run through it). Next: 5.
 
 0. **Branch.** Worktree per docs/WORKTREES.md (venv junction). This plan + `PROCESS_weapons.md`, committed.
 1. **Pod print fix.** `pod.py` log lines printed without crashing on the console's code page. Check: a non-cp1252

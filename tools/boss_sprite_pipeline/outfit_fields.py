@@ -33,22 +33,22 @@ class Field:
 
 FIELDS = (
     # --- character -------------------------------------------------------------------------------------------
-    Field("rig_fit", "character", ALL + ("weapon",), "glb",
+    Field("rig_fit", "character", ALL, "glb",
           "The character's own rig (UniRig, reweighted). The skeleton step fits every new mesh onto it by height and "
           "head, and worn tests pose pieces on it: it must be this character's body, never another character's.",
-          steps=('skeleton', 'worn', 'grip')),
+          steps=('skeleton', 'worn')),
     Field("rig_game", "character", ("armour", "cut"), "glb",
           "The game rig: rig_fit with neutral-bone vertices rehomed (*_nb.glb). Slots go on it; retarget's target.",
           steps=('slots', 'export')),
     Field("roles", "character", ALL + ("weapon",), "json", "Bone roles of the rig (anun_roles.py): which bone is which.",
           steps=('paint', 'worn', 'slots', 'export', 'grip')),
-    Field("clips_blend", "character", ALL, "blend",
+    Field("clips_blend", "character", ALL + ("weapon",), "blend",
           "player_clips.py output: the rig with the game clips (idle, move, run, attack, cast, jump) every pack is skinned to.",
-          steps=('export',)),
+          steps=('export', 'grip')),
     Field("greedy_dirs", "character", ("armour", "cut"), "json", "Camera directions for the cut views.",
           steps=('views',)),
     Field("views", "character", (), "number", "How many of the greedy directions the cut renders (32).", steps=('views', 'cut')),
-    Field("clips_from", "character", ("body",), "text", "Mesh pack whose clips.json a body export copies.",
+    Field("clips_from", "character", ("body", "weapon"), "text", "Mesh pack whose clips.json a body export copies.",
           steps=('export',)),
     Field("roster", "character", ("body",), "dict",
           "The hero entry in PlayerSelectionDict.json: display_name, painting, player_info_dir, roster_stats, "
@@ -84,7 +84,7 @@ FIELDS = (
           "prompt asks).", ("bottom", "top"), steps=("grip",)),
     Field("grip_hand", "outfit", (), "choice", "Which hand holds it (his right: r).", ("r", "l"), steps=("grip",)),
     Field("weapon", "outfit", ("weapon",), "text", "Which weapon it is: its weapon_data entry (sword, club), also its "
-          "piece in the pack (Graphics/Meshes/<pack>/<weapon>) and in Code/equipment.py PIECES.", steps=("install",)),
+          "piece in the pack (Graphics/Meshes/<pack>/<weapon>) and in Code/equipment.py PIECES.", steps=("export", "install")),
     Field("images", "outfit", (), "views",
           "Your own images, one per view (front, back, left, front_left, ...): used instead of drawing that view, "
           "checked the same way, accepted when the check passes. Views not given are drawn from their prompt.",

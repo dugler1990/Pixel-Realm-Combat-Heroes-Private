@@ -24,6 +24,17 @@ Check: pack.json bones / frames / ranges equal the body's (30 / 285 / attack 0-3
 `$B\bosses\barb\outfits\sword_a\grip\GRIP_CHECK.png` (with hand close-ups), `...\sword_a\draw\` (game draw: the
 fingers there come from grip.json at draw time). One-off close-up test: `...\sword_a\grip\fist_test.py`.
 
+Pipeline (step 4), a weapon outfit (kind weapon; outfit `pack`, `weapon`, `weapon_length`, `trellis_models`):
+```
+$env:OUTFIT_DATA_ROOT = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss"; $env:OUTFIT_BPY = $bpy
+Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.outfit barb <outfit>        # stops at each gate
+Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.outfit barb <outfit> --only grip --accept 1
+```
+grip (clips blend, closed hand, grip/weapon.blend + hand_grip.json) -> export (packs/<weapon>/, grip.json, capsules,
+clips.json, packs/<weapon>.blend) -> install (Graphics/Meshes/<pack>/<weapon>, icon, item). ~90 s after the grip.
+A TRELLIS model already made: put it in `<run>/trellis/<model>_from_front.glb`; the step records it, no pod.
+install re-renders the icon: byte noise only; `git restore` it.
+
 Game (step 3): item `barb_weapons_sword` (`weapon_equip` {weapon, side r, mesh_piece}, no base) made by
 `equip_install barb sword_a --items-only` (outfit `pack` barb_weapons, `weapon` sword); icon: `piece_icons.py
 <game_clips> <abs out dir> sword` -> `Graphics\Standard_Items\outfits\barb_weapons_sword.png` (give an absolute out dir).
@@ -82,6 +93,13 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   for Weapon.hit_shape. sword_swing checks it: 107 attack frames, 99 with the blade past his body, 0 on the picture
   (first try counted blade-inside-outline frames as picture: 8, one per swing; check fixed). Tests touching Weapon /
   hit_shape / swing: 108 passed.
+- 2026-12-02: step 4: weapon kind export / install built (export_outfit.export_weapon, WEAPON_TRIS 3500;
+  install_outfit: weapons need no armour base; grip on clips_blend with --save-blend; rig_fit no longer read by the
+  grip). sword_a: 2026-11-15 model put in trellis/, sides skipped (front_back), trellis recorded, grip = the approved
+  one (grip point, bends, finger matrices equal), export + install 91 s. Installed pack byte-identical to the hand-made
+  one (skin.npz, pack.json, body.json, grip.json); clips.json made_by changed; icon restored. First grip run: OSError
+  writing GRIP_CHECK.png while the photo viewer had it open; second run fine. Tests: outfit pipeline + new character
+  + equipment 41 passed, 4 known failures; two field-list tests updated (grip reads clips_blend, not rig_fit).
 
 ## Tried and dropped
 
