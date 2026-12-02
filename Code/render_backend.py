@@ -41,6 +41,9 @@ class RenderBackend:
         """Release backend GPU resources. No-op on backends without any."""
         pass
 
+    # Footprints print mode (GPUBackend only). Callers check this before using print_target & co.
+    supports_prints = False
+
     def draw_rect(self, color, rect, width=0):
         rect = pygame.Rect(rect)
         tmp = pygame.Surface(rect.size, pygame.SRCALPHA)
@@ -377,6 +380,70 @@ void main()
 """
 
 
+# Footprints print mode (docs/footprints/PLAN_footprints.md, Contact): the skinned mesh seen from straight
+# below into a contact texture. Same skinning as _MESH_SKIN_VERTEX_SHADER; position is the body's ground
+# footprint in world px (world y = ground y * sin(elev)), divided by the texel size; h is the true height.
+# No y flip: texel row = world y, so a readback and the draws index it the same way.
+_PRINT_SKIN_VERTEX_SHADER = """
+#version 330 core
+layout(location = 0) in vec3 a_position;
+layout(location = 3) in vec4 a_weights;
+layout(location = 4) in uvec4 a_joints;
+
+uniform vec2  u_target_size;
+uniform vec2  u_origin;
+uniform float u_texel;
+uniform vec3  u_pivot;
+uniform float u_scale;
+uniform float u_yaw;
+uniform float u_elev;
+uniform sampler2D u_bones;
+uniform int u_frame;
+
+out float v_h;
+
+mat4 bone_at(int id) {
+    int x = id * 4;
+    return mat4(
+        texelFetch(u_bones, ivec2(x,     u_frame), 0),
+        texelFetch(u_bones, ivec2(x + 1, u_frame), 0),
+        texelFetch(u_bones, ivec2(x + 2, u_frame), 0),
+        texelFetch(u_bones, ivec2(x + 3, u_frame), 0)
+    );
+}
+
+void main()
+{
+    mat4 skin = bone_at(int(a_joints.x)) * a_weights.x
+              + bone_at(int(a_joints.y)) * a_weights.y
+              + bone_at(int(a_joints.z)) * a_weights.z
+              + bone_at(int(a_joints.w)) * a_weights.w;
+    vec3 skinned = (skin * vec4(a_position, 1.0)).xyz;
+    float cy = cos(u_yaw), sy = sin(u_yaw);
+    vec3 p = skinned - u_pivot;
+    p = vec3(p.x * cy - p.y * sy, p.x * sy + p.y * cy, p.z);
+    vec2 pix = (u_origin + vec2(p.x, -p.y * sin(u_elev)) * u_scale) / u_texel;
+    gl_Position = vec4(pix / u_target_size * 2.0 - 1.0, 0.0, 1.0);
+    v_h = p.z * u_scale;
+}
+"""
+
+_PRINT_FRAGMENT_SHADER = """
+#version 330 core
+in float v_h;
+uniform float u_press;
+uniform float u_curve;
+out vec4 frag_color;
+
+void main()
+{
+    if (v_h > u_press) discard;
+    float c = pow(clamp(1.0 - v_h / u_press, 0.0, 1.0), u_curve);
+    frag_color = vec4(c, 0.0, 0.0, 1.0);
+}
+"""
+
+
 class GPUBackend(RenderBackend):
     """PyOpenGL batched sprite renderer. raw_surface is None by design."""
 
@@ -451,6 +518,10 @@ class GPUBackend(RenderBackend):
         glViewport(0, 0, width, height)
         self._mesh_shader = None
         self._mesh_skin_shader = None
+        self._print_shader = None
+        self._print_targets = {}      # name -> {"fbo", "tex", "w", "h"}
+        self._printing = None         # the target bound between begin_print and end_print
+        self._print_press = (1.0, 1.0, 1.0)
         renderer = glGetString(GL_RENDERER)
         vendor = glGetString(GL_VENDOR)
         if isinstance(renderer, bytes):
@@ -1064,6 +1135,10 @@ class GPUBackend(RenderBackend):
             glDeleteTextures([gl_tex])
 
     def shutdown(self):
+        for t in getattr(self, "_print_targets", {}).values():
+            glDeleteFramebuffers(1, [t["fbo"]])
+            glDeleteTextures([t["tex"]])
+        self._print_targets = {}
         texture_ids = [self._texture, self._atlas_texture]
         texture_ids.extend(st["tex"] for st in getattr(self, "_mesh_state", {}).values())
         for st in getattr(self, "_skin_state", {}).values():
@@ -1247,12 +1322,128 @@ class GPUBackend(RenderBackend):
         glClear(GL_DEPTH_BUFFER_BIT)
         glDisable(GL_SCISSOR_TEST)
 
+    # --- footprints print mode -------------------------------------------------------------------
+    supports_prints = True
+
+    def print_target(self, name, w, h):
+        """An R16F texture + framebuffer `name`, w x h texels; made or resized on demand."""
+        t = self._print_targets.get(name)
+        if t is not None and (t["w"], t["h"]) == (w, h):
+            return t
+        if t is not None:
+            glDeleteFramebuffers(1, [t["fbo"]])
+            glDeleteTextures([t["tex"]])
+        tex = glGenTextures(1)
+        glBindTexture(GL_TEXTURE_2D, tex)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R16F, w, h, 0, GL_RED, GL_FLOAT, None)
+        for p, v in ((GL_TEXTURE_MIN_FILTER, GL_NEAREST), (GL_TEXTURE_MAG_FILTER, GL_NEAREST),
+                     (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)):
+            glTexParameteri(GL_TEXTURE_2D, p, v)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        fbo = glGenFramebuffers(1)
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0)
+        complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        if not complete:
+            glDeleteFramebuffers(1, [fbo])
+            glDeleteTextures([tex])
+            self._print_targets.pop(name, None)
+            return None
+        t = self._print_targets[name] = {"fbo": fbo, "tex": tex, "w": w, "h": h}
+        return t
+
+    def begin_print(self, target):
+        """Clear `target` and draw meshes into it (draw_mesh_boss) until end_print: closeness to the
+        ground, max-blended. The sprite batch is flushed first so nothing queued lands in it."""
+        self._flush_batch()
+        glBindFramebuffer(GL_FRAMEBUFFER, target["fbo"])
+        glViewport(0, 0, target["w"], target["h"])
+        glClearColor(0.0, 0.0, 0.0, 0.0)
+        glClear(GL_COLOR_BUFFER_BIT)
+        glDisable(GL_DEPTH_TEST)
+        glBlendEquation(GL_MAX)
+        glBlendFunc(GL_ONE, GL_ONE)
+        self._printing = target
+
+    def set_print_press(self, press_px, curve, texel_px):
+        """For the next body: touching = within press_px of the ground; falloff exponent; world px per texel."""
+        self._print_press = (float(press_px), float(curve), float(texel_px))
+
+    def end_print(self):
+        glBlendEquation(GL_FUNC_ADD)
+        glBlendFunc(*_DEFAULT_BLEND_FUNC)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        glViewport(0, 0, self._width, self._height)
+        self._printing = None
+
+    def read_print_target(self, target):
+        """The texture as a (h, w) float32 array, row = world y (no flip)."""
+        out = np.empty((target["h"], target["w"]), dtype=np.float32)
+        glBindFramebuffer(GL_FRAMEBUFFER, target["fbo"])
+        glPixelStorei(GL_PACK_ALIGNMENT, 1)
+        glReadPixels(0, 0, target["w"], target["h"], GL_RED, GL_FLOAT, out)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        return out
+
+    def draw_print_debug(self, target, dest_rect):
+        """Add the texture's red over `dest_rect` (screen px): a debug view, 0 adds nothing."""
+        self._flush_batch()
+        glBlendFunc(GL_ONE, GL_ONE)
+        self._push_batch(target["tex"], dest_rect, (0.0, 0.0, 1.0, 1.0))
+        self._flush_batch()
+        glBlendFunc(*_DEFAULT_BLEND_FUNC)
+
+    def _print_mesh(self, pack, frame_index, feet, facing_deg, scale, elevation_deg, pivot):
+        """Print mode body: `feet` in world px from the target's origin. Skinned packs only for now (the
+        packed path shares one VBO/EBO across packs; bosses come later in the plan)."""
+        if not getattr(pack, "skinned", False):
+            return False
+        if self._print_shader is None:
+            self._print_shader = compileProgram(
+                compileShader(_PRINT_SKIN_VERTEX_SHADER, GL_VERTEX_SHADER),
+                compileShader(_PRINT_FRAGMENT_SHADER, GL_FRAGMENT_SHADER),
+            )
+            u = lambda n: glGetUniformLocation(self._print_shader, n)  # noqa: E731
+            self._u_print = {n: u("u_" + n) for n in
+                             ("target_size", "origin", "texel", "pivot", "scale", "yaw", "elev",
+                              "bones", "frame", "press", "curve")}
+        if self._mesh_skin_shader is None:     # the print pass can run before the first colour draw
+            self._init_skin_pipeline()
+        st = self._skin_pack_state(pack)
+        target = self._printing
+        press, curve, texel = self._print_press
+        glUseProgram(self._print_shader)
+        glBindVertexArray(st["vao"])
+        glUniform2f(self._u_print["target_size"], float(target["w"]), float(target["h"]))
+        glUniform2f(self._u_print["origin"], float(feet[0]), float(feet[1]))
+        glUniform1f(self._u_print["texel"], texel)
+        glUniform3f(self._u_print["pivot"], *[float(v) for v in (pack.pivot if pivot is None else pivot)])
+        glUniform1f(self._u_print["scale"], float(scale))
+        glUniform1f(self._u_print["yaw"], math.radians(float(facing_deg)))
+        glUniform1f(self._u_print["elev"], math.radians(float(elevation_deg)))
+        glUniform1i(self._u_print["frame"], int(frame_index))
+        glUniform1f(self._u_print["press"], press)
+        glUniform1f(self._u_print["curve"], curve)
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D, st["bones"])
+        glUniform1i(self._u_print["bones"], 1)
+        glActiveTexture(GL_TEXTURE0)
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, st["ebo"])
+        glDrawElements(GL_TRIANGLES, st["n_idx"], GL_UNSIGNED_INT, None)
+        glBindVertexArray(0)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glUseProgram(0)
+        return True
+
     def draw_mesh_boss(self, pack, frame_index, screen_pos, facing_deg, scale,
                        elevation_deg, light_dir, ambient, tint=(1.0, 1.0, 1.0, 1.0),
                        pivot=None, clear_depth=True, clear_pad=0.0):
         """`pivot`: draw about another pack's pivot (a worn piece about its wearer's: the packs share model
         space, each has its own pivot). `clear_depth=False`: keep the depth already drawn (the wearer's), so
         body and pieces hide each other; the wearer clears once with `clear_pad`."""
+        if self._printing is not None:
+            return self._print_mesh(pack, frame_index, screen_pos, facing_deg, scale, elevation_deg, pivot)
         if getattr(pack, "skinned", False):
             return self._draw_skinned_boss(
                 pack, frame_index, screen_pos, facing_deg, scale,

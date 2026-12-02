@@ -249,7 +249,10 @@ textures of a ping-pong pair). Model passes run with blending off and only over 
 | `mask_px`, `mask_tol` | 8, 24 (RGB distance) | surface mask resolution and colour match |
 | `cut_rect` | arena size, ≤ 4 Mpx, centred in `chunk_00_01` | test ground cut-out |
 | `tests.walk_px` | 600, starting 300 px left of centre, walking right | |
-| `tests.sole_min_texels` | 20 | "a sole" in contact |
+| `tests.sole_min_texels` | 4 (was 20; the 88 px hero's soles measure 9-10 texels) | "a sole" in contact |
+| `tests.stand_read_s`, `walk_read_every_s` | 1.2 s, 0.25 s | contact scene: when to read standing, how often while walking |
+| `tests.walk_stop_dx` | 420 | contact scene: walk right until this far from the start (past the stone strip) |
+| `tests.follow_tol_px` | 40 | contact centre within this of the feet; strip edges skipped by this |
 | `tests.spacing_tol` | ±20% | print spacing vs stride |
 | `tests.groove_gap_texels` | 1 | largest gap allowed in a slide groove |
 | `tests.leap_exclusion_px` | 1 × foot length | around take-off and landing |

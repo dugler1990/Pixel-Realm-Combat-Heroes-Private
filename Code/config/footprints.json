@@ -58,7 +58,11 @@
   "tests": {
     "walk_px": 600,
     "walk_start_dx": -300,
-    "sole_min_texels": 20,
+    "sole_min_texels": 4,
+    "stand_read_s": 1.2,
+    "walk_read_every_s": 0.25,
+    "walk_stop_dx": 420,
+    "follow_tol_px": 40,
     "spacing_tol": 0.2,
     "groove_gap_texels": 1,
     "leap_exclusion_foot_lengths": 1.0,

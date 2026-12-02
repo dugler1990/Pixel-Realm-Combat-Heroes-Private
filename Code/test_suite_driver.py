@@ -604,7 +604,147 @@ def clear_test_ground(level):
     import test_ground
 
     test_ground.clear_cutout(level)
-    footprints.clear_surfaces()
+    footprints.reset()
+
+
+def _blobs(on, min_size):
+    """Sizes of the 4-connected True regions of `on` (2D numpy bool) with at least `min_size` cells."""
+    import numpy as np
+
+    ys, xs = np.nonzero(on)
+    if ys.size == 0:
+        return []
+    y0, x0 = ys.min(), xs.min()
+    sub = on[y0:ys.max() + 1, x0:xs.max() + 1].copy()
+    h, w = sub.shape
+    sizes = []
+    for sy, sx in zip(*np.nonzero(sub)):
+        if not sub[sy, sx]:
+            continue
+        sub[sy, sx] = False
+        stack, n = [(sy, sx)], 0
+        while stack:
+            y, x = stack.pop()
+            n += 1
+            for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if 0 <= ny < h and 0 <= nx < w and sub[ny, nx]:
+                    sub[ny, nx] = False
+                    stack.append((ny, nx))
+        if n >= min_size:
+            sizes.append(n)
+    return sizes
+
+
+class PrintsContact(Scene):
+    """Footprints step 1: the hero's contact texture, shown raw (red) on the test ground."""
+
+    NAME = "prints_contact"
+    WATCH = "red under his feet: two soles standing, then they follow him right; none on the stone strip"
+    SECONDS = 8.0
+    FAST_SECONDS = 8.0
+    GRASS = False
+
+    def setup(self, level):
+        import footprints
+
+        self.error = ""
+        self.cfg = footprints.config()
+        self.tests = self.cfg["tests"]
+        self.standing = None
+        self.samples = []          # (feet x, material, max, centroid x or None)
+        self.next_read = self.tests["walk_read_every_s"]
+        self.walking = False
+        self.done_walking = False
+        try:
+            lay_test_ground(level)
+        except FileNotFoundError as missing:
+            self.error = f"art missing: {missing}"
+            return
+        self.hero = level.player
+        self.home_x = level.player.hitbox.midbottom[0]
+        footprints.enabled = True
+        footprints.debug_contact = True
+
+    def _read(self):
+        import numpy as np
+        import footprints
+
+        from Support import mesh_feet_world
+
+        got = footprints.read_contact()
+        if got is None:
+            return None
+        arr, (ox, oy), texel = got
+        # The hero's feet as the pass saw them; when it skipped him (stone), where he stands.
+        bodies = footprints.contact.bodies
+        feet = bodies[0][1] if bodies else mesh_feet_world(self.hero)
+        on = arr > self.tests["none_below"]
+        cx = None
+        if on.any():
+            cols = np.nonzero(on)[1]
+            cx = ox + (float(cols.mean()) + 0.5) * texel
+        return arr, on, feet, cx
+
+    def tick(self, level, dt):
+        import footprints
+
+        keys = level.input_manager.current_key_states
+        if self.error:
+            self.lines = [self.error]
+            return
+        if not getattr(level.layout_manager.visible_sprites.backend, "supports_prints", False):
+            self.error = "no GPU print support (CPU backend: run windowed)"
+            return
+        if level.input_manager.is_key_just_pressed(pygame.K_c):
+            footprints.debug_contact = not footprints.debug_contact
+        if self.standing is None and self.t >= self.tests["stand_read_s"]:
+            got = self._read()
+            self.standing = _blobs(got[1], self.tests["sole_min_texels"]) if got else []
+            self.standing_raw = (int(got[1].sum()), float(got[0].max()), _blobs(got[1], 1)) if got else None
+            self.walking = True
+        hero = level.player
+        dx = hero.hitbox.midbottom[0] - self.home_x
+        if self.walking and not self.done_walking:
+            keys[pygame.K_RIGHT] = dx < self.tests["walk_stop_dx"]
+            self.done_walking = not keys[pygame.K_RIGHT]
+            if self.t >= self.next_read:
+                self.next_read = self.t + self.tests["walk_read_every_s"]
+                got = self._read()
+                if got is not None:
+                    _, on, feet, cx = got
+                    self.samples.append((feet[0], footprints.material_at(*feet), bool(on.any()), cx))
+        self.lines = [f"standing soles: {self.standing}", f"samples {len(self.samples)}  dx {dx:.0f}",
+                      "C: contact view on/off"]
+
+    def decide(self, level):
+        level.input_manager.current_key_states[pygame.K_RIGHT] = False
+        if self.error:
+            return "fail", self.error
+        tol = self.tests["follow_tol_px"]
+        x0, x1 = self.cfg["test_ground"]["stone_strip_dx"]
+        # On sand, reads with no contact are the run's flight phase (both feet up): only reads with
+        # contact are judged, and there must be at least two.
+        sand_ok = sand_n = stone_ok = stone_n = 0
+        for fx, material, any_on, cx in self.samples:
+            rel = fx - self.home_x
+            if material == "stone" and x0 + tol <= rel <= x1 - tol:
+                stone_n += 1
+                stone_ok += not any_on
+            elif material == "sand" and any_on:
+                sand_n += 1
+                sand_ok += cx is not None and abs(cx - fx) <= tol
+        standing_ok = self.standing is not None and len(self.standing) == 2
+        ok = standing_ok and sand_n >= 2 and sand_ok == sand_n and stone_n > 0 and stone_ok == stone_n
+        skin = level.player.mesh_skin
+        press = self.cfg["press_height_frac"] * skin.height_px
+        return ("pass" if ok else "fail"), (
+            f"standing soles {self.standing}; sand reads with contact that follow {sand_ok}/{sand_n}; stone empty {stone_ok}/{stone_n}; "
+            f"hero height {skin.height_px:.0f} px, press {press:.1f} px; standing raw (on, max, blobs) "
+            f"{getattr(self, 'standing_raw', None)}; samples {[(round(fx - self.home_x), m, a) for fx, m, a, _ in self.samples]}")
+
+    def teardown(self, level):
+        level.input_manager.current_key_states[pygame.K_RIGHT] = False
+        clear_test_ground(level)
 
 
 class PrintsGround(Scene):
@@ -816,7 +956,7 @@ class StuckArrows(Scene):
 SCENARIOS = (KnockbackMass, ArrowsStop, PlateShove, ArrowsWhereDrawn, PointsVsCapsules, PlateStops,
              Haste, Fire, Ice, IceNaked, Desert, Lava, Holy, Venom, StuckArrows)
 # Named only. A full combat run does not dig a hole.
-EXTRA_SCENARIOS = (WaterHole, PrintsGround)
+EXTRA_SCENARIOS = (WaterHole, PrintsGround, PrintsContact)
 
 
 # --- conditions ------------------------------------------------------------------------------------
