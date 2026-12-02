@@ -13,5 +13,6 @@
   "front_back"
  ],
  "view_config": "tools/painted_map_pipeline/openai.gpt-image-2.json",
- "side_config": "tools/painted_map_pipeline/openai.gpt-image-2.json"
+ "side_config": "tools/painted_map_pipeline/openai.gpt-image-2.json",
+ "weapon_type": "club"
 }

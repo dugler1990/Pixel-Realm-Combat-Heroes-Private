@@ -1,0 +1,18 @@
+{
+ "_about": "PLAN_weapons.md step 5: a one-handed sword style (falchion), drawn alone, TRELLIS front + back.",
+ "character": "barb",
+ "kind": "weapon",
+ "pack": "barb_weapons",
+ "weapon": "falchion",
+ "weapon_type": "sword",
+ "concept_prompt": "A falchion prop for a hand-painted fantasy video game, an inventory item icon, not a real weapon: a single-edged broad blade that widens toward the tip, a simple iron crossguard, a leather-wrapped grip and a round pommel. Clean shapes, readable at small size.",
+ "view_prompts": "tools/boss_sprite_pipeline/view_prompts/weapon.json",
+ "concept_config": "tools/painted_map_pipeline/openai.gpt-image-2.json",
+ "concept_count": 1,
+ "weapon_length": 0.45,
+ "trellis_models": [
+  "front_back"
+ ],
+ "view_config": "tools/painted_map_pipeline/openai.gpt-image-2.json",
+ "side_config": "tools/painted_map_pipeline/openai.gpt-image-2.json"
+}

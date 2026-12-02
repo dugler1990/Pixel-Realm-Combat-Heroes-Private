@@ -9,7 +9,8 @@ For an armour or cut outfit whose export made <run>/packs/<slot>/ (a weapon outf
   item_id <pack>_<slot>, from Code/equipment.py PIECES: armour "armour_equip" {"slot", "side", "mesh_piece"},
   waist pieces "waist_equip" {"belt_slots", "mesh_piece"}; "base": the stats in item_bases.json
   (equipment.piece_base: the outfit's "material" + the piece, left and right sharing one, e.g. plate_boot);
-  weapons "weapon_equip" {"weapon", "side", "mesh_piece"}, no base (not armour: PLAN_weapons.md D2).
+  weapons "weapon_equip" {"weapon": the outfit's weapon_type, "side", "mesh_piece"}, no base (not armour:
+  PLAN_weapons.md D2); its hand and kind from PIECES[weapon_type] (variants: club, club_b ... share "club").
 --items-only: only the items, from the packs already in Graphics/Meshes/<pack>/ (no run folder, no Blender).
 A hero gets them from its PlayerSelectionDict.json entry's "start_equipment" (equipment.start_equipment).
 """
@@ -29,13 +30,14 @@ sys.path.insert(0, str(REPO / "Code"))
 import equipment  # noqa: E402  (the game's table: piece -> item type, body slot, side, belt pockets)
 
 
-def item(character: str, outfit: str, pack: str, piece: str, material: str | None = None) -> dict:
-    kind_type, kind, side = equipment.PIECES[piece]
+def item(character: str, outfit: str, pack: str, piece: str, material: str | None = None,
+         weapon_type: str | None = None) -> dict:
+    kind_type, kind, side = equipment.PIECES[weapon_type or piece]
     effect = {"mesh_piece": f"{pack}/{piece}"}
     if kind_type == equipment.WEAPON:
         return {"item_id": f"{pack}_{piece}", "item_type": "weapon", "spawn_type": "droppable", "positions": [],
                 "image_path": f"../Graphics/Standard_Items/outfits/{pack}_{piece}.png",
-                "effect": {**effect, "weapon": piece, **({"side": side} if side else {})},
+                "effect": {**effect, "weapon": weapon_type or piece, **({"side": side} if side else {})},
                 "effect_type": kind_type, "outfit": f"{character}/{outfit}"}
     if kind_type == equipment.WAIST:
         effect["belt_slots"] = equipment.BELT_POCKETS.get(piece, 1)
@@ -59,7 +61,8 @@ def install(character: str, outfit: str, items_only: bool = False) -> dict:
         packs = ctx.work / "packs"
         info = json.loads((packs / "slot_packs.json").read_text(encoding="utf-8"))
         slots = [s for s in sorted(info) if (packs / s / "skin.npz").is_file()]
-    missing = sorted(set(slots) - set(equipment.PIECES))
+    kinds = [ctx.o["weapon_type"]] if ctx.o.get("kind") == "weapon" else slots    # a weapon: its type's row
+    missing = sorted(set(kinds) - set(equipment.PIECES))
     if missing:
         sys.exit(f"no body slot for {missing}: add them to Code/equipment.py PIECES")
     if not items_only:
@@ -73,7 +76,7 @@ def install(character: str, outfit: str, items_only: bool = False) -> dict:
         for s in slots:
             shutil.move(str(ICONS / "_tmp" / f"{s}.png"), ICONS / f"{pack}_{s}.png")
         shutil.rmtree(ICONS / "_tmp", ignore_errors=True)
-    entries = [item(character, outfit, pack, s, ctx.o.get("material")) for s in slots]
+    entries = [item(character, outfit, pack, s, ctx.o.get("material"), ctx.o.get("weapon_type")) for s in slots]
     old = json.loads(ITEMS.read_text(encoding="utf-8")) if ITEMS.is_file() else []
     keep = [e for e in old if e.get("outfit") != f"{character}/{outfit}"]
     ITEMS.write_text(json.dumps(keep + entries, indent=1), encoding="utf-8")

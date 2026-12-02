@@ -83,8 +83,10 @@ FIELDS = (
     Field("grip_handle", "outfit", (), "choice", "Which end of the drawing the handle is at (bottom, as the weapon "
           "prompt asks).", ("bottom", "top"), steps=("grip",)),
     Field("grip_hand", "outfit", (), "choice", "Which hand holds it (his right: r).", ("r", "l"), steps=("grip",)),
-    Field("weapon", "outfit", ("weapon",), "text", "Which weapon it is: its weapon_data entry (sword, club), also its "
-          "piece in the pack (Graphics/Meshes/<pack>/<weapon>) and in Code/equipment.py PIECES.", steps=("export", "install")),
+    Field("weapon", "outfit", ("weapon",), "text", "Its piece name in the pack (Graphics/Meshes/<pack>/<weapon>) and "
+          "item (<pack>_<weapon>): sword, club, club_b ...", steps=("export", "install")),
+    Field("weapon_type", "outfit", ("weapon",), "text", "Its kind of weapon: the Settings.weapon_data entry (stats, "
+          "attack time) and Code/equipment.py PIECES row (hand) it uses: sword, club.", steps=("install",)),
     Field("images", "outfit", (), "views",
           "Your own images, one per view (front, back, left, front_left, ...): used instead of drawing that view, "
           "checked the same way, accepted when the check passes. Views not given are drawn from their prompt.",

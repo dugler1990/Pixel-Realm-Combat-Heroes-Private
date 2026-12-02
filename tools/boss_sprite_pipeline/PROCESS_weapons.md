@@ -51,6 +51,8 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
 | sword passed through an open hand | no fist; grip point on the hand bone (inside the hand) | closed hand (D15): handle in the palm pocket, finger bones bent round it, applied at draw time |
 | finger bones 17 / 19 stop at 120, 18 at 0 | 17's own skin never reaches the handle (it folds into the palm below it), so it stops at FIST_MAX_BEND; 18 then already touches; 19 to the cap | open: the look comes from the cap, not the touch (user saw it, went ahead) |
 | sword pack 33,355 tris, not 3,500 | COLLAPSE decimate stops at the TRELLIS mesh's seams (759,200 tris, 534,845 verts) | open: first test runs at 33k |
+| pod.py address: "no public IP / TCP 22" | ssh refused the key (stderr swallowed) | try the repo's `ppp` key; read ssh's own error first |
+| TRELLIS setup "no CUDA torch", then the run waits forever | the pod's GPU: cuInit 999 with nvidia-smi fine (host fault) | new pod, documented image |
 | a pod log line crashed the local driver (UnicodeEncodeError) | plain print to a cp1252 pipe | pod.py / outfit.py print UTF-8 (step 1) |
 
 ## Log
@@ -106,6 +108,16 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   sides skipped. Pod 1: no public IP / TCP 22 (address failed); user redeploys. Weapon.py: a weapon with no picture
   folder uses Unarmed's (blank); hit_shape tries the swing shape first. Tests touching Weapon / hit_shape / swing +
   equipment: 121 passed; sword_swing PASS.
+- 2026-12-03: pod 1 (RunPod line with -i ~/.ssh/id_ed25519): that key does not exist here; pod.py address showed it
+  as "no public IP". Direct line + the repo's ppp key: logged in (RTX 4090, Ubuntu 24.04, Python 3.12, torch 2.8 cu128:
+  not the documented image). TRELLIS setup: "no CUDA torch"; cuInit(0) = 999 (CUDA unknown) with nvidia-smi fine:
+  host fault. trellis_outfit.sh then waits forever for the venv (no SETUP_FAILED). Pod to be replaced.
+- 2026-12-03: batch (user: all 4 clubs, a few swords): weapon variants: outfit `weapon` = piece name, new
+  `weapon_type` = weapon_data / PIECES row (equip_install). club_b/c/d = club_a's candidates 2-4 as images.front;
+  sword_falchion / gladius / scimitar / cleaver, concept_count 1, length 0.45, weapon_type sword. 4 concepts PASS,
+  7 backs PASS (sword backs mirrored right), all accepted; all 8 ready for trellis. Batch sheet:
+  `<data>/generated/bosses/barb/outfits/WEAPONS_BATCH_1.png`. Tests: outfit + new character + equipment 49 passed,
+  4 known failures.
 
 ## Tried and dropped
 
