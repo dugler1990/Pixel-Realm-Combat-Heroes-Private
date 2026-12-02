@@ -1,3 +1,5 @@
+import os
+
 import pygame
 from Settings import weapon_data
 from attack_sprite import AttackSprite
@@ -34,6 +36,8 @@ class Weapon(AttackSprite, pygame.sprite.Sprite):
         direction = direction.capitalize()
         # Graphics
         full_path = f"../Graphics/Weapons/{player.weapon.capitalize()}/{direction}.png"
+        if not os.path.isfile(full_path):        # a weapon with no picture of its own (mesh only: the club) draws none
+            full_path = f"../Graphics/Weapons/Unarmed/{direction}.png"
         self.image, self.mask = _weapon_art(full_path)
         # Unarmed art has no opaque pixels: the punch is the player's own body (hit_shape).
         self._unarmed = self.mask.count() == 0
@@ -57,11 +61,13 @@ class Weapon(AttackSprite, pygame.sprite.Sprite):
 
     def hit_shape(self):
         """Unarmed: the player's current frame, so a punch lands where the player's sprite
-        touches (the same rule as enemy swings). A mesh hero holding a weapon: his drawn mesh with
-        the weapon in it (Player.swing_shape). Other weapons with art: None, so hit_core uses
-        the art's mask."""
-        if self._unarmed:
-            return hit_core.shape_of(self.owner)
+        touches (the same rule as enemy swings). A mesh hero: his drawn mesh with what he holds in it
+        (Player.swing_shape), armed or not. Other weapons with art: None, so hit_core uses the art's
+        mask."""
         swing = getattr(self.owner, "swing_shape", None)
         shape = swing() if swing is not None else None
-        return shape
+        if shape is not None:
+            return shape
+        if self._unarmed:
+            return hit_core.shape_of(self.owner)
+        return None

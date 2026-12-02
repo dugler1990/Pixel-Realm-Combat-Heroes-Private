@@ -100,9 +100,17 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   one (skin.npz, pack.json, body.json, grip.json); clips.json made_by changed; icon restored. First grip run: OSError
   writing GRIP_CHECK.png while the photo viewer had it open; second run fine. Tests: outfit pipeline + new character
   + equipment 41 passed, 4 known failures; two field-list tests updated (grip reads clips_blend, not rig_fit).
+- 2026-12-02: step 5, club_a (pack barb_weapons, weapon club, length 0.4, front_back): concept prompt with "heavy ...
+  iron studs" refused by OpenAI's safety system (400, illicit; no image); as "a wooden club prop for a ... video game,
+  an inventory item icon, not a real weapon", no studs: 4 candidates PASS, user picked 1; back PASS (IoU 0.971);
+  sides skipped. Pod 1: no public IP / TCP 22 (address failed); user redeploys. Weapon.py: a weapon with no picture
+  folder uses Unarmed's (blank); hit_shape tries the swing shape first. Tests touching Weapon / hit_shape / swing +
+  equipment: 121 passed; sword_swing PASS.
 
 ## Tried and dropped
 
+- Club concept prompt "A heavy wooden club ... with iron studs" (2026-12-02): refused by OpenAI's safety system
+  (illicit). The prop wording passed.
 - Handle = the thinner end (weapon_grip.py, 2026-11-14): worked on a box sword; picked the tip on the TRELLIS sword.
 - Grip point at the palm, 40 % along the hand bone, blade forward + `--turn` (2026-11-14): the handle ran through an
   open hand. Replaced by the closed hand (D15).

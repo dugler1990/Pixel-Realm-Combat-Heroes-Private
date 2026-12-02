@@ -57,7 +57,7 @@ PIECES = {
     "boot_l": (ARMOUR, "boots", "l"), "boot_r": (ARMOUR, "boots", "r"),
     "belt": (WAIST, "waist", None), "loincloth": (WAIST, "waist", None),
     # Weapons (PLAN_weapons.md): the piece is named after its weapon_data entry; one-handed, right hand for now.
-    "sword": (WEAPON, "weapon", "r"),
+    "sword": (WEAPON, "weapon", "r"), "club": (WEAPON, "weapon", "r"),
 }
 BELT_POCKETS = {"belt": 2, "loincloth": 1}     # a waist piece opens this many belt pockets (simple belt: 1)
 
