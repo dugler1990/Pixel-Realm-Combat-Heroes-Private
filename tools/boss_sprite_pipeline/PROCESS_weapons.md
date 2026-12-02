@@ -8,20 +8,21 @@ Blender: the Boss `.venv-bpy` (none in this worktree). From the worktree root:
 ```
 $bpy = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss\tools\boss_sprite_pipeline\.venv-bpy\Scripts\python.exe"
 $B = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss\generated"
-# grip (~1 min with the sheet): handle = the bottom end of the drawing
-& $bpy tools\boss_sprite_pipeline\explode2\weapon_grip.py "$B\pod_sync\20261115\out\trellis_sword\front_back_from_front.glb" "$B\bosses\barb\game_clips\clips.blend" "$B\bosses\barb\gear_test\barb_roles.json" "$B\bosses\barb\outfits\sword_a\grip" --length 0.45 --offset 0.12 --turn 0 --hand r --handle bottom --save-blend "$B\bosses\barb\game_clips\sword.blend"
+# grip + closed hand (~1 min with the sheet): handle = the bottom end of the drawing
+& $bpy tools\boss_sprite_pipeline\explode2\weapon_grip.py "$B\pod_sync\20261115\out\trellis_sword\front_back_from_front.glb" "$B\bosses\barb\game_clips\clips.blend" "$B\bosses\barb\gear_test\barb_roles.json" "$B\bosses\barb\outfits\sword_a\grip" --length 0.45 --offset 0.12 --hand r --handle bottom --save-blend "$B\bosses\barb\game_clips\sword.blend"
 # pack (~50 s)
 & $bpy tools\boss_sprite_pipeline\export_mesh_runtime.py "$B\bosses\barb\game_clips\sword.blend" Graphics\Meshes\barb_weapons\sword 3500 1024 --skin --only idle,move,run,attack,cast,jump
 Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.bake_body_capsules sword --mesh-root Graphics\Meshes\barb_weapons
 # clips.json from barb's: export_outfit.clips_json(Path("Graphics/Meshes/barb_weapons/sword"), <made_by>, "barb")
 # the closed hand into the pack (the game closes his fingers while it is worn)
-Copy-Item "$Bossesarb\outfits\sword_a\grip\hand_grip.json" Graphics\Meshesarb_weapons\sword\grip.json
+Copy-Item "$B\bosses\barb\outfits\sword_a\grip\hand_grip.json" Graphics\Meshes\barb_weapons\sword\grip.json
 # look (GPU): six clips, and the slash frame by frame
 Code\sprite_venv\Scripts\python.exe tools\boss_sprite_pipeline\_checks\draw_equipment.py <out.png> --pieces barb_weapons/sword --px 64 --clips idle,move,run,attack,cast,jump
 Code\sprite_venv\Scripts\python.exe tools\boss_sprite_pipeline\_checks\draw_equipment.py <out.png> --pieces barb_weapons/sword --px 200 --strip attack
 ```
-Check: pack.json bones / frames / ranges equal the body's (30 / 285 / attack 0-31). Pictures:
-`$B\bosses\barb\outfits\sword_a\grip\GRIP_CHECK.png`, `...\sword_a\draw\`.
+Check: pack.json bones / frames / ranges equal the body's (30 / 285 / attack 0-31); grip.json `bend_deg`. Pictures:
+`$B\bosses\barb\outfits\sword_a\grip\GRIP_CHECK.png` (with hand close-ups), `...\sword_a\draw\` (game draw: the
+fingers there come from grip.json at draw time). One-off close-up test: `...\sword_a\grip\fist_test.py`.
 
 ## Known errors
 
@@ -48,7 +49,6 @@ Check: pack.json bones / frames / ranges equal the body's (30 / 285 / attack 0-3
   bones / frames / ranges equal barb and gauntlet_r. draw_equipment: six clips at 64 px, slash strip at 64 and 200 px
   (4 facings x 32 frames): in his hand on every frame. No older picture to compare (the 2026-11-15 box-sword images
   were not kept); body alone: `sword_a\draw\body_strip.png`.
-
 - 2026-12-02: user: the sword sits in an open hand, the hand must grip. Rig has finger chains (right 17-18-19, each
   bone thousands of verts; every clip keys them). Close-ups: palm faces the thigh, back of hand out; handle went
   front-to-back through the top of the hand. Test 1 (one-off): handle 0.033 in front of the finger base (palm surface
