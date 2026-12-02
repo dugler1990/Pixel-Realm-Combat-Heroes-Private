@@ -693,7 +693,8 @@ class SwordSwing(Scene):
     """PLAN_weapons.md step 3: the sword worn in his right hand slot, slashing in the four facings."""
 
     NAME = "sword_swing"
-    WATCH = "the barb holds the sword in a closed hand and slashes twice each facing down, left, up, right"
+    WATCH = ("the barb holds the sword in a closed hand and slashes twice each facing down, left, up, right; "
+             "the swing hits with his mesh and the blade")
     SECONDS = FAST_SECONDS = 9.0
     SWORD, PIECE = "barb_weapons_sword", "barb_weapons/sword"
     FACINGS = ("down", "left", "up", "right")
@@ -702,6 +703,7 @@ class SwordSwing(Scene):
     def setup(self, level):
         wear(level, [self.SWORD])
         self.swings, self.attack_frames, self.next_at = 0, 0, 0.5
+        self.blade_frames = self.picture_frames = 0      # swing shape: his mesh with the blade / the old picture
 
     def tick(self, level, dt):
         hero = level.player
@@ -713,6 +715,13 @@ class SwordSwing(Scene):
             self.next_at = self.t + 1.0
         if skin is not None and skin.skin.action == "attack":
             self.attack_frames += 1
+            attack = getattr(level, "current_attack", None)
+            body = hero.hit_shape()
+            swing = attack.hit_shape() if attack is not None else None
+            if attack is not None and swing is None:
+                self.picture_frames += 1
+            elif swing is not None and body is not None and swing.mask.count() > body.mask.count():
+                self.blade_frames += 1                   # the blade reaches past his body (not when it is in front)
         closed = skin is not None and skin.skin.pack.name.endswith("@" + self.PIECE)
         self.lines = [f"weapon {hero.weapon}   swing {self.swings}/{self.SWINGS}   facing {str(hero.status).split('_')[0]}",
                       f"hand {'closed' if closed else 'OPEN'}"]
@@ -725,9 +734,11 @@ class SwordSwing(Scene):
         held = self.PIECE in skin.pieces
         closed = skin.skin.pack.name.endswith("@" + self.PIECE)
         not_body = self.PIECE in skin.held
-        ok = held and closed and not_body and hero.weapon == "sword" and self.swings == self.SWINGS and self.attack_frames
+        ok = (held and closed and not_body and hero.weapon == "sword" and self.swings == self.SWINGS
+              and self.attack_frames and self.blade_frames and not self.picture_frames)
         return ("pass" if ok else "fail"), (f"held {held}, hand closed {closed}, out of his hurtbox {not_body}, "
-                                            f"weapon {hero.weapon}, swings {self.swings}, attack frames {self.attack_frames}")
+                                            f"weapon {hero.weapon}, swings {self.swings}, attack frames {self.attack_frames}, "
+                                            f"swing = mesh + blade {self.blade_frames}, old picture {self.picture_frames}")
 
 
 class StuckArrows(Scene):

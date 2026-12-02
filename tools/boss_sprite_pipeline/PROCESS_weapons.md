@@ -76,6 +76,12 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   test_mesh_player 38 passed; hero mesh hits + abilities + armour hits + outfit + new character: 90 passed, 6 failed =
   the known ones (enemy dash, charge controller launch, 4 x test_outfit_pipeline; PROCESS_barb_clips.md).
 - 2026-12-02: piece_icons with a relative out dir (PowerShell Set-Location): the icon did not land there; absolute path works.
+- 2026-12-02: user: his hit should be his whole mask. Found: unarmed = his drawn mesh (Weapon.hit_shape ->
+  Player.hit_shape); a weapon with a picture = that picture at fixed offsets; step 3's start sword had moved him from
+  the first to the second. Now Player.swing_shape (worn cloud with the held weapon, same cache rule as hit_outline)
+  for Weapon.hit_shape. sword_swing checks it: 107 attack frames, 99 with the blade past his body, 0 on the picture
+  (first try counted blade-inside-outline frames as picture: 8, one per swing; check fixed). Tests touching Weapon /
+  hit_shape / swing: 108 passed.
 
 ## Tried and dropped
 

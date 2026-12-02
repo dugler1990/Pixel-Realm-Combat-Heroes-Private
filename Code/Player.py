@@ -337,6 +337,27 @@ class BasePlayer(Entity):
 
     _outline_key = None
     _outline_value = None
+    _swing_key = None
+    _swing_value = None
+
+    def swing_shape(self):
+        """What his melee swing hits (mask_hit_collision.plan.md decision 1: the attacker's whole frame, weapon
+        included): his mesh where it is drawn now, worn pieces and the held weapon in it (PLAN_weapons.md; his
+        hurtbox, hit_outline, leaves the weapon out). None: not a mesh hero drawn now, or the capsules path
+        (Weapon.hit_shape then uses the weapon's picture). Kept until his pose, pieces or place change."""
+        skin = self._drawn_skin()
+        if skin is None or not self.hit_points():
+            return None
+        body = skin.skin
+        key = (body.frame_index, round(skin.yaw_deg()) % 360, skin.height_px, tuple(skin.pieces),
+               self.rect.topleft, id(self.mask))
+        if key != self._swing_key:
+            cloud = mesh_points.worn_cloud(body.pack, [(name, piece.pack) for name, piece in skin.pieces.items()])
+            outline = cloud.outline(body.frame_index, skin.yaw_deg(), self._mesh_scale(skin))
+            fx, fy = mesh_feet_world(self)
+            self._swing_value = hit_core.Shape(outline.mask, int(fx) + outline.dx, int(fy) + outline.dy)
+            self._swing_key = key
+        return self._swing_value
 
     def _worn_cloud(self, skin):
         """His body and the pieces he wears now, as one point cloud (mesh_points.worn_cloud)."""

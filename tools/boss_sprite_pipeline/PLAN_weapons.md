@@ -6,7 +6,7 @@ Branch `feat/weapons` off `feat/barb-clips` (needs the slash attack; not merged)
 `C:\Users\Douglas\Pixel-Realm-weapons`. Replaces route A of `.cursor/plans/held_weapon.plan.md` for one-handed
 weapons; route B (held), two-handed and bows stay there.
 
-Not in this plan: a hit that follows the 3D blade; per-weapon attack clips (mace_swing); a grip turn per clip (needs
+Not in this plan: per-weapon attack clips (mace_swing); a grip turn per clip (needs
 a weapon bone); a thumb wrap (no thumb bone); left hand / dual wield; two-handed; bows; remote players.
 
 ## Facts
@@ -58,7 +58,7 @@ User answers 2026-12-02 in D4, D7-D11.
 |---|---|---|
 | D1 | Route | A: weapon drawn alone, gripped by its shape. B stays in held_weapon plan |
 | D2 | Weapon in his hurtbox / armour layers | out of both |
-| D3 | His hit | the old sprite mask, as today; a blade hit is its own plan later |
+| D3 | His hit | his drawn mesh with the held weapon in it, the whole swing (mask_hit_collision.plan.md decision 1; user 2026-12-02 after step 3 moved his hit to the invisible sword picture): `Player.swing_shape`, used by `Weapon.hit_shape`; the capsules path keeps the picture. His hurtbox stays without the weapon (D2) |
 | D4 | Item -> stats | the item names its `weapon_data` key; worn in `weapon_r` sets `player.weapon`; empty hand = `unarmed`. Mesh hero: the switch key does nothing (he has only what he wears). Later (user, not in this plan): one weapon on his back he can switch to; the rest in the inventory |
 | D5 | Slot rule | weapon items only; `weapon_r` only for now |
 | D6 | Club attack clip | shares the slash |
@@ -74,7 +74,7 @@ User answers 2026-12-02 in D4, D7-D11.
 
 ## Steps
 
-Done: 0, 1, 2, D15 (closed hand), 3 (sword in the game; scene `sword_swing`). Next: 4.
+Done: 0, 1, 2, D15 (closed hand), 3 (sword in the game; scene `sword_swing`), D3 (swing = mesh + weapon). Next: 4.
 
 0. **Branch.** Worktree per docs/WORKTREES.md (venv junction). This plan + `PROCESS_weapons.md`, committed.
 1. **Pod print fix.** `pod.py` log lines printed without crashing on the console's code page. Check: a non-cp1252

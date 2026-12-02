@@ -57,8 +57,11 @@ class Weapon(AttackSprite, pygame.sprite.Sprite):
 
     def hit_shape(self):
         """Unarmed: the player's current frame, so a punch lands where the player's sprite
-        touches (the same rule as enemy swings). Weapons with art: None, so hit_core uses
+        touches (the same rule as enemy swings). A mesh hero holding a weapon: his drawn mesh with
+        the weapon in it (Player.swing_shape). Other weapons with art: None, so hit_core uses
         the art's mask."""
         if self._unarmed:
             return hit_core.shape_of(self.owner)
-        return None
+        swing = getattr(self.owner, "swing_shape", None)
+        shape = swing() if swing is not None else None
+        return shape
