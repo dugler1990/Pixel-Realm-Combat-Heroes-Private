@@ -43,7 +43,7 @@ FIELDS = (
     Field("roles", "character", ALL + ("weapon",), "json", "Bone roles of the rig (anun_roles.py): which bone is which.",
           steps=('paint', 'worn', 'slots', 'export', 'grip')),
     Field("clips_blend", "character", ALL, "blend",
-          "player_clips.py output: the rig with the idle / move / attack actions every pack is skinned to.",
+          "player_clips.py output: the rig with the game clips (idle, move, run, attack, cast, jump) every pack is skinned to.",
           steps=('export',)),
     Field("greedy_dirs", "character", ("armour", "cut"), "json", "Camera directions for the cut views.",
           steps=('views',)),
@@ -57,7 +57,7 @@ FIELDS = (
     Field("clips", "character", (), "dict",
           "player_clips.py's picks: view (the rigging library's mapped clips, base.glb + clips/), source (the clips' "
           "BVH folder), idle, move, run, attack, cast, jump (clip names), attack_frames and cast_frames "
-          "([[from, to], ...])."),
+          "([[from, to], ...]), jump_phases ({crouch, air, land: [from, to]}: the leap's charge, flight, landing)."),
     Field("retarget", "character", (), "dict", "retarget_bvh.py's quirks: bind_match, arm_elev_cap, digitigrade."),
     # --- outfit ----------------------------------------------------------------------------------------------
     Field("character", "outfit", KINDS, "text", "The character folder this outfit belongs to."),

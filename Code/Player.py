@@ -115,6 +115,8 @@ class BasePlayer(Entity):
         self._dash_runtime = None
         self._charge_runtime = None
         self._leap_runtime = None
+        self.running = False                 # double-tapped a direction (_update_running)
+        self._direction_pressed_at = {}      # direction key -> ticks of its last press
         self.character_assets = character_assets
         self.can_switch_evasion = True
         self.evasion_switch_time = None
@@ -401,12 +403,28 @@ class BasePlayer(Entity):
         else:
             self.direction.y = 0
 
+    _DIRECTION_KEYS = (pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT)
+
+    def _update_running(self):
+        """A direction pressed again within RUN_DOUBLE_TAP_MS of its last press: he runs until no direction is held.
+        A single press walks (update: WALK_SPEED_FACTOR)."""
+        now = pygame.time.get_ticks()
+        for key in self._DIRECTION_KEYS:
+            if self.input_manager.is_key_just_pressed(key):
+                last = self._direction_pressed_at.get(key)
+                if last is not None and now - last <= RUN_DOUBLE_TAP_MS:
+                    self.running = True
+                self._direction_pressed_at[key] = now
+        if not any(self.input_manager.is_key_pressed(key) for key in self._DIRECTION_KEYS):
+            self.running = False
+
     def _apply_movement_input(self):
         if self.action_controller.allows_air_steering(self):
             self._apply_air_steering_input()
             return
         if self.action_controller.is_movement_locked(self):
             return
+        self._update_running()
         released_keys = [
             key
             for key in self.input_manager.previous_key_states
@@ -638,7 +656,10 @@ class BasePlayer(Entity):
         self.animate()
         self.action_controller.tick(self, dt, QuadTree, entity_quad_tree)
         if not self.action_controller.suppresses_locomotion(self):
-            self.move(speed_of(self), QuadTree, entity_quad_tree)
+            speed = speed_of(self)
+            if not self.running and self._leap_runtime is None:   # a plain press walks; the leap's air steer as before
+                speed *= WALK_SPEED_FACTOR
+            self.move(speed, QuadTree, entity_quad_tree)
         if self.mesh_skin is not None:
             self.mesh_skin.update(self, dt)
         self.energy_recovery()

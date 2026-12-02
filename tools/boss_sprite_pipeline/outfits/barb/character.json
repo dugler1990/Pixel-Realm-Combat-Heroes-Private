@@ -3,7 +3,7 @@
  "rig_fit": "generated/bosses/barb/rigfix/barb_final.glb",
  "rig_game": "generated/bosses/barb/rigfix/barb_final_nb.glb",
  "roles": "generated/bosses/barb/gear_test/barb_roles.json",
- "clips_blend": "generated/bosses/barb/anim_test/retarget_player/player.blend",
+ "clips_blend": "generated/bosses/barb/game_clips/clips.blend",
  "greedy_dirs": "generated/bosses/barb/explode2/fullplate/greedy_dirs_f75.json",
  "views": 32,
  "clips_from": "barb",
@@ -51,7 +51,21 @@
     67
    ]
   ],
-  "jump": "jump_up_00"
+  "jump": "jump_up_00",
+  "jump_phases": {
+   "crouch": [
+    1,
+    19
+   ],
+   "air": [
+    20,
+    42
+   ],
+   "land": [
+    43,
+    60
+   ]
+  }
  },
  "retarget": {
   "bind_match": true,

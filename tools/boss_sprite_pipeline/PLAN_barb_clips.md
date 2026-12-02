@@ -65,14 +65,14 @@ cast_overhead_v1_00: little moves to f45, then up and the throw down f46-66. jum
 
 | # | Decision | Chosen / open |
 |---|---|---|
-| D1 | Speed: (a) today's speed is run, walk slower to match the walk clip; (b) today's speed stays walk, run faster | **open** (recommended a); needed at step 6 with the walk factor as a number and before or after buffs |
+| D1 | Speed: (a) today's speed is run, walk slower to match the walk clip; (b) today's speed stays walk, run faster | (a), walk 0.5 of the speed after buffs (`WALK_SPEED_FACTOR`); the leap's air steer unchanged (user: "finish the rest", 2026-12-02) |
 | D2 | Re-map the six with today's `human` template, or use the mappings reviewed | the mappings reviewed (a re-map moves the "potential" labels to history, PROCESS_anim_web.md) |
-| D3 | Double-tap window; run stamina cost | **open** (recommended 250 ms; none); step 6 |
+| D3 | Double-tap window; run stamina cost | 250 ms (`RUN_DOUBLE_TAP_MS`); none |
 | D4 | Pack fps | the source BVH's (30), read from its Frame Time |
-| D5 | Jump over the leap: crouch / air / land frames; landing hold; the clip's own rise | **open**, step 7; frames from the probe above |
+| D5 | Jump over the leap: crouch / air / land frames; landing hold; the clip's own rise | crouch f1-19 deepens with the charge, air f20-42 spans the flight, land f43-60 at its own pace while he stands (no new hold number); rise kept (~14 px against a 64-320 px arc) |
 | D6 | Attack and cast: cut a window, stretched over the attack time as today (400 ms + weapon cooldown) | slash f5-36 (32 frames), cast f44-67 (24 frames), from the hand speed above; the user sees them at step 4 |
 | D7 | Idle at half speed (existing `_HALF_SPEED` rule): 4 s clip loops in 8 s | kept as is |
-| D8 | Move <-> run switch restarts the clip at frame 0 (`mesh_boss.py:422-424`) | step 6 |
+| D8 | Move <-> run switch restarts the clip at frame 0 (`mesh_boss.py:422-424`) | kept as is (the two strides start on unrelated poses; carrying the phase would not match feet either) |
 
 ## Steps
 

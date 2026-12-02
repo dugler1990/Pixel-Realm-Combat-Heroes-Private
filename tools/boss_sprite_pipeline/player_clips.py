@@ -13,7 +13,7 @@ A clip glb keys one source frame per scene frame; the scene runs at the source B
 Writes <out.blend> with exactly the actions idle, move, run, attack, cast, jump (the names PlayerMesh picks) and
 <out folder>/clips.json, the pack's clips.json (what was done per clip).
 
-idle, jump    the clip as is
+idle, jump    the clip as is (jump: its parts, jump_phases, written to clips.json for the leap)
 move, run     one stride cycle of the locomotion clip: the window (start, length) whose last pose best
               matches its first, the root's horizontal travel removed (the game moves him; the clip
               steps in place). travel_per_frame (model units) is recorded so the player can phase
@@ -221,6 +221,8 @@ for game in GAME:
                 "note": "window spliced; played once over the attack's duration"}
     else:
         info = as_is(acts[clip])
+        if game == "jump":
+            info["phases"] = CHOICE["jump_phases"]       # crouch / air / land, clip frames from 1 (player_mesh)
     clips[game] = {"source_action": clip, **info}
 for game in GAME:
     act = acts[CHOICE[game]]

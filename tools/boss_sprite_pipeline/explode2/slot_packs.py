@@ -2,7 +2,7 @@
 
     .venv-bpy/Scripts/python.exe slot_packs.py <clips.blend> <body_rigged.glb> <roles.json> <slots_parts.glb> <out_dir>
 
-<clips.blend>: player_clips.py output (armature + idle / move / attack), the skeleton the slots go on.
+<clips.blend>: player_clips.py output (armature + the game clips), the skeleton the slots go on.
 <body_rigged.glb>: the body on that skeleton (rig_game); each slot vertex takes the bone weights of the body skin
 nearest to it, then the slot's rule makes it rigid (plates do not stretch with the skin):
 
