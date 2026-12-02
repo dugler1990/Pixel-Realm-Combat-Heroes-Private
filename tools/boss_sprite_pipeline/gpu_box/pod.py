@@ -297,4 +297,7 @@ def main(argv=None) -> None:
 
 
 if __name__ == "__main__":
+    # The pod's log lines can hold any character; a pipe on Windows defaults to cp1252 and crashed on them.
+    # outfit.py and outfit_web read this output as UTF-8.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     main()

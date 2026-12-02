@@ -735,4 +735,6 @@ def note_cost(ctx: Ctx, name: str) -> None:
 
 
 if __name__ == "__main__":
+    # Its children's lines can hold any character (pod logs); outfit_web reads this output as UTF-8.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     main()
