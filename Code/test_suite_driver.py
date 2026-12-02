@@ -583,6 +583,93 @@ class WaterHole(Scene):
         level.layout_manager.visible_sprites.water_hole = None
 
 
+def lay_test_ground(level):
+    """The footprints test ground (config/footprints.json test_ground): a cut of a real level under
+    the hero, its material set, and a stone strip across it. Returns the world rect laid."""
+    import footprints
+    import test_ground
+
+    cfg = footprints.config()["test_ground"]
+    hero = level.player.hitbox.center
+    rect = test_ground.lay_cutout(level, cfg["source"], cfg["cut_center"], cfg["cut_size"], hero)
+    footprints.clear_surfaces()
+    footprints.set_surface(rect, cfg["material"])
+    x0, x1 = cfg["stone_strip_dx"]
+    footprints.set_surface((hero[0] + x0, rect.top, x1 - x0, rect.height), "stone")
+    return rect
+
+
+def clear_test_ground(level):
+    import footprints
+    import test_ground
+
+    test_ground.clear_cutout(level)
+    footprints.clear_surfaces()
+
+
+class PrintsGround(Scene):
+    """Footprints step 0: the test ground. Laid, taken away, laid again."""
+
+    NAME = "prints_ground"
+    WATCH = "sand from the sunspine level under the hero; at half time it goes (black) and comes back"
+    SECONDS = 6.0
+    FAST_SECONDS = 1.0
+    GRASS = False
+
+    def setup(self, level):
+        self.checks = {}
+        self.error = ""
+        self.relaid = False
+        try:
+            self.rect = lay_test_ground(level)
+        except FileNotFoundError as missing:
+            self.error = f"art missing: {missing}"
+            return
+        self.checks["laid"] = self._under_hero(level)
+
+    def _under_hero(self, level):
+        """A ground chunk under the hero's feet, opaque there."""
+        group = level.layout_manager.visible_sprites
+        x, y = level.player.hitbox.midbottom
+        for surface, bounds in group.ground_chunks.values():
+            if bounds.collidepoint(x, y):
+                return surface.get_at((x - bounds.x, y - bounds.y)).a == 255
+        if group.ground_surface is not None:
+            return group.ground_surface.get_at((x - group.min_x, y - group.min_y)).a == 255
+        return False
+
+    def tick(self, level, dt):
+        import footprints
+
+        if self.error:
+            self.lines = [self.error]
+            return
+        limit = self.FAST_SECONDS if RUNTIME.fast_mode else self.SECONDS
+        if not self.relaid and self.t >= limit / 2:
+            clear_test_ground(level)
+            group = level.layout_manager.visible_sprites
+            self.checks["cleared"] = not group.ground_chunks and group.ground_surface is None
+            self.rect = lay_test_ground(level)
+            self.checks["laid again"] = self._under_hero(level)
+            self.relaid = True
+        x, y = level.player.hitbox.midbottom
+        self.lines = [f"ground {self.rect.width}x{self.rect.height} at {self.rect.topleft}",
+                      f"under the hero: {footprints.material_at(x, y)}",
+                      "  ".join(f"{k}: {'ok' if v else 'NO'}" for k, v in self.checks.items())]
+
+    def decide(self, level):
+        if self.error:
+            return "fail", self.error
+        failed = [k for k, v in self.checks.items() if not v]
+        if not self.relaid:
+            failed.append("never relaid")
+        return ("fail" if failed else "pass"), ("failed: " + ", ".join(failed)) if failed else \
+            f"laid, cleared, laid again ({self.rect.width}x{self.rect.height})"
+
+    def teardown(self, level):
+        clear_test_ground(level)
+
+
 def _strike(level, target, name, team="enemy_1"):
     """One hit of attack `name` on `target`; the health it cost."""
     before = target.health
@@ -729,7 +816,7 @@ class StuckArrows(Scene):
 SCENARIOS = (KnockbackMass, ArrowsStop, PlateShove, ArrowsWhereDrawn, PointsVsCapsules, PlateStops,
              Haste, Fire, Ice, IceNaked, Desert, Lava, Holy, Venom, StuckArrows)
 # Named only. A full combat run does not dig a hole.
-EXTRA_SCENARIOS = (WaterHole,)
+EXTRA_SCENARIOS = (WaterHole, PrintsGround)
 
 
 # --- conditions ------------------------------------------------------------------------------------
