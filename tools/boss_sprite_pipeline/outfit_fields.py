@@ -80,8 +80,8 @@ FIELDS = (
           steps=("grip",)),
     Field("grip_offset", "outfit", (), "number", "Where the hand holds it: a share of its length from the handle end "
           "(0.12).", steps=("grip",)),
-    Field("grip_turn", "outfit", (), "number", "Degrees about the hand bone: 0 points it forward out of the fist.",
-          steps=("grip",)),
+    Field("grip_handle", "outfit", (), "choice", "Which end of the drawing the handle is at (bottom, as the weapon "
+          "prompt asks).", ("bottom", "top"), steps=("grip",)),
     Field("grip_hand", "outfit", (), "choice", "Which hand holds it (his right: r).", ("r", "l"), steps=("grip",)),
     Field("images", "outfit", (), "views",
           "Your own images, one per view (front, back, left, front_left, ...): used instead of drawing that view, "

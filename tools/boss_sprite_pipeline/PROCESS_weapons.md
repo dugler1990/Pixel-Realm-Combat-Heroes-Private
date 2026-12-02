@@ -14,6 +14,8 @@ $B = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss\generated"
 & $bpy tools\boss_sprite_pipeline\export_mesh_runtime.py "$B\bosses\barb\game_clips\sword.blend" Graphics\Meshes\barb_weapons\sword 3500 1024 --skin --only idle,move,run,attack,cast,jump
 Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.bake_body_capsules sword --mesh-root Graphics\Meshes\barb_weapons
 # clips.json from barb's: export_outfit.clips_json(Path("Graphics/Meshes/barb_weapons/sword"), <made_by>, "barb")
+# the closed hand into the pack (the game closes his fingers while it is worn)
+Copy-Item "$Bossesarb\outfits\sword_a\grip\hand_grip.json" Graphics\Meshesarb_weapons\sword\grip.json
 # look (GPU): six clips, and the slash frame by frame
 Code\sprite_venv\Scripts\python.exe tools\boss_sprite_pipeline\_checks\draw_equipment.py <out.png> --pieces barb_weapons/sword --px 64 --clips idle,move,run,attack,cast,jump
 Code\sprite_venv\Scripts\python.exe tools\boss_sprite_pipeline\_checks\draw_equipment.py <out.png> --pieces barb_weapons/sword --px 200 --strip attack
@@ -27,6 +29,8 @@ Check: pack.json bones / frames / ranges equal the body's (30 / 285 / attack 0-3
 |---|---|---|
 | sword held by the blade tip, hilt forward | grip's handle = thinner end; a pommel makes the hilt end wider | `--handle bottom` (default): the end at the bottom of the drawing (user 2026-12-02) |
 | GRIP_CHECK.png shows no body | `--save-blend` deleted the body before the sheet rendered | sheet renders first, then the body goes (user 2026-12-02) |
+| sword passed through an open hand | no fist; grip point on the hand bone (inside the hand) | closed hand (D15): handle in the palm pocket, finger bones bent round it, applied at draw time |
+| finger bones 17 / 19 stop at 120, 18 at 0 | 17's own skin never reaches the handle (it folds into the palm below it), so it stops at FIST_MAX_BEND; 18 then already touches; 19 to the cap | open: the look comes from the cap, not the touch (user saw it, went ahead) |
 | sword pack 33,355 tris, not 3,500 | COLLAPSE decimate stops at the TRELLIS mesh's seams (759,200 tris, 534,845 verts) | open: first test runs at 33k |
 | a pod log line crashed the local driver (UnicodeEncodeError) | plain print to a cp1252 pipe | pod.py / outfit.py print UTF-8 (step 1) |
 
@@ -45,6 +49,23 @@ Check: pack.json bones / frames / ranges equal the body's (30 / 285 / attack 0-3
   (4 facings x 32 frames): in his hand on every frame. No older picture to compare (the 2026-11-15 box-sword images
   were not kept); body alone: `sword_a\draw\body_strip.png`.
 
+- 2026-12-02: user: the sword sits in an open hand, the hand must grip. Rig has finger chains (right 17-18-19, each
+  bone thousands of verts; every clip keys them). Close-ups: palm faces the thigh, back of hand out; handle went
+  front-to-back through the top of the hand. Test 1 (one-off): handle 0.033 in front of the finger base (palm surface
+  measured on the thumb pad, 0.0266): 17 bent to 120 without touching. Hand measured: palm mid-hand 0.0124, thumb side
+  0.0243, finger skin 0.0101. Test 2: handle in the pocket (on the palm, behind the folded first finger): fist round
+  the hilt at rest, slash top, strike (FIST_TEST.png). User: go.
+- 2026-12-02: built: weapon_grip.py closed hand (bends 120 / 0 / 120, grip point = test 2's), hand_grip.json ->
+  pack grip.json; MeshBossPack.gripped (finger = hand x grip, every frame), gripped copies share the body's GPU buffers
+  (own bone texture); PlayerMesh.set_pieces applies a worn piece's grip. Pack re-exported: 33,393 tris, skin error 0.0.
+  Game draw at 400 px: fist round the hilt at idle and slash top. Tests: test_mesh_player, test_equipment,
+  test_new_character 38 passed; test_outfit_pipeline + test_hero_mesh_hits 40 passed, 4 failed = the known ones
+  (3 x paint_look, bind_match; PROCESS_barb_clips.md).
+
 ## Tried and dropped
 
 - Handle = the thinner end (weapon_grip.py, 2026-11-14): worked on a box sword; picked the tip on the TRELLIS sword.
+- Grip point at the palm, 40 % along the hand bone, blade forward + `--turn` (2026-11-14): the handle ran through an
+  open hand. Replaced by the closed hand (D15).
+- Handle in front of the finger base by the palm surface measured as a maximum (test 1, 2026-12-02): that was the
+  thumb pad; the first finger could not reach the handle.

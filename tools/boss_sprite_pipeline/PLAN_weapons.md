@@ -7,7 +7,7 @@ Branch `feat/weapons` off `feat/barb-clips` (needs the slash attack; not merged)
 weapons; route B (held), two-handed and bows stay there.
 
 Not in this plan: a hit that follows the 3D blade; per-weapon attack clips (mace_swing); a grip turn per clip (needs
-a weapon bone); a closed fist; left hand / dual wield; two-handed; bows; remote players.
+a weapon bone); a thumb wrap (no thumb bone); left hand / dual wield; two-handed; bows; remote players.
 
 ## Facts
 
@@ -63,15 +63,18 @@ User answers 2026-12-02 in D4, D7-D11.
 | D5 | Slot rule | weapon items only; `weapon_r` only for now |
 | D6 | Club attack clip | shares the slash |
 | D7 | Weapon pack size | as the armour pieces: 3,500 tris, 1024 px texture (gauntlet_r 3,470 / boot_r 3,525, both 1024). First test |
-| D8 | Grip start values | broad defaults, refined by eye as we go: length 0.45 of his height, offset 0.12, turn 0 (the 2026-11-15 values); club length set at its grip |
+| D8 | Grip start values | broad defaults, refined by eye as we go: length 0.45 of his height, offset 0.12 (the 2026-11-15 values); club length set at its grip. `turn` dropped: the closed hand sets the angle (D15) |
 | D9 | Grip numbers in code (palm 0.4, ends 0.15, grip window 0.03) | left as they are |
 | D10 | Club speed | `weapon_data` `club` cooldown 350 (heavier than the axe's 300) |
 | D11 | Weapon kind views | front + back for now; which views a weapon uses is a setting (sides added later) |
 | D12 | Pack place | `Graphics\Meshes\barb_weapons\<weapon>` (sword, club), as armour slots |
 | D13 | Grip: which end is the handle | the bottom end of the drawing (`--handle bottom`; `top` for one drawn the other way up), not the thinner end (user 2026-12-02) |
 | D14 | Grip sheet with `--save-blend` | rendered with the body, before it is removed (user 2026-12-02) |
+| D15 | Closed hand (user 2026-12-02: "the hand needs to grip the sword"; test FIST_TEST.png, then go) | his finger chain (right: bones 17-18-19, one chain bends all four fingers) bends around the handle. Hand frame from the hand's verts (along / knuckle line / palm normal, palm facing his body's middle). Handle along the knuckle line, blade towards his feet's forward, flat along the hand; grip point in the pocket: on the palm (palm surface mid-hand over the first finger bone's length) and behind the folded first finger (its skin towards the palm). Each finger bone, from the hand out, bends about the handle until its own skin touches it: `FIST_STEPS` 4 then 1 deg, `FIST_MAX_BEND` 120 deg (weapon_grip.py). Not baked in the clips: per finger bone one matrix (closed hand at rest) in the weapon pack's `grip.json`; the game draws the body and the other pieces with finger = hand x that matrix while the weapon is worn (`MeshBossPack.gripped`, `PlayerMesh.set_pieces`). Thumb: no bone, stays |
 
 ## Steps
+
+Done: 0, 1, 2, D15 (closed hand). Next: 3.
 
 0. **Branch.** Worktree per docs/WORKTREES.md (venv junction). This plan + `PROCESS_weapons.md`, committed.
 1. **Pod print fix.** `pod.py` log lines printed without crashing on the console's code page. Check: a non-cp1252

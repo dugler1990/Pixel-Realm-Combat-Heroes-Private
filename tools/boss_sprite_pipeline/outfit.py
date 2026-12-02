@@ -314,8 +314,8 @@ def s_game_rig(ctx: Ctx, a) -> None:
 
 def s_grip(ctx: Ctx, a) -> None:
     """A weapon in its holder's hand (explode2/weapon_grip.py): the handle found from its shape, sized to him, held
-    in the hand bone; the check sheet shows it at rest and with the arms raised. Change weapon_length / grip_offset /
-    grip_turn / grip_hand in the outfit settings and run again; accept when it looks held."""
+    in a closed hand on the hand bone; the check sheet shows it at rest and with the arms raised. Change weapon_length /
+    grip_offset / grip_handle / grip_hand in the outfit settings and run again; accept when it looks held."""
     o, out = ctx.o, ctx.work / "grip"
     check = out / "GRIP_CHECK.png"
     if a.accept is not None and check.is_file():
@@ -323,11 +323,11 @@ def s_grip(ctx: Ctx, a) -> None:
         return
     call([ctx.bpy, TOOLS / "explode2" / "weapon_grip.py", ctx.out("trellis", "picked"), ctx.data(o["rig_fit"]),
           ctx.data(o["roles"]), out, "--length", o["weapon_length"], "--offset", o.get("grip_offset", 0.12),
-          "--turn", o.get("grip_turn", 0), "--hand", o.get("grip_hand", "r")], ok="GRIP_OK")
+          "--handle", o.get("grip_handle", "bottom"), "--hand", o.get("grip_hand", "r")], ok="GRIP_OK")
     ctx.record("grip", status="gate", outputs={"grip": str(out / "grip.json"), "check": str(check)})
     raise Stop(f"grip: look at {check}\n"
                f"  accept:  outfit.py {ctx.character} {ctx.outfit} --only grip --accept 1\n"
-               f"  adjust:  weapon_length / grip_offset / grip_turn / grip_hand in the outfit file, then --only grip")
+               f"  adjust:  weapon_length / grip_offset / grip_handle / grip_hand in the outfit file, then --only grip")
 
 
 def not_built(ctx: Ctx, a) -> None:
