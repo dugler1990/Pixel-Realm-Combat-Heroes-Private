@@ -20,7 +20,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from ..image_client import make_image_client
+from ..image_client import edit_image
 from .prompt import assemble, with_criticism
 from .trace import save_image
 
@@ -95,6 +95,11 @@ def _write_json(path: Path, data: dict) -> None:
     Path(path).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
+def write_step_meta(path: Path, **fields) -> None:
+    """JSON beside a paid/local step output: sha1 keys, provider, criticism, extras."""
+    _write_json(path, dict(fields))
+
+
 # ---------------------------------------------------------------- the room sent
 
 def sheet_room(decorated: Image.Image, config) -> Image.Image:
@@ -114,24 +119,39 @@ def sheet_room(decorated: Image.Image, config) -> Image.Image:
 
 # ---------------------------------------------------------------- the prompt
 
-def sheet_block(spec, additions: str):
-    subject = spec.object_prompt or "building"
-    lines = [
-        f"IMAGE 1 IS A ROOM: the inside of a {subject}, seen from above at a three-quarter angle.",
-    ]
+def sheet_block_lines(subject: str, place_kind: str, additions: str):
+    """Prompt lines for IMAGE 1. place_kind is \"room\" (interiors) or \"place\" (props mode)."""
+    kind = (place_kind or "room").strip().lower()
+    if kind == "place":
+        header = (
+            f"IMAGE 1 IS A PLACE: {subject}, seen from above at a three-quarter angle."
+        )
+        make = "MAKE A SPRITE SHEET OF THE OBJECTS IN THIS PLACE:"
+        as_in = "the objects as they are in the place: seen from the same angle, painted the same way"
+    else:
+        header = (
+            f"IMAGE 1 IS A ROOM: the inside of a {subject}, seen from above at a three-quarter angle."
+        )
+        make = "MAKE A SPRITE SHEET OF THE OBJECTS IN THIS ROOM:"
+        as_in = "the objects as they are in the room: seen from the same angle, painted the same way"
+    lines = [header]
     if additions.strip():
         lines.append(f"  It was furnished with: {additions.strip()}")
     lines += [
         "",
-        "MAKE A SPRITE SHEET OF THE OBJECTS IN THIS ROOM:",
+        make,
         "  - each object whole and separate, with a clear gap of background round it",
-        "  - the objects as they are in the room: seen from the same angle, painted the same way",
+        f"  - {as_in}",
         "  - the object only: no floor under it, no wall behind it, no shadow on the ground",
         "",
         f"THE BACKGROUND IS FLAT {KEY_NAME}: one solid colour, with no gradient, texture or",
         "glow. No object is that colour.",
     ]
     return lines
+
+
+def sheet_block(spec, additions: str):
+    return sheet_block_lines(spec.object_prompt or "building", "room", additions)
 
 
 def reference_block(spec, has_style: bool):
@@ -142,9 +162,15 @@ def reference_block(spec, has_style: bool):
     return lines
 
 
-def sheet_prompt(spec, additions: str, has_style: bool) -> str:
-    return assemble(sheet_block(spec, additions), reference_block(spec, has_style))
+def sheet_prompt_text(subject: str, place_kind: str, additions: str, has_style: bool) -> str:
+    return assemble(
+        sheet_block_lines(subject, place_kind, additions),
+        reference_block(None, has_style),
+    )
 
+
+def sheet_prompt(spec, additions: str, has_style: bool) -> str:
+    return sheet_prompt_text(spec.object_prompt or "building", "room", additions, has_style)
 
 # ---------------------------------------------------------------- per variant
 
@@ -187,32 +213,40 @@ def sheet_state(variant, dry_run: bool = False) -> SheetState:
     return SheetState(variant, sheet=sheet, stale=stale)
 
 
+def draw_sheet_image(config, input_image, out_dir, prompt: str, style=None, attach=()):
+    """The call part of draw_sheet: resize input, write sheet, return the client result.
+
+    `out_dir` gets sheet_room.png and sheet.png. `prompt` is already final (criticism folded in).
+    """
+    folder = Path(out_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    room = sheet_room(Image.open(input_image), config)
+    room_path = save_image(room, folder / SHEET_ROOM)
+    images = [room_path] + ([Path(style)] if style else []) + [Path(p) for p in attach]
+    out = folder / SHEET
+    print(f"  sheet: input at {room.width}x{room.height}, {len(images)} image(s)")
+    return edit_image(config, prompt, out, images, mask=None)
+
 def draw_sheet(plan, config, variant, criticism: str = "", attach=()) -> Path:
     """One edit call: the decorated room in, a sprite sheet of its objects out."""
     spec = plan.spec
     folder = variant.folder
     if not variant.drawn:
         raise ValueError(f"{variant.tag} has no decorated room to draw a sheet of")
-    room = sheet_room(Image.open(variant.composited), config)
-    room_path = save_image(room, folder / SHEET_ROOM)
     style = style_master(spec)
-    images = [room_path] + ([style] if style else [])
+    images_count = 1 + (1 if style else 0)
     prompt = with_criticism(sheet_prompt(spec, variant.additions, bool(style)),
-                            criticism, attach, first_index=len(images) + 1)
+                            criticism, attach, first_index=images_count + 1)
     (folder / SHEET_PROMPT).write_text(prompt, encoding="utf-8")
-
-    out = folder / SHEET
-    print(f"  {variant.tag}: the room at {room.width}x{room.height}, "
-          f"{len(images) + len(attach)} image(s)")
-    make_image_client(config).generate(
-        prompt, [str(p) for p in images] + [str(p) for p in attach], str(out), mask=None)
-    if not out.exists():
-        raise RuntimeError(f"{variant.tag}: the backend produced no sheet at {out}")
-    _write_json(folder / SHEET_META, {
-        "composited_sha1": file_sha1(variant.composited),
-        "provider": str(config.get("provider") or ""), "criticism": criticism})
-    return out
-
+    print(f"  {variant.tag}: drawing sheet")
+    draw_sheet_image(config, variant.composited, folder, prompt, style=style, attach=attach)
+    write_step_meta(
+        folder / SHEET_META,
+        composited_sha1=file_sha1(variant.composited),
+        provider=str(config.get("provider") or ""),
+        criticism=criticism,
+    )
+    return folder / SHEET
 
 def use_as_style(spec, source: Path) -> Path:
     """Lock the set's style to `source`: later sheets are shown it as image 2."""

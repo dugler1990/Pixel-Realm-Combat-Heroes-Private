@@ -24,6 +24,40 @@ Order: scene, sheet, cut, stats, anim, frames, brawl.
 
 Files: `tools/review_web.py`, `tools/entity_pipeline/web.py`, `tools/entity_pipeline/web/index.html`, `tests/test_entity_web.py`.
 
+## Props mode
+
+Second session mode on the same page (8769). Plan: `~/.cursor/plans/PLAN_props_mode.md`.
+
+### Method
+
+- New session: mode **props**, name, place image path (under `levels/` or `generated/entity_pipeline/`), prop set name. Runs `props-start` → `session.json` with `"mode":"props"`, `source_image`, `prop_set`.
+- Chips: start → decorate → sheet → extract → tag. No scene/cut/stats/anim/frames/brawl.
+- Decorate: whole-image edit, no mask, config default `tools/painted_map_pipeline/openai.gpt-image-2.json`. `--dry-run` uses copy backend.
+- Sheet: magenta object sheet via interiors `kit.draw_sheet_image` / `sheet_prompt_text(..., "place", ...)`.
+- Extract: `Graphics/Props/<set>/`. Refuses committed set files unless `--overwrite`.
+- Tag: OpenAI (same key as Stats), not `claude -p`. Categories: room list + tree, bush, rock, fence, cart, crate, barrel, sign, tent, well. Mounts: floor, wall.
+- Status: sha1 in `decor.json` / `sheet.json` / `extracted.json` (not mtime). Module `props_status.py`.
+- CLI subcommands live on `tools.entity_pipeline.cli` only (one Jobs program).
+
+Dry-run smoke:
+```
+python -m tools.entity_pipeline.cli props-start --session S --image <path> --set NAME --yes
+python -m tools.entity_pipeline.cli decorate --session S --dry-run --yes --force
+python -m tools.entity_pipeline.cli props-sheet --session S --dry-run --yes --force
+python -m tools.entity_pipeline.cli extract --session S --yes --overwrite
+```
+
+### Log
+
+- 2026-12-01: Part 0 — edit backend openai.gpt-image-2 whole image; Option A (decorate then sheet); one decor per session; typed set name; categories approved as room + outdoor extras. A/B paid sheet compare deferred (no place image picked yet).
+- 2026-12-01: Parts 1–6 in worktree `Pixel-Realm-props-mode` / `feat/props-mode`. Dry-run props_smoke deleted after. `tests/test_props_mode.py` + `test_entity_web.py`: 23 passed.
+- 2026-12-02: Easy unify: `image_client.edit_image`, `kit.write_step_meta`, `extract.ask_tags_openai` / `make_ask_tags_openai`. Props decorate/sheet/tag use those; interiors sheet uses `edit_image`; interiors tag still `claude -p`.
+
+### Tried and dropped
+
+- (open) Option B place→sheet only: not chosen yet; A/B paid test still to run with a user-picked place image ($2 cap).
+- Wrapping `stats.ask_scores` for prop tags: replaced by `extract.ask_tags_openai` (no entity→stats hack).
+
 ## Known errors
 
 | Symptom | Cause | Fix |

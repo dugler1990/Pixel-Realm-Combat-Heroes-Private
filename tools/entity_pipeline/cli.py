@@ -726,6 +726,188 @@ def cmd_all(args: argparse.Namespace) -> int:
     return cmd_brawl(args)
 
 
+def _props_root() -> Path:
+    return _ROOT
+
+
+def _props_config(args) -> dict:
+    from tools.entity_pipeline import props_mode as pm
+    return pm.load_image_config(
+        Path(args.config) if getattr(args, "config", None) else None,
+        bool(getattr(args, "dry_run", False)),
+    )
+
+
+def cmd_props_start(args: argparse.Namespace) -> int:
+    from tools.entity_pipeline import props_mode as pm
+    image = pm.resolve_source(args.image, _ROOT)
+    if not image.is_file():
+        print(f"image not found: {image}", file=sys.stderr)
+        return 1
+    if not pm.source_allowed(image, _ROOT):
+        print("image must be a png/jpeg under levels/ or generated/entity_pipeline/",
+              file=sys.stderr)
+        return 1
+    if image.suffix.lower() not in {".png", ".jpg", ".jpeg"}:
+        print("image must be png or jpeg", file=sys.stderr)
+        return 1
+    try:
+        relative = str(image.relative_to(_ROOT)).replace("\\", "/")
+    except ValueError:
+        relative = str(image)
+    data = pm.start_session(args.session, Path(relative), args.set, overwrite=args.overwrite)
+    print(f"props-start: mode=props set={data['prop_set']} source={data['source_image']}")
+    return 0
+
+
+def cmd_decorate(args: argparse.Namespace) -> int:
+    from tools.entity_pipeline import props_mode as pm
+    data = load_session(args.session)
+    if pm.session_mode(data) != "props":
+        print("decorate is for props sessions; run props-start first", file=sys.stderr)
+        return 1
+    work = session_dir(args.session)
+    source = pm.resolve_source(data["source_image"], _ROOT)
+    if not source.is_file():
+        print(f"source image missing: {source}", file=sys.stderr)
+        return 1
+    dest = work / pm.DECOR
+    config = _props_config(args)
+    attach = [Path(args.attach)] if args.attach else []
+    if args.why or attach:
+        if attach and not attach[0].is_file():
+            print(f"no such image: {attach[0]}", file=sys.stderr)
+            return 1
+        criticism = args.why or ""
+        _set_aside([dest, work / pm.DECOR_PROMPT, work / pm.DECOR_META])
+        result = _paid_call(
+            "decorate",
+            lambda: pm.run_decorate(work, source, config, criticism, attach))
+        record_call(args.session, "decorate", result)
+        print(f"decorate: {dest}  cost_usd={result.get('cost_usd')}")
+        return 0
+    if dest.exists() and not args.force:
+        print(f"decorate: already have {dest}")
+        if not args.yes:
+            show(dest)
+        return 0
+    _set_aside([dest, work / pm.DECOR_PROMPT, work / pm.DECOR_META])
+    result = _paid_call(
+        "decorate",
+        lambda: pm.run_decorate(work, source, config, "", ()))
+    record_call(args.session, "decorate", result)
+    print(f"decorate: {dest}  cost_usd={result.get('cost_usd')}")
+    if not args.yes:
+        show(dest)
+    return 0
+
+
+def cmd_props_sheet(args: argparse.Namespace) -> int:
+    from tools.entity_pipeline import props_mode as pm
+    data = load_session(args.session)
+    if pm.session_mode(data) != "props":
+        print("props-sheet is for props sessions", file=sys.stderr)
+        return 1
+    work = session_dir(args.session)
+    source = pm.resolve_source(data["source_image"], _ROOT)
+    input_image = work / pm.DECOR if (work / pm.DECOR).is_file() else source
+    if not input_image.is_file():
+        print(f"no input image at {input_image}; run decorate first", file=sys.stderr)
+        return 1
+    dest = work / pm.SHEET
+    config = _props_config(args)
+    subject = data.get("prop_set") or "place"
+    attach = [Path(args.attach)] if args.attach else []
+    if args.why or attach:
+        if attach and not attach[0].is_file():
+            print(f"no such image: {attach[0]}", file=sys.stderr)
+            return 1
+        criticism = args.why or ""
+        _set_aside([dest, work / pm.SHEET_PROMPT, work / pm.SHEET_META, work / "sheet_room.png"])
+        result = _paid_call(
+            "props-sheet",
+            lambda: pm.run_props_sheet(work, input_image, config, subject, criticism, attach))
+        record_call(args.session, "props-sheet", result)
+        print(f"props-sheet: {dest}  cost_usd={result.get('cost_usd')}")
+        return 0
+    if dest.exists() and not args.force:
+        print(f"props-sheet: already have {dest}")
+        if not args.yes:
+            show(dest)
+        return 0
+    _set_aside([dest, work / pm.SHEET_PROMPT, work / pm.SHEET_META, work / "sheet_room.png"])
+    result = _paid_call(
+        "props-sheet",
+        lambda: pm.run_props_sheet(work, input_image, config, subject, "", ()))
+    record_call(args.session, "props-sheet", result)
+    print(f"props-sheet: {dest}  cost_usd={result.get('cost_usd')}")
+    if not args.yes:
+        show(dest)
+    return 0
+
+
+def cmd_props_extract(args: argparse.Namespace) -> int:
+    from tools.entity_pipeline import props_mode as pm
+    data = load_session(args.session)
+    if pm.session_mode(data) != "props":
+        print("extract is for props sessions", file=sys.stderr)
+        return 1
+    work = session_dir(args.session)
+    set_slug = data.get("prop_set")
+    if not set_slug:
+        print("session has no prop_set; run props-start", file=sys.stderr)
+        return 1
+    record = pm.run_extract(
+        work, set_slug, f"{args.session}/sheet", overwrite=args.overwrite)
+    print(f"extract: sheet={record['sheet']} props={len(record['props'])} "
+          f"-> Graphics/Props/{set_slug}/")
+    return 0
+
+
+def cmd_props_tag(args: argparse.Namespace) -> int:
+    from tools.entity_pipeline import props_mode as pm
+    data = load_session(args.session)
+    if pm.session_mode(data) != "props":
+        print("tag is for props sessions", file=sys.stderr)
+        return 1
+    if not os.environ.get("OPENAI_API_KEY"):
+        print("OpenAI key not set: press OpenAI from clipboard", file=sys.stderr)
+        return 1
+    work = session_dir(args.session)
+    set_slug = data.get("prop_set")
+    subject = set_slug or "place"
+    def call():
+        count = pm.run_tag(work, set_slug, subject)
+        return {"cost_usd": None, "output_path": str(pm.prop_set_dir(set_slug)), "tagged": count}
+    result = _paid_call("tag", call)
+    record_call(args.session, "tag", result)
+    print(f"tag: tagged={result.get('tagged')}  cost_usd={result.get('cost_usd')}")
+    return 0
+
+
+def cmd_prop_set(args: argparse.Namespace) -> int:
+    from tools.entity_pipeline import props_mode as pm
+    data = load_session(args.session)
+    if pm.session_mode(data) != "props":
+        print("prop-set is for props sessions", file=sys.stderr)
+        return 1
+    set_slug = data.get("prop_set")
+    if not set_slug:
+        print("session has no prop_set", file=sys.stderr)
+        return 1
+    keep = None
+    if args.keep:
+        keep = True
+    if args.drop:
+        keep = False
+    pm.apply_prop_set(
+        set_slug, args.id,
+        category=args.category, mount=args.mount, name=args.name,
+        keep=keep, overwrite=args.overwrite)
+    print(f"prop-set: {args.id} updated in Graphics/Props/{set_slug}/")
+    return 0
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     """scene, sheet, cut, then stop. anim, frames, and wire stay separate."""
     if cmd_scene(args) != 0:
@@ -871,6 +1053,54 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(run)
     run.add_argument("--image", required=True)
     run.set_defaults(func=cmd_run, sheet=None, why=None, attach=None)
+
+    props_start = sub.add_parser("props-start", help="new props session: place image + prop set")
+    props_start.add_argument("--session", required=True)
+    props_start.add_argument("--image", required=True)
+    props_start.add_argument("--set", required=True, help="Graphics/Props/<set> slug")
+    props_start.add_argument("--overwrite", action="store_true",
+                             help="allow a prop set that already has committed files")
+    props_start.add_argument("--yes", action="store_true")
+    props_start.set_defaults(func=cmd_props_start)
+
+    decorate = sub.add_parser("decorate", help="props: edit place image to add fitting objects")
+    _add_common(decorate)
+    decorate.add_argument("--dry-run", action="store_true",
+                          help="copy backend: no paid call")
+    _add_why(decorate, attach=True)
+    decorate.set_defaults(
+        func=cmd_decorate,
+        config=str(Path("tools/painted_map_pipeline/openai.gpt-image-2.json")))
+
+    props_sheet = sub.add_parser("props-sheet", help="props: place/decor -> magenta object sheet")
+    _add_common(props_sheet)
+    props_sheet.add_argument("--dry-run", action="store_true")
+    _add_why(props_sheet, attach=True)
+    props_sheet.set_defaults(
+        func=cmd_props_sheet,
+        config=str(Path("tools/painted_map_pipeline/openai.gpt-image-2.json")))
+    props_extract = sub.add_parser("extract", help="props: cut sheet into Graphics/Props/<set>")
+    props_extract.add_argument("--session", required=True)
+    props_extract.add_argument("--yes", action="store_true")
+    props_extract.add_argument("--overwrite", action="store_true")
+    props_extract.set_defaults(func=cmd_props_extract)
+
+    props_tag = sub.add_parser("tag", help="props: name/category/mount via OpenAI")
+    props_tag.add_argument("--session", required=True)
+    props_tag.add_argument("--yes", action="store_true")
+    props_tag.set_defaults(func=cmd_props_tag)
+
+    prop_set = sub.add_parser("prop-set", help="props: hand-edit one prop row")
+    prop_set.add_argument("--session", required=True)
+    prop_set.add_argument("--id", required=True)
+    prop_set.add_argument("--category", default=None)
+    prop_set.add_argument("--mount", default=None)
+    prop_set.add_argument("--name", default=None)
+    prop_set.add_argument("--keep", action="store_true")
+    prop_set.add_argument("--drop", action="store_true")
+    prop_set.add_argument("--overwrite", action="store_true")
+    prop_set.add_argument("--yes", action="store_true")
+    prop_set.set_defaults(func=cmd_prop_set)
 
     return parser
 

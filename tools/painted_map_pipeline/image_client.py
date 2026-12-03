@@ -353,6 +353,28 @@ def make_image_client(config: dict):
     )
 
 
+def edit_image(config: dict, prompt: str, output_path, images, mask: str | None = None):
+    """One image-client generate/edit. `images` is source first, then optional refs/attach.
+
+    Returns the client result dict (may include cost_usd). Used by props decorate and by
+    interiors sheet drawing; masked room augment still builds its own call above this.
+    """
+    paths = [str(p) for p in images]
+    if not paths:
+        raise ImageClientError("edit_image requires at least one input image")
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    result = make_image_client(config).generate(prompt, paths, str(out), mask=mask)
+    if not out.exists() and str(config.get("provider") or "").lower() not in {
+            "manifest", "dry_run", "dry-run"}:
+        raise ImageClientError(f"the backend produced no image at {out}")
+    if not isinstance(result, dict):
+        result = {}
+    result = dict(result)
+    result.setdefault("output_path", str(out))
+    return result
+
+
 def generate_painted_chunks(context_manifest: dict, image_config: dict):
     client = make_image_client(image_config)
     preserve_existing = bool(image_config.get("preserve_existing", False))

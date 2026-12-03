@@ -36,7 +36,8 @@ from tools.review_web import (  # noqa: E402
 WEB = Path(__file__).resolve().parent / "web" / "index.html"
 WORK = (_ROOT / WORK_ROOT).resolve()
 MONSTERS = (_ROOT / "Graphics" / "Monsters").resolve()
-MEDIA_ROOTS = [WORK, MONSTERS]
+PROPS = (_ROOT / "Graphics" / "Props").resolve()
+MEDIA_ROOTS = [WORK, MONSTERS, PROPS]
 MAP_ROOTS = [WORK, (_ROOT / "levels").resolve()]
 KEYS = {"openai": ("OPENAI_API_KEY", "sk-"), "leonardo": ("LEONARDO_API_KEY", "")}
 _IMAGE = {".png", ".jpg", ".jpeg"}
@@ -143,6 +144,9 @@ def _clip_cost(data: dict) -> float | None:
 
 def step_status(w: Path) -> dict:
     data = _read_json(w / "session.json")
+    if data.get("mode") == "props":
+        from tools.entity_pipeline.props_status import props_steps
+        return props_steps(w)
     names = _cells(w)
     anim, frames = [], []
     for name in names:
@@ -170,6 +174,7 @@ def sessions() -> list[dict]:
         cost, unknown = _costs(data)
         found.append({
             "name": folder.name,
+            "mode": data.get("mode") or "enemies",
             "steps": step_status(folder),
             "cost_usd": cost,
             "calls_unknown": unknown,
@@ -206,8 +211,9 @@ def session_detail(name: str) -> dict:
             "score": clean.get(n),
             "copies": counts.get(n),
         })
-    return {
+    detail = {
         "name": name,
+        "mode": data.get("mode") or "enemies",
         "map_image": data.get("map_image"),
         "band": data.get("band") or "near",
         "clip_cost": _clip_cost(data),
@@ -220,6 +226,42 @@ def session_detail(name: str) -> dict:
         "sheet_prompt": _text(w / "sheet_prompt.txt"),
         "warriors": warriors,
     }
+    if detail["mode"] == "props":
+        from tools.entity_pipeline import props_mode as pm
+        from tools.sprite_assets import props as props_mod
+        set_slug = data.get("prop_set") or ""
+        record = _read_json(w / pm.EXTRACTED)
+        key = record.get("sheet")
+        props_rows = []
+        contact = None
+        if set_slug and key:
+            folder = pm.prop_set_dir(set_slug)
+            catalog = props_mod.load_catalog(folder, set_slug) if folder.is_dir() else {}
+            for prop in catalog.get("props") or []:
+                if prop.get("sheet") != key:
+                    continue
+                props_rows.append({
+                    "id": prop.get("id"),
+                    "file": prop.get("file"),
+                    "name": prop.get("name"),
+                    "category": prop.get("category"),
+                    "mount": prop.get("mount"),
+                    "keep": prop.get("keep", True),
+                })
+            cpath = folder / f"_contact_{key}.png"
+            contact = str(cpath) if cpath.is_file() else None
+        detail.update({
+            "prop_set": set_slug,
+            "source_image": data.get("source_image"),
+            "decor": _existing(w / pm.DECOR),
+            "decor_prompt": _text(w / pm.DECOR_PROMPT),
+            "sheet_prompt": _text(w / pm.SHEET_PROMPT),
+            "props_contact": contact,
+            "props": props_rows,
+            "categories": list(pm.PLACE_CATEGORIES),
+            "mounts": list(pm.MOUNTS),
+        })
+    return detail
 
 
 def _why(body: dict) -> str | None:
@@ -275,6 +317,14 @@ def _number(body: dict, key: str, default, kind: str):
     return value
 
 
+def _props_set_slug(session: str) -> str:
+    data = _read_json(WORK / session / "session.json")
+    slug = data.get("prop_set") or ""
+    if not isinstance(slug, str) or not slug:
+        raise ValueError("props session has no prop set")
+    return slug
+
+
 def build_argv(body: dict) -> tuple[str, list[str], set[str]]:
     """The CLI args for one button. Flags are added only when the body has them."""
     step = body.get("step")
@@ -284,9 +334,49 @@ def build_argv(body: dict) -> tuple[str, list[str], set[str]]:
     folder = WORK / session
     locks = {f"session:{session}"}
     force = bool(body.get("force"))
-    why = _why(body) if step in ("scene", "sheet", "anim") else None
+    why = _why(body) if step in ("scene", "sheet", "anim", "decorate", "props-sheet") else None
 
-    if step == "scene":
+    if step == "props-start":
+        image = _map_file(session, body)
+        set_name = body.get("set") or body.get("prop_set")
+        if not isinstance(set_name, str) or not set_name.strip():
+            raise ValueError("prop set name required")
+        args = ["props-start", "--session", session, "--image", str(image),
+                "--set", set_name.strip(), "--yes"]
+        if body.get("overwrite"):
+            args.append("--overwrite")
+    elif step == "decorate":
+        args = ["decorate", "--session", session, "--yes"]
+        if body.get("dry_run"):
+            args.append("--dry-run")
+    elif step == "props-sheet":
+        args = ["props-sheet", "--session", session, "--yes"]
+        if body.get("dry_run"):
+            args.append("--dry-run")
+    elif step == "extract":
+        args = ["extract", "--session", session, "--yes"]
+        locks.add(f"props:{_props_set_slug(session)}")
+        if body.get("overwrite"):
+            args.append("--overwrite")
+    elif step == "tag":
+        args = ["tag", "--session", session, "--yes"]
+        locks.add(f"props:{_props_set_slug(session)}")
+    elif step == "prop-set":
+        prop_id = body.get("id")
+        if not isinstance(prop_id, str) or not prop_id.strip():
+            raise ValueError("prop id required")
+        args = ["prop-set", "--session", session, "--id", prop_id.strip(), "--yes"]
+        locks.add(f"props:{_props_set_slug(session)}")
+        for key, flag in (("category", "--category"), ("mount", "--mount"), ("name", "--name")):
+            if body.get(key):
+                args += [flag, str(body[key])]
+        if body.get("keep"):
+            args.append("--keep")
+        if body.get("drop"):
+            args.append("--drop")
+        if body.get("overwrite"):
+            args.append("--overwrite")
+    elif step == "scene":
         args = ["scene", "--session", session, "--image", str(_map_file(session, body)), "--yes"]
     elif step == "sheet":
         args = ["sheet", "--session", session, "--yes"]
@@ -322,11 +412,11 @@ def build_argv(body: dict) -> tuple[str, list[str], set[str]]:
     else:
         raise ValueError(f"unknown step {step!r}")
 
-    if force and step in ("scene", "sheet", "stats", "anim"):
+    if force and step in ("scene", "sheet", "stats", "anim", "decorate", "props-sheet"):
         args.append("--force")
     if why:
         args += ["--why", why]
-    if step in ("scene", "sheet"):
+    if step in ("scene", "sheet", "decorate", "props-sheet"):
         attach = _attach(folder, body)
         if attach:
             args += ["--attach", attach]

@@ -73,8 +73,12 @@
     <div id="sessions"></div>
     <div id="newsess">
       <div class="dim">New session</div>
+      <div class="row"><label><input type="radio" name="newmode" value="enemies" checked onchange="toggleNewMode()"> enemies</label>
+        <label><input type="radio" name="newmode" value="props" onchange="toggleNewMode()"> props</label></div>
       <input id="newname" type="text" placeholder="name">
-      <input id="newmap" type="text" placeholder="map path">
+      <input id="newmap" type="text" placeholder="map / place image path">
+      <input id="newset" type="text" placeholder="prop set name" style="display:none">
+      <p id="newhint" class="dim" style="font-size:12px;margin:4px 0 0">Image under levels/ or a session folder.</p>
       <button class="main" onclick="startSession()">Start</button>
     </div>
   </nav>
@@ -84,7 +88,15 @@
 <div id="toast" onclick="this.style.display='none'"></div>
 <script>
 const S = { state:null, sel:null, detail:null, warrior:null, sig:null, seenRun:undefined, seenDone:undefined, log:null };
-const STEPS = ["scene", "sheet", "cut", "stats", "anim", "frames", "brawl"];
+const ENEMY_STEPS = ["scene", "sheet", "cut", "stats", "anim", "frames", "brawl"];
+const PROPS_STEPS = ["start", "decorate", "sheet", "extract", "tag"];
+function modeOf(s) { return (s && s.mode) === "props" ? "props" : "enemies"; }
+function stepsFor(s) { return modeOf(s) === "props" ? PROPS_STEPS : ENEMY_STEPS; }
+function toggleNewMode() {
+  const props = document.querySelector('input[name=newmode]:checked').value === "props";
+  document.getElementById("newset").style.display = props ? "" : "none";
+  document.getElementById("newmap").placeholder = props ? "place image path" : "map path";
+}
 
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 function img(path) {
@@ -143,12 +155,16 @@ function drawNav() {
     const job = S.state.jobs.running.find(j => j.key === s.name);
     const last = S.state.jobs.done.find(j => j.key === s.name);
     const failed = !job && last && last.rc !== 0 && !dismissed(last) ? ` <span class="chip missing">failed</span>` : "";
-    const chips = STEPS.map(step => {
-      const on = job && (job.args[0] === step || (job.args[0] === "anim-all" && step === "anim"));
-      return `<span class="chip ${on ? "running" : s.steps[step]}" onclick="event.stopPropagation(); jump('${s.name}','${step}')">${step}</span>`;
+    const chips = stepsFor(s).map(step => {
+      const cli = step === "sheet" && modeOf(s) === "props" ? "props-sheet"
+                : step === "start" ? "props-start" : step;
+      const on = job && (job.args[0] === cli || job.args[0] === step
+        || (job.args[0] === "anim-all" && step === "anim"));
+      const st = (s.steps && s.steps[step]) || "missing";
+      return `<span class="chip ${on ? "running" : st}" onclick="event.stopPropagation(); jump('${s.name}','${step}')">${step}</span>`;
     }).join("");
     return `<div class="outfit ${s.name === S.sel ? "sel" : ""}" onclick="select('${s.name}')">
-      <div class="name">${esc(s.name)}${failed}</div><div class="kind">${costText(s)}</div>
+      <div class="name">${esc(s.name)}${modeOf(s) === "props" ? " <span class=\"dim\">props</span>" : ""}${failed}</div><div class="kind">${costText(s)}</div>
       <div class="chips">${chips}</div></div>`;
   }).join("") || `<p class="dim">No sessions yet.</p>`;
 }
@@ -184,9 +200,36 @@ async function setKey(n) { try { await api("/api/key", { name:n }); } catch (e) 
 async function startSession() {
   const name = document.getElementById("newname").value.trim();
   const map = document.getElementById("newmap").value.trim();
-  if (!name || !map) return toast("need a name and a map path");
+  const mode = document.querySelector('input[name=newmode]:checked').value;
+  if (!name || !map) return toast("need a name and an image path");
   S.sel = name; S.detail = null; S.sig = null;
-  await go({ step:"scene", session:name, map });
+  if (mode === "props") {
+    const setName = document.getElementById("newset").value.trim();
+    if (!setName) return toast("need a prop set name");
+    await go({ step:"props-start", session:name, map, set:setName });
+  } else {
+    await go({ step:"scene", session:name, map });
+  }
+}
+function paidConfirm(step, n, guess) {
+  return confirm(`${step}: ${n} paid call(s).\nCost guess: ${guess || "unknown"}`);
+}
+function lastStepCost(step) {
+  const calls = (S.detail && S.state && S.state.sessions.find(s => s.name === S.sel));
+  return null;
+}
+async function goProps(step, extra) {
+  const body = Object.assign({ step, session:S.sel }, extra || {});
+  if (["decorate", "props-sheet", "tag"].includes(step)) {
+    if (!paidConfirm(step, 1, "unknown (see last cost_usd in the log)")) return;
+  }
+  await go(body);
+}
+function saveProp(id) {
+  const cat = field("cat-" + id, "");
+  const mount = field("mount-" + id, "");
+  const name = field("name-" + id, "");
+  go({ step:"prop-set", session:S.sel, id, category:cat, mount, name });
 }
 async function go(body) {
   try { await api("/api/do", body); }
@@ -246,18 +289,54 @@ function fight() {
   go({ step:"brawl", session:S.sel, each, hold });
 }
 
-function pictureStep(step, path, prompt) {
+function pictureStep(step, path, prompt, cliStep) {
   const st = S.detail.steps[step];
+  const goStep = cliStep || step;
   return `<div class="attempt" id="panel-${step}"><h3>${chip(step, st)} ${stale(st)}</h3>
     ${path ? img(path) : `<p class="dim">No picture yet.</p>`}
     <pre>${esc(prompt || "")}</pre>
-    <div class="row"><button ${dis()} onclick="go({step:'${step}', session:S.sel, force:true})">Redraw</button></div>
-    <div class="row"><input type="text" id="why-${step}" size="48" placeholder="what was wrong" value="${esc(field("why-" + step, ""))}">
-      <input type="file" id="file-${step}" accept="image/png,image/jpeg">
-      <button ${dis()} onclick="critic('${step}')">Redraw with this</button></div></div>`;
+    <div class="row"><button ${dis()} onclick="go({step:'${goStep}', session:S.sel, force:true})">Redraw</button></div>
+    <div class="row"><input type="text" id="why-${goStep}" size="48" placeholder="what was wrong" value="${esc(field("why-" + goStep, ""))}">
+      <input type="file" id="file-${goStep}" accept="image/png,image/jpeg">
+      <button ${dis()} onclick="critic('${goStep}')">Redraw with this</button></div></div>`;
+}
+function drawPropsMain() {
+  const d = S.detail; if (!d) return;
+  const b = busy();
+  let h = `<h2>${esc(d.name)} <span class="dim">props / ${esc(d.prop_set || "")}</span></h2>`;
+  h += `<div class="attempt" id="panel-start"><h3>${chip("start", d.steps.start)} ${stale(d.steps.start)}</h3>
+    <p class="dim">source: ${esc(d.source_image || "")}</p></div>`;
+  h += pictureStep("decorate", d.decor, d.decor_prompt, "decorate");
+  h += pictureStep("sheet", d.sheet, d.sheet_prompt, "props-sheet");
+  const ex = d.steps.extract;
+  h += `<div class="attempt" id="panel-extract"><h3>${chip("extract", ex)} ${stale(ex)}</h3>
+    <div class="row"><button class="main" ${b || d.steps.sheet === "missing" ? "disabled" : ""}
+      onclick="go({step:'extract', session:S.sel})">Extract</button></div>
+    ${d.props_contact ? img(d.props_contact) : `<p class="dim">No contact sheet yet.</p>`}</div>`;
+  const tg = d.steps.tag;
+  const cats = (d.categories || []).map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  h += `<div class="attempt" id="panel-tag"><h3>${chip("tag", tg)} ${stale(tg)}</h3>
+    <div class="row"><button class="main" ${dis()} onclick="goProps('tag')">Tag</button></div>
+    <table><tr><th>id</th><th>name</th><th>category</th><th>mount</th><th>keep</th><th></th></tr>
+    ${(d.props || []).map(p => `<tr>
+      <td>${esc(p.id)}</td>
+      <td><input id="name-${esc(p.id)}" type="text" value="${esc(p.name || "")}"></td>
+      <td><select id="cat-${esc(p.id)}">${(d.categories||[]).map(c =>
+        `<option value="${esc(c)}" ${c === p.category ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></td>
+      <td><select id="mount-${esc(p.id)}">${(d.mounts||["floor","wall"]).map(m =>
+        `<option value="${esc(m)}" ${m === p.mount ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></td>
+      <td>${p.keep === false ? "dropped" : "yes"}</td>
+      <td><button ${dis()} onclick="saveProp('${esc(p.id)}')">Save</button>
+        <button ${dis()} onclick="go({step:'prop-set', session:S.sel, id:'${esc(p.id)}', drop:true})">Drop</button></td>
+    </tr>`).join("")}
+    </table></div>`;
+  h += `<h3 id="logbox">Log</h3><pre id="log"></pre>`;
+  document.getElementById("main").innerHTML = h;
+  drawLog();
 }
 function drawMain() {
   const d = S.detail; if (!d) return;
+  if ((d.mode || "enemies") === "props") return drawPropsMain();
   const b = busy();
   const band = field("band", d.band || "near");
   const each = field("each", "1"), hold = field("hold", "60");
