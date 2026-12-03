@@ -8,7 +8,7 @@ export HF_HOME=/workspace/hf HF_TOKEN=$(cat /workspace/hf/token)
 . /workspace/kimodo-venv/bin/activate
 MODEL=Kimodo-SOMA-RP-v1
 python driver.py cells_session_c1.json $MODEL
-python make_session_c2.py cells_session_c1.json /workspace/runs guard.json /workspace/cons/c cells_session_c2.json
+python make_session_c2.py cells_session_c1.json /workspace/runs guard.json /workspace/cons/c cells_session_c2.json || exit 1
 python driver.py cells_session_c2.json $MODEL
 cp -r /workspace/cons/c /workspace/runs/c_cons; cp cells_session_c2.json /workspace/runs/
 echo SESSION_C_DONE

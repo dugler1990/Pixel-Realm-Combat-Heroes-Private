@@ -1,5 +1,9 @@
 # Kinref in the rigging library, with the kick patch
 
+PARKED 2026-12-03 (his call: too big for what was asked). Reviewed by Sonnet and Opus (xhigh), both "not ready":
+`copy` overwrites instead of blending; no way into the working pose; Blender code placed in `sources/`; leg crossing
+not checked; trial files shared with R2ET. Revisit only if new kick prompts don't give a high enough kick.
+
 Written 2026-12-03. Process log: PROCESS_move_library.md (kinref lines) until the build starts, then PROCESS_rigging.md.
 
 ## Goal
