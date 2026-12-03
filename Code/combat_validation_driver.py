@@ -21,6 +21,7 @@ from combat_validation_runtime import COMBAT_VALIDATION_RUNTIME as RUNTIME
 from conditions import condition, speed_of
 from damage_data import attack
 from Entity import knockback_scale
+from wounds import LIMB_HP
 from hashRect import HashableRect
 from Interaction import InteractionContext
 from Settings import ability_data
@@ -581,8 +582,73 @@ class WaterHole(Scene):
         level.layout_manager.visible_sprites.water_hole = None
 
 
+class MeshWounds(Scene):
+    """The mesh hero in full plate. His weapon arm hangs, then each leg locks and he slows, and he bleeds."""
+
+    NAME = "mesh_wounds"
+    WATCH = "Full plate. Weapon arm hangs (no swing). One leg locks and he slows, then the other, slower again."
+    SECONDS = 9.0
+    FAST_SECONDS = 4.0
+
+    def setup(self, level):
+        wear(level, FULL_PLATE)
+        hero = level.player
+        hero.wounds.heal_all()
+        self.recovery = hero.health_recovery
+        hero.health_recovery = lambda: None
+        hero.health = hero.stats["health"]
+        self.start_health = hero.health
+        self.seen = {}
+        level.input_manager.current_key_states[pygame.K_DOWN] = True
+
+    def _at(self):
+        limit = self.FAST_SECONDS if RUNTIME.fast_mode else self.SECONDS
+        return limit * 0.08, limit * 0.35, limit * 0.65
+
+    def tick(self, level, dt):
+        hero = level.player
+        wounds = hero.wounds
+        arm_at, one_at, two_at = self._at()
+        now = pygame.time.get_ticks()
+        if self.t >= arm_at and "arm" not in self.seen:
+            wounds.hit("arm_r", LIMB_HP, now)
+            self.seen["arm"] = (wounds.can_swing(), wounds.speed_factor())
+        if self.t >= one_at and "one" not in self.seen:
+            wounds.hit("leg_r", LIMB_HP, now)
+            self.seen["one"] = wounds.speed_factor()
+        if self.t >= two_at and "two" not in self.seen:
+            wounds.hit("leg_l", LIMB_HP, now)
+            self.seen["two"] = wounds.speed_factor()
+        broken = " ".join(limb for limb in ("arm_r", "arm_l", "leg_r", "leg_l") if wounds.is_broken(limb))
+        self.lines = [
+            f"broken {broken or 'none'}",
+            f"speed x{wounds.speed_factor():.2f}   swing {'yes' if wounds.can_swing() else 'no'}"
+            f"   health {hero.health:.0f}",
+        ]
+
+    def decide(self, level):
+        hero = level.player
+        wounds = hero.wounds
+        skin = getattr(hero, "mesh_skin", None)
+        pose = tuple(getattr(skin, "broken", ()))
+        lost = self.start_health - hero.health
+        arm = self.seen.get("arm")
+        ok = (arm == (False, 1.0) and self.seen.get("one") == 0.6 and self.seen.get("two") == 0.35
+              and pose == ("arm_r", "leg_r", "leg_l") and lost > 0)
+        return ("pass" if ok else "fail"), (
+            f"arm {arm} one {self.seen.get('one')} two {self.seen.get('two')} "
+            f"pose {pose} lost {lost:.1f}"
+        )
+
+    def teardown(self, level):
+        hero = level.player
+        hero.health_recovery = self.recovery
+        hero.wounds.heal_all()
+        level.input_manager.current_key_states[pygame.K_DOWN] = False
+
+
 SCENARIOS = (KnockbackMass, ArrowsStop, PlateShove, ArrowsWhereDrawn, PointsVsCapsules, PlateStops,
-             Haste, Fire, Ice, IceNaked, Desert, Lava)
+             Haste, Fire, Ice, IceNaked, Desert, Lava, MeshWounds)
 # Named only. A full combat run does not dig a hole.
 EXTRA_SCENARIOS = (WaterHole,)
 
@@ -654,6 +720,9 @@ class CombatValidationDriver:
         hero.velocity.update(0, 0)
         hero.direction.update(0, 0)
         wear(level, ())
+        wounds = getattr(hero, "wounds", None)
+        if wounds is not None:
+            wounds.heal_all()
         now = pygame.time.get_ticks()           # a fresh temperature at mild air, no sun
         level.air = level.sun = 0.0
         temperature.forget(hero, now)

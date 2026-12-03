@@ -82,6 +82,7 @@ Bleed vs the bar: mesh barb `vitality` is 20 (`Graphics/PlayerSelectionDict.json
 - 2026-11-21: worktree from `main` `745fbda1`. Facts checked. Adaptations chosen: override `receive_interaction`, multiply `speed_of`, keep `Support.mesh_feet_world`, `ctx.contact` else rect centre. Debug keys F9-F13.
 - 2026-11-21: `pytest` 29 passed (wounds, wound pose, mesh player).
 - 2026-11-21: GPU check and 30 s timings. Numbers in Method.
+- 2026-11-21: suite scene `mesh_wounds`. Headless `--scenario mesh_wounds`: PASS. arm (False, 1.0), one leg 0.6, two legs 0.35, pose (`arm_r`, `leg_r`, `leg_l`), health lost 11.4.
 
 ## Tried and dropped
 
