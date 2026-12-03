@@ -1,0 +1,8 @@
+{
+ "_doc": "Move library settings (PLAN_move_library.md, Settings this plan adds). null = not set yet; the step that sets it is named.",
+ "snap_frames": null,
+ "snap_frames_trial": [6, 12],
+ "snap_ease": "smoothstep",
+ "snap_limit_deg": null,
+ "pin_limit_m": null
+}

@@ -20,7 +20,7 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
 | results overwrite each other | `--output` is a stem: text after a dot is dropped | no dots in output names (NOTES_kimodo_api.md) |
 | export dies: einsum size 77 vs 30 | `model.skeleton` is somaskel30; export needs somaskel77 | `skeleton.somaskel77` (NOTES_kimodo_api.md) |
 | pins land on the wrong frames | `frame_indices` are absolute | build constraints for the clip's own frame count |
-| hand pins change nothing (16 Nov) | noted: "stored as rotations, not positions"; suspect: pin files built on the 77-joint skeleton while `driver.py` loads them with the 30-joint one | R0, R1 |
+| pins change nothing (16 Nov; R1 first try) | the saved constraint keeps joint rotations + root only; a joint's position is recomputed from them, so moving one joint's position is lost | pin a whole real pose (all rotations + root of one frame): `build_pins.py` |
 | anchored clips go limp | FullBody pins all joints | R2 |
 
 ## Log
@@ -53,6 +53,46 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   6-10 (1,611): kinref 7.4 / 9.1, live 9.1 / 14.9. Kinref passes the stick's difference through and adds none;
   live adds up to ~1.6x in its worst 10 %. Caveat: kinref compares 21 joints, live 27 bones.
   So with kinref, a snapped stick guard gives the same barb guard; R4 (`reference_pose`) only matters if live mapping stays.
+
+- 2026-12-03 pod session A (A40 46 GB, no volume: Kimodo installed fresh, install + 13 cells 6 min; RP-v1).
+  Outputs: `Boss/generated/pod_sync/20261203_move_session_a/runs/` (45 takes, BVH + npz, logs, pin reports).
+  R1 first try (`r_session_a.sh`): pins on the 30- and 77-joint skeletons, clean-up on / off: all four land as far
+  from the target as the unpinned control (hand 0.66-0.70 m, foot 1.85-1.98 m; control 0.41-0.80 / 1.93-2.08).
+  Cause, read on the pod: Kimodo's saved constraint keeps `local_joints_rot` (77) + `root_positions` only; positions
+  are recomputed from the rotations on load. Moving one joint's position (ours, and 16 Nov's two-hand script) is
+  dropped on save. The 30 / 77 choice changes nothing (both save 77 rotations).
+  R1 second try (`build_pins.py` rewritten: the joint pinned at F with the control's whole pose of frame G):
+  hand 0.022 / 0.064 / 0.044 m from target (control 0.41-0.80); foot 0.060 / 0.027 / 0.416 m (control 1.93-2.08).
+  Pins work when the pin is a whole real pose. Not yet seen by eye.
+
+- 2026-12-03 Muay Thai guard: the 3 takes mapped on the barb (rigging library, anim-suite code, `--character barb`,
+  `ANIM_DATA_ROOT` = Boss, scratch output; pose check: take 1 FAIL right arm 53.6 deg), every 10th frame rendered
+  (`rigfix/anim_video.py`), sheet `anim_library/poses/_candidates/muaythai/GUARD_CANDIDATES.png` (36 numbered).
+  His pick: #5 = take 0 frame 40 ("hands a little weird on the barb": live mapping). Saved
+  `anim_library/poses/muaythai/guard.json` (npz fields at that frame + the BVH frame line).
+
+- 2026-12-03 `kimodo/pose_snap.py` (BVH in, BVH out; every joint slerped by local rotation, Hips keeps the clip's
+  heading, Hips height eases to the pose's, x / z kept; settings `kimodo/move_settings.json`: `snap_frames` unset,
+  trial [6, 12], `snap_ease` smoothstep). Round trip with no pose: 0.0 deg; its forward kinematics against Kimodo's
+  `posed_joints`: 0.1 mm worst. Run on session A's 18 unpinned R2 takes, guard at both ends, N 6 and 12:
+  `Boss/generated/bosses/anim_library/snap_tests/20261203/` (`n6/`, `n12/`, `snap_check.txt`). Correction at the
+  ends 17-62 deg (roll ends up to 103 deg, RightShin: the roll ends kneeling); feet dragged 2-31 cm (roll end to
+  50 cm) by the snap. The prompts' "guard stance" is not this guard: the baseline R2's pins must beat.
+- 2026-12-03 session B written: `build_guard_pins.py` (guard placed at the unpinned take's own spot and heading on
+  frames 0 and T-1; `fullbody` or `endeff` = hands + feet + Root2D), `cells_session_b.json` (12 R2 pinned: cross /
+  roundhouse / roll_side x fullbody / endeff x own / 4 s; 3 R3a: roundhouse "at thigh / chest / head height"),
+  `jobs_session_b.txt`, `r_session_b.sh`. R3b (foot pinned at the contact frame) waits for his contact-frame pick.
+
+- 2026-12-03 pod session B (A40, Kimodo installed fresh, 6 min in all): 12 guard pin files, 15 cells, 45 takes ->
+  `Boss/generated/pod_sync/20261203_move_session_b/runs/`. Snapped (N 6) -> `anim_library/snap_tests/20261203_b/`.
+  R2, median of 3 takes (guard gap = snap correction at first / last frame; feet dragged = most slide the snap adds;
+  peak = most degrees moved in one frame; hip range):
+  fullbody: gap 0.0 / 0.0 deg on all 6; feet 0.6-7.3 cm; peak 96-146; hip as unpinned (roundhouse own 0.14 vs 0.20).
+  endeff:   gap 9-27 deg; feet 2.8-8.1 cm; peak 100-212.
+  none:     gap 30-92 deg; feet 14-32 cm; peak 83-139.
+  Full-body pins on 2 frames did not make clips limp (Sept's limp anchors pinned more). Not yet seen by eye.
+  R3a: right foot's highest point, 3 takes each: "thigh" 1.20 / 1.54 / 1.35 m, "chest" 1.29 / 1.57 / 1.41,
+  "head" 1.28 / 1.57 / 1.44. Wording does not set kick height: R3b (foot pin at contact) needed.
 
 ## Tried and dropped
 | Tried | Result | Why dropped |
