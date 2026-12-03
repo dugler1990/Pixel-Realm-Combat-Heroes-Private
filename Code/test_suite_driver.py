@@ -17,6 +17,7 @@ import pygame
 import carry
 import contact_debug
 import stuck_arrows
+import surfaces
 import temperature
 import venom as venom_module
 import Player as player_module
@@ -730,13 +731,13 @@ def lay_test_ground(level):
     import footprints
     import test_ground
 
-    cfg = footprints.config()["test_ground"]
+    cfg = surfaces.config()["test_ground"]
     hero = level.player.hitbox.center
     rect = test_ground.lay_cutout(level, cfg["source"], cfg["cut_center"], cfg["cut_size"], hero)
-    footprints.clear_surfaces()
-    footprints.set_surface(rect, cfg["material"])
+    surfaces.clear_surfaces()
+    surfaces.set_surface(rect, cfg["material"])
     x0, x1 = cfg["stone_strip_dx"]
-    footprints.set_surface((hero[0] + x0, rect.top, x1 - x0, rect.height), "stone")
+    surfaces.set_surface((hero[0] + x0, rect.top, x1 - x0, rect.height), "stone")
     return rect
 
 
@@ -758,18 +759,17 @@ def lay_snow_ground(level):
     ground classes as a footprints mask. Returns (world rect, classes array, cell px)."""
     import numpy as np
 
-    import footprints
     import test_ground
 
-    cfg = footprints.config()
+    cfg = surfaces.config()
     sg = cfg["snow_ground"]
     path = test_ground.pre_cut(sg["source"], sg["cut_center"], sg["cut_size"], sg["cut_file"])
     w, h = sg["cut_size"]
     rect = test_ground.lay_cutout(level, path, (w // 2, h // 2), (w, h), level.player.hitbox.center)
     rgb = np.asarray(pygame.surfarray.pixels3d(pygame.image.load(path))).swapaxes(0, 1).copy()
     classes = test_ground.classify_snow(rgb, cfg["classes"])
-    footprints.clear_surfaces()
-    footprints.set_surface_mask(rect, classes, test_ground.SNOW_CLASSES, cfg["classes"]["cell_px"])
+    surfaces.clear_surfaces()
+    surfaces.set_surface_mask(rect, classes, test_ground.SNOW_CLASSES, cfg["classes"]["cell_px"])
     return rect, classes, cfg["classes"]["cell_px"]
 
 
@@ -795,6 +795,7 @@ def clear_test_ground(level):
 
     test_ground.clear_cutout(level)
     footprints.reset()
+    surfaces.reset()
 
 
 def _blobs(on, min_size, centres=False):
@@ -841,7 +842,7 @@ class PrintsContact(Scene):
         import footprints
 
         self.error = ""
-        self.cfg = footprints.config()
+        self.cfg = surfaces.config()
         self.tests = self.cfg["tests"]
         self.standing = None
         self.samples = []          # (feet x, material, max, centroid x or None)
@@ -855,7 +856,7 @@ class PrintsContact(Scene):
             return
         self.hero = level.player
         self.home_x = level.player.hitbox.midbottom[0]
-        footprints.enabled = True
+        surfaces.enabled = True
         footprints.debug_contact = True
 
     def _read(self):
@@ -905,7 +906,7 @@ class PrintsContact(Scene):
                 got = self._read()
                 if got is not None:
                     _, on, feet, cx = got
-                    self.samples.append((feet[0], footprints.material_at(*feet), bool(on.any()), cx))
+                    self.samples.append((feet[0], surfaces.material_at(*feet), bool(on.any()), cx))
         self.lines = [f"standing soles: {self.standing}", f"samples {len(self.samples)}  dx {dx:.0f}",
                       "C: contact view on/off"]
 
@@ -972,8 +973,6 @@ class PrintsGround(Scene):
         return False
 
     def tick(self, level, dt):
-        import footprints
-
         if self.error:
             self.lines = [self.error]
             return
@@ -987,7 +986,7 @@ class PrintsGround(Scene):
             self.relaid = True
         x, y = level.player.hitbox.midbottom
         self.lines = [f"ground {self.rect.width}x{self.rect.height} at {self.rect.topleft}",
-                      f"under the hero: {footprints.material_at(x, y)}",
+                      f"under the hero: {surfaces.material_at(x, y)}",
                       "  ".join(f"{k}: {'ok' if v else 'NO'}" for k, v in self.checks.items())]
 
     def decide(self, level):
@@ -1013,12 +1012,10 @@ class PrintsWalk(Scene):
     GRASS = False
 
     def setup(self, level):
-        import footprints
-
         self.error = ""
         self.result = None
         self.phase = "walk"
-        self.cfg = footprints.config()
+        self.cfg = surfaces.config()
         self.tests = self.cfg["tests"]
         try:
             lay_test_ground(level)
@@ -1029,7 +1026,7 @@ class PrintsWalk(Scene):
         self.ax, self.ay = hero.hitbox.midbottom
         hero.hitbox.midbottom = (self.ax + self.tests["walk_start_dx"], self.ay)
         hero.plant_sprite_on_hitbox()
-        footprints.enabled = True
+        surfaces.enabled = True
 
     def tick(self, level, dt):
         import footprints
@@ -1366,12 +1363,10 @@ class PrintsMaterials(Scene):
     GRASS = False
 
     def setup(self, level):
-        import footprints
-
         self.error = ""
         self.text = ""
         self.done = False
-        cfg = footprints.config()
+        cfg = surfaces.config()
         self.tg, self.tests = cfg["test_ground"], cfg["tests"]
         try:
             rect = lay_test_ground(level)
@@ -1380,13 +1375,13 @@ class PrintsMaterials(Scene):
             return
         hero = level.player
         self.ax, self.ay = hero.hitbox.midbottom
-        footprints.clear_surfaces()
-        footprints.set_surface(rect, self.tg["material"])
+        surfaces.clear_surfaces()
+        surfaces.set_surface(rect, self.tg["material"])
         for name, x0, x1 in self.tg["material_strips"]:
-            footprints.set_surface((self.ax + x0, rect.top, x1 - x0, rect.height), name)
+            surfaces.set_surface((self.ax + x0, rect.top, x1 - x0, rect.height), name)
         hero.hitbox.midbottom = (self.ax + self.tg["strips_walk"][0], self.ay)
         hero.plant_sprite_on_hitbox()
-        footprints.enabled = True
+        surfaces.enabled = True
 
     def tick(self, level, dt):
         import footprints
@@ -1452,10 +1447,8 @@ class PrintsMoves(Scene):
     LEAP_CHARGE = 0.25
 
     def setup(self, level):
-        import footprints
-
         self.error, self.notes, self.checks = "", [], {}
-        self.cfg = footprints.config()
+        self.cfg = surfaces.config()
         self.tests = self.cfg["tests"]
         try:
             lay_test_ground(level)
@@ -1466,7 +1459,7 @@ class PrintsMoves(Scene):
         self.phase, self.t0 = "slide", None
         self.monster = None
         self._put(level, self.X0, self.ROWS["slide"])
-        footprints.enabled = True
+        surfaces.enabled = True
 
     def _put(self, level, dx, dy):
         hero = level.player
@@ -1639,10 +1632,8 @@ class PrintsLand(Scene):
     LEAPS = (("sand", -560, -150, 1.0), ("stone", -100, 150, 0.3))   # name, dx, row, charge
 
     def setup(self, level):
-        import footprints
-
         self.error, self.notes, self.res = "", [], {}
-        self.cfg = footprints.config()
+        self.cfg = surfaces.config()
         self.tests = self.cfg["tests"]
         try:
             lay_test_ground(level)
@@ -1651,7 +1642,7 @@ class PrintsLand(Scene):
             return
         self.ax, self.ay = level.player.hitbox.midbottom
         self.i, self.step, self.t0 = 0, "place", self.t
-        footprints.enabled = True
+        surfaces.enabled = True
 
     def _put(self, level, dx, dy):
         hero = level.player
@@ -1716,7 +1707,7 @@ class PrintsLand(Scene):
         d = dent[np.ix_((wy // texel).astype(int) % n, (wx // texel).astype(int) % n)]
         g = ring[np.ix_((wy // texel).astype(int) % n, (wx // texel).astype(int) % n)]
         # ground distance of each pixel from the landing, in crater radii
-        sin_elev = footprints._sin_elev()
+        sin_elev = surfaces.sin_elev()
         gr = np.hypot((wx - self.land[0])[None, :], ((wy - self.land[1]) / sin_elev)[:, None]) / self.radius
         lum_b = before[..., :3].astype(np.int32).sum(axis=2)
         lum_a = after[..., :3].astype(np.int32).sum(axis=2)
@@ -1816,7 +1807,7 @@ class SnowClasses(Scene):
             hero.hitbox.midbottom = (int(self.rect.left + (c + 0.5) * self.cell),
                                      int(self.rect.top + (r + 0.5) * self.cell))
             hero.plant_sprite_on_hitbox()
-        footprints.enabled = True
+        surfaces.enabled = True
         names = ("none",) + test_ground.SNOW_CLASSES
         shares = {names[k]: float((cls == k).mean()) for k in range(1, 5)}
         smallest = {}
@@ -1834,8 +1825,6 @@ class SnowClasses(Scene):
             pygame.image.save(surf, os.path.join(dump, "snow_classes_tint.png"))
 
     def tick(self, level, dt):
-        import footprints
-
         if self.error:
             self.lines = [self.error]
             return
@@ -1852,9 +1841,8 @@ class SnowClasses(Scene):
         if self.error:
             return "fail", self.error
         # every class present; the rule's own floor (min_region_cells) holds after the majority pass
-        import footprints
 
-        floor = footprints.config()["classes"]["min_region_cells"]
+        floor = surfaces.config()["classes"]["min_region_cells"]
         ok = all(v > 0 for v in self.numbers["shares"].values())
         small = [k for k, v in self.numbers["smallest patch (cells)"].items() if 0 < v < floor]
         return ("pass" if ok and not small else "fail"), self.text + (f"; under {floor} cells: {small}" if small else "")
@@ -1883,10 +1871,9 @@ class SnowSink(Scene):
         import numpy as np
         from scipy import ndimage as nd
 
-        import footprints
 
         self.error, self.results, self.text = "", {}, ""
-        self.trench_saved = footprints.config()["sink_trench"]
+        self.trench_saved = surfaces.config()["sink_trench"]
         try:
             self.rect, cls, cell = lay_snow_ground(level)
         except FileNotFoundError as missing:
@@ -1901,7 +1888,7 @@ class SnowSink(Scene):
                                  float(dist[r, c] * cell))
         self.queue = [name for name, _ in self.SPOTS]
         self.phase = "move"
-        footprints.enabled = True
+        surfaces.enabled = True
 
     def _spot(self, level, name):
         hero = level.player
@@ -1960,13 +1947,11 @@ class SnowSink(Scene):
             x = hero.hitbox.midbottom[0]
             keys[pygame.K_RIGHT] = x - self.walk_from < self.points["deep_snow"][2]
         self.lines = [f"{self.phase} {getattr(self, 'name', '')}  sink {hero.sink_px:.1f} px  "
-                      f"trench {'on' if footprints.config()['sink_trench'] else 'off'} (R)", self.text]
+                      f"trench {'on' if surfaces.config()['sink_trench'] else 'off'} (R)", self.text]
 
     def on_hold(self, level, dt):
-        import footprints
-
         if not self.error and pressed_once(level, pygame.K_r):
-            cfg = footprints.config()
+            cfg = surfaces.config()
             cfg["sink_trench"] = not cfg["sink_trench"]
 
     def _measure(self, drawn, bare):
@@ -2024,8 +2009,6 @@ class SnowSink(Scene):
         return "; ".join(parts)
 
     def decide(self, level):
-        import footprints
-
         if self.error:
             return "fail", self.error
         if len(self.results) < len(self.SPOTS) or any("error" in r for r in self.results.values()):
@@ -2033,7 +2016,7 @@ class SnowSink(Scene):
         from Settings import VIEW_ELEVATION_DEG
 
         h = level.player.mesh_skin.height_px
-        mats = footprints.config()["materials"]
+        mats = surfaces.config()["materials"]
         water = self.results["water"]
         bad = []
         for name, _ in self.SPOTS:
@@ -2051,9 +2034,7 @@ class SnowSink(Scene):
         return ("fail" if bad else "pass"), self._summary() + (" | " + "; ".join(bad) if bad else "")
 
     def teardown(self, level):
-        import footprints
-
-        footprints.config()["sink_trench"] = self.trench_saved
+        surfaces.config()["sink_trench"] = self.trench_saved
         clear_test_ground(level)
 
 
@@ -2076,12 +2057,11 @@ class SnowWalk(Scene):
         import numpy as np
         from scipy import ndimage as nd
 
-        import footprints
         import Settings
 
         self.error, self.rows, self.text = "", [], ""
         self.carry_saved = Settings.SUBPIXEL_CARRY
-        self.cfg = footprints.config()
+        self.cfg = surfaces.config()
         try:
             self.rect, cls, cell = lay_snow_ground(level)
         except FileNotFoundError as missing:
@@ -2102,7 +2082,7 @@ class SnowWalk(Scene):
         self.depth = {}
         self.sink_over = 0.0
         self.last = None
-        footprints.enabled = True
+        surfaces.enabled = True
 
     def _start(self, level):
         import Settings
@@ -2119,7 +2099,6 @@ class SnowWalk(Scene):
         self.steps, self.last, self.jumped = [], None, 2
 
     def tick(self, level, dt):
-        import footprints
         from conditions import speed_of
 
         if self.error:
@@ -2240,10 +2219,9 @@ class SnowLand(Scene):
         import numpy as np
         from scipy import ndimage as nd
 
-        import footprints
 
         self.error, self.res, self.text = "", {}, ""
-        self.cfg = footprints.config()
+        self.cfg = surfaces.config()
         try:
             self.rect, cls, cell = lay_snow_ground(level)
         except FileNotFoundError as missing:
@@ -2256,7 +2234,7 @@ class SnowLand(Scene):
             r, c = np.unravel_index(int(np.argmax(dist)), dist.shape)
             self.targets[name] = (self.rect.left + (c + 0.5) * cell, self.rect.top + (r + 0.5) * cell)
         self.i, self.step, self.t0 = 0, "place", self.t
-        footprints.enabled = True
+        surfaces.enabled = True
 
     def tick(self, level, dt):
         import footprints

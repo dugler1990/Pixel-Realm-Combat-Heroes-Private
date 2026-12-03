@@ -2,7 +2,7 @@
 
 A few dozen CPU particles, each a tiny sprite in the camera's y-sort: sorted by the ground point under it,
 drawn at its height above that point (draw_sorted), so the ones in front of the hero cover him and the
-ones behind don't. Every number comes from config/footprints.json (footprints.config()).
+ones behind don't. Every number comes from config/footprints.json (surfaces.config()).
 """
 from __future__ import annotations
 

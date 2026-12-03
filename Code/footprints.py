@@ -1,89 +1,16 @@
-"""Footprints: which ground takes prints, and the settings (docs/footprints/PLAN_footprints.md).
+"""Footprints: the prints bodies leave in the ground (docs/footprints/PLAN_footprints.md).
 
-No GL here. Every number comes from config/footprints.json.
+The contact pass, the ground model, craters, the overlay, and the test reads. Which material is where and
+the settings: surfaces.py. Sinking, slowing, burial: sinking.py.
 """
 from __future__ import annotations
 
-import json
-import os
-
 import pygame
 
-_CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "footprints.json")
-_config = None
-
-# (rect, material), later entries win where they overlap.
-_surfaces: list[tuple[pygame.Rect, str]] = []
-
-
-def config() -> dict:
-    global _config
-    if _config is None:
-        with open(_CONFIG_PATH, encoding="utf-8") as f:
-            _config = json.load(f)
-    return _config
-
-
-def set_surface(rect, material):
-    """World rect `rect` is `material` (a key of config()['materials'])."""
-    if material not in config()["materials"]:
-        raise KeyError(f"no material {material!r} in footprints.json")
-    _surfaces.append((pygame.Rect(rect), material))
-
-
-# Painted masks (PLAN_deep_snow 1): (x0, y0 world px of cell (0, 0), cell px, uint8 material indices into
-# material_order()). Under the rects: a rect wins where both say something.
-_masks: list = []
-
-
-def set_surface_mask(rect, classes, names, cell_px):
-    """World rect `rect` is covered by `classes` (rows, cols; 0 = nothing, k = names[k - 1]), one per
-    `cell_px` px from the rect's top-left. Resampled onto the world grid at `mask_px` so the GPU map and
-    material_at agree cell for cell."""
-    import numpy as np
-
-    order = material_order()
-    for name in names:
-        if name not in config()["materials"]:
-            raise KeyError(f"no material {name!r} in footprints.json")
-    lut = np.array([0] + [order.index(n) for n in names], dtype=np.uint8)
-    rect = pygame.Rect(rect)
-    grid = int(config()["mask_px"])
-    x0, y0 = rect.left // grid * grid, rect.top // grid * grid
-    xs = np.arange(x0, rect.right, grid) + grid / 2          # world cell centres
-    ys = np.arange(y0, rect.bottom, grid) + grid / 2
-    cx = np.clip(((xs - rect.left) // cell_px).astype(int), 0, classes.shape[1] - 1)
-    cy = np.clip(((ys - rect.top) // cell_px).astype(int), 0, classes.shape[0] - 1)
-    mat = lut[classes[np.ix_(cy, cx)]]
-    outside = ((xs < rect.left) | (xs >= rect.right))[None, :] | ((ys < rect.top) | (ys >= rect.bottom))[:, None]
-    mat[outside] = 0
-    _masks.append((x0, y0, grid, mat))
-
-
-def clear_surfaces():
-    _surfaces.clear()
-    _masks.clear()
-
-
-def material_at(x, y):
-    """The material at world (x, y), or None where nothing was set."""
-    for rect, material in reversed(_surfaces):
-        if rect.collidepoint(x, y):
-            return material
-    for x0, y0, grid, mat in reversed(_masks):
-        col, row = int((x - x0) // grid), int((y - y0) // grid)
-        if 0 <= row < mat.shape[0] and 0 <= col < mat.shape[1] and mat[row, col]:
-            return material_order()[mat[row, col]]
-    return None
-
-
-def takes_prints(material):
-    return material is not None and config()["materials"][material].get("thickness_px", 0) > 0
+import surfaces
 
 
 # --- contact (plan: 1. Contact) --------------------------------------------------------------------
-# On when something set surfaces (a test scene now; a level's surface.json later).
-enabled = False
 debug_contact = False       # draw the contact texture over the ground (red)
 debug_layer = None          # (pygame surface, world top-left): drawn over the ground, for test scenes
 
@@ -101,14 +28,6 @@ class _Contact:
 
 
 contact = _Contact()
-
-
-def _sin_elev():
-    import math
-
-    from Settings import VIEW_ELEVATION_DEG
-
-    return math.sin(math.radians(VIEW_ELEVATION_DEG))
 
 
 def _substeps(prev, feet, cfg):
@@ -147,10 +66,10 @@ def _foot_materials(body, skin, cfg):
     c, s = math.cos(yaw), math.sin(yaw)
     fx, fy = mesh_ground_feet(body)
     wx = fx + (q[:, 0] * c - q[:, 1] * s) * scale
-    wy = fy - (q[:, 0] * s + q[:, 1] * c) * scale * _sin_elev()
+    wy = fy - (q[:, 0] * s + q[:, 1] * c) * scale * surfaces.sin_elev()
     grid = int(cfg["mask_px"])
     cells = np.unique(np.stack([wx // grid, wy // grid], axis=1).astype(np.int64), axis=0)
-    return [material_at((cx + 0.5) * grid, (cy + 0.5) * grid) for cx, cy in cells]
+    return [surfaces.material_at((cx + 0.5) * grid, (cy + 0.5) * grid) for cx, cy in cells]
 
 
 def _mean(names, key, default, cfg):
@@ -168,12 +87,12 @@ def update_sink(body, dt):
     from Support import mesh_ground_feet
 
     skin = getattr(body, "mesh_skin", None)
-    if not enabled or skin is None:
+    if not surfaces.enabled or skin is None:
         body.sink_px = 0.0
         body.ground_speed_mul = 1.0
         body._sink_feet = body._climb = None
         return
-    cfg = config()
+    cfg = surfaces.config()
     if body.airborne:
         body.sink_px = 0.0
         body._sink_feet = body._climb = None   # the first frame down snaps, or land() sets the depth
@@ -199,7 +118,7 @@ def update_sink(body, dt):
         step = cfg["sink_rate_px_s"] * (dt if dt and dt > 0 else 0.0)
         body.sink_px += max(-step, min(step, goal - body.sink_px))
     body._sink_feet = feet
-    name = material_at(*feet)
+    name = surfaces.material_at(*feet)
     tint = cfg["materials"][name].get("shadow") if name is not None else None
     body.sink_tint = tuple(tint) if tint else (1.0, 1.0, 1.0)
 
@@ -220,7 +139,7 @@ def _sprite_feet(sprite, prev, feet, dt, cfg, origin, texel):
     state = contact.walked.setdefault(id(sprite), [0.0, 1])
     if prev is None:
         return []
-    mx, my = feet[0] - prev[0], (feet[1] - prev[1]) / _sin_elev()     # ground px
+    mx, my = feet[0] - prev[0], (feet[1] - prev[1]) / surfaces.sin_elev()     # ground px
     dist = math.hypot(mx, my)
     if dist > cfg["teleport_px"] or dt <= 0 or dist / dt < sc["min_speed_px_s"]:
         state[0] = 0.0
@@ -238,7 +157,7 @@ def _sprite_feet(sprite, prev, feet, dt, cfg, origin, texel):
         side = sc["side_offset"] * body_h * state[1]
         gx = -ux * back - uy * side                       # ground offset from the feet
         gy = -uy * back + ux * side
-        wx, wy = feet[0] + gx, feet[1] + gy * _sin_elev()
+        wx, wy = feet[0] + gx, feet[1] + gy * surfaces.sin_elev()
         out.append((((wx - origin[0]) / texel, (wy - origin[1]) / texel), (ux, uy),
                     sc["foot_len"] * body_h * shape / 2 / texel, sc["foot_wid"] * body_h * shape / 2 / texel,
                     sc["depth"]))
@@ -253,11 +172,11 @@ def before_ground(group, focus):
     contact.group = group                       # the y-sort group (spray goes in it)
     contact.target = None
     contact.bodies = []
-    if not enabled or not getattr(backend, "supports_prints", False):
+    if not surfaces.enabled or not getattr(backend, "supports_prints", False):
         return
     from Support import mesh_ground_feet
 
-    cfg = config()
+    cfg = surfaces.config()
     texel = int(cfg["texel_px"])
     margin = int(cfg["view_margin_px"])
     view_w, view_h = backend.get_size()
@@ -274,7 +193,7 @@ def before_ground(group, focus):
     dt = (now - contact.ticks) / 1000.0 if contact.ticks is not None else 0.0
     contact.ticks = now
     last, contact.last_feet = contact.last_feet, {}
-    sin_elev = _sin_elev()
+    sin_elev = surfaces.sin_elev()
     feet_stamps = []
     backend.begin_print(target)
     try:
@@ -287,7 +206,7 @@ def before_ground(group, focus):
             if getattr(sprite, "airborne", False):
                 continue                    # not kept: landing starts fresh (no groove from the air down)
             contact.last_feet[id(sprite)] = feet
-            if not reach.collidepoint(feet) or not takes_prints(material_at(*feet)):
+            if not reach.collidepoint(feet) or not surfaces.takes_prints(surfaces.material_at(*feet)):
                 continue
             if fogged and group._in_fog(sprite, focus, fogged):
                 continue
@@ -322,39 +241,16 @@ class _Model:
 model = _Model()
 
 
-def material_order():
-    """Index 0 is no material; then the materials in footprints.json order (the backend's
-    PRINT_MAX_MATERIALS - 1 at most)."""
-    return [None] + list(config()["materials"])
-
-
 def _material_map(backend, cfg, ox, oy, w_px, h_px):
     """Camera-local material indices at mask_px per texel, uploaded; the uniforms the passes need."""
-    import numpy as np
-
     mask = int(cfg["mask_px"])
     mox, moy = ox // mask * mask, oy // mask * mask
     mw, mh = -(-(ox + w_px - mox) // mask), -(-(oy + h_px - moy) // mask)
-    arr = np.zeros((mh, mw), dtype=np.uint8)
-    order = material_order()
+    order = surfaces.material_order()
     limit = backend.PRINT_MAX_MATERIALS
     if len(order) > limit:
         raise ValueError(f"{len(order) - 1} materials in footprints.json: the shaders take {limit - 1}")
-    for x0, y0, grid, mat in _masks:                     # masks first, rects over them
-        if grid != mask:
-            raise ValueError("a mask made at another mask_px")
-        c0, r0 = (mox - x0) // mask, (moy - y0) // mask     # mask cell under arr[0, 0]
-        a0, b0 = max(0, -c0), max(0, -r0)
-        a1, b1 = min(mw, mat.shape[1] - c0), min(mh, mat.shape[0] - r0)
-        if a1 > a0 and b1 > b0:
-            part = mat[b0 + r0:b1 + r0, a0 + c0:a1 + c0]
-            view = arr[b0:b1, a0:a1]
-            np.copyto(view, part, where=part > 0)
-    for rect, name in _surfaces:
-        x0, y0 = max(0, (rect.left - mox) // mask), max(0, (rect.top - moy) // mask)
-        x1, y1 = min(mw, -(-(rect.right - mox) // mask)), min(mh, -(-(rect.bottom - moy) // mask))
-        if x1 > x0 and y1 > y0:
-            arr[y0:y1, x0:x1] = order.index(name)
+    arr = surfaces.material_grid((mox, moy), (mw, mh), mask)
     backend.print_material_texture(arr)
     mats = cfg["materials"]
     pad = [0.0] * (limit - len(order))
@@ -403,9 +299,9 @@ _impacts = []               # (world pos, crater radius px, strength 0..1) for t
 def impact(pos, blast_radius, strength):
     """A landing or blast at world `pos` (leap slam, meteor): a crater of blast_radius x crater.radius_frac,
     depth thickness x strength, with a raised ring. Stamped on the next frame, where the ground takes prints."""
-    if not enabled:
+    if not surfaces.enabled:
         return
-    radius = float(blast_radius) * config()["crater"]["radius_frac"]
+    radius = float(blast_radius) * surfaces.config()["crater"]["radius_frac"]
     _impacts.append(((float(pos[0]), float(pos[1])), radius, max(0.0, min(1.0, float(strength))), 0.0))
 
 
@@ -417,11 +313,11 @@ def land(body, blast_radius, charge):
     from Support import mesh_ground_feet
 
     skin = getattr(body, "mesh_skin", None)
-    if not enabled or skin is None or charge <= 0:
+    if not surfaces.enabled or skin is None or charge <= 0:
         return
-    cfg = config()
+    cfg = surfaces.config()
     feet = mesh_ground_feet(body)
-    name = material_at(*feet)
+    name = surfaces.material_at(*feet)
     frac = cfg["materials"][name].get("landing_sink_frac", 0.0) if name is not None else 0.0
     if frac <= 0:
         return
@@ -436,7 +332,7 @@ def land(body, blast_radius, charge):
         import spray
 
         spray.burst(contact.group, feet, float(blast_radius) * cfg["crater"]["radius_frac"], charge, colour, cfg,
-                    _sin_elev())
+                    surfaces.sin_elev())
 
 
 def _model_step(group, backend, cfg, target, origin, texel):
@@ -459,7 +355,7 @@ def _model_step(group, backend, cfg, target, origin, texel):
     backend.print_model_write_a(mt, target, copies, origin, texel, model.mat)
     if _impacts:
         crater = cfg["crater"]
-        backend.print_craters(mt, list(_impacts), texel, _sin_elev(), crater["ring_height_frac"],
+        backend.print_craters(mt, list(_impacts), texel, surfaces.sin_elev(), crater["ring_height_frac"],
                               crater["ring_width_frac"], model.mat)
         _impacts.clear()
 
@@ -494,7 +390,7 @@ def after_ground(group):
 
         from Settings import VIEW_ELEVATION_DEG
 
-        cfg = config()
+        cfg = surfaces.config()
         before = backend.read_screen(capture_request) if capture_request else None
         if cfg["draw"] == "overlay":
             backend.print_overlay(model.target, (group.offset.x, group.offset.y), contact.texel,
@@ -545,13 +441,11 @@ def read_model(ring=False):
 
 
 def reset():
-    """Off, no surfaces, nothing drawn; the model is cleared on its next use."""
-    global enabled, debug_contact, debug_layer, capture_request, capture_result
+    """No prints, nothing drawn; the model is cleared on its next use. The ground: surfaces.reset()."""
+    global debug_contact, debug_layer, capture_request, capture_result
     global capture_bodies_request, capture_bodies_result, _bodies_before
-    enabled = False
     debug_contact = False
     debug_layer = None
-    clear_surfaces()
     contact.target = None
     contact.bodies = []
     contact.last_feet, contact.walked, contact.ticks = {}, {}, None

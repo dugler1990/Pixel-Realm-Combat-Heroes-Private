@@ -229,8 +229,8 @@ class PlayerMesh:
         frame = self.skin.frame_index
         sink = float(getattr(wearer, "sink_px", 0.0) or 0.0)
         if sink > 0.0:                         # sunk in deep ground (PLAN_deep_snow.md 2): body and pieces cut
-            import footprints
-            backend.set_mesh_clip(sink, footprints.config()["sink_line_px"], wearer.sink_tint)
+            import surfaces
+            backend.set_mesh_clip(sink, surfaces.config()["sink_line_px"], wearer.sink_tint)
         try:
             if not self.pieces:
                 return self.skin.draw(backend, feet, yaw, self.height_px, tint=body_tint)
