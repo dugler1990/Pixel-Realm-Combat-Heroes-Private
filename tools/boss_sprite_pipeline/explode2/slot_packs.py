@@ -24,7 +24,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "explode"))
-from explode_common import piece_weights  # noqa: E402
+from explode_common import piece_weights, slot_bones  # noqa: E402
 
 ARGS = sys.argv[1:]
 BEND = 0.0
@@ -54,15 +54,6 @@ def world_verts(o):
     V = V.reshape(-1, 3).astype(np.float64)
     M = np.array(o.matrix_world)
     return V @ M[:3, :3].T + M[:3, 3]
-
-
-def rule(slot):
-    """(allowed bones, or the name explode_common.piece_weights knows) for a slot."""
-    base, side = (slot[:-2], slot[-1]) if slot[-2:] in ("_l", "_r") else (slot, None)
-    a, g = (roles.get(f"arm_{side}"), roles.get(f"leg_{side}")) if side else (None, None)
-    return {"chest": [roles["chest"]], "belt": [roles["root"]], "loincloth": "loincloth",
-            "shoulder": [a["shoulder"], a["elbow"]] if a else None, "gauntlet": [a["wrist"], a["hand"]] if a else None,
-            "pants": [g["hip"]] if g else None, "boot": [g["knee"], g["ankle"], g["foot"]] if g else None}[base]
 
 
 bpy.ops.wm.open_mainfile(filepath=CLIPS)
@@ -100,7 +91,7 @@ for o in slots:
     d, idx = tree.query(P, k=K)
     inv = 1.0 / np.maximum(d, 1e-9)
     Wa = (W[idx] * inv[:, :, None]).sum(1) / inv.sum(1, keepdims=True)
-    r = rule(name)
+    r = slot_bones(name, roles)
     if r == "loincloth":
         out = piece_weights("loincloth", P, Wa, roles, gnames, H)
     else:
