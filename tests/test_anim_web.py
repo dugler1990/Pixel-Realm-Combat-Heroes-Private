@@ -30,8 +30,8 @@ def server(tmp_path, monkeypatch):
          "model": None, "duration": None, "maps": {}}
     ]), encoding="utf-8")
     glb = _tiny_glb(bosses / "barb" / "rig.glb", ["bone_0", "bone_5"])
-    V.import_v1("barb", str(glb), {"root": "bone_0", "head": "bone_5"}, "test")
-    C.create("barb", "human", rig=1)
+    V.import_v1("barb", str(glb), {"root": "bone_0", "head": "bone_5"}, "test")      # written before root became pelvis
+    C.Character.create("barb", "human", rig=1)
     aw.JOBS = aw.Jobs()
     srv = aw.make_server(0)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -67,8 +67,10 @@ def test_state_lists_characters_from_their_files_with_versions_and_schema(server
     barb = state["characters"][0]
     assert barb["id"] == "barb" and barb["rig"] == 1 and barb["template"] == "human"
     assert barb["versions"][0]["step"] == "import" and barb["versions"][0]["accepted"]
-    assert barb["settings"]["mode"] == {"value": "ik", "from": "character"}
-    assert {s["name"] for s in state["schema"]} >= {"mode", "bind", "arm_cap", "jaw_closed"}
+    assert barb["settings"]["arm_cap"] == {"value": 90.0, "from": "template"} and barb["follow"] is True
+    assert {s["name"] for s in barb["schema"]} >= {"bind", "arm_cap", "jaw_closed", "swivel.span"}
+    assert {"name": "keep_out", "step": None, "in": None, "times": 1} in barb["uses"]
+    assert {"name": "swivel", "step": "swivel", "in": "repeat", "times": 1} in barb["uses"]
 
 
 def test_list_and_bvh_and_the_path_jail(server, tmp_path):
@@ -106,9 +108,9 @@ def test_panel_edits_are_decisions_in_the_character_file(server, monkeypatch):
     base, _ = server
     monkeypatch.setattr(aw, "run_map", lambda c, k, lines: {"glb": "x", "rig": 1, "bone_hash": "h", "bake": "x"})
     code, r = post(base + "/api/character", {"character": "barb",
-                                            "patch": {"arm_cap": 80, "bind": {"neck": True, "root": None}}})
+                                            "patch": {"arm_cap": 80, "bind": {"neck": True, "pelvis": None}}})
     assert code == 200, r
-    m = C.load("barb")["map"]
+    m = C.Character.load("barb").map
     assert m["arm_cap"] == 80 and m["bind"] == {"neck": True}
     code, r = post(base + "/api/character", {"character": "barb", "patch": {"arm_cap": 500}})
     assert code == 400
@@ -127,6 +129,29 @@ def test_bake_report_flags_a_stale_bake(server, tmp_path):
         "pose_check": {"worst": None}, "proportions": {}}}}), encoding="utf-8")
     r = json.loads(get(base + "/api/bake?clip=walk_v1_00&character=barb")[1])
     assert r["baked"] and r["stale"] and not r["older_rig"]
+    assert r["snapshots"] == [] and r["gap"] is None and r["pose"] == {"worst": None}     # a bake with the old names
+
+
+def test_a_snapshot_keeps_the_bake_and_the_report_lists_it_with_its_settings(server):
+    base, _ = server
+    run = aw.bake_dir("barb", "walk_v1_00") / "run.json"
+    run.parent.mkdir(parents=True)
+    run.write_text(json.dumps({"rig": {"version": 1}, "when": "t", "settings": {
+        "mode": {"value": "rot", "from": "character"}, "bind_axis": {"value": "joint", "from": "character"}},
+        "pairs": {"paired": [["root", "Hips", "bone_0"]]}, "points": {"head_bone": "bone_5", "head_top": [0, 0, 1]},
+        "clips": {"walk_v1_00": {"pose_check": {}, "body_check": {"gap": {}}}}}), encoding="utf-8")
+    clips = aw.paths.character_dir("barb") / "view" / "v1" / "clips"
+    clips.mkdir(parents=True)
+    (clips / "walk_v1_00.glb").write_bytes(b"glb")
+    assert aw.snapshot("barb", "rot_before", ["walk_v1_00"]) == ["walk_v1_00"]
+    with pytest.raises(FileExistsError):
+        aw.snapshot("barb", "rot_before", ["walk_v1_00"])
+    r = json.loads(get(base + "/api/bake?clip=walk_v1_00&character=barb")[1])
+    assert r["gap"] == {} and r["bones"] == ["bone_0"] and r["points"]["head_bone"] == "bone_5"
+    snap = r["snapshots"][0]
+    assert snap["name"] == "rot_before" and snap["settings"] == {"mode": "rot", "bind_axis": "joint"}
+    assert snap["glb"].endswith("characters/barb/snapshots/rot_before/walk_v1_00/walk_v1_00.glb")
+    assert get(base + "/glb?path=" + snap["glb"])[0] == 200
 
 
 def test_prompt_needs_a_pod_and_a_finished_cell_joins_the_list(server, monkeypatch):
@@ -177,4 +202,4 @@ def test_match_reads_the_rig_version_roles(server):
     status, body = get(base + "/api/match?clip=walk_v1_00&character=barb")
     assert status == 200
     report = json.loads(body)
-    assert set(report["roles"]) == {"root", "head"} and report["rig"] == 1
+    assert set(report["roles"]) == {"pelvis", "head"} and report["rig"] == 1      # an old file read as today's

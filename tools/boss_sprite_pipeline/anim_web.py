@@ -3,7 +3,7 @@
     python -m tools.boss_sprite_pipeline.anim_web [--port 8768] [--no-browser]
 
 Listens on 127.0.0.1 only. Data root: ANIM_DATA_ROOT, else OUTFIT_DATA_ROOT, else the Boss worktree
-(rigging/paths.py). Characters are generated/bosses/characters/<id>/character.json (decisions) with rig
+(rigging/blocks/paths.py). Characters are generated/bosses/characters/<id>/character.json (decisions) with rig
 versions under rig/v<N>/; bakes write characters/<id>/bakes/<clip>/run.json. The clip index stays
 generated/bosses/anim_library/index.json. See PLAN_rig_library.md.
 """
@@ -19,21 +19,28 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from tools.boss_sprite_pipeline.rigging import paths, proc, sources
+from tools.boss_sprite_pipeline.rigging import sources
+from tools.boss_sprite_pipeline.rigging.bake import all as BA
+from tools.boss_sprite_pipeline.rigging.bake import one
+from tools.boss_sprite_pipeline.rigging.bake import capture, preview
+from tools.boss_sprite_pipeline.rigging.bake import paint_crossing as PC
+from tools.boss_sprite_pipeline.rigging.bake import tags as TAGS
+from tools.boss_sprite_pipeline.rigging.bake.compare import new_names
+from tools.boss_sprite_pipeline.rigging.blocks import commands, paths
 from tools.boss_sprite_pipeline.rigging.map import character as C
 from tools.boss_sprite_pipeline.rigging.map.match import match
-from tools.boss_sprite_pipeline.rigging.map.skeleton import load_bvh
+from tools.boss_sprite_pipeline.rigging.sources import bvh as BVH
 from tools.boss_sprite_pipeline.rigging.rig import steps as RIG_STEPS
 from tools.boss_sprite_pipeline.rigging.rig import version as V
 from tools.boss_sprite_pipeline.rigging.rig.run_step import run_step
-from tools.boss_sprite_pipeline.rigging.settings import SettingError, schema
+from tools.boss_sprite_pipeline.rigging.blocks.settings import SettingError, schema
 
 PIPE = Path(__file__).resolve().parent
 REPO = PIPE.parents[1]
 WEB = PIPE / "web" / "anim.html"
 NAME = __import__("re").compile(r"^[A-Za-z0-9_\-]+$")
 LOG_KEEP = 400
-CHUNK = 20          # clips per Blender run in map-all: a stop keeps every finished chunk
+CHECKS = ("pose", "bend", "reach", "gap", "crossing", "mirror", "jolt", "slide", "loop")
 
 
 def data_root() -> Path:
@@ -110,6 +117,29 @@ def load_index() -> list:
     return read_json(library() / "index.json", [])
 
 
+_SOURCE = {"at": None, "found": {}}
+
+
+def clips_state() -> list:
+    """The index rows, each with `source_problems` (rigging/bake/all.py) when its own motion is impossible."""
+    rows = load_index()
+    index = library() / "index.json"
+    at = index.stat().st_mtime if index.is_file() else None
+    todo = []
+    for c in (rows if at != _SOURCE["at"] else []):
+        try:
+            todo.append((c["id"], resolve_rel(c["bvh"]), clip_source(c)))
+        except (ValueError, KeyError):
+            continue
+    if at != _SOURCE["at"]:
+        _SOURCE.update(at=at, found=BA.check_all(todo, library() / "source_check.json"))
+    found = _SOURCE["found"]
+    for c in rows:
+        if found.get(c["id"]):
+            c["source_problems"] = found[c["id"]]
+    return rows
+
+
 def save_index(rows: list) -> None:
     write_json(library() / "index.json", rows)
 
@@ -124,29 +154,44 @@ def find_clip(clip_id: str) -> dict:
 def find_character(cid: str) -> dict:
     if not NAME.match(cid) or not C.exists(cid):
         raise KeyError(cid)
-    return C.load(cid)
+    return C.Character.load(cid)
 
 
 def clip_source(clip: dict) -> str:
     return clip.get("source") or "soma"
 
 
-def bake_dir(cid: str, clip_id: str) -> Path:
-    return paths.character_dir(cid) / "bakes" / clip_id
+bake_dir = BA.bake_dir
+
+
+def template_uses(template) -> list:
+    """What the panel lists and may switch off: every block and step, in order."""
+    out = []
+
+    def add(uses, inside):
+        for u in uses:
+            block = hasattr(u, "uses")
+            out.append({"name": u.name, "step": None if block else u.step, "in": inside, "times": u.times if block else 1})
+            if block:
+                add(u.uses, u.name)
+
+    add(template.uses, None)
+    return out
 
 
 def characters_state() -> list:
     """Each character: its decisions, the resolved settings for a soma clip, its rig versions."""
     out = []
     for cid in C.all_ids():
-        char = C.load(cid)
-        row = {"id": cid, "template": char["template"], "rig": char["rig"], "map": char["map"],
-               "view": paths.rel(paths.character_dir(cid) / "view" / f"v{char['rig']}"),
-               "note": char.get("note", "")}
         try:
-            row["settings"] = C.resolve(char, "soma")
-        except SettingError as exc:
-            row["settings_error"] = str(exc)
+            char = C.Character.load(cid)
+            char.validate()
+        except (SettingError, ValueError) as exc:
+            out.append({"id": cid, "settings_error": str(exc), "template": None, "rig": None, "map": {}, "versions": [], "roles": []})
+            continue
+        row = {"id": cid, "template": char.template, "rig": char.rig, "map": char.map, "follow": char.follow, "off": char.off,
+               "view": paths.rel(paths.character_dir(cid) / "view" / f"v{char.rig}"), "note": char.note,
+               "settings": char.resolve("soma"), "schema": schema(char.declared()), "uses": template_uses(char.steps())}
         vers = []
         for n in V.versions(cid):
             rec = V.load(cid, n)
@@ -155,17 +200,17 @@ def characters_state() -> list:
                          "note": rec.get("note", ""), "checks": rec.get("checks", {}),
                          "roles": sorted(rec["roles"])})
         row["versions"] = vers
-        cur = next((v for v in vers if v["version"] == char["rig"]), None)
+        cur = next((v for v in vers if v["version"] == char.rig), None)
         row["bone_hash"] = cur["bone_hash"] if cur else None
-        row["roles_hash"] = V.load(cid, char["rig"])["roles_hash"] if cur else None
+        row["roles_hash"] = V.load(cid, char.rig)["roles_hash"] if cur else None
         row["roles"] = cur["roles"] if cur else []
         out.append(row)
     return out
 
 
 def rig_steps() -> list:
-    return [{"name": m.NAME, "doc": m.DOC, "kind": m.KIND, "lane": m.LANE, "settings": schema(m.SETTINGS),
-             "checks": {k: [list(r) for r in v] for k, v in m.CHECKS.items()}} for m in RIG_STEPS.STEPS.values()]
+    return [{"name": m.name, "doc": m.doc, "kind": m.kind, "lane": m.lane, "settings": schema(m.settings),
+             "checks": {k: [list(r) for r in v] for k, v in m.checks.items()}} for m in RIG_STEPS.STEPS.values()]
 
 
 class Jobs:
@@ -195,11 +240,11 @@ class Jobs:
 
         def run():
             rc = 1
-            proc.current.job = job
+            commands.current.job = job
             try:
                 work(job["lines"])
                 rc = 0
-            except proc.Stopped:
+            except commands.Stopped:
                 job["lines"].append("STOPPED by the stop button")
                 rc = 2
             except Exception as exc:
@@ -217,7 +262,7 @@ class Jobs:
         with self.lock:
             jobs = [j for name, j in self.lanes.items() if j and (lane is None or name == lane)]
         for j in jobs:
-            proc.kill(j)
+            commands.kill(j)
         return [j["label"] for j in jobs]
 
 
@@ -231,15 +276,15 @@ def _log(lines, text: str) -> None:
 
 
 def _run(cmd, lines, env=None, cwd=None) -> str:
-    """Streams into the job log; the stop button kills it (rigging/proc.py)."""
-    return proc.run(cmd, lines, env=env, cwd=cwd, keep=LOG_KEEP)
+    """Streams into the job log; the stop button kills it (rigging/blocks/commands.py)."""
+    return commands.run(cmd, lines, env=env, cwd=cwd, keep=LOG_KEEP)
 
 
 def run_map(clip_id: str, character_id: str, lines: list) -> dict:
     """Bake one clip onto the character's current rig version. Returns the index entry."""
     clip = find_clip(clip_id)
     char = find_character(character_id)
-    n = int(char["rig"])
+    n = int(char.rig)
     rec = V.load(character_id, n)
     bvh = resolve_rel(clip["bvh"])
     if not bvh.is_file():
@@ -254,16 +299,12 @@ def run_map(clip_id: str, character_id: str, lines: list) -> dict:
         shutil.rmtree(out)
     out.mkdir(parents=True)
     py = str(bpy_python())
-    cmd = [py, str(PIPE / "retarget_bvh.py"), "--character", character_id, "--version", str(n),
-           "--source", clip_source(clip), str(stage), str(out)]
-    _run(cmd, lines, env={"ANIM_DATA_ROOT": str(data_root())}, cwd=str(PIPE))
+    cmd = one.command(py, "--character", character_id, "--version", n, "--source", clip_source(clip), stage, out)
+    _run(cmd, lines, env={"ANIM_DATA_ROOT": str(data_root())}, cwd=str(REPO))
     checks = ["pose check: " + line.split("POSE_CHECK", 1)[1].strip() for line in lines if "POSE_CHECK" in line]
     view = paths.character_dir(character_id) / "view" / f"v{n}"
     view.mkdir(parents=True, exist_ok=True)
-    split = [py, str(PIPE / "viewer" / "export_split.py"), str(out / "animated.blend"), str(view)]
-    if (view / "base.glb").is_file():
-        split.append("--clips-only")
-    _run(split, lines, cwd=str(PIPE))
+    _run(BA.split_command(py, out / "animated.blend", view), lines, cwd=str(REPO))
     glb = view / "clips" / f"{clip_id}.glb"
     if not glb.is_file():
         raise FileNotFoundError(f"no {glb.name} in {view / 'clips'}")
@@ -273,86 +314,20 @@ def run_map(clip_id: str, character_id: str, lines: list) -> dict:
 
 
 def run_map_many(clip_ids: list, character_id: str, lines: list) -> dict:
-    """Bake many clips in one Blender run and one export. Writes each clip's own run.json and index entry.
-    Returns {clip: entry}. The 68 MB animated.glb is skipped (SKIP_GLB): the page plays the split clips."""
-    char = find_character(character_id)
-    n = int(char["rig"])
-    rec = V.load(character_id, n)
+    """Bake many clips (rigging/bake/all.py) and index them."""
+    find_character(character_id)
     clips = [find_clip(c) for c in clip_ids]
-    by_source = {}
-    for c in clips:
-        by_source.setdefault(clip_source(c), []).append(c)
-    out_all, fails = {}, []
-    py = str(bpy_python())
-    view = paths.character_dir(character_id) / "view" / f"v{n}"
-    view.mkdir(parents=True, exist_ok=True)
-    chunks = []
-    for src, group in by_source.items():
-        chunks += [(src, group[i:i + CHUNK]) for i in range(0, len(group), CHUNK)]
-    for k, (src, group) in enumerate(chunks, 1):
-        proc.check()
-        _log(lines, f"chunk {k}/{len(chunks)}")
-        stage = library() / "stage" / f"{character_id}_batch"
-        if stage.exists():
-            shutil.rmtree(stage)
-        stage.mkdir(parents=True)
-        for c in group:
-            shutil.copy(resolve_rel(c["bvh"]), stage / f"{c['id']}.bvh")
-        out = paths.character_dir(character_id) / "bakes" / "_batch"
-        if out.exists():
-            shutil.rmtree(out)
-        out.mkdir(parents=True)
-        _log(lines, f"baking {len(group)} clips onto {character_id} v{n} ({src})")
-        _run([py, str(PIPE / "retarget_bvh.py"), "--character", character_id, "--version", str(n), "--source", src,
-              str(stage), str(out)], lines, env={"ANIM_DATA_ROOT": str(data_root()), "SKIP_GLB": "1"}, cwd=str(PIPE))
-        split = [py, str(PIPE / "viewer" / "export_split.py"), str(out / "animated.blend"), str(view)]
-        if (view / "base.glb").is_file():
-            split.append("--clips-only")
-        _run(split, lines, cwd=str(PIPE))
-        record_batch(character_id, n, rec, read_json(out / "run.json", {}), view / "clips",
-                     [c["id"] for c in group], lines, fails, out_all)
-        shutil.rmtree(out, ignore_errors=True)
-    for f in fails:
-        lines.append("pose check FAIL " + f)
-    lines.append(f"MAP_ALL_DONE {len(out_all)} of {len(clip_ids)} baked, pose check FAIL on {len(fails)}")
-    return out_all
-
-
-def record_batch(character_id: str, n: int, rec: dict, run: dict, clips_dir: Path, ids: list, lines: list,
-                 fails: list, out_all: dict) -> None:
-    """One batch run.json -> each clip's own run.json + index entry. Clip glbs found elsewhere (a pod's
-    result) are copied into view/v<N>/clips. The rig block names this character's version."""
-    view_clips = paths.character_dir(character_id) / "view" / f"v{n}" / "clips"
-    view_clips.mkdir(parents=True, exist_ok=True)
-    rig = {"character": character_id, "version": n, "bone_hash": rec["bone_hash"], "roles_hash": rec["roles_hash"]}
-    got = (run.get("rig") or {})
-    if got.get("bone_hash") and got["bone_hash"] != rec["bone_hash"]:
-        _log(lines, f"WARNING bake rig hash {got['bone_hash']} is not v{n}'s {rec['bone_hash']}")
-    for cid in ids:
-        src = Path(clips_dir) / f"{cid}.glb"
-        if cid not in run.get("clips", {}) or not src.is_file():
-            _log(lines, f"MISSING {cid}")
-            continue
-        glb = view_clips / f"{cid}.glb"
-        if src.resolve() != glb.resolve():
-            shutil.copy(src, glb)
-        one = dict(run, rig=rig, clips={cid: run["clips"][cid]})
-        write_json(bake_dir(character_id, cid) / "run.json", one)
-        entry = {"glb": paths.rel(glb), "rig": n, "bone_hash": rec["bone_hash"], "roles_hash": rec["roles_hash"],
-                 "bake": paths.rel(bake_dir(character_id, cid) / "run.json")}
-        record_map(cid, character_id, entry)
-        out_all[cid] = entry
-        pc = run["clips"][cid].get("pose_check") or {}
-        if pc.get("fail"):
-            fails.append(f"{cid}: {pc['worst']['bone']} {pc['worst']['deg']}")
+    return BA.run_map_many([(c["id"], resolve_rel(c["bvh"]), clip_source(c)) for c in clips], character_id,
+                           library() / "stage" / f"{character_id}_batch",
+                           lambda clip, entry: record_map(clip, character_id, entry), lines)
 
 
 def run_map_pod(clip_ids: list, character_id: str, host: str, port: str, parallel: int, lines: list) -> dict:
-    """map-all on a pod (rigging/pod/bake.py): many Blender processes in parallel there, results recorded here."""
+    """map-all on a pod (rigging/bake/pod.py): many Blender processes in parallel there, results recorded here."""
     from tools.boss_sprite_pipeline.gpu_box.pod import MAIN_KEY, Pod
-    from tools.boss_sprite_pipeline.rigging.pod import bake as PB
+    from tools.boss_sprite_pipeline.rigging.bake import pod as PB
     char = find_character(character_id)
-    n = int(char["rig"])
+    n = int(char.rig)
     rec = V.load(character_id, n)
     clips = [find_clip(c) for c in clip_ids]
     sources_used = {clip_source(c) for c in clips}
@@ -371,13 +346,35 @@ def run_map_pod(clip_ids: list, character_id: str, host: str, port: str, paralle
     out_all, fails = {}, []
     for part in sorted(result.glob("part_*")):
         run = read_json(part / "run.json", {})
-        record_batch(character_id, n, rec, run, part / "view" / "clips", list(run.get("clips", {})), lines,
-                     fails, out_all)
+        BA.record_batch(character_id, n, rec, run, part / "view" / "clips", list(run.get("clips", {})),
+                        lambda clip, entry: record_map(clip, character_id, entry), lines, fails, out_all)
     for f in fails:
         lines.append("pose check FAIL " + f)
     lines.append(f"MAP_ALL_DONE {len(out_all)} of {len(clip_ids)} baked on the pod, pose check FAIL on {len(fails)}")
     lines.append("pod work done: stop the pod if nothing else is queued")
     return out_all
+
+
+PREVIEW_LOCK = threading.Lock()
+
+
+def preview_capture(cid: str, clip_id: str) -> Path:
+    """The clip and the character's current rig, read in Blender once and kept (rigging/bake/capture.py)."""
+    char, clip = find_character(cid), find_clip(clip_id)
+    out = preview.cache(cid, int(char.rig), clip_id)
+    with PREVIEW_LOCK:
+        if not out.is_file():
+            out.parent.mkdir(parents=True, exist_ok=True)
+            part = out.with_name(out.stem + ".part.npz")
+            lines = []
+            cmd = [str(bpy_python()), "-m", capture.MODULE, "--character", cid, "--version", str(char.rig),
+                   "--source", clip_source(clip), str(resolve_rel(clip["bvh"])), str(part)]
+            try:
+                _run(cmd, lines, env={"ANIM_DATA_ROOT": str(data_root())}, cwd=str(REPO))
+            except RuntimeError as exc:
+                raise RuntimeError("preview capture failed: " + " | ".join(lines[-6:])) from exc
+            part.replace(out)
+    return out
 
 
 def record_map(clip_id: str, character_id: str, entry) -> None:
@@ -395,27 +392,75 @@ def bake_report(clip_id: str, cid: str) -> dict:
     run = read_json(bake_dir(cid, clip_id) / "run.json", None)
     if run is None:
         return {"baked": False}
-    clip = next(iter(run.get("clips", {}).values()), {})
-    cur = V.load(cid, int(char["rig"]))
+    clip = new_names(next(iter(run.get("clips", {}).values()), {}))
+    cur = V.load(cid, int(char.rig))
     rig = run.get("rig") or {}
-    return {"baked": True, "rig": rig.get("version"), "current_rig": char["rig"],
+    return {"baked": True, "rig": rig.get("version"), "current_rig": char.rig,
             "stale": rig.get("bone_hash") != cur["bone_hash"] or rig.get("roles_hash") != cur["roles_hash"],
-            "older_rig": rig.get("version") != char["rig"],
-            "pose_check": clip.get("pose_check"), "proportions": clip.get("proportions"),
-            "settings": run.get("settings"), "bind_flags": run.get("bind_flags"), "when": run.get("when")}
+            "older_rig": rig.get("version") != char.rig,
+            **{k: clip.get(k) for k in CHECKS}, "proportions": clip.get("proportions"), "lengths": clip.get("lengths"),
+            "settings": run.get("settings"), "template": run.get("template"), "off": run.get("off"), "bind_flags": run.get("bind_flags"), "when": run.get("when"),
+            "bones": [p[2] for p in ((run.get("pairs") or {}).get("paired") or [])],
+            "points": run.get("points"),
+            "snapshots": snapshot_report(cid, clip_id)}
+
+
+def snapshot_dir(cid: str) -> Path:
+    return paths.character_dir(cid) / "snapshots"
+
+
+def snapshot_report(cid: str, clip_id: str) -> list[dict]:
+    """Earlier bakes of this clip kept for side by side (PLAN_rig_library.md 6.0-6.2):
+    characters/<id>/snapshots/<name>/<clip>/ holds <clip>.glb (the split clip, same base.glb) and
+    bake/run.json; snapshots/<name>/character.json is the character file when it was taken."""
+    out = []
+    root = snapshot_dir(cid)
+    if not root.is_dir():
+        return out
+    for d in sorted(root.iterdir()):
+        glb = d / clip_id / f"{clip_id}.glb"
+        if not glb.is_file():
+            continue
+        run = read_json(d / clip_id / "bake" / "run.json", {}) or {}
+        s = {k: v.get("value") for k, v in (run.get("settings") or {}).items() if isinstance(v, dict)}
+        out.append({"name": d.name, "glb": paths.rel(glb), "when": run.get("when"),
+                    "settings": {k: s.get(k) for k in ("mode", "ik_body", "bind_axis") if k in s}
+                    | ({"template": run["template"]} if run.get("template") else {})})
+    return out
+
+
+def snapshot(cid: str, name: str, clip_ids: list[str]) -> list[str]:
+    """Copy the current bakes of these clips aside as snapshot `name` (refuses an existing clip in it)."""
+    if not NAME.match(name):
+        raise ValueError("bad snapshot name")
+    char = find_character(cid)
+    d = snapshot_dir(cid) / name
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "character.json").write_text(json.dumps(char.to_json(), indent=1), encoding="utf-8")
+    done = []
+    for c in clip_ids:
+        src_glb = paths.character_dir(cid) / "view" / f"v{char.rig}" / "clips" / f"{c}.glb"
+        if (d / c).exists():
+            raise FileExistsError(d / c)
+        if not src_glb.is_file() or not bake_dir(cid, c).is_dir():
+            raise FileNotFoundError(f"no bake of {c} on {cid}")
+        shutil.copytree(bake_dir(cid, c), d / c / "bake")
+        shutil.copy(src_glb, d / c / f"{c}.glb")
+        done.append(c)
+    return done
 
 
 def match_report(clip_id: str, cid: str) -> dict:
     clip = find_clip(clip_id)
     char = find_character(cid)
-    rec = V.load(cid, int(char["rig"]))
-    sk = load_bvh(resolve_rel(clip["bvh"]).read_text(encoding="utf-8", errors="replace"))
+    rec = V.load(cid, int(char.rig))
+    sk = BVH.read(resolve_rel(clip["bvh"]).read_text(encoding="utf-8", errors="replace"))
     src = clip_source(clip)
     got = match(sources.label(sk.names, src), rec["roles"], [b["name"] for b in rec["bones"]],
                 static=sources.get(src).STATIC)
     return {"paired": len(got["roles"]), "roles": got["roles"], "missing": got["missing"],
             "missing_required": got["missing_required"], "static": got["static"],
-            "unmapped": got["unmapped"][:24], "rig": char["rig"], "source": src}
+            "unmapped": got["unmapped"][:24], "rig": char.rig, "source": src}
 
 
 def execute_prompt(cell_path: Path, dest_dir: Path, host: str, port: str) -> None:
@@ -515,8 +560,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(data)
                 return
             if url.path == "/api/state":
-                return self._json({"clips": load_index(), "characters": characters_state(),
-                                   "schema": schema(C.MAP_SETTINGS), "steps": rig_steps(), "jobs": JOBS.snapshot(),
+                return self._json({"clips": clips_state(), "characters": characters_state(),
+                                   "steps": rig_steps(), "jobs": JOBS.snapshot(),
                                    "root": str(data_root())})
             if url.path == "/api/match":
                 return self._json(match_report(arg("clip"), arg("character")))
@@ -527,6 +572,34 @@ class Handler(BaseHTTPRequestHandler):
                 return self._file(resolve_rel(clip["bvh"]), "application/octet-stream")
             if url.path == "/glb":
                 return self._file(resolve_rel(arg("path")), "model/gltf-binary")
+            if url.path == "/api/tags":
+                # review labels of one clip: its stick, and (character + version: live or a snapshot) that mapping
+                clip, cid, ver = arg("clip"), arg("character") or None, arg("version") or None
+                for x in (clip, cid, ver):
+                    if x is not None and not NAME.match(x):
+                        return self._json({"error": "bad clip, character or version"}, 400)
+                return self._json(TAGS.get(clip, cid, ver))
+            if url.path == "/api/moves":
+                cid = arg("character")
+                return self._json({"moves": TAGS.moves(), "status": list(TAGS.STATUS),
+                                   "summary": TAGS.summary(cid) if cid and NAME.match(cid) else {}})
+            if url.path == "/api/cross":
+                # one mapping's penetration paint: the live bake, or ?snapshot=<name>; only when it was made from the
+                # files there now (a rebake or another snapshot must not show an old result)
+                cid, clip = arg("character"), arg("clip")
+                snap = arg("snapshot") or None
+                if snap is not None and not NAME.match(snap):
+                    return self._json({"error": "bad snapshot"}, 400)
+                find_character(cid)
+                find_clip(clip)
+                _base, _clip, path = PC.files(cid, clip, snap)
+                if not path.is_file():
+                    return self._json({"error": "no paint yet", "path": str(path)}, 404)
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if not PC.is_current(data, cid, clip, snap):
+                    return self._json({"error": "stale paint: the clip or the base changed since; build paint again",
+                                       "stale": True, "path": str(path)}, 409)
+                return self._json(data)
         except (KeyError, ValueError, FileNotFoundError, OSError) as exc:
             return self._json({"error": str(exc)}, 404)
         self.send_error(404)
@@ -548,6 +621,52 @@ class Handler(BaseHTTPRequestHandler):
                     lines.append("MAP_DONE " + entry["glb"])
 
                 JOBS.start("local", f"map {clip} → {cid}", work)
+                return self._json({"started": True})
+
+            if url.path == "/api/tags":
+                clip = str(body.get("clip") or "")
+                cid, ver = body.get("character") or None, body.get("version") or None
+                for x in (clip, cid, ver):
+                    if x is not None and not NAME.match(str(x)):
+                        return self._json({"error": "bad clip, character or version"}, 400)
+                if (cid is None) != (ver is None):
+                    return self._json({"error": "a mapping's labels need both character and version"}, 400)
+                try:
+                    return self._json(TAGS.set_labels(clip, [str(x) for x in body.get("labels") or []], cid, ver))
+                except ValueError as exc:
+                    return self._json({"error": str(exc)}, 400)
+            if url.path == "/api/moves":
+                try:
+                    return self._json({"moves": TAGS.add_move(str(body.get("move") or ""))})
+                except ValueError as exc:
+                    return self._json({"error": str(exc)}, 400)
+            if url.path == "/api/preview":
+                clip, cid = str(body.get("clip", "")), str(body.get("character", ""))
+                if not NAME.match(clip) or not NAME.match(cid):
+                    return self._json({"error": "bad clip or character"}, 400)
+                bones = preview.frame(cid, preview_capture(cid, clip), body.get("patch") or {}, int(body.get("frame") or 0))
+                return self._json({"bones": bones})
+
+            if url.path == "/api/paint_crossing":
+                clip, cid = str(body.get("clip", "")), str(body.get("character", ""))
+                snap = str(body.get("snapshot") or "")                    # "" = the live bake
+                if not NAME.match(clip) or not NAME.match(cid) or (snap and not NAME.match(snap)):
+                    return self._json({"error": "bad clip, character or snapshot"}, 400)
+                find_clip(clip)
+                find_character(cid)
+                if not PC.files(cid, clip, snap or None)[1].is_file():
+                    return self._json({"error": f"no clip glb for {snap or 'the live bake'}"}, 404)
+
+                def work(lines, clip=clip, cid=cid, snap=snap):
+                    py = str(bpy_python())
+                    runner = paths.PIPE / "rigging" / "blender" / "runner.py"
+                    out = library() / "stage" / f"paint_{cid}_{clip}_{snap or 'live'}.json"
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    _run([py, str(runner), "paint_crossing", cid, clip, snap or "-", str(out)], lines,
+                         env={"ANIM_DATA_ROOT": str(data_root()), "ANIM_BPY": py}, cwd=str(REPO))
+                    lines.append("PAINT_DONE " + str(out))
+
+                JOBS.start("local", f"paint {clip} ({snap or 'live'}) → {cid}", work)
                 return self._json({"started": True})
             if url.path == "/api/map_all_pod":
                 cid = str(body.get("character") or "")
@@ -586,7 +705,7 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/character":
                 cid = str(body.get("character") or "")
                 find_character(cid)
-                char = C.set_map(cid, body.get("patch") or {})
+                char = C.Character.load(cid).set_map(body.get("patch") or {})
                 clip = body.get("clip")
                 if clip:
                     if not NAME.match(str(clip)):
@@ -598,24 +717,24 @@ class Handler(BaseHTTPRequestHandler):
                         lines.append("MAP_DONE " + entry["glb"])
 
                     JOBS.start("local", f"rebake {clip} → {cid}", work)
-                return self._json({"map": char["map"], "rebake": bool(clip)})
+                return self._json({"map": char.map, "rebake": bool(clip)})
             if url.path == "/api/rig/run":
                 cid, name = str(body.get("character") or ""), str(body.get("step") or "")
                 char = find_character(cid)
                 step = RIG_STEPS.get(name)
-                inp = int(body.get("input") or char["rig"])
+                inp = int(body.get("input") or char.rig)
                 V.load(cid, inp)
 
                 def work(lines, cid=cid, name=name, inp=inp, settings=body.get("settings") or {}):
                     run_step(cid, name, settings, inp, lines)
 
-                JOBS.start(step.LANE, f"rig {name} on {cid} v{inp}", work)
+                JOBS.start(step.lane, f"rig {name} on {cid} v{inp}", work)
                 return self._json({"started": True})
             if url.path == "/api/rig/use":
                 cid = str(body.get("character") or "")
                 find_character(cid)
-                char = V.set_current(cid, int(body.get("version")))
-                return self._json({"rig": char["rig"]})
+                char = C.Character.load(cid).set_rig(int(body.get("version")))
+                return self._json({"rig": char.rig})
             if url.path == "/api/prompt":
                 host = str(body.get("host") or "")
                 port = str(body.get("port") or "")

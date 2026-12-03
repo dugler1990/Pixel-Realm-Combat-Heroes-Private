@@ -1,7 +1,7 @@
 """Rig versions: where rigging and mapping meet.
 
-A version is generated/bosses/characters/<id>/rig/v<N>/ holding record.json, roles.json (canonical
-role -> bone) and, for anything but an imported v1, rig.glb. Nothing is overwritten. This module is
+A version is generated/bosses/characters/<id>/rig/v<N>/ holding record.json, roles.json (part -> bone),
+body.json (its part sizes: tubes and tops, which label made them, the body type) and, for anything but an imported v1, rig.glb. Nothing is overwritten. This module is
 the only code that assigns N: the directory is created with mkdir, which fails if another writer got
 there first, so a local and a pod step cannot take the same number.
 
@@ -14,7 +14,8 @@ import datetime as _dt
 import json
 from pathlib import Path
 
-from .. import paths
+from ..blocks import paths
+from ..body.body_type import current_names
 from . import glb as _glb
 
 KINDS = ("weights", "bone_set")
@@ -92,27 +93,30 @@ def finish(cid: str, n: int, *, step: str, kind: str, settings: dict, input_n: i
 def load(cid: str, n: int) -> dict:
     d = vdir(cid, n)
     rec = json.loads((d / "record.json").read_text(encoding="utf-8"))
-    rec["roles"] = json.loads((d / "roles.json").read_text(encoding="utf-8"))
+    roles = json.loads((d / "roles.json").read_text(encoding="utf-8"))
+    rec.setdefault("roles_hash", roles_hash(roles))     # of the file as written: a part renamed since leaves its bakes current
+    rec["roles"] = current_names(roles)
     rec["glb_path"] = str(paths.resolve(rec["glb"]))
-    rec.setdefault("roles_hash", roles_hash(rec["roles"]))
+    body = body_file(cid, n)
+    rec["body"] = json.loads(body.read_text(encoding="utf-8")) if body.is_file() else None
     return rec
+
+
+def body_file(cid: str, n: int) -> Path:
+    return vdir(cid, n) / "body.json"
+
+
+def save_body(cid: str, n: int, body: dict) -> Path:
+    p = body_file(cid, n)
+    if p.exists():
+        raise FileExistsError(p)
+    p.write_text(json.dumps(body, indent=1), encoding="utf-8")
+    return p
 
 
 def roles_hash(roles: dict) -> str:
     import hashlib
     return hashlib.sha1(json.dumps(roles, sort_keys=True).encode()).hexdigest()[:12]
-
-
-def set_current(cid: str, n: int) -> dict:
-    """Make an accepted version the character's current rig."""
-    from ..map import character as C
-    rec = load(cid, n)
-    if not rec.get("accepted"):
-        rec = {**rec, **accept(cid, n)}
-    char = C.load(cid)
-    char["rig"] = n
-    C.save(char)
-    return char
 
 
 def chain(cid: str, n: int) -> list[dict]:

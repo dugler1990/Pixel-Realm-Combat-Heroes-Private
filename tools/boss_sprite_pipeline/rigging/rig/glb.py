@@ -6,13 +6,15 @@ import json
 import struct
 from pathlib import Path
 
+HEADER, CHUNK = "<4sII", "<I4s"          # magic, version, length; length, kind
+
 
 def read_json(path: Path) -> dict:
     with open(path, "rb") as f:
-        magic, _ver, _length = struct.unpack("<4sII", f.read(12))
+        magic, _ver, _length = struct.unpack(HEADER, f.read(struct.calcsize(HEADER)))
         if magic != b"glTF":
             raise ValueError(f"{path}: not a GLB")
-        clen, ctype = struct.unpack("<I4s", f.read(8))
+        clen, ctype = struct.unpack(CHUNK, f.read(struct.calcsize(CHUNK)))
         if ctype != b"JSON":
             raise ValueError(f"{path}: first chunk is not JSON")
         return json.loads(f.read(clen))
