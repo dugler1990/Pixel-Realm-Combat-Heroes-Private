@@ -48,7 +48,7 @@ water: none (slipping, blocking: later, not here).
     data: it is not a quality measure).
 - **Grid:** the cut is laid centred on the hero, and 1350 is not a multiple of the cell, so the class map
   is resampled onto the world grid (mask cells start at multiples of `cell_px` in world px).
-- **Code:** `footprints.set_surface_mask(world_rect, classes, names, cell_px)`. It keeps the array on the
+- **Code:** `surfaces.set_surface_mask(world_rect, classes, names, cell_px)`. It keeps the array on the
   CPU and `material_at(x, y)` reads it (rects still win over it), so contact, sink and speed see it; the
   GPU material map paints it first, then rects.
 - **Materials:** `deep_snow` (*proposed* thickness 24 px), `snow` (10, exists), `cliff` (0), `water` (0).
@@ -65,21 +65,24 @@ water: none (slipping, blocking: later, not here).
   him. From the lowest point, not the ground: the run clip's feet never come within the press height.
 - **Ease:** walking changes ease at `sink_rate_px_s` (*proposed* 60). Airborne: sink 0, and the first
   frame down snaps to the target (step 3 replaces that with the landing sink), no frame at full height.
-- **State lives on the body**, advanced in its update (`Entity`, next to movement), not in the draw pass:
-  bodies off screen sink too, and a CPU backend gets the same gameplay. Teleport (> `teleport_px`): snap.
-  Death: clear. The draw only reads `body.sink_px`.
+- **State lives on the body** (`body.ground_state`, a `sinking.GroundState`; only `sinking.py` writes it),
+  advanced by `sinking.update` right after the body's own update (the camera group's update hook, bodies
+  with `sinks = True`), not in the draw pass: bodies off screen sink too, and a CPU backend gets the same
+  gameplay. Teleport (> `teleport_px`): snap. Death: clear. Everything else reads it through the
+  `sinking` accessors (`sink_px`, `drawn_offset`, `speed_mul`, `climbing`, `mesh_clip`).
 - **Draw:** shift the body's origin down by sink × cos(elev) and discard fragments whose height (true px,
   as the print shader computes it) is < sink. Depth and pivot unchanged. Along any view ray the first
   surface hit is the highest, so the cut never shows the inside. A `sink_line_px` (*proposed* 2 px) darker
   band just above the cut so it reads as snow, not a stencil.
-  - Both draw paths take it: `PlayerMesh.draw` with pieces (`draw_mesh_boss`) and without
-    (`player_mesh.py:231`, `skin.draw`); worn pieces get the same value.
+  - Set in one place: the camera sets the clip (`backend.set_mesh_clip(*sinking.mesh_clip(body))`) around
+    `skin.draw` in `_draw_sorted_sprite`, so both paths of `PlayerMesh.draw` take it (with pieces,
+    `draw_mesh_boss`, and without); worn pieces get the same value.
   - The skinned and packed programs share a fragment shader: the new uniform has a default (0 = off)
     and the packed vertex shader passes the same varying, so the packed link doesn't break.
   - The print pass ignores sink (`_print_mesh` returns first).
 - **Shadow:** cropped by the sink (the hidden part casts no shadow).
 - **Hits follow the drawn body:** one helper, `Support.mesh_feet_world(body)` = ground feet + sink ×
-  cos(elev), already used by the camera and all hit code (`Support.mesh_ground_feet` = the ground point,
+  cos(elev) (`sinking.drawn_offset`), already used by the camera and all hit code (`Support.mesh_ground_feet` = the ground point,
   for prints and ground lookups); outline points under the sink are dropped; sink is part of the
   hit-cache keys (`Player.py:326, 352, 374`). Hidden legs can't be hit.
 - **Walking trench (option, try in step 1):** contact from (height − sink) so the shins, which stay under
@@ -90,8 +93,8 @@ water: none (slipping, blocking: later, not here).
 ## 3. Slower
 - `materials.*.speed_mul` (*proposed*: deep_snow 0.6, snow 0.9, deep_sand 0.85, sand 0.95, mud 0.8, others
   1). Applied in `conditions.speed_of` (where slows already live), × the climb factor (4.); 1 in the air.
-  The mean `speed_mul` over the same foot cells as the sink, kept on the body (`ground_speed_mul`, set in
-  `footprints.update_sink`).
+  The mean `speed_mul` over the same foot cells as the sink, kept on the body (`sinking.speed_mul(body)`,
+  set in `sinking.update`).
 - **Sub-pixel carry (open, see Decisions):** without it the multipliers vanish at walking speed (5 × 0.5 =
   2.5 → 3 px; 1.5, 2.25, 2.375 → 2). Each body carries the leftover fraction to the next frame
   (`Entity.py:62-67`). Measured first in `snow_walk`; if Douglas drops it, the multipliers are chosen so
@@ -108,7 +111,9 @@ water: none (slipping, blocking: later, not here).
 - Landing sink = max(walking sink, `landing_sink_frac` × body height × charge) (*proposed* 0.45 →
   waist at full charge), set the same frame as the crater. Built per material
   (`materials.deep_snow.landing_sink_frac`; none elsewhere: snow and sand keep their walking sink, his "in
-  sand very mild"). `footprints.land(body, charge)`, called after `impact` in `_resolve_landing_aoe`.
+  sand very mild"). `sinking.land(body, charge)`, called after `footprints.impact` in
+  `_resolve_landing_aoe`; it returns what the landing needs and `leap_slam` runs the rest
+  (`footprints.hole`, `spray.burst`).
 - **Hole:** the crater gets a body-sized hole at the feet: radius `hole_radius_frac` × body height
   (*proposed* 0.15 → 13 px), depth = landing sink, so he stands in his own hole and doesn't sink through
   the crater floor. (Crater depth override: a second stamp in the same pass.)
@@ -169,8 +174,8 @@ water: none (slipping, blocking: later, not here).
    **Built 2026-12-03, PASS.**
 4. Spray in the y-sort; `snow_land` with spray; `snow_look`. **Built 2026-12-03, PASS** (`snow_look`: the
    `snow_land` window held open is the look; screenshot with `PRCH_PRINTS_DUMP`).
-5. Sprite monsters: sink (image cut) and speed; a raccoon in `snow_walk`. First:
-   [PLAN_refactor_ground.md](PLAN_refactor_ground.md) (no behaviour change).
+5. Sprite monsters: sink (image cut) and speed; a raccoon in `snow_walk`.
+   [PLAN_refactor_ground.md](PLAN_refactor_ground.md) (no behaviour change) came first: **done 2026-12-03**.
 
 ## Settings (all in `footprints.json`, *proposed*)
 | Setting | Value | Note |

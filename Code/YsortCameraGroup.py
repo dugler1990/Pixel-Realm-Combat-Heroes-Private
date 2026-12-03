@@ -765,7 +765,12 @@ class YSortCameraGroup(pygame.sprite.Group):
             return
         skin = getattr(sprite, "mesh_skin", None)
         if skin is not None:
-            drew = skin.draw(self.backend, self._mesh_feet_screen(sprite), wearer=sprite)
+            # The one place a sunk body is drawn (PLAN_deep_snow.md 2): body and worn pieces cut at the ground.
+            self.backend.set_mesh_clip(*sinking.mesh_clip(sprite))
+            try:
+                drew = skin.draw(self.backend, self._mesh_feet_screen(sprite), wearer=sprite)
+            finally:
+                self.backend.set_mesh_clip()
             sprite._mesh_drew = bool(drew)
             if drew:
                 return

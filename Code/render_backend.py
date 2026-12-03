@@ -44,6 +44,10 @@ class RenderBackend:
     # Footprints print mode (GPUBackend only). Callers check this before using print_target & co.
     supports_prints = False
 
+    def set_mesh_clip(self, height_px=0.0, line_px=0.0, tint=(1.0, 1.0, 1.0)):
+        """A sunk mesh is cut at the ground (GPUBackend). No-op on backends that draw no meshes."""
+        pass
+
     def draw_rect(self, color, rect, width=0):
         rect = pygame.Rect(rect)
         tmp = pygame.Surface(rect.size, pygame.SRCALPHA)

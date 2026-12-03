@@ -5,6 +5,9 @@ executed by a new agent with no memory of the session that built deep snow: ever
 linked. **No behaviour change.** It comes before [PLAN_deep_snow.md](PLAN_deep_snow.md) step 5 (sprite
 monsters), so that step is plugging in, not new wiring. Log and numbers: [NOTES_footprints.md](NOTES_footprints.md).
 
+**Done 2026-12-03:** steps 0-4, one commit each on `feat/footprints` (numbers per step in the NOTES log).
+Where the work differs from the text below, the text is corrected in place and marked *(as built)*.
+
 ## Hand-off: where things stand
 - **Work here:** worktree `C:\Users\Douglas\Pixel-Realm-footprints`, branch `feat/footprints`. Don't make a
   new worktree: the level art is hard-linked here and the snow cut (`levels/Frostreach/bitter_floe_7x6_play/
@@ -31,12 +34,19 @@ monsters), so that step is plugging in, not new wiring. Log and numbers: [NOTES_
 ### Known test conditions (not regressions)
 - Run each footprint scene **alone**: `prints_moves` fails after `prints_materials` or `prints_land` (his
   facing carries over between scenes).
-- `prints_walk` / `prints_materials` walk per frame but end on wall time: they time out under machine load
-  (~24 fps when another session renders or runs pytest). Check load (`Get-Process python`) before calling a
-  timeout a regression; rerun alone.
+- `prints_walk` walks per frame but ends on wall time: it times out under machine load (it needs 253 frames
+  in 9 s, 28 fps). Check load (`Get-Process python`) before calling a timeout a regression; rerun alone.
+- `prints_materials` *(as built)* cannot finish at the 30 fps cap, load or not, since the sand `speed_mul`
+  (deep snow step 2): its 1100 px walk is 467 frames, 14 s is 420. Failed 7 of 7 at step 0. Not changed.
+- `snow_land` judges the climb and the spray on wall time: under load it fails on those two (1.09 s, want
+  1.20) with every other number right.
+- `prints_contact` standing soles read [10, 8], [10, 7] or [10, 6] run to run (the idle frame at the read).
 - `knockback_mass` (default suite) passes or fails run to run, with or without changes.
 - pytest: `tests/abilities` has 2 failures from stubs without `plant_sprite_on_hitbox`
   (`test_player_charge_controller`, `test_enemy_dash`). Record the full `pytest tests` result at step 0.
+  *(as built)* Step 0, full run in this worktree: 67 failed, 7 errors, 1470 passed, 15 min (25 in
+  `test_rigging_motion_locks`, 8 in `test_terrain_height`: files missing here). `test_charged_leap_slam.py::
+  test_charge_ratio_tracks_hold_time_smoothly` fails when the clock moves 1 ms inside it (passes alone).
 
 ### Open decisions for Douglas (not needed for this refactor)
 - Sub-pixel carry (`Settings.SUBPIXEL_CARRY`, on): keep? With it his walk is 2.5 px/frame, without 2.0.
@@ -63,7 +73,7 @@ Deep snow steps 1-4 were built around the mesh hero, inside the prints module:
 | Module | Owns | Imports at top |
 |---|---|---|
 | `surfaces.py` (new; not `ground`, which collides with locals in `leap_slam.py:315`, `spray.py`) | the settings (`config()`, the one `config/footprints.json`); `enabled`; rects and painted masks, `set_surface`, `set_surface_mask`, `clear_surfaces`, `reset`; `material_at`, `takes_prints`, `material_order`; `material_grid(origin, size, mask_px)` (CPU uint8 array the print module uploads); `sin_elev()` | stdlib, json, pygame, numpy, `Settings` |
-| `sinking.py` (new) | `GroundState` (sink px, band tint, speed mul, climb, goal, last feet); `update(body, dt)`; `land(body, charge)` → landing info or None; accessors taking any object, neutral when absent: `sink_px`, `drawn_offset`, `speed_mul`, `climbing`, `mesh_clip`, `end_climb`, `clear` | stdlib, `surfaces`, `Settings`; `Support`, `mesh_points` inside functions |
+| `sinking.py` (new) | `GroundState` (sink px, band tint, speed mul, climb, goal, last feet); `update(body, dt)`; `land(body, charge)` → landing info or None; accessors taking any object, neutral when absent: `sink_px`, `drawn_offset`, `speed_mul`, `goal` *(as built: the scenes read it)*, `climbing`, `mesh_clip`, `end_climb`, `clear` | stdlib, `surfaces`, `Settings`; `Support`, `mesh_points` inside functions |
 | `footprints.py` | prints only: contact pass, model, `impact`, `hole(feet, radius, depth)`, overlay, debug views, `read_contact` / `read_model`, the overlay and bodies screen captures; `contact.last_feet` / `contact.walked` stay (draw-pass print state) | `surfaces`; `sinking` accessors for the trench |
 | `spray.py` | the grains (as now); its own `group`, set by the camera each frame | |
 | `YsortCameraGroup.py` | the one place a sunk body is drawn: `backend.set_mesh_clip(*sinking.mesh_clip(body))` around `skin.draw`, reset in try/finally; shadow crop from `sinking.sink_px`; sets `spray.group` | |
@@ -74,7 +84,9 @@ Rules:
 - Nothing outside `sinking.py` writes ground state. `Entity.cancel_displacement_abilities` calls
   `sinking.end_climb(self)` (import inside the method: `Entity` imports `Support` at the top, `Support` will
   import `sinking`).
-- `Entity.ground_state = None` (class attribute). `sinking` creates the state on the first non-zero write;
+- `Entity.ground_state = None` (class attribute). `sinking` creates the state on the first update with the
+  ground on (a mesh body, on the ground) or the first burial *(as built: not "the first non-zero write": the
+  state holds the last feet, which decide snap or ease, also at sink 0)*;
   clear = `body.ground_state = None`. The disabled path allocates nothing (it runs for every body, every
   frame, also on the headless server). Readers never `getattr` a field: they call the accessors (works for
   stubs, `BasePlayer.__new__` in `tests/damage/test_armour_hits.py:56`, non-Entity sprites).
@@ -126,6 +138,9 @@ shared by both halves, `teleport_px`, `press_height_frac`, `crater.radius_frac`,
 `sink_trench`, `tests.*`; scenes edit the one dict in place).
 
 ## Checks (every step)
+*(as built, agreed with Douglas 2026-12-03 for time: steps 1 and 3 ran the four scenes on the moved code,
+`snow_sink`, `snow_walk`, `snow_land`, `prints_land`; steps 2 and 4 all ten. pytest after steps 2 and 3 was
+the files that touch the changed code, 2.5 min; the full run, 15 min, at step 0 and after step 4.)*
 - Footprint scenes alone. **Exact** match with step 0: `snow_sink` sinks, top moved, drawn-vs-hit;
   `snow_land` landing sink, hole depth, climb speed multiplier, spray count; `snow_walk` per-class speed
   multipliers and print-depth order; `prints_materials` depths; `prints_land` crater and ring. Everything

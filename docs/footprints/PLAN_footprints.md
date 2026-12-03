@@ -130,7 +130,7 @@ textures of a ping-pong pair). Model passes run with blending off and only over 
 - `Code/render_backend.py` (GPUBackend): contact and model textures, print programs, model passes,
   draw modes, readback. `CPUBackend` and `StubBackend` (`:1356`, the server's) get no-ops.
 - `Code/config/footprints.json`: all numbers below.
-- Material for tests: `footprints.set_surface(rect, material)`, uploaded as a camera-local material
+- Material for tests: `surfaces.set_surface(rect, material)`, uploaded as a camera-local material
   texture. For levels (after the look): `surface.json` next to `map.tmx`, `{"default": "snow", "mask":
   "surface_mask.png"}`. No file = no prints. The mask is optional: white snow, yellow sand, brown mud,
   cyan ice, black none, `mask_px` world px per pixel, colour within `mask_tol`.
