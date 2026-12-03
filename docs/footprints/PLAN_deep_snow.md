@@ -169,7 +169,8 @@ water: none (slipping, blocking: later, not here).
    **Built 2026-12-03, PASS.**
 4. Spray in the y-sort; `snow_land` with spray; `snow_look`. **Built 2026-12-03, PASS** (`snow_look`: the
    `snow_land` window held open is the look; screenshot with `PRCH_PRINTS_DUMP`).
-5. Sprite monsters: sink (image cut) and speed; a raccoon in `snow_walk`.
+5. Sprite monsters: sink (image cut) and speed; a raccoon in `snow_walk`. First:
+   [PLAN_refactor_ground.md](PLAN_refactor_ground.md) (no behaviour change).
 
 ## Settings (all in `footprints.json`, *proposed*)
 | Setting | Value | Note |
