@@ -1,0 +1,36 @@
+[
+ {
+  "name": "r1_pin_s30_post",
+  "prompt": "A fighter in a guard stance pivots on his left foot and swings his right leg in a roundhouse kick at chest height, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "constraints": "/workspace/cons/r1/pins_s30.json"
+ },
+ {
+  "name": "r1_pin_s30_nopost",
+  "prompt": "A fighter in a guard stance pivots on his left foot and swings his right leg in a roundhouse kick at chest height, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "constraints": "/workspace/cons/r1/pins_s30.json",
+  "no_post": true
+ },
+ {
+  "name": "r1_pin_s77_post",
+  "prompt": "A fighter in a guard stance pivots on his left foot and swings his right leg in a roundhouse kick at chest height, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "constraints": "/workspace/cons/r1/pins_s77.json"
+ },
+ {
+  "name": "r1_pin_s77_nopost",
+  "prompt": "A fighter in a guard stance pivots on his left foot and swings his right leg in a roundhouse kick at chest height, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "constraints": "/workspace/cons/r1/pins_s77.json",
+  "no_post": true
+ }
+]

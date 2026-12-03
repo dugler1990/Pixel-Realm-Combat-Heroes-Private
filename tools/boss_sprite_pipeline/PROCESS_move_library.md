@@ -1,0 +1,63 @@
+# Move library: process
+
+Plan: PLAN_move_library.md. Facts, commands, numbers.
+
+## Method that works
+From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan.
+- Prompt: one sentence, "A person ...", one behaviour, the return stated ("..., then returns to his guard").
+  A style word is fine ("An angry person"). Body mechanics over character words. No creature words.
+  The 112 barb `potential` clips used "A fighter / A kickboxer / A big man ..." instead; R2 keeps their prompts so
+  only the pin changes.
+- `Kimodo-SOMA-RP-v1` (pass it: `driver.py` defaults to SEED-v1.1), `--diffusion_steps 100`, cfg
+  `separated 3.0 2.0`, fixed `--seed`, 3 samples per prompt.
+- Cells: `kimodo/cells_*.json` (name, prompt, duration, samples, seed). `driver.py <cells.json> <model>` loads the
+  model once (9-12 s a cell against ~80 s through the CLI, kimodo/README.md).
+- Judge by eye on the anim web. Peak deg/frame and hip range only rank what to look at first.
+
+## Known errors
+| Symptom | Cause | Fix |
+|---|---|---|
+| results overwrite each other | `--output` is a stem: text after a dot is dropped | no dots in output names (NOTES_kimodo_api.md) |
+| export dies: einsum size 77 vs 30 | `model.skeleton` is somaskel30; export needs somaskel77 | `skeleton.somaskel77` (NOTES_kimodo_api.md) |
+| pins land on the wrong frames | `frame_indices` are absolute | build constraints for the clip's own frame count |
+| hand pins change nothing (16 Nov) | noted: "stored as rotations, not positions"; suspect: pin files built on the 77-joint skeleton while `driver.py` loads them with the 30-joint one | R0, R1 |
+| anchored clips go limp | FullBody pins all joints | R2 |
+
+## Log
+- 2026-12-02: plan written. Inventory: `index.json` 312 clips; barb tagged 214 (112 `potential`, 102
+  `garbage`), 62 families among the 112. `index.json` prompt / model / duration null for all 312; prompts in
+  `kimodo/cells_*.json`.
+- 2026-12-02: reviewed by three agents (Sonnet; Opus medium; Opus extra high). Folded in with his answers:
+  samples picked, not mixed; pose snap on every joint by rotation, position and heading kept; one current pose
+  per character in the game; storage rules instead of a budget; game damage names; player hits with the mesh;
+  input window and start frame; interrupt and loop kinds; R0 and R4 added; R1 measures pins from the npz.
+  Out of scope by his call: two-handed grip, two-person moves, anim web naming.
+
+- 2026-12-03: his go on the plan, D1 Muay Thai, R4. R0 written: `kimodo/build_pins.py` (pins at the control's
+  middle frame F to each joint's position and rotation at its farthest frame G; built on SOMASkeleton30 and 77),
+  `kimodo/pin_report.py` (distance to target at F; tested here on made-up data only), `cells_session_a.json`
+  (R1 controls with and without post-processing, R2 unpinned cross / roundhouse / roll_side at their own length
+  and 4 s with their own seeds, Muay Thai guard idle 4 s), `cells_r1_pins.json` (s30 / s77 x post on / off),
+  `r_session_a.sh` (pod). `build_pins.py` untested: Kimodo is not installed here.
+- 2026-12-03: R4 candidates: `rigfix/idle_pick.py` (feat/anim-suite copy) on the barb (`barb/rigfix/barb_final_nb.glb`,
+  `barb/gear_test/barb_roles.json`), 9 clips (idle_v1, idle_v2, box_guard_v1, 3 takes each) -> 18 poses,
+  `Boss/generated/bosses/anim_library/poses/_candidates/IDLE_CANDIDATES.png`. Pick -> `PICK=<n>` writes `idle_pose.json`.
+
+- 2026-12-03: R4 candidate sheet dropped (his call): `idle_pick.py` is the demon-era preview (bone directions only),
+  the barb looks wrong in it. Check instead: does kinref map the same stick pose to the same barb pose? One-off
+  script (session scratchpad, not kept): 312 barb clips, every 4th frame (5,253 poses); source = kinref `_src.bvh`,
+  barb = kinref output BVH (`pod_sync/20261129_kinref_ours_all/out/ours/`) and the live glb (`characters/barb/view/v1/
+  clips/`, frame1 reference; live frame k+1 = kinref frame k); local rotations, root left out; nearest cross-clip
+  source pairs. Barb difference (median / 90th pct) by source difference:
+  2-4 deg (76 pairs): kinref 3.4 / 3.8, live 4.3 / 7.6; 4-6 (398): kinref 4.5 / 5.6, live 6.0 / 10.7;
+  6-10 (1,611): kinref 7.4 / 9.1, live 9.1 / 14.9. Kinref passes the stick's difference through and adds none;
+  live adds up to ~1.6x in its worst 10 %. Caveat: kinref compares 21 joints, live 27 bones.
+  So with kinref, a snapped stick guard gives the same barb guard; R4 (`reference_pose`) only matters if live mapping stays.
+
+## Tried and dropped
+| Tried | Result | Why dropped |
+|---|---|---|
+| Kimodo prompt chaining (stance. action. stance) for returns and combos | best chain 46 above unchained, inside noise; 4 of 7 forms below it (FINDINGS §3) | chains go in the game (pose graph, §4) |
+| FullBody anchor on start / end | hip travel cut 34-77 % at 2-8 s (FINDINGS §2) | R2 tests looser pins plus the pose snap |
+| Model, guidance, steps sweeps | no effect above noise; 50 steps worse (FINDINGS §4) | fixed: RP-v1, separated 3.0 / 2.0, 100 steps |
+| Creature / "drunk" wording | lowest scores of the run (FINDINGS §1) | dropped |
