@@ -2220,8 +2220,146 @@ class SnowWalk(Scene):
         clear_test_ground(level)
 
 
+class SnowLand(Scene):
+    """Deep snow step 3: landing burial. A full leap slam onto the middle of a deep-snow floe, a short one
+    onto water. Floe: on the landing frame his sink = max(walking, landing_sink_frac x height x charge); a hole
+    that deep in the crater; he climbs back to the walking sink in climb_out_s x charge (summed frame dt,
+    within 2 frames) at climb_speed_mul of his ground speed. Water: no burial, no crater."""
+
+    NAME = "snow_land"
+    WATCH = "a full leap onto deep snow: buried to the waist, then climbs out; a short leap onto water: nothing"
+    SECONDS = 16.0
+    FAST_SECONDS = 16.0
+    GRASS = False
+    LEAPS = (("deep_snow", 2, 1.0), ("water", 4, 0.3))      # class, class index, charge
+
+    def setup(self, level):
+        import numpy as np
+        from scipy import ndimage as nd
+
+        import footprints
+
+        self.error, self.res, self.text = "", {}, ""
+        self.cfg = footprints.config()
+        try:
+            self.rect, cls, cell = lay_snow_ground(level)
+        except FileNotFoundError as missing:
+            self.error = f"art missing: {missing}"
+            return
+        clear = clear_of_sprites(level, self.rect, cls.shape, cell)
+        self.targets = {}
+        for name, k, _ in self.LEAPS:
+            dist = nd.distance_transform_edt((cls == k) & clear)
+            r, c = np.unravel_index(int(np.argmax(dist)), dist.shape)
+            self.targets[name] = (self.rect.left + (c + 0.5) * cell, self.rect.top + (r + 0.5) * cell)
+        self.i, self.step, self.t0 = 0, "place", self.t
+        footprints.enabled = True
+
+    def tick(self, level, dt):
+        import footprints
+        from conditions import speed_of
+        from Support import mesh_ground_feet
+
+        if self.error or self.i >= len(self.LEAPS):
+            self.lines = [self.error] if self.error else [self.text]
+            return
+        hero = level.player
+        leap = hero.action_controller.evasion_abilities.get("leap_slam")
+        if leap is None:
+            self.error = "the hero has no leap_slam"
+            return
+        name, _, charge = self.LEAPS[self.i]
+        since = self.t - self.t0
+        if self.step == "place":                    # take off so his ground feet land on the target
+            gx, gy = mesh_ground_feet(hero)
+            off = (gx - hero.hitbox.midbottom[0], gy - hero.hitbox.midbottom[1])
+            dx, dy = leap._leap_delta("right", leap._leap_distance("right", charge))
+            tx, ty = self.targets[name]
+            hero.hitbox.midbottom = (int(round(tx - off[0] - dx)), int(round(ty - off[1] - dy)))
+            hero.plant_sprite_on_hitbox()
+            hero.velocity.update(0, 0)
+            self.step, self.t0 = "stand", self.t
+        elif self.step == "stand" and since >= 0.5:
+            leap._launch(hero, hero.action_controller._context(), "right", charge)
+            self.r = {"charge": charge, "climb_dt": 0.0, "climb_frames": 0, "mul_climb": None}
+            self.step = "air"
+        elif self.step == "air" and (hero._climb is not None or hero._leap_runtime is None):
+            # this tick shows the landing frame's update: the climb starts on it (deep snow), or the leap
+            # has ended (no burial)
+            self.r.update(land_sink=hero.sink_px, walk=getattr(hero, "_sink_goal", 0.0),
+                          climbing=hero._climb is not None, feet=mesh_ground_feet(hero),
+                          height=hero.mesh_skin.height_px)
+            self.step, self.t0 = ("climb" if hero._climb is not None else "settle"), self.t
+            if hero._climb is not None:
+                self.r["mul_climb"] = hero.ground_speed_mul
+        elif self.step == "climb":
+            if hero._climb is not None:
+                self.r["climb_dt"] += dt
+                self.r["climb_frames"] += 1
+            else:
+                self.step, self.t0 = "settle", self.t
+        elif self.step == "settle" and since >= 0.3:
+            r = self.r
+            r["sink_after"], r["goal_after"], r["mul_after"] = hero.sink_px, hero._sink_goal, hero.ground_speed_mul
+            got = footprints.read_model()
+            if got is not None:
+                import numpy as np
+
+                arr, texel = got
+                n = arr.shape[0]
+                fx, fy = r["feet"]
+                hole = self.cfg["hole_radius_frac"] * r["height"]
+                xs = np.arange(int((fx - hole) // texel), int((fx + hole) // texel) + 1) % n
+                ys = np.arange(int((fy - hole) // texel), int((fy + hole) // texel) + 1) % n
+                r["hole_depth"] = float(arr[np.ix_(ys, xs)].max())
+            self.res[name] = r
+            self.text = self._summary()
+            self.i += 1
+            self.step, self.t0 = "place", self.t
+        self.lines = [f"leap {self.i + 1}/{len(self.LEAPS)} {name}: {self.step}  sink {hero.sink_px:.1f}  "
+                      f"speed x{hero.ground_speed_mul:.2f}", self.text]
+
+    def _summary(self):
+        parts = []
+        for name, r in self.res.items():
+            parts.append(f"{name} (charge {r['charge']}): landing sink {r['land_sink']:.1f} (walking {r['walk']:.1f}), "
+                         f"climb {r['climb_frames']} frames {r['climb_dt']:.2f} s, speed x{r['mul_climb'] or 0:.2f} "
+                         f"climbing / x{r['mul_after']:.2f} after, sink after {r['sink_after']:.1f}, "
+                         f"hole depth {r.get('hole_depth', 0):.1f}")
+        return "; ".join(parts)
+
+    def decide(self, level):
+        if self.error:
+            return "fail", self.error
+        if len(self.res) < len(self.LEAPS):
+            return "fail", "not finished: " + self._summary()
+        c = self.cfg
+        bad = []
+        d = self.res["deep_snow"]
+        want = max(d["walk"], c["materials"]["deep_snow"]["landing_sink_frac"] * d["height"] * d["charge"])
+        if abs(d["land_sink"] - want) > 1e-3:
+            bad.append(f"landing sink {d['land_sink']:.2f} != {want:.2f}")
+        dur = c["climb_out_s"] * d["charge"]
+        frame = d["climb_dt"] / max(d["climb_frames"], 1)
+        if abs(d["climb_dt"] - dur) > 2 * frame:
+            bad.append(f"climb {d['climb_dt']:.2f} s, want {dur:.2f}")
+        if d["mul_climb"] is None or abs(d["mul_climb"] - d["mul_after"] * c["climb_speed_mul"]) > 1e-3:
+            bad.append(f"climb speed x{d['mul_climb']} vs after x{d['mul_after']:.2f} x {c['climb_speed_mul']}")
+        if abs(d["sink_after"] - d["goal_after"]) > 1e-3:
+            bad.append(f"sink after the climb {d['sink_after']:.2f} != walking {d['goal_after']:.2f}")
+        if d.get("hole_depth", 0) < 0.9 * want:
+            bad.append(f"hole depth {d.get('hole_depth', 0):.1f} < 0.9 x {want:.1f}")
+        w = self.res["water"]
+        if w["climbing"] or w["land_sink"] != 0 or w.get("hole_depth", 0) != 0:
+            bad.append(f"water: sink {w['land_sink']:.1f}, climbing {w['climbing']}, depth {w.get('hole_depth', 0):.1f}")
+        return ("fail" if bad else "pass"), self._summary() + (" | " + "; ".join(bad) if bad else "")
+
+    def teardown(self, level):
+        clear_test_ground(level)
+
+
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
-                   PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk)
+                   PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk, SnowLand)
 
 
 # --- conditions ------------------------------------------------------------------------------------

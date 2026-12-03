@@ -49,6 +49,8 @@ class DashAbility(PlayerAbility):
     def try_start(self, entity, context, direction="right", **kwargs) -> bool:
         if self.is_active(entity):
             return False
+        if getattr(entity, "_climb", None) is not None:      # climbing out of deep snow (PLAN_deep_snow.md 4)
+            return False
         # Dash cost is stamina. Shortfall comes off health and the dash still starts.
         # One clock read: pay and the dash timer share it, so a mocked clock stays in step.
         now = pygame.time.get_ticks()

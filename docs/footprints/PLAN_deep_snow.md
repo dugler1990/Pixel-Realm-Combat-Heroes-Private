@@ -106,7 +106,9 @@ water: none (slipping, blocking: later, not here).
 - The burial hook is in `leap_slam` (the landing), not `footprints.impact` (the meteor shares that and
   doesn't bury). `impact` stays the crater.
 - Landing sink = max(walking sink, `landing_sink_frac` × body height × charge) (*proposed* 0.45 →
-  waist at full charge), set the same frame as the crater.
+  waist at full charge), set the same frame as the crater. Built per material
+  (`materials.deep_snow.landing_sink_frac`; none elsewhere: snow and sand keep their walking sink, his "in
+  sand very mild"). `footprints.land(body, charge)`, called after `impact` in `_resolve_landing_aoe`.
 - **Hole:** the crater gets a body-sized hole at the feet: radius `hole_radius_frac` × body height
   (*proposed* 0.15 → 13 px), depth = landing sink, so he stands in his own hole and doesn't sink through
   the crater floor. (Crater depth override: a second stamp in the same pass.)
@@ -160,6 +162,7 @@ water: none (slipping, blocking: later, not here).
    normal walk is 2.0 px/frame, not 2.5 (the velocity approaches 2.5 from below and rounds down), and snow
    walks like normal ground; with it 2.5 (25 % faster than the game now).
 3. Burial in `leap_slam`, hole, climb out, crater depth from the centre; scene `snow_land` (no spray).
+   **Built 2026-12-03, PASS.**
 4. Spray in the y-sort; `snow_land` with spray; `snow_look`.
 5. Sprite monsters: sink (image cut) and speed; a raccoon in `snow_walk`.
 
@@ -182,7 +185,7 @@ water: none (slipping, blocking: later, not here).
 | `materials.*.speed_mul` | deep_snow 0.6, snow 0.9, deep_sand 0.85, sand 0.95, mud 0.8, others 1 | |
 | `Settings.SUBPIXEL_CARRY` | on | open decision |
 | `tests.speed_ramp_within` / `tests.speed_frames` | 0.01 / 40 | snow_walk: speed counted once the velocity is within 1 % of its target, over 40 frames |
-| `landing_sink_frac` | 0.45 × charge (min: walking sink) | of body height |
+| `materials.deep_snow.landing_sink_frac` | 0.45 × charge (min: walking sink) | of body height; only deep snow has one |
 | `hole_radius_frac` | 0.15 | of body height |
 | `climb_out_s` / `climb_speed_mul` | 1.2 × charge / 0.4 | |
 | `spray_count` / `spray_speed_px_s` / `spray_gravity` / `spray_life_s` | 24 / 260 / 400 / 0.6 | |

@@ -101,6 +101,7 @@ class Entity(pygame.sprite.Sprite):
     sink_px = 0.0
     sink_tint = (1.0, 1.0, 1.0)
     ground_speed_mul = 1.0      # the ground's slow under its feet (footprints.update_sink; conditions.speed_of)
+    _climb = None               # climbing out of a buried landing (footprints.land / update_sink)
     _carry_x = _carry_y = 0.0   # the part of a px its last steps did not take (SUBPIXEL_CARRY)
     # Who hit this body last, until when (ms): one fact, written by the resolver. Read by
     # FactionPolicy.should_aggro (may a passive faction fight back) and CombatUnit (whom to prefer).
@@ -1193,6 +1194,7 @@ class Entity(pygame.sprite.Sprite):
         return leap is not None and leap.get("phase") == "airborne"
 
     def cancel_displacement_abilities(self) -> None:
+        self._climb = None              # knockback ends a climb out of the snow (PLAN_deep_snow.md 4)
         for attr in ("_dash_runtime", "_leap_runtime"):
             runtime = getattr(self, attr, None)
             if runtime is None:

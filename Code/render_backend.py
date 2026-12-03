@@ -519,6 +519,7 @@ uniform float u_texel;
 uniform float u_sin_elev;
 uniform float u_radius;        // ground px
 uniform float u_strength;
+uniform float u_depth_px;      // > 0: a hole this deep (true px), no ring; 0: the centre's thickness x strength
 uniform float u_ring_h;
 uniform float u_ring_w;
 """ + _PRINT_MATERIAL_GLSL + """
@@ -526,11 +527,14 @@ out vec4 frag_color;
 void main()
 {
     vec2 d = (gl_FragCoord.xy - u_centre) * u_texel;           // world px from the centre
-    float th = u_thick[material_at(u_centre_world + d)];
-    if (th <= 0.0) discard;
+    // each pixel says only whether it takes a crater; how deep comes from the centre's material
+    if (u_thick[material_at(u_centre_world + d)] <= 0.0) discard;
+    float th = u_thick[material_at(u_centre_world)];
+    float full = u_depth_px > 0.0 ? u_depth_px : th * u_strength;
+    float ring_h = u_depth_px > 0.0 ? 0.0 : th * u_ring_h;
     float r = length(vec2(d.x, d.y / u_sin_elev)) / u_radius;
-    float depth = r < 1.0 ? th * u_strength * 0.5 * (1.0 + cos(3.14159265 * r)) : 0.0;
-    float ring = (r >= 1.0 && r < 1.0 + u_ring_w) ? th * u_ring_h * sin(3.14159265 * (r - 1.0) / u_ring_w) : 0.0;
+    float depth = r < 1.0 ? full * 0.5 * (1.0 + cos(3.14159265 * r)) : 0.0;
+    float ring = (r >= 1.0 && r < 1.0 + u_ring_w) ? ring_h * sin(3.14159265 * (r - 1.0) / u_ring_w) : 0.0;
     if (depth <= 0.0 && ring <= 0.0) discard;
     frag_color = vec4(depth, ring, 0.0, 1.0);
 }
@@ -1740,8 +1744,8 @@ class GPUBackend(RenderBackend):
         glViewport(0, 0, self._width, self._height)
 
     def print_craters(self, model, craters, texel, sin_elev, ring_h, ring_w, mat):
-        """Impacts into `model` (blend MAX): each (centre world px, radius ground px, strength), drawn at
-        its four wrap copies."""
+        """Impacts into `model` (blend MAX): each (centre world px, radius ground px, strength, depth px), drawn
+        at its wrap copies. depth px > 0: a hole that deep, no ring (a buried landing)."""
         if not craters:
             return
         prog = self._print_quad_program("crater", _PRINT_CRATER_FRAGMENT_SHADER)
@@ -1762,12 +1766,13 @@ class GPUBackend(RenderBackend):
         self._print_material_uniforms(prog, mat)
         glActiveTexture(GL_TEXTURE0)
         glBindVertexArray(self._print_quad_vao)
-        for (wx, wy), radius, strength in craters:
+        for (wx, wy), radius, strength, depth_px in craters:
             reach = radius * (1.0 + ring_w) / texel + 1.0           # model texels, ground; y squashed
             cx, cy = (wx / texel) % n, (wy / texel) % n
             glUniform2f(u("u_centre_world"), float(wx), float(wy))
             glUniform1f(u("u_radius"), float(radius))
             glUniform1f(u("u_strength"), float(strength))
+            glUniform1f(u("u_depth_px"), float(depth_px))
             for ox in (-n, 0, n):                                    # a crater over the wrap edge
                 for oy in (-n, 0, n):
                     glUniform2f(u("u_centre"), float(cx + ox), float(cy + oy))

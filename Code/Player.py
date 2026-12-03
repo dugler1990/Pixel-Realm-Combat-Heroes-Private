@@ -682,6 +682,7 @@ class BasePlayer(Entity):
     def update(self, QuadTree,entity_quad_tree, dt=None,layout_switch= False):#
         if self.is_dead:
             self.sink_px = 0.0
+            self._climb = None
             return
 
         self.input()

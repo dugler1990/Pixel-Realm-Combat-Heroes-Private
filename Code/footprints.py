@@ -170,12 +170,12 @@ def update_sink(body, dt):
     if not enabled or skin is None:
         body.sink_px = 0.0
         body.ground_speed_mul = 1.0
-        body._sink_feet = None
+        body._sink_feet = body._climb = None
         return
     cfg = config()
     if body.airborne:
         body.sink_px = 0.0
-        body._sink_feet = None                 # landing snaps (step 3 sets the landing depth)
+        body._sink_feet = body._climb = None   # the first frame down snaps, or land() sets the depth
         return
     feet = mesh_ground_feet(body)
     names = _foot_materials(body, skin, cfg)
@@ -183,7 +183,16 @@ def update_sink(body, dt):
     body.ground_speed_mul = _mean(names, "speed_mul", 1.0, cfg)
     goal = getattr(body, "_sink_goal", 0.0)
     prev = getattr(body, "_sink_feet", None)
-    if prev is None or math.hypot(feet[0] - prev[0], feet[1] - prev[1]) > cfg["teleport_px"]:
+    climb = body._climb
+    if climb is not None:                      # climbing out of a landing: by time, eased; slower
+        if not climb.pop("fresh", False):      # the landing frame keeps the landing sink
+            climb["t"] += dt if dt and dt > 0 else 0.0
+        k = min(climb["t"] / climb["dur"], 1.0) if climb["dur"] > 0 else 1.0
+        body.sink_px = goal + (climb["from"] - goal) * 0.5 * (1.0 + math.cos(math.pi * k))
+        body.ground_speed_mul *= cfg["climb_speed_mul"]
+        if k >= 1.0:
+            body._climb = None
+    elif prev is None or math.hypot(feet[0] - prev[0], feet[1] - prev[1]) > cfg["teleport_px"]:
         body.sink_px = goal
     else:
         step = cfg["sink_rate_px_s"] * (dt if dt and dt > 0 else 0.0)
@@ -395,7 +404,30 @@ def impact(pos, blast_radius, strength):
     if not enabled:
         return
     radius = float(blast_radius) * config()["crater"]["radius_frac"]
-    _impacts.append(((float(pos[0]), float(pos[1])), radius, max(0.0, min(1.0, float(strength)))))
+    _impacts.append(((float(pos[0]), float(pos[1])), radius, max(0.0, min(1.0, float(strength))), 0.0))
+
+
+def land(body, charge):
+    """A leap slam lands (PLAN_deep_snow.md 4): where the ground under his feet has a landing_sink_frac he
+    is buried to max(walking sink, landing_sink_frac x height x charge), a hole that deep is stamped at his
+    feet, and he climbs back to the walking sink over climb_out_s x charge (update_sink)."""
+    from Support import mesh_ground_feet
+
+    skin = getattr(body, "mesh_skin", None)
+    if not enabled or skin is None or charge <= 0:
+        return
+    cfg = config()
+    feet = mesh_ground_feet(body)
+    name = material_at(*feet)
+    frac = cfg["materials"][name].get("landing_sink_frac", 0.0) if name is not None else 0.0
+    if frac <= 0:
+        return
+    h = skin.height_px
+    walking = _mean(_foot_materials(body, skin, cfg), "sink_frac", 0.0, cfg) * h
+    sink = max(walking, frac * h * charge)
+    body.sink_px, body._sink_goal, body._sink_feet = sink, walking, feet
+    body._climb = {"from": sink, "t": 0.0, "dur": cfg["climb_out_s"] * charge, "fresh": True}
+    _impacts.append(((float(feet[0]), float(feet[1])), cfg["hole_radius_frac"] * h, 1.0, sink))
 
 
 def _model_step(group, backend, cfg, target, origin, texel):
