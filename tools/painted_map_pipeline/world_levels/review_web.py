@@ -67,7 +67,7 @@ STATIC = {
 # Where `python -m tools...` resolves from.
 REPO = Path(__file__).resolve().parents[3]
 IMAGE_KINDS = ("raw", "padding", "result", "overlay")
-FIT_IMAGES = ("outline", "holes")  # drawn from the masks, not files: no version of their own
+FIT_IMAGES = ("outline", "holes", "piece")  # drawn from the masks, not files: no version of their own
 COLOUR_IMAGES = ("colour_preview", "colour_heat")  # worked out, not files (colour_align, colour_reference)
 REGIONS_FILE = "colour_regions.json"
 FIXES_FILE = "colour_edits.json"
@@ -75,7 +75,7 @@ FIXES_FILE = "colour_edits.json"
 BLEND_DIR = "blend"
 BLEND_FILES = ("colour.png", "blended.png", "made.json")
 BLEND_SETTINGS = "blend_settings.json"
-SOURCE_IMAGES = ("padding_map", "original", "original_lines")  # per cell, not per attempt
+SOURCE_IMAGES = ("padding_map", "original", "original_lines", "area")  # per cell, not per attempt
 # LevelSelection.grid_rows / grid_columns. A card exists only inside this grid.
 MENU_ROWS, MENU_COLS = 3, 4
 _SLUG = re.compile(r"^[A-Za-z0-9_]+$")
@@ -272,6 +272,8 @@ class ReviewPage:
         self.reports: dict[tuple[str, int], str] = {}
         self._padding_cache: dict[tuple[str, int, int], bytes] = {}
         self._lines_cache: dict[str, Any] = {}
+        self._area_cache: dict[str, Any] = {}
+        self._piece_cache: dict[str, Any] = {}
         self._fit_cache: dict[str, Any] = {}
         self._sources: PaddingSources | None = None
         self._reference: Any = None
@@ -330,6 +332,61 @@ class ReviewPage:
             picture.save(buffer, format="PNG", compress_level=1)
             self._padding_cache = {key: buffer.getvalue()}  # one level open at a time
         return self._padding_cache[key]
+
+    # -- the whole area (PLAN_review_whole_area.md) -------------------------------------------
+
+    def _source_map(self) -> tuple[Path, Path] | None:
+        """The picture this run's levels were cut from and the plan that cuts it, when both are
+        on this machine."""
+        path = self.root / "config.resolved.json"
+        config = read_json(path) if path.is_file() else {}
+        world, plan = (Path(str(config.get(key) or "")) for key in ("world_map", "level_plan"))
+        return (world, plan) if world.is_file() and plan.is_file() else None
+
+    def area(self, level_id: str) -> dict[str, Any] | None:
+        """Where the source map sits in this level's canvas pixels, with every level's outline in
+        the same pixels. None when the map, the plan or the level's transform is missing."""
+        source = self._source_map()
+        manifest = self._level_dir(level_id) / "manifest.json"
+        if source is None or not manifest.is_file():
+            return None
+        world, plan = source
+        key = (level_id, _version(world), _version(plan), _version(manifest))
+        if self._area_cache.get("key") != key:
+            from .coordinates import ScaledSpace
+            from .plan_loader import load_level_plan
+
+            transform = read_json(manifest).get("transform") or {}
+            if not {"scale", "scaled_crop_origin", "canvas_offset"} <= set(transform):
+                return None
+            scaled = ScaledSpace(transform["scale"])
+            dx, dy = (int(transform["canvas_offset"][n]) - int(transform["scaled_crop_origin"][n])
+                      for n in (0, 1))
+            with Image.open(world) as opened:
+                size = opened.size
+            levels = [{"id": other, "points": [[scaled.coordinate(x) + dx, scaled.coordinate(y) + dy]
+                                               for x, y in spec.core_polygon]}
+                      for other, spec in load_level_plan(plan, size).items()]
+            self._area_cache = {"key": key, "area": {
+                "x": dx, "y": dy, "width": scaled.coordinate(size[0]), "height": scaled.coordinate(size[1]),
+                "v": _version(world), "levels": levels}}
+        return self._area_cache["area"]
+
+    def piece_png(self, level_id: str, attempt: int) -> bytes:
+        """The placed image, transparent outside the level's shape. Cached per file time."""
+        placed = self._image_path(level_id, attempt, "result")
+        shape = canvas_asset(self._job_dir(level_id, attempt), "generation_mask")
+        if not placed.is_file():
+            raise KeyError(f"no result image for level {level_id} attempt {attempt}")
+        key = (str(placed), _version(placed), _version(shape))
+        if self._piece_cache.get("key") != key:
+            with Image.open(placed) as colour, Image.open(shape) as alpha:
+                picture = colour.convert("RGBA")
+                picture.putalpha(alpha.convert("L"))
+            buffer = io.BytesIO()
+            picture.save(buffer, format="PNG", compress_level=1)
+            self._piece_cache = {"key": key, "png": buffer.getvalue()}
+        return self._piece_cache["png"]
 
     # -- shape fit (the Align view's outline, holes and best offset) ------------------------
 
@@ -698,6 +755,13 @@ class ReviewPage:
             return self._level_dir(level_id) / "dense_template.png"
         if kind == "original_lines":
             return self.original_lines_png(level_id)
+        if kind == "area":
+            source = self._source_map()
+            if source is None:
+                raise KeyError("this run's source map is not on this machine")
+            return source[0]
+        if kind == "piece":
+            return self.piece_png(level_id, attempt)
         if kind == "padding":
             return self.padding_png(level_id, attempt)
         if kind == "outline":
@@ -802,6 +866,7 @@ class ReviewPage:
             "fixes": self._shown(self.fixes(level_id, attempt)),
             "fixes_placed": self._shown(job.get("placement_colour_fixes") or []),
             "blend": self.blend_files(level_id, attempt),
+            "area": self.area(level_id),
             "cost_usd": self._generation_result(level_id, attempt).get("cost_usd"),
         })
         return info

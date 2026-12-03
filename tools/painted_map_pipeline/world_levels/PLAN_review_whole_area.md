@@ -1,7 +1,9 @@
 # Plan: review page: "whole area" toggle (the level inside the picture it was cut from)
 
-Status: 2026-12-03, plan, not built. Branch `feat/review-whole-area`
-(worktree `C:\Users\Douglas\Pixel-Realm-review-whole-area`).
+Status: 2026-12-03, built (tests, real 07 split in headless Edge; not yet looked at by the user).
+Branch `feat/review-whole-area` (worktree `C:\Users\Douglas\Pixel-Realm-review-whole-area`).
+Changed from the plan: the division lines are drawn by the page from the outlines in the level
+info (crisp at any zoom), not served as an `area_lines` PNG. Same colours and widths.
 Read first: `PROCESS_level_review_page.md`.
 
 ## Why

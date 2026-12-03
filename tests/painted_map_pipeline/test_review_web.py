@@ -758,3 +758,60 @@ def test_blend_colour_step_alone_needs_no_pod_and_padding(tmp_path):
     assert "no padding" in _wait(page)["error"]
     page.blend_discard("02", {"attempt": attempt})
     assert page.level_info("02", attempt)["blend"]["colour"] is None
+
+
+# -- the whole area (PLAN_review_whole_area.md) -----------------------------------------------
+
+def test_the_area_places_the_source_map_and_every_outline_in_the_canvas(tmp_path):
+    from PIL import ImageDraw
+
+    from tools.painted_map_pipeline.world_levels.coordinates import ScaledSpace
+
+    page = _page(tmp_path)
+    area = page.level_info("02")["area"]
+    config = read_json(page.root / "config.resolved.json")
+    transform = read_json(page.root / "levels" / "02" / "manifest.json")["transform"]
+    with Image.open(config["world_map"]) as world:
+        size = world.size
+    scaled = ScaledSpace(transform["scale"])
+    assert [area["x"], area["y"]] == [transform["canvas_offset"][n] - transform["scaled_crop_origin"][n]
+                                      for n in (0, 1)]
+    assert (area["width"], area["height"]) == (scaled.coordinate(size[0]), scaled.coordinate(size[1]))
+    assert sorted(level["id"] for level in area["levels"]) == sorted(read_json(page.root / "run.json")["levels"])
+
+    # Not the same sum again: this level's outline, drawn on its canvas, is its own core mask.
+    with Image.open(page.root / "levels" / "02" / "masks" / "core.png") as opened:
+        core = np.asarray(opened.convert("L")) > 0
+    drawn = Image.new("L", (core.shape[1], core.shape[0]), 0)
+    mine = next(level for level in area["levels"] if level["id"] == "02")
+    ImageDraw.Draw(drawn).polygon([tuple(point) for point in mine["points"]], fill=255)
+    drawn = np.asarray(drawn) > 0
+    assert core.any()
+    assert (drawn & core).sum() / (drawn | core).sum() > 0.98
+
+    assert dispatch(page, "GET", ["level", "02", "image", "area"], {}, {}) == Path(config["world_map"])
+
+
+def test_no_area_when_the_source_map_is_not_on_this_machine(tmp_path):
+    page = _page(tmp_path)
+    path = page.root / "config.resolved.json"
+    config = read_json(path)
+    config["world_map"] = str(tmp_path / "gone.png")
+    path.write_text(json.dumps(config), encoding="utf-8")
+    assert page.level_info("02")["area"] is None
+    with pytest.raises(KeyError):
+        page.image("02", "area", 0)
+
+
+def test_the_piece_is_the_placed_image_cut_to_the_level_shape(tmp_path):
+    page = _page(tmp_path)
+    png = dispatch(page, "GET", ["level", "01", "image", "piece"], {"attempt": ["1"]}, {})
+    piece = np.asarray(Image.open(io.BytesIO(png)).convert("RGBA"))
+    job_dir = page.root / "levels" / "01" / "jobs" / "attempt_001"
+    with Image.open(canvas_asset(job_dir, "generation_mask")) as opened:
+        shape = np.asarray(opened.convert("L"))
+    with Image.open(page.image("01", "result", 1)) as opened:
+        placed = np.asarray(opened.convert("RGB"))
+    assert np.array_equal(piece[..., 3], shape)
+    assert shape.any() and not shape.all()
+    assert np.array_equal(piece[..., :3], placed)
