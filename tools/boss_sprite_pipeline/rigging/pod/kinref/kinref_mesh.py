@@ -1,7 +1,7 @@
-"""On the pod, run from Kinematic Refinement's src/ with its python: our MeshRet-format npz (to_meshret.py / source.py)
+"""On the pod, run from Kinematic Refinement's src/ with its python: our npz (rigging/sources/kinref.source_skin, blender/kinref_target)
 -> its mesh file (what src/preprocess/preprocess_mesh.py writes from an FBX through aPyOpenGL), without FBX or aPyOpenGL.
 
-    python kinref_mesh.py <our.npz> <skeleton.bvh (to_bvh.py, same npz)> <out.npz>
+    python kinref_mesh.py <our.npz> <skeleton.bvh (sources/kinref.write_bvh, same npz)> <out.npz>
 
 Joint order: the skeleton as their loader reads it (fairmotion, End Sites as joints, normalized to its T-pose), so the
 weight columns follow it. Weights: by joint name (ours are their names); End-Site joints none. bind_xform_inv: the inverse
@@ -17,7 +17,7 @@ from fairmotion.data import bvh
 from utils.motion_utils import motion_normalize_h2s
 
 NAMES_END = {"Head_End": "HeadTop_End", "LeftToeBase_End": "LeftToe_End", "RightToeBase_End": "RightToe_End",
-             "LeftHand_End": "LeftHandMiddle1", "RightHand_End": "RightHandMiddle1"}   # as to_bvh.END wrote them
+             "LeftHand_End": "LeftHandMiddle1", "RightHand_End": "RightHandMiddle1"}   # as sources/kinref.END wrote them
 JOINT_GROUPS = {                                                    # preprocess_mesh.py, verbatim
     "body": {"Hips", "Spine", "Spine1", "Spine2"},
     "head": {"Neck", "Head", "Head_End"},

@@ -1,6 +1,6 @@
 """On the pod, run from Kinematic Refinement's src/: its kinematic stage on our pairs, as their kin_test does with a
 random target skeleton (a skeleton only, no motion), without the viewer. KINREF_PAIRS = "src.bvh,tgt.bvh,name;..." or "@<file>" (one per line)
-(BVHs from to_bvh.py: frame 0 the T-pose). Writes <out>/<name>.bvh (retarget on the target) and <name>_src.bvh
+(BVHs from rigging/sources/kinref.write_bvh: frame 0 the T-pose). Writes <out>/<name>.bvh (retarget on the target) and <name>_src.bvh
 (their reconstruction of the source).
 
     python run_kinref.py <out dir> [kin]

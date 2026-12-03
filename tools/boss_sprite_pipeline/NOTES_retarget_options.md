@@ -87,30 +87,22 @@ STRUCTURE_rigging.md.
 
 ## Method: Kinematic Refinement on our clips (repeat these)
 
-All local commands from `C:\Users\Douglas\Pixel-Realm-anim-suite`, Git Bash, `ANIM_DATA_ROOT=<Boss>`,
-`PYTHONPATH=<anim-suite>`; `PY` = sprite_venv python, `PYB` = Boss .venv-bpy python. Scripts in `meshret_try/` (trial,
-not the library). Pod: any 24 GB+ GPU; launcher `gpu_box/meshret_go.sh "<RunPod ssh line>"` with `SCRIPT=kinref_pod.sh`.
-1. Source, every clip: `$PY -m ...meshret_try.source <soma_all.npz> <clip ids...>` (SOMA skin to T-pose + each clip's
-   turns from it; check prints FK vs the clip, worst ~1 cm at the head from Neck2).
-2. Each character: `$PYB -m ...meshret_try.to_meshret --character <id> --verts 25000 <id>.npz` (role bones -> joints,
-   T-pose, decimate; never below ~20k: arms lose their vertices).
-3. BVHs their loader wants (frame 0 = T-pose): `$PY -m ...meshret_try.to_bvh <npz> <out.bvh> [clip]` per clip (source)
-   and per character (target, no clip). Write `pairs.txt`: `/workspace/ours_kr/src_<clip>.bvh,/workspace/ours_kr/tgt_<id>.bvh,<id>__<clip>`.
-4. Skeleton stage: `SCRIPT=kinref_pod.sh MODE=ours TAG=<t> OURS=<dir with bvh + pairs.txt> PAIRS="@/workspace/ours_kr/pairs.txt"
-   bash gpu_box/meshret_go.sh "<line>"` -> `<Boss>/generated/pod_sync/<date>_kinref_ours<t>/out/ours/`. ~2.6 clips/s.
-5. Mesh stage (optional, limbs out of the body): targets scaled to the source's height (npz verts and joints x
-   source HeadTop / target HeadTop), their BVHs from the scaled npz; `soma_mesh_src.npz` (source npz without motions);
-   pairs lines `src.bvh,tgt.bvh,name,/workspace/ours_kr/m_soma.npz,/workspace/ours_kr/m_<id>.npz`; `MODE=geo` (builds
-   the mesh files with kinref_mesh.py on the pod, then run_kinref_geo.py) -> `out/geo/`. ~5 s a clip on 24 GB, most
-   clips in 2 halves (out of memory whole); a 48-80 GB GPU should run them whole.
-6. Onto the rigs: `$PYB -m ...meshret_try.back --character <id> --clips <file: clip,result.bvh per line>
-   --names <the target bvh given to the pod> --target <the UNSCALED <id>.npz> --work <dir> --snapshot <name>`; one
-   Blender per character, run several in parallel (barb + icewiz 312 each: ~25 min). Page: "compare with" -> <name>.
+In the rigging library since 2026-12-03 (PLAN_kinref_in_library.md; PROCESS_rigging.md "Kinematic Refinement").
+From the anim-suite worktree, Git Bash, `ANIM_DATA_ROOT=<Boss>`, `PY` = sprite_venv python:
+`$PY -m tools.boss_sprite_pipeline.rigging.bake.kinref --character <id> [--stage kin|geo] --pod "<RunPod ssh line>"
+[--snapshot <name>] [--off "kick tweak"] <bvh_dir> <out_dir>`
+- Makes the character's target files once (`rig/v<n>/kinref/`), the pod inputs (`<out_dir>/in`), installs kinref on the
+  pod once (`rigging/pod/kinref/setup.sh`), runs the stage, pulls `<out_dir>/results/<clip>.bvh`, bakes with template
+  `human_kinref` (`<out_dir>/animated.blend`, run.json), and with `--snapshot` writes page snapshots. Stop the pod after.
+- No `--pod`: rebakes from `<out_dir>/results`. Any 24 GB+ GPU; geo whole clips need ~48 GB. A40: 66 clips kin 28 s, geo 209 s.
+- Kick tweak (patch, on by default, share 0.5): `--off "kick tweak"` gives kinref's own pose.
 
 ## Method: R2ET on our clips (repeat these)
 
-Same setup as above (local commands from anim-suite, `PY`, `PYB`, the launcher). Steps 1-2 of Kinematic Refinement
-give the inputs (source npz with all clips; per character npz, ~20k+ vertices).
+Local commands from the anim-suite worktree, Git Bash, `ANIM_DATA_ROOT=<Boss>`, `PYTHONPATH=<anim-suite>`; `PY` =
+sprite_venv python, `PYB` = Boss .venv-bpy python; launcher `gpu_box/meshret_go.sh`. Inputs: `$PY -m ...meshret_try.source
+<soma_all.npz> <clip ids...>` (source npz, all clips) and `$PYB -m ...meshret_try.to_meshret --character <id> --verts 25000
+<id>.npz` (per character, ~20k+ vertices; both now call the library's `sources/kinref` and `blender/kinref_target`).
 1. Height-scale each target npz to the source's height (verts and vgrp_cors x source HeadTop y / target HeadTop y;
    keep the unscaled one for step 4).
 2. `$PY -m ...meshret_try.r2et_prep <out> <source mesh npz> <dir of src_<clip>.bvh> <clip,clip,...> <id>=<scaled npz> ...`

@@ -32,6 +32,7 @@ PARTS = {
 ARMS = ("forearm", "hand")
 INSIDE_BODY = ("pelvis", "spine", "spine2", "chest", "neck", "head")
 INSIDE_ARM = {"upper_arm": ("head",), "forearm": INSIDE_BODY, "hand": INSIDE_BODY}
+INSIDE_LEG = {"shin": ("spine", "spine2", "chest")}   # a lifted knee into the belly (thigh tubes touch the trunk standing)
 TORSO = ("pelvis", "spine", "spine2", "chest", "neck")
 TRUNK, TOP = ("pelvis", "neck"), ("head", "head_end")
 # skin: part -> (its parts, whether the bones below count)
@@ -75,7 +76,7 @@ CHECKS = {
             "each_other_name": "arms"},
     "mirror": {"trunk": TRUNK, "across": both("upper_arm"), "ends": both("hand")},
     "slide": {"limbs": "leg"},
-    "crossing": {"tubes": INSIDE_ARM, "each_other": ARMS, "each_other_name": "arms", "skin": SKIN, "skin_tests": SKIN_TESTS,
+    "crossing": {"tubes": {**INSIDE_ARM, **INSIDE_LEG}, "each_other": ARMS, "each_other_name": "arms", "skin": SKIN, "skin_tests": SKIN_TESTS,
                  "own": {"segments": OWN_SEGMENTS, "assumed_r": OWN_ASSUMED_R, "aside": OWN_ASIDE, "mesh_aside": OWN_MESH_ASIDE}},
 }
 

@@ -59,6 +59,7 @@ class Pose:
     rot: dict = field(default_factory=dict)             # part -> rotations now
     root_at: np.ndarray | None = None                   # the root's place
     held: dict = field(default_factory=dict)            # part -> quaternion it is kept at, on top of rest
+    given: dict = field(default_factory=dict)           # another method's result (adopt): part -> world rotations; None -> root place
 
     def __post_init__(self):
         self.n = len(self.source.frames)

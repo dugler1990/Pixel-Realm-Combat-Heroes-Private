@@ -153,6 +153,26 @@ def euler_zyx(m: np.ndarray) -> np.ndarray:
     return np.degrees([z, y, x])
 
 
+def euler_zxy(m: np.ndarray) -> np.ndarray:
+    """(n, 3) degrees (z, x, y) of (n, 3, 3) rotations read as Z, then X, then Y (R = Rz Rx Ry, as sources/bvh reads
+    a "Zrotation Xrotation Yrotation" joint)."""
+    m = np.asarray(m, float)
+    sx = np.clip(m[:, 2, 1], -1.0, 1.0)
+    x = np.arcsin(sx)
+    free = np.abs(sx) < 1.0 - SMALL
+    z = np.where(free, np.arctan2(-m[:, 0, 1], m[:, 1, 1]), np.arctan2(m[:, 1, 0], m[:, 0, 0]))
+    y = np.where(free, np.arctan2(-m[:, 2, 0], m[:, 2, 2]), 0.0)      # gimbal lock: the spin folded into Z
+    return np.degrees(np.stack([z, x, y], 1))
+
+
+def turn_toward(now: np.ndarray, to: np.ndarray, share: float) -> np.ndarray:
+    """(n, 3, 3) world turns that take `now` a share of the way to `to`, frame by frame (shortest path); share 1 = all."""
+    out = []
+    for a, b in zip(now, to):
+        out.append(quat_to_mat(slerp_from_identity(mat_to_quat(b @ a.T), share)))
+    return np.array(out)
+
+
 def frame(up, across) -> np.ndarray:
     """3x3, columns across, up, forward (across x up): up kept, across made square to it."""
     u = unit_or_zero(np.asarray(up, float))

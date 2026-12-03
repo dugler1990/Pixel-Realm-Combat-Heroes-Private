@@ -1,6 +1,6 @@
 """On the pod, run from Kinematic Refinement's src/: its mesh stage (geo model, which holds the kinematic prior) on our
 pairs, as their geo_save_bvh does, with a target that has a skeleton and a mesh but no motion. KINREF_PAIRS =
-"@<file>", one "src.bvh,tgt.bvh,name,src_mesh.npz,tgt_mesh.npz" per line (BVHs: to_bvh.py; meshes: kinref_mesh.py).
+"@<file>", one "src.bvh,tgt.bvh,name,src_mesh.npz,tgt_mesh.npz" per line (BVHs: rigging/sources/kinref.write_bvh; meshes: kinref_mesh.py).
 Whole clip at once; out of GPU memory -> halved until it fits, pieces stitched with their stitch_motion_segments.
 No inference_mode: the geo model takes Jacobians with autograd (README).
 

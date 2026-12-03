@@ -9,6 +9,7 @@ process that did not make it - NOTES_rig_jaw_sam3.md).
     .venv-bpy/Scripts/python.exe runner.py export_split <animated.blend> <clips only 0|1> <out_dir>
     .venv-bpy/Scripts/python.exe runner.py gargoyle_to_bvh <source.glb> <out_dir>
     .venv-bpy/Scripts/python.exe runner.py paint_crossing <character_id> <clip_id> <snapshot | -> <out.json>   (- = the live bake)
+    .venv-bpy/Scripts/python.exe runner.py kinref_target <character_id> <out.json>   (its rig version's kinref/ folder)
 
 <params>: a json file, or the json itself; a step's settings not given take their defaults. Prints RUNNER_OK <out> last.
 """
@@ -73,7 +74,12 @@ def paint_crossing(character_id, clip_id, snapshot, out):
     return {"path": str(path)}
 
 
-JOBS = {f.__name__: f for f in (check, body, shape, op, old_roles, export_split, gargoyle_to_bvh, paint_crossing)}
+def kinref_target(character_id, out):
+    return importlib.import_module(f"{LIB}.blender.kinref_target").build(character_id)
+
+
+JOBS = {f.__name__: f for f in (check, body, shape, op, old_roles, export_split, gargoyle_to_bvh, paint_crossing,
+                                kinref_target)}
 
 
 def main(argv):

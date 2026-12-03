@@ -118,6 +118,21 @@ record.
 - The stick's copied matrices are not exactly orthonormal (1e-6): keep the order of the products or the locks fail.
 - Bakes read clips through Blender (`blender/read_write.read_clip`); `sources/bvh.py` gives the same positions, not the same bone axes, which `align` uses.
 
+### Kinematic Refinement (template `human_kinref`; PLAN_kinref_in_library.md, docs/move-library)
+
+From the repo folder, `ANIM_DATA_ROOT=<Boss>`, sprite_venv python:
+`python -m tools.boss_sprite_pipeline.rigging.bake.kinref --character <id> [--stage kin|geo] --pod "<RunPod ssh line>"
+[--snapshot <name>] [--off "kick tweak"] <bvh_dir> <out_dir>`. Without `--pod`: rebakes from `<out_dir>/results/<clip>.bvh`.
+- Target files: `characters/<id>/rig/v<n>/kinref/` (target.npz, tpose.json), made once by `runner.py kinref_target <id>`
+  (`blender/kinref_target`; 25k vertices, plain T-pose). Pod inputs and result reading: `sources/kinref` (numpy).
+- Pod side: `rigging/pod/kinref/` (setup.sh installs once per pod into /workspace/kinref; run in /workspace/kr). Any 24 GB+
+  GPU; geo whole clips need ~48 GB.
+- Bake: `bake/one.py --character <id> --template human_kinref --from <results>`: `adopt` sets every part kinref drives and
+  the root from its result (`pose.given`), then the kick tweak (patch, `copy` way `toward`, `kick_tweak_share`).
+- Its result is one frame shorter (their loader drops the T-pose and the clip's first frame): `given` repeats its first
+  frame, so frame k of the bake is clip frame k (the old back.py snapshots keyed result[k] at frame k+1).
+- Trials `meshret_try/` (back.py, source.py, to_bvh.py, to_meshret.py) now import the library; R2ET and MeshRet use them.
+
 ### Source validity (clip's own motion, before mapping)
 
 `bake/all.source_problems` → `crossing.own` with `method=tubes|mesh` (default mesh). Tubes: assumed radii,
@@ -212,6 +227,10 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   not rewrite them: 2026-11-22 22:49 here, ik, while live was body 2026-11-23 00:53), and
   `snapshots/*/bake/` copies them. Render or measure from `view/v1/base.glb` + `view/v1/clips/<clip>.glb`
   (or `snapshots/<name>/<clip>/<clip>.glb`), never from animated.blend.
+
+- `import bmesh` before `import bpy` fails under the bpy module (`No module named 'bmesh'`) -> import bpy first.
+- Leg-vs-trunk tubes: the barb's thigh tubes (r ~9 cm) overlap the spine tube standing (7.9 cm every frame) -> the
+  crossing check tests shins only against spine, spine2, chest (a knee driven into the belly).
 
 ## Log
 
@@ -467,6 +486,18 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   2.15 / 1.52), icewiz 2.69 / 1.77 (2.72 / 2.0).
 - 2026-11-28: `proportion` setting `spread` (user): corrected direction times it, default 1 (locks unchanged); page per use,
   "place feet proportion.spread" widens or narrows the feet from the hips. tests: test_rigging_checks pass; rules only the 4 old.
+
+- 2026-12-03: kinref into the library (PLAN_kinref_in_library.md). `sources/kinref`, `blender/kinref_target`,
+  `bake/kinref`, `pod/kinref/`, `adopt`, `Pose.given`, `bake/one --template/--off/--from`, `human_kinref`. Same as before:
+  barb target files vs `pod_sync/20261129_kinref_all/in/barb.npz` 0.0 (joints, verts, weights); pod inputs vs
+  `20261203_kinref_moves/in` and `in_geo` <= 0.0004 cm (BVHs read back); rebake from the existing results vs snapshot
+  `kinref_moves` 66/66 and `kinref` 7 sampled, one frame shifted: quaternions <= 1.5e-6, root <= 1e-6 m; back.py through the
+  library vs `kinref_moves` and `r2et` 0 diff. Pod run itself not tried yet.
+- 2026-12-03: kick tweak (copy way `toward`, hips, spine, spine2, chest, thighs). Kicking leg at the stick's highest ankle,
+  6 kicks (r3a low/mid/high, r2 roundhouse none/endeff/fullbody own): thigh lift share 0 / 0.5 / 1 / stick e.g. high
+  13.8 / 15.8 / 17.9 / 17.9, lean 48.5 / 51.4 / 52.4 / 52.4; share 1 equals the stick on all 6; knee bend and foot-to-shin
+  the same at every share; shins into trunk 0 cm. Crossing check: shins vs trunk added; locks got the two shin entries
+  only (43 files, insertions only); tests back to the old 29 failures (4 rules, 25 `human` locks).
 
 ## Tried and dropped
 

@@ -161,6 +161,18 @@
     "pct": 0.0,
     "frame": null,
     "into": null
+   },
+   "shin.L": {
+    "cm": 8.5,
+    "pct": 16.28,
+    "frame": 44,
+    "into": "spine"
+   },
+   "shin.R": {
+    "cm": 9.1,
+    "pct": 17.34,
+    "frame": 77,
+    "into": "spine"
    }
   },
   "frame_time": 0.033333333,

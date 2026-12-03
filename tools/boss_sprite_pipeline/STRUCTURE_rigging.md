@@ -47,6 +47,7 @@ rigging/
 │   ├── soma.py                    Kimodo stick
 │   ├── g1.py                      Kimodo robot, converter included
 │   ├── g1_skel.json               its skeleton, dumped from Kimodo
+│   ├── kinref.py                  Kinematic Refinement's files, both ways: its source and target BVHs, its result
 │   └── gargoyle.py                gargoyle clips (its converter needs Blender: blender/read_write)
 │
 ├── rig/                           any model -> working rig + Body
@@ -78,7 +79,7 @@ rigging/
 │
 ├── map/                           Motion on one body -> Motion on another
 │   ├── match.py                   pair the parts of two bodies
-│   ├── pose.py                    working pose: what the steps read and change
+│   ├── pose.py                    working pose: what the steps read and change (and another method's result, `given`)
 │   ├── template.py                an ordered list of steps
 │   ├── character.py               body type, body, rig version, its differences
 │   ├── pairs.py                   exceptions for one source on one character
@@ -86,10 +87,12 @@ rigging/
 │   │   ├── human.py               today's body mode
 │   │   ├── human_ik.py            the old ik mode
 │   │   ├── human_rot.py           the old rot mode
+│   │   ├── human_kinref.py        kinref's pose as it made it; patch: kick tweak
 │   │   └── demon.py
 │   ├── steps/
 │   │   ├── align.py               line parts up with the source
-│   │   ├── copy.py                copy parts' rotation
+│   │   ├── adopt.py               start from another method's result
+│   │   ├── copy.py                copy parts' rotation, or turn them part of the way toward it (way `toward`)
 │   │   ├── place.py               put the root and limb ends where they go, by height or a blend (old modes)
 │   │   ├── proportion.py          size the root's travel and the limb ends' places to his body
 │   │   ├── anchor.py              hang limb ends from the trunk or their own limb root; how they bend
@@ -117,13 +120,18 @@ rigging/
 │   ├── edit_rig.py                make the rig edits
 │   ├── read_write.py              read rigs and clips, write animation
 │   ├── skin.py                    skin weights and real skin crossing
+│   ├── kinref_target.py           a character as kinref's target, kept with its rig version
 │   └── render.py                  pictures for SAM, owner_map and pose_sheet
 │
-└── bake/
-    ├── one.py                     one clip, one character
-    ├── all.py                     every clip, redo what changed; the source check's cache
-    ├── pod.py                     the same on a rented machine
-    └── compare.py                 two bakes side by side, with numbers
+├── bake/
+│   ├── one.py                     one clip, one character
+│   ├── all.py                     every clip, redo what changed; the source check's cache
+│   ├── pod.py                     the same on a rented machine
+│   ├── kinref.py                  clips through Kinematic Refinement: its model on a GPU pod, then one.py
+│   └── compare.py                 two bakes side by side, with numbers
+│
+└── pod/                           run on a rented machine in another Python; nothing imports them, rules do not apply
+    └── kinref/                    Kinematic Refinement: setup.sh, run_kinref.py, run_kinref_geo.py, kinref_mesh.py
 ```
 
 ## Rules

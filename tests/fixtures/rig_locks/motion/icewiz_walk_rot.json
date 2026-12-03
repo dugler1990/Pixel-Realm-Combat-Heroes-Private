@@ -198,6 +198,18 @@
     "pct": 0.0,
     "frame": null,
     "into": null
+   },
+   "shin.L": {
+    "cm": 0.0,
+    "pct": 0.0,
+    "frame": null,
+    "into": null
+   },
+   "shin.R": {
+    "cm": 0.0,
+    "pct": 0.0,
+    "frame": null,
+    "into": null
    }
   },
   "frame_time": 0.03333333333333333,

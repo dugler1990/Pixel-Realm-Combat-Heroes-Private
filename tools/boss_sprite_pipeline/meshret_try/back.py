@@ -38,19 +38,14 @@ def opt(args, k, default=None):
 
 
 def from_bvh(path, names, cors_t):
-    """(G per joint (n, 3, 3), hips path (n, 3) cm theirs, scale) from a Kinematic Refinement BVH."""
-    from ..rigging.sources import bvh
-    bv = bvh.read(open(path, encoding="utf-8").read())
+    """(G per joint (n, 3, 3), hips path (n, 3) cm theirs, scale). Kinref (--names): rigging/sources/kinref.read_result.
+    R2ET (no --names: our joint names kept): read here, hips path its own."""
+    from ..rigging.sources import bvh, kinref
+    text = open(path, encoding="utf-8").read()
     if names:
-        ref = bvh.read(open(names, encoding="utf-8").read())
-        assert len(ref.names) == len(bv.names), (len(ref.names), len(bv.names))
-        worst = max(float(np.abs(bv.offset[x] - ref.offset[y]).max()) for x, y in zip(bv.names[1:], ref.names[1:]))
-        assert worst < 1e-3, f"offsets differ from the input skeleton by {worst}"
-        m = dict(zip(bv.names, ref.names))
-        bv.names = [m[x] for x in bv.names]
-        bv.parent = {m[x]: (m[p] if p else None) for x, p in bv.parent.items()}
-        bv.offset = {m[x]: v for x, v in bv.offset.items()}
-        bv.channels = [(m[x], ch) for x, ch in bv.channels]
+        G, t, s = kinref.read_result(text, open(names, encoding="utf-8").read(), cors_t)
+        return G, t, s, float("nan")
+    bv = bvh.read(text)
     R, P = bvh.world(bv)
     G = [None] * len(NAMES)
     for k in range(len(NAMES)):
@@ -84,6 +79,7 @@ def main(argv):
     from ..rigging.blocks.vectors import mat_to_quat
     from ..rigging.map import character as Ch
     from ..rigging.rig import version as V
+    from ..rigging.sources import kinref
 
     a = list(argv)
     cid, name, work = opt(a, "--character"), opt(a, "--snapshot"), Path(opt(a, "--work"))
@@ -111,7 +107,6 @@ def main(argv):
     bpy.context.view_layer.update()
     bone_joint = {b: NAMES.index(ROLE_JOINT[r]) for r, b in roles.items() if r in ROLE_JOINT}
     pelvis = roles["pelvis"]
-    floor = tp[pelvis][:3, 3] - C.T @ cors_t[0] / 100.0
     rest = rig["rest_arm"]
     done, scales = [], {}
 
@@ -127,8 +122,9 @@ def main(argv):
         skip = int(opt(a, "--skip", 0))                              # R2ET keeps the input's T-pose as frame 0
         G, t = [g[skip:] for g in G], t[skip:]
         n = len(t)
-        W = {b: np.einsum("ij,njk,kl,lm->nim", C.T, G[k], C, tp[b][:3, :3]) for b, k in bone_joint.items()}
-        hips = np.einsum("ij,nj->ni", C.T, t) / 100.0 + floor
+        g = kinref.given(G, t, cors_t, tp, {r: b for r, b in roles.items() if b in bone_joint}, np.eye(4), n)
+        W = {b: g[r] for r, b in roles.items() if b in bone_joint}       # rigging/sources/kinref: the keying maths
+        hips = g[None]
         rot, loc = {}, {}
         for b in bone_joint:
             p = rig["parent"][b]
