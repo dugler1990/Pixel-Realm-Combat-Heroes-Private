@@ -50,7 +50,7 @@ def test_a_few_thousand_points_spread_over_the_body(cloud):
     assert set(cloud.owner.tolist()) >= {c["bone"] for c in PACK.capsules}     # every bone has points
 
 
-@pytest.mark.parametrize("frame, yaw", [(0, 0), (60, 150), (200, 270), (295, 150)])
+@pytest.mark.parametrize("frame, yaw", [(0, 0), (60, 150), (200, 270), (244, 150)])   # 244: move, step 8
 def test_every_point_is_in_its_outline_and_the_nearest_wins(cloud, frame, yaw):
     o = cloud.outline(frame, yaw, SCALE)
     sx, sy, depth = _screen(cloud, frame, yaw)
@@ -70,7 +70,7 @@ def test_point_at_finds_the_label_or_a_neighbour(cloud):
 
 
 def test_reach_box_holds_the_outline_at_every_facing(cloud):
-    for frame in (0, 100, 295):
+    for frame in (0, 100, 244):
         dx, dy, w, h = cloud.reach_box(frame, SCALE)
         box = pygame.Rect(math.floor(dx), math.floor(dy), math.ceil(w) + 1, math.ceil(h) + 1)
         for yaw in range(0, 360, 30):

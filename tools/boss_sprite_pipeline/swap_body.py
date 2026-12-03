@@ -2,7 +2,7 @@
 
     .venv-bpy/Scripts/python.exe swap_body.py <clips.blend> <body.glb> <out.blend>
 
-<clips.blend> is a player_clips.py output (armature + idle / move / attack). <body.glb> is a mesh rigged
+<clips.blend> is a player_clips.py output (armature + the game clips). <body.glb> is a mesh rigged
 on the same skeleton (e.g. explode2's outfit_skeleton.py output, painted): same bone names and rest
 pose. The old body meshes are deleted, the new one is joined into one mesh, bound to the clips'
 armature, and the result saved; export_mesh_runtime.py then packs it like any other.

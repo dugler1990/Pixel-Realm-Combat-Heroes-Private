@@ -26,13 +26,17 @@ pygame.display.set_mode((64, 64))
 
 import player_mesh  # noqa: E402
 from body_contact import model_to_ground  # noqa: E402
-from player_mesh import PlayerMesh, choose_clip, next_facing, yaw_for_heading  # noqa: E402
+from player_mesh import PlayerMesh, choose_clip, clip_in, next_facing, yaw_for_heading  # noqa: E402
 
 
 def test_choose_clip():
     assert choose_clip(True, True) == "attack"
+    assert choose_clip(True, True, "cast") == "cast"
     assert choose_clip(False, True) == "move"
+    assert choose_clip(False, True, running=True) == "run"
+    assert choose_clip(True, True, jumping=True) == "jump"
     assert choose_clip(False, False) == "idle"
+    assert clip_in({"idle": 0, "move": 0, "attack": 0}, "run") == "move"      # an older pack: the stand-in
 
 
 def test_facing_diagonals_and_latch():
@@ -60,7 +64,7 @@ def test_yaw_turns_the_model_forward_onto_the_heading(heading):
 def test_barb_pack_loads_with_its_clips(pack_name):
     mesh = PlayerMesh(pack_name, figure_px=56)
     ranges = mesh.skin.pack.ranges
-    assert set(ranges) == {"idle", "move", "attack"}
+    assert set(ranges) == {"idle", "move", "run", "attack", "cast", "jump"}
     assert mesh.px_per_frame > 0
     # His rest pose facing the camera stands as tall on screen as the sprite figure.
     from mesh_boss import project_model_points
@@ -94,6 +98,29 @@ def test_move_is_phased_on_distance_and_attack_restarts():
     p.attack_time = 2000                    # the next swing starts from its first frame
     mesh.update(p, 1 / 30)
     assert mesh.skin.frame < 10
+
+
+def test_crouch_eases_to_the_bottom_at_a_full_bar():
+    from clip_timing import part_frame
+    crouch = {"frames": [1, 19], "curve": "ease_out", "power": 3}
+    assert part_frame(crouch, 0.0) == 1
+    assert part_frame(crouch, 0.978) == 19          # the last ratio stored before the auto-launch
+    assert part_frame(crouch, 0.5) > part_frame({"frames": [1, 19]}, 0.5)   # fast first
+
+
+def test_leap_springs_holds_then_lands():
+    mesh = PlayerMesh("barb", figure_px=56)
+    parts = mesh.jump_timing
+    now = pygame.time.get_ticks()
+    mesh._jump_pose({"charge_ratio": 1.0}, None)
+    assert mesh.skin.frame_index - mesh.skin.pack.ranges["jump"][0] + 1 == parts["crouch"]["frames"][1]
+    shown = lambda: int(mesh.skin.frame) + 1                                   # noqa: E731
+    mesh._jump_pose(None, {"charge_ratio": 1.0, "start_time": now, "end_time": now + 650})
+    assert shown() <= parts["spring"]["frames"][0]                             # the spring starts at the crouch
+    mesh._jump_pose(None, {"charge_ratio": 1.0, "start_time": now - 300, "end_time": now + 350})
+    assert shown() == parts["air"]["hold"]
+    mesh._jump_pose(None, {"charge_ratio": 1.0, "start_time": now - 650, "end_time": now})
+    assert shown() == parts["land"]["frames"][0]
 
 
 def test_missing_pack_stays_a_sprite():

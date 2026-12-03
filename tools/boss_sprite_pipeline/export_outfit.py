@@ -3,7 +3,7 @@
     python -m tools.boss_sprite_pipeline.export_outfit <character> <outfit>
 
 body    the painted body into the clips blend (swap_body.py), exported as Graphics/Meshes/<pack> (skinned,
-        40k tris, 1024 texture, idle / move / attack), body capsules baked, clips.json copied from the pack the
+        40k tris, 1024 texture, the clips of the "clips_from" pack), body capsules baked, clips.json copied from the pack the
         character file names ("clips_from"). Prints the PlayerSelectionDict.json entry to add (from the character
         file's "roster"; not written: paste it).
 armour  one pack per slot (explode2/slot_packs.py: rigid on the clips' skeleton) in <run>/packs/<slot>/;
@@ -22,7 +22,13 @@ from tools.boss_sprite_pipeline import outfit as of
 
 REPO = Path(__file__).resolve().parents[2]
 TRIS, TEX, TRIS_MIN = 40000, 1024, 3000
-CLIPS = "idle,move,attack"
+
+
+def clip_names(clips_from: str) -> str:
+    """The clips every pack of the character carries: those of its clips pack (character file "clips_from"), so a
+    worn piece has every clip the body plays."""
+    ranges = json.loads((REPO / "Graphics" / "Meshes" / clips_from / "pack.json").read_text(encoding="utf-8"))["ranges"]
+    return ",".join(sorted(ranges))
 
 
 def run(cmd: list, ok: str | None = None) -> str:
@@ -63,7 +69,8 @@ def export_body(o: dict, ctx: of.Ctx) -> dict:
     blend.parent.mkdir(parents=True, exist_ok=True)
     run([ctx.bpy, of.TOOLS / "swap_body.py", ctx.data(o["clips_blend"]), painted, blend], ok="SWAP_BODY_OK")
     pack = REPO / "Graphics" / "Meshes" / o["pack"]
-    out = run([ctx.bpy, of.TOOLS / "export_mesh_runtime.py", blend, pack, TRIS, TEX, "--skin", "--only", CLIPS])
+    out = run([ctx.bpy, of.TOOLS / "export_mesh_runtime.py", blend, pack, TRIS, TEX, "--skin", "--only",
+               clip_names(o["clips_from"])])
     run([sys.executable, "-m", "tools.boss_sprite_pipeline.bake_body_capsules", o["pack"]], ok="baked")
     clips_json(pack, f"export_outfit.py {ctx.character}/{ctx.outfit}: {painted} in {o['clips_blend']}", o["clips_from"])
     entry = hero_entry(o, ctx)
@@ -90,10 +97,10 @@ def export_slots(o: dict, ctx: of.Ctx) -> dict:
         if dst.exists():
             shutil.rmtree(dst)
         run([ctx.bpy, of.TOOLS / "export_mesh_runtime.py", packs / f"{slot}.blend", dst, tris, TEX, "--skin",
-             "--only", CLIPS])
+             "--only", clip_names(o["clips_from"])])
         run([sys.executable, "-m", "tools.boss_sprite_pipeline.bake_body_capsules", slot, "--mesh-root", packs],
             ok="baked")
-        clips_json(dst, f"export_outfit.py {ctx.character}/{ctx.outfit} slot {slot}")
+        clips_json(dst, f"export_outfit.py {ctx.character}/{ctx.outfit} slot {slot}", o["clips_from"])
         result[slot] = {"pack": str(dst), "tris": tris, "load": load_check(str(dst))}
     return {"packs": result}
 

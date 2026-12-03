@@ -74,7 +74,7 @@ def test_a_missing_field_is_named_never_filled_in():
 def test_barb_character_rows_for_retarget_and_clips():
     row = characters.retarget_target("barb")
     assert row["rig"].endswith("barb_final_nb.glb") and row["bind_match"] is False and row["arm_elev_cap"] == 90.0
-    assert characters.clip_choice("barb")["attack_frames"] == [[45, 60], [108, 138]]
+    assert characters.clip_choice("barb")["attack_frames"] == [[5, 36]]
     assert characters.retarget_target("demon") is None                  # bosses keep their code rows
 
 

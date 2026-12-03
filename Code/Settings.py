@@ -12,6 +12,10 @@ HEIGHT = 400#950
 WINDOW_WIDTH_RATIO = 0.6
 WINDOW_HEIGHT_RATIO = 0.6
 FPS = 30
+# Walk and run (Player._update_running). A direction pressed walks at WALK_SPEED_FACTOR of the hero's speed;
+# pressed again within RUN_DOUBLE_TAP_MS of its last press, he runs at full speed until no direction is held.
+WALK_SPEED_FACTOR = 0.5
+RUN_DOUBLE_TAP_MS = 250
 # Draw Graphics/Meshes/<name> when a skin pack exists. PRCH_MESH_BOSS=0 forces sprites.
 USE_MESH_BOSS = os.environ.get("PRCH_MESH_BOSS", "1") != "0"
 MESH_BOSS_HEIGHT_PX = int(os.environ.get("PRCH_MESH_BOSS_HEIGHT", "650"))

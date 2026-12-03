@@ -18,6 +18,7 @@ class HeldWeaponAbility(PlayerAbility):
 
         entity.attacking = True
         entity.attack_time = pygame.time.get_ticks()
+        entity.attack_kind = "attack"            # the mesh clip it plays (player_mesh)
         self.create_attack()
         if self.attack_sound is not None:
             self.attack_sound.play()
@@ -38,6 +39,7 @@ class HeldMagicAbility(PlayerAbility):
 
         entity.attacking = True
         entity.attack_time = pygame.time.get_ticks()
+        entity.attack_kind = "cast"
         style = list(magic_data.keys())[entity.magic_index]
         # Only heal reads it; an attack spell is priced by its def.
         strength = list(magic_data.values())[entity.magic_index].get("strength", 0) + entity.stats["magic"]
