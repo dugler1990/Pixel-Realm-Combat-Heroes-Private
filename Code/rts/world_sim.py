@@ -172,7 +172,7 @@ class RtsWorldSim:
                     node.update(dt)
 
         for block in registry.all_farms():
-            block.update(dt)
+            block.tick(dt)
 
         walk_grid_cache = world_adapter.get_walk_grid_cache()
         obstacle_quad_tree = world_adapter.get_obstacle_quad_tree()

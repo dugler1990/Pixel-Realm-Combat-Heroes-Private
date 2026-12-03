@@ -131,12 +131,13 @@ class TendController:
         ]
         if blight:
             return CLEAR, nearest(blight)
-        sunk = [i for i, plot in enumerate(plots) if plot.state == SUNK]
-        if sunk:
-            return DREDGE, nearest(sunk)
+        # Sow before dredging more: mud sinks on a timer, sunk does not.
         mud = [i for i, plot in enumerate(plots) if plot.state == MUD]
         if mud:
             return SOW, nearest(mud)
+        sunk = [i for i, plot in enumerate(plots) if plot.state == SUNK]
+        if sunk:
+            return DREDGE, nearest(sunk)
         if worker.carry is not None:
             return "haul", None
         return "idle", None

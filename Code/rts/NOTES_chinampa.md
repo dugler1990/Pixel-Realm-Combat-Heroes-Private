@@ -18,11 +18,11 @@ Jungle building `chinampa` in `levels/tmx/rts_buildings.json`. One block, six pl
 
 Durations (seconds): sown 300, standing 360, ripe window 45, mud sink 90, failed standing 60, spoil 30. Actions: dredge 8, sow 3, cut 4, clear 1.5. Yields: full 9, thin 4, failed 0. Weights 0.60 / 0.25 / 0.15. Bundle of 2 sheaves. `clock_scale` 1 in the economy test. Reach: gather/tend 90, build 14.
 
-The watch scene (`chinampa_walk`) does not use those durations. It keeps the same states and yields, and sets dredge 0.4, sow 0.25, cut 0.35, clear 0.2, sown 2.5, standing 3.0, ripe window 6. Intended first cut ~15–20s. Shipped JSON unchanged.
+The watch scene (`chinampa_walk`) does not use those durations. It keeps the same states and yields, and sets dredge 0.4, sow 0.25, cut 0.35, clear 0.2, sown 2.5, standing 3.0, ripe window 6, mud sink 20. Intended first cut ~15–20s. Shipped action/grow JSON unchanged; `bankMargin` 64 is shared.
 
 Derivation aimed at ~3.8 food/min. Expected food per attempt = 0.6*9 + 0.25*4 = 6.4. Expected seconds = 0.15*304.5 + 0.85*667 ≈ 613. Six plots: 6 * 6.4 / 613 * 60 ≈ 3.8. Four jungle mouths drain 3.2/min (0.8 each).
 
-The block is an obstacle. Bank points sit `bankMargin` pixels south of `rect.bottom`. No hearth: the worker holds the bundle and does not cut. A later hearth is picked up on the next haul look-up.
+The block is an obstacle. Bank points sit `bankMargin` (64) pixels south of `rect.bottom` so jungle worker walk-grid probes clear the footprint. No hearth: the worker holds the bundle and does not cut. A later hearth is picked up on the next haul look-up. Plots advance via `ChinampaBlock.tick` from `world_sim` only — sprite `update` is a no-op (Ysort also calls it). Tend sows mud before dredging more sunk.
 
 ```text
 cd C:\Users\Douglas\Pixel-Realm-chinampa
@@ -50,6 +50,7 @@ Open (not this pass): wallet food/min uses wall-clock; gather/tend/build state f
 
 - `test_gather_paths_around_wall` fails (food 0). Pre-existing on main relative to this branch; do not “fix” by changing reach or numbers.
 - Watch scene: user must judge after unify (s7). Earlier: JobDriver ignored tend; reach 16px; straight-line bank detour. Shared walker replaces the detour.
+- 2026-12-02 watch: food 0, mud re-sank while dredging. Cause: (1) `ChinampaBlock.update` double-ticked with Ysort; (2) `bankMargin` 10 put bank cells in the jungle worker blocked pad → 11-waypoint loops; (3) tend preferred dredge over sow so mud expired. Fixed: `tick` only, margin 64, sow-before-dredge, watch mud sink 20.
 
 ## Log
 
@@ -57,6 +58,8 @@ Open (not this pass): wallet food/min uses wall-clock; gather/tend/build state f
 - 2026-12-01 s0: baseline `pytest tests\rts` → 101 passed, 1 failed (`test_gather_paths_around_wall`).
 - 2026-12-01: committed first slice `d9d914ee`, then Unify jobs s1–s6 on `feat/chinampa`.
 - 2026-12-01 s6: `test_tend_on_a_real_grid_delivers_food` and `test_assign_is_exclusive_across_gather_tend_build` pass. Full `tests\rts` still 101 passed / 1 failed (wall).
+- 2026-12-02: enabled `rts` in `debug_logging.json`; watch log `Code/logs/chinampa_watch_debug.txt` + `rts.log` showed dredge→re-sink and long bank paths.
+- 2026-12-02 after fix: headless `chinampa_walk` 25s → food 18 by ~9s, 54 by ~16s (`chinampa_watch_debug.txt`). Timeout is expected (watch never self-passes).
 
 ## Tried and dropped
 

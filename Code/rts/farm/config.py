@@ -11,7 +11,7 @@ DEFAULTS = {
     "plotCount": 6,
     "width": 162,
     "height": 96,
-    "bankMargin": 10,
+    "bankMargin": 64,
     "sownSec": 300,
     "standingSec": 360,
     "ripeSec": 45,

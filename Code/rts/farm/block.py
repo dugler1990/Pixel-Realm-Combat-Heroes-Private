@@ -65,7 +65,16 @@ class ChinampaBlock(pygame.sprite.Sprite):
             points.append((int(x), int(y)))
         return points
 
-    def update(self, dt):
+    def update(self, *args, **kwargs):
+        """Pygame group hook. Do not advance the farm clock here.
+
+        Visible sprites also get `update(dt)` from YsortCameraGroup. The plot
+        clock must run once per frame from `tick`, called only by world_sim.
+        """
+        return
+
+    def tick(self, dt):
+        """Advance plot timers. Call from world_sim (and tests), not sprite update."""
         scaled = float(dt or 0) * float(self.config.clock_scale)
         changed = False
         for plot in self.plots:

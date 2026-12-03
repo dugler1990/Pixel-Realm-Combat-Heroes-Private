@@ -71,7 +71,7 @@ def _tick_tend(controller, dt):
     """Plots grow in world_sim.tick now; tests that only drive Tend must advance them."""
     if controller.registry is not None:
         for block in controller.registry.all_farms():
-            block.update(dt)
+            block.tick(dt)
     controller.update(dt)
 
 
@@ -382,15 +382,16 @@ def test_tend_on_a_real_grid_delivers_food():
     cfg.sown_sec = 2.5
     cfg.standing_sec = 3.0
     cfg.ripe_sec = 6.0
-    cfg.mud_sink_sec = 8.0
+    cfg.mud_sink_sec = 20.0
     cfg.failed_standing_sec = 2.0
     cfg.spoil_sec = 1.5
+    cfg.bank_margin = 64
     cfg.width = block_w * cell
     cfg.height = block_h * cell
     center = block_rect.center
     block = ChinampaBlock(center, [], cfg, registry, faction_id="jungle_tribe")
     hearth = DropoffBuilding(
-        (center[0], block.rect.bottom + 40),
+        (center[0], block.rect.bottom + 120),
         [],
         dropoff_config("village_hearth", "jungle_tribe"),
         registry,

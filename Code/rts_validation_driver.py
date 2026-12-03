@@ -284,11 +284,30 @@ def _chinampa_watch_status(level):
         food = wallet.get(block.config.category)
     tender = getattr(block, "tender", None)
     action = ""
+    pos = ""
+    mt = ""
     if tender is not None:
         action = f"{getattr(tender, 'tend_state', '')} {getattr(tender, '_tend_action', '')}".strip()
+        center = getattr(getattr(tender, "rect", None), "center", None)
+        pos = f"@{center}"
+        move = getattr(tender, "move_target", None)
+        if move is not None:
+            mt = f" mt=({int(move.x)},{int(move.y)})"
     strips = " ".join(plot.state for plot in block.plots)
     if action:
-        strips = f"{action} | {strips}"
+        strips = f"{action}{pos}{mt} | {strips}"
+    try:
+        import time
+        path = __import__("pathlib").Path(__file__).resolve().parent / "logs" / "chinampa_watch_debug.txt"
+        now = time.time()
+        last = getattr(_chinampa_watch_status, "_last_log", 0.0)
+        if now - last >= 1.0:
+            _chinampa_watch_status._last_log = now
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(f"{now:.1f} food={food} {strips}\n")
+    except Exception:
+        pass
     return food, strips
 
 
@@ -297,7 +316,8 @@ def _pace_chinampa_for_watch(cfg):
 
     Six dredges and sows, then sown and standing, still leave a ripe strip
     the worker can cut inside about 15 seconds. The ripe window stays long
-    enough to walk the bank.
+    enough to walk the bank. bankMargin stays at the shipped clearance so
+    bank cells sit south of the jungle worker footprint on the walk grid.
     """
     cfg.clock_scale = 1
     cfg.dredge_sec = 0.4
@@ -307,7 +327,7 @@ def _pace_chinampa_for_watch(cfg):
     cfg.sown_sec = 2.5
     cfg.standing_sec = 3.0
     cfg.ripe_sec = 6.0
-    cfg.mud_sink_sec = 8.0
+    cfg.mud_sink_sec = 20.0
     cfg.failed_standing_sec = 2.0
     cfg.spoil_sec = 1.5
 
@@ -349,7 +369,7 @@ def _spawn_chinampa_walk(level):
     _pace_chinampa_for_watch(cfg)
     block = ChinampaBlock(center, groups, cfg, registry, faction_id="jungle_tribe")
     hearth = DropoffBuilding(
-        (center[0], center[1] + 140),
+        (center[0], center[1] + 220),
         groups,
         dropoff_config("village_hearth", "jungle_tribe"),
         registry,
@@ -769,6 +789,8 @@ class RtsValidationDriver:
             self._chinampa_details = _spawn_chinampa_walk(level)
             if str(self._chinampa_details).startswith("fail:"):
                 return True, False, self._chinampa_details
+        # Headless has overlay off; still write the strip/food log for watch debug.
+        _chinampa_watch_status(level)
         return False, False, self._chinampa_details
 
     def _run_map_entities_loaded(self, level):
