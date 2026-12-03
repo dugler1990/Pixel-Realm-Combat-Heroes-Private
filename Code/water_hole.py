@@ -5,7 +5,8 @@ a short near wall you could wade down. `cliff` keeps that opening, but the side
 toward the hero is a tall face and the water sits at the foot of it.
 `cube` is an isometric rectangular pit: a diamond mouth, four inner walls,
 water on the floor. The tall face is the cliff toward the hero.
-`shaft` is that same box with the walls vertical. No motion.
+`shaft` is that same diamond. The far corner drops straight down to the water,
+and the ground covers anything outside the mouth. No motion.
 """
 
 from __future__ import annotations
@@ -140,17 +141,16 @@ def _cube_layout(cx: float, cy: float, radius: float) -> HoleLayout:
     return HoleLayout("cube", Ellipse(cx, cy, hw, v), Ellipse(cx, cy + shift, hw * scale, v * scale), cube=cut)
 
 
+# Share of the diamond's half-height. The drawing the shaft matches uses this drop.
+_SHAFT_DROP = 0.70
+
+
 def _shaft_layout(cx: float, cy: float, radius: float) -> HoleLayout:
-    """Same diamond mouth as the sloped box. Each floor corner is straight under its rim corner."""
-    v = radius * 0.62
-    hw = v * math.sqrt(2.0)
-    rim = (
-        (cx, cy - v),
-        (cx + hw, cy),
-        (cx, cy + v),
-        (cx - hw, cy),
-    )
-    drop = v * 0.75
+    """Key 4's diamond. Each floor corner is straight under its rim corner."""
+    rim = _iso_rim(cx, cy, radius)
+    v = rim[2][1] - cy
+    hw = rim[1][0] - cx
+    drop = v * _SHAFT_DROP
     floor = tuple((x, y + drop) for x, y in rim)
     cut = CubeCut(cx, cy, rim, floor)
     return HoleLayout("shaft", Ellipse(cx, cy, hw, v), Ellipse(cx, cy + drop, hw, v), cube=cut)
@@ -196,11 +196,8 @@ def _compose_cube(layout: HoleLayout, width: int, height: int):
     cut = layout.cube
     rim = cut.rim
     floor = cut.floor
-    # The vertical shaft hangs below the diamond, so the ground opens around that whole silhouette.
-    mouth_pts = rim if layout.style == "cube" else (
-        rim[0], rim[1], floor[1], floor[2], floor[3], rim[3]
-    )
-    mouth = _poly_mask(height, width, mouth_pts)
+    # The mouth is the diamond. A vertical floor hangs below it; the ground keeps that covered.
+    mouth = _poly_mask(height, width, rim)
     pool = _poly_mask(height, width, floor)
     # N-E, E-S, S-W, W-N. Light on the hero side, darker on the near side.
     faces = (
