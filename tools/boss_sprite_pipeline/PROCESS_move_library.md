@@ -12,6 +12,8 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   `separated 3.0 2.0`, fixed `--seed`, 3 samples per prompt.
 - Cells: `kimodo/cells_*.json` (name, prompt, duration, samples, seed). `driver.py <cells.json> <model>` loads the
   model once (9-12 s a cell against ~80 s through the CLI, kimodo/README.md).
+- On the barb: kinref and kinref_geo (anim-suite NOTES_retarget_options.md Method; `kimodo/kinref_prep.py` for
+  clips not in index.json; launcher `MODE=ours` then `MODE=geo` on one pod; `back.py` per stage). Not `bake.one`.
 - Judge by eye on the anim web. Peak deg/frame and hip range only rank what to look at first.
 
 ## Known errors
@@ -22,6 +24,7 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
 | pins land on the wrong frames | `frame_indices` are absolute | build constraints for the clip's own frame count |
 | pins change nothing (16 Nov; R1 first try) | the saved constraint keeps joint rotations + root only; a joint's position is recomputed from them, so moving one joint's position is lost | pin a whole real pose (all rotations + root of one frame): `build_pins.py` |
 | anchored clips go limp | FullBody pins all joints | R2 |
+| barb's kicks bent, feet flexed (2026-12-03) | baked with `bake.one` = the live `human` mapping (foot placed at ~70-80 % of his leg) | put clips on the barb with kinref / kinref_geo (anim-suite NOTES_retarget_options.md Method), never `bake.one` |
 
 ## Log
 - 2026-12-02: plan written. Inventory: `index.json` 312 clips; barb tagged 214 (112 `potential`, 102
@@ -107,6 +110,15 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   So the live mapping (`human` template) puts the foot target at ~70-80 % of his leg: `reach_soft` (caps ~98 %) is not
   the main cause; the foot place (`proportion` from the root's first place, then `anchor`) is. Matches the open fault
   "Knees never straight" (anim-suite `PLAN_rigging_unfinished.md` §2).
+- 2026-12-03 kinref + kinref_geo on the move clips (anim-suite NOTES_retarget_options.md Method, scripts unchanged):
+  66 clips = session B's 36 snapped R2 pinned + 9 R3a raw + session A's 18 snapped (N 6) unpinned + 3 guard takes.
+  Prep (`kimodo/kinref_prep.py`: `source.build` + `to_bvh.write` on files instead of index.json; worst source check 0.08 cm
+  head) -> `pod_sync/20261203_kinref_moves/in/` (target `tgt_barb.bvh`, `barb.npz` from `20261129_kinref_all/in`, rig v1
+  as then). Pod A40: kin 28 s, 66 / 0 failed -> `pod_sync/20261203_kinref_ours_moves/`; geo (in_geo: 22k targets
+  `20261129_kinref_geo/in22`) 209 s, all whole -> `pod_sync/20261203_kinref_geo_moves/`. Keyed (back.py): snapshots
+  `kinref_moves`, `kinref_geo_moves` on barb, heads vs FK 0.0 mm. Output 1 frame shorter (first frame dropped).
+  Kicking leg at its highest frame, stick / kinref / kinref_geo / live: knee bend 11-26 / 13-27 / 10-23 / 72-93 deg;
+  foot to shin 36-55 / 37-56 / 47-60 / 84-108. Kinref keeps the stick's leg and foot.
 
 ## Tried and dropped
 | Tried | Result | Why dropped |
