@@ -7,11 +7,13 @@
 
       python tools/boss_sprite_pipeline/viewer/serve.py 8777
 
-  Two layouts:
+  Run that from the Boss folder: generated/bosses/barb lives there, not in Private.
 
     ?glb=<file>     one file holding mesh + every animation
-    ?base=<dir>     a split export: the mesh once as <dir>/../_base.glb (or <dir>/base.glb),
+    ?base=<dir>     a split export: the mesh once as <dir>/base.glb (or <dir>/../_base.glb),
                     the clip list in <dir>/clips.json, one glb per clip in <dir>/clips/
+    ?src=<dir>      Kimodo/SOMA .bvh with the same clip names; second pane, no retarget.
+                    BVH is centimetres (mannequin.py global_scale=0.01).
 
   **Each clip glb contains every action, not just its own** - Blender's exporter writes all of
   them in ACTIONS mode - so a clip is selected by NAME, never by index. Taking animations[0]
@@ -44,19 +46,28 @@
   .clip.pending { color:var(--dim); }
   .clip small { color:var(--dim); margin-left:6px; }
   #main { flex:1; position:relative; min-width:0; }
-  canvas { display:block; }
+  #views { position:absolute; inset:0 0 44px 0; display:flex; }
+  .view { flex:1; position:relative; min-width:0; overflow:hidden; }
+  #main.dual .view + .view { border-left:1px solid var(--line); }
+  .view canvas { display:block; width:100% !important; height:100% !important; }
+  .vlabel { display:none; position:absolute; top:12px; left:16px; font-size:11px; letter-spacing:.12em;
+            text-transform:uppercase; color:var(--dim); text-shadow:0 1px 3px #000; pointer-events:none; z-index:1; }
+  #main.dual .vlabel { display:block; }
+  .view .miss { display:none; position:absolute; inset:0; align-items:center; justify-content:center;
+                color:var(--dim); padding:30px; text-align:center; }
+  .view.miss .miss { display:flex; }
   #bar { position:absolute; left:0; right:0; bottom:0; background:rgba(22,22,28,.93);
          border-top:1px solid var(--line); padding:9px 14px; display:flex; gap:12px; align-items:center; }
   #bar button { background:#2c2c38; color:var(--txt); border:1px solid var(--line); border-radius:4px;
                 padding:4px 11px; cursor:pointer; font:inherit; }
   #scrub { flex:1; }
-  #name { position:absolute; top:12px; left:16px; font-size:15px; color:var(--hi);
-          text-shadow:0 1px 3px #000; pointer-events:none; }
-  #stat { position:absolute; top:34px; left:16px; font-size:11px; color:var(--dim);
-          text-shadow:0 1px 3px #000; pointer-events:none; }
+  #name { position:absolute; top:12px; right:16px; font-size:15px; color:var(--hi);
+          text-shadow:0 1px 3px #000; pointer-events:none; z-index:1; }
+  #stat { position:absolute; top:34px; right:16px; font-size:11px; color:var(--dim);
+          text-shadow:0 1px 3px #000; pointer-events:none; z-index:1; }
   label { color:var(--dim); display:flex; gap:5px; align-items:center; white-space:nowrap; }
   #msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
-         color:var(--dim); text-align:center; padding:30px; }
+         color:var(--dim); text-align:center; padding:30px; z-index:2; }
 </style>
 <div id="wrap">
   <div id="side">
@@ -64,6 +75,13 @@
     <div id="clips"></div>
   </div>
   <div id="main">
+    <div id="views">
+      <div class="view" id="view-dst"><div class="vlabel">retarget</div></div>
+      <div class="view" id="view-src" hidden>
+        <div class="vlabel">source</div>
+        <div class="miss">no matching .bvh</div>
+      </div>
+    </div>
     <div id="name"></div>
     <div id="stat"></div>
     <div id="msg">loading&hellip;</div>
@@ -83,60 +101,136 @@
 <script type="module">
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { BVHLoader } from "three/addons/loaders/BVHLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const Q = new URLSearchParams(location.search);
 const BASE = Q.get("base");
 const GLB = Q.get("glb");
+const SRC = (Q.get("src") || "").replace(/\/$/, "");
+const BVH_SCALE = 0.01;          // Kimodo BVH is centimetres; mannequin.py uses the same
 const $ = (id) => document.getElementById(id);
-const loader = new GLTFLoader();
+const gltfLoader = new GLTFLoader();
+const bvhLoader = new BVHLoader();
 const bust = () => "?t=" + Date.now();
+const Y_UP = new THREE.Vector3(0, 1, 0);
 
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x14141a);
-const main = $("main");
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-main.appendChild(renderer.domElement);
+// src with no base: the clip list is <src>/clips.json and each row is that .bvh, drawn as a stick.
+const STICKS = !BASE && !GLB && !!SRC;
+if (SRC && !STICKS) $("main").classList.add("dual");
+$("view-src").hidden = STICKS || !SRC;
 
-const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 4000);
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-
-scene.add(new THREE.HemisphereLight(0xaac4ff, 0x30281f, 1.5));
-const sun = new THREE.DirectionalLight(0xfff2dd, 2.4);
-sun.position.set(3, 6, 4);
-scene.add(sun);
-const rim = new THREE.DirectionalLight(0x88bbff, 0.8);
-rim.position.set(-4, 2, -5);
-scene.add(rim);
-
-function resize() {
-  const w = main.clientWidth, h = main.clientHeight;
-  renderer.setSize(w, h);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
+function makeView(el) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x14141a);
+  scene.add(new THREE.HemisphereLight(0xaac4ff, 0x30281f, 1.5));
+  const sun = new THREE.DirectionalLight(0xfff2dd, 2.4);
+  sun.position.set(3, 6, 4);
+  scene.add(sun);
+  const rim = new THREE.DirectionalLight(0x88bbff, 0.8);
+  rim.position.set(-4, 2, -5);
+  scene.add(rim);
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  el.appendChild(renderer.domElement);
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 4000);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  return { el, scene, renderer, camera, controls, mixer: null, action: null, root: null, grid: null };
 }
-addEventListener("resize", resize);
 
-let root = null, mixer = null, action = null, playing = true;
-let entries = [];
-const clock = new THREE.Clock();
+function resizeView(v) {
+  const w = v.el.clientWidth, h = v.el.clientHeight;
+  if (w < 2 || h < 2) return;
+  v.renderer.setSize(w, h);
+  v.camera.aspect = w / h;
+  v.camera.updateProjectionMatrix();
+}
 
-function frameOn(obj) {
+// Game scale is not in the glb. PlayerMesh sizes the mesh to the sprite figure:
+// scale = figure_px / projected rest height, and MeshBoss draws at height_px / height_units.
+// The barb pack's height_units is 1.29. Fitting that box to this pane was a close-up.
+const STAND_HEIGHT = 1.3;
+const STAND_FILL = 0.22;
+
+function frameOn(v, obj, span) {
   const box = new THREE.Box3().setFromObject(obj);
   const size = box.getSize(new THREE.Vector3());
   const mid = box.getCenter(new THREE.Vector3());
-  const span = Math.max(size.x, size.y, size.z) || 1;
-  controls.target.copy(mid);
-  camera.position.set(mid.x + span * 0.9, mid.y + span * 0.25, mid.z + span * 1.9);
-  camera.near = span / 200; camera.far = span * 40;
-  camera.updateProjectionMatrix();
-  const grid = new THREE.GridHelper(span * 3, 24, 0x3a3a48, 0x25252f);
-  grid.position.y = box.min.y;
-  scene.add(grid);
+  if (!(span > 0)) span = Math.max(size.x, size.y, size.z) || 1;
+  v.controls.target.copy(mid);
+  v.camera.position.set(mid.x + span * 0.9, mid.y + span * 0.25, mid.z + span * 1.9);
+  v.camera.near = span / 200; v.camera.far = span * 40;
+  v.camera.updateProjectionMatrix();
+  if (v.grid) v.scene.remove(v.grid);
+  v.grid = new THREE.GridHelper(span * 3, 24, 0x3a3a48, 0x25252f);
+  v.grid.position.y = box.min.y;
+  v.scene.add(v.grid);
 }
+
+function addMannequin(root) {
+  const mat = new THREE.MeshStandardMaterial({ color: 0x9aa3b2, roughness: 0.55, metalness: 0.05 });
+  root.traverse((bone) => {
+    if (!bone.isBone) return;
+    // SOMA files put a dummy Root at the origin; a box to Hips is a 1 m pole under his feet
+    if (bone.name === "Root") return;
+    for (const child of [...bone.children]) {
+      if (!child.isBone) continue;
+      const len = child.position.length();
+      if (len < 1e-3) continue;
+      const w = Math.max(Math.min(len * 0.28, 6), 1.1);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, len, w), mat);
+      mesh.position.copy(child.position).multiplyScalar(0.5);
+      const dir = child.position.clone().normalize();
+      if (dir.lengthSq() > 0) mesh.quaternion.setFromUnitVectors(Y_UP, dir);
+      bone.add(mesh);
+    }
+  });
+}
+
+function playOn(v, root, clip, loop) {
+  if (v.action) v.action.stop();
+  v.root = root;
+  v.mixer = new THREE.AnimationMixer(root);
+  v.action = v.mixer.clipAction(clip);
+  v.action.reset();
+  v.action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+  v.action.clampWhenFinished = true;
+  v.action.play();
+}
+
+function dropSrcRig(v) {
+  if (v.root) v.scene.remove(v.root);
+  v.root = v.mixer = v.action = null;
+}
+
+const dst = makeView($("view-dst"));
+const src = (SRC && !STICKS) ? makeView($("view-src")) : null;
+let playing = true;
+let entries = [];
+let barbRoot = null;
+const clock = new THREE.Clock();
+
+function hasMesh(obj) {
+  let yes = false;
+  obj.traverse((o) => { if (o.isMesh) yes = true; });
+  return yes;
+}
+
+function showBody(scene) {
+  if (dst.root === scene) return;
+  if (dst.root) dst.scene.remove(dst.root);
+  dst.root = scene;
+  dst.scene.add(scene);
+  frameOn(dst, scene, STAND_HEIGHT / STAND_FILL);
+}
+
+function resize() {
+  resizeView(dst);
+  if (src) resizeView(src);
+}
+addEventListener("resize", resize);
 
 function addRow(e, i) {
   const el = document.createElement("div");
@@ -147,28 +241,98 @@ function addRow(e, i) {
   $("clips").appendChild(el);
 }
 
+function setLoop(on) {
+  const mode = on ? THREE.LoopRepeat : THREE.LoopOnce;
+  if (dst.action) dst.action.setLoop(mode, Infinity);
+  if (src && src.action) src.action.setLoop(mode, Infinity);
+}
+
+function setSpeed(v) {
+  if (dst.mixer) dst.mixer.timeScale = v;
+  if (src && src.mixer) src.mixer.timeScale = v;
+  $("sv").textContent = v.toFixed(2) + "x";
+}
+
+function showStick(v, parsed) {
+  dropSrcRig(v);
+  const wrap = new THREE.Group();
+  wrap.scale.setScalar(BVH_SCALE);
+  const rootBone = parsed.skeleton.bones[0];
+  addMannequin(rootBone);
+  wrap.add(rootBone);
+  v.scene.add(wrap);
+  playOn(v, wrap, parsed.clip, $("loop").checked);
+  v.mixer.update(0);
+  wrap.updateMatrixWorld(true);
+  frameOn(v, wrap);
+  const box = new THREE.Box3().setFromObject(wrap);
+  const size = box.getSize(new THREE.Vector3());
+  let meshes = 0;
+  wrap.traverse((o) => { if (o.isMesh) meshes++; });
+  v._dbg = meshes + " meshes  " + size.toArray().map((n) => n.toFixed(2)).join(" ");
+  setSpeed($("speed").value / 100);
+}
+
+async function loadBvh(e) {
+  if (e.src || e.srcErr || !e.bvhUrl) return;
+  try {
+    e.src = await bvhLoader.loadAsync(e.bvhUrl);
+  } catch (err) {
+    e.srcErr = err;
+    console.error(err);
+  }
+}
+
 async function pick(i) {
   const e = entries[i];
+  if (STICKS) {
+    $("stat").textContent = "fetching " + e.name + "…";
+    await loadBvh(e);
+    if (!e.src) { $("stat").textContent = "no bvh for " + e.name; return; }
+    showStick(dst, e.src);
+    const rows = document.querySelectorAll(".clip");
+    rows[i].classList.remove("pending");
+    rows[i].querySelector("small").textContent = e.src.clip.duration.toFixed(1) + "s";
+    playing = true;
+    $("play").textContent = "pause";
+    $("name").textContent = e.name;
+    $("stat").textContent = e.src.clip.duration.toFixed(2) + "s  " + e.src.clip.tracks.length + " tracks  " + (dst._dbg || "");
+    rows.forEach((x, k) => x.classList.toggle("on", k === i));
+    rows[i].scrollIntoView({ block: "nearest" });
+    return;
+  }
   if (!e.clip && e.url) {
     $("stat").textContent = "fetching " + e.name + "…";
-    const g = await loader.loadAsync(e.url);
+    const g = await gltfLoader.loadAsync(e.url);
     // every clip file holds all the actions; take the one this row is for, BY NAME
     e.clip = g.animations.find((a) => a.name === e.name) || g.animations[0];
     if (!e.clip) { $("stat").textContent = "no animation in " + e.url; return; }
+    // A clip file that still has its mesh is another character. Armature-only clips stay on the barb.
+    e.ownScene = hasMesh(g.scene) ? g.scene : null;
     const rows = document.querySelectorAll(".clip");
     rows[i].classList.remove("pending");
     rows[i].querySelector("small").textContent = e.clip.duration.toFixed(1) + "s";
   }
-  if (action) action.stop();
-  action = mixer.clipAction(e.clip);
-  action.reset();
-  action.setLoop($("loop").checked ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
-  action.clampWhenFinished = true;
-  action.play();
+  showBody(e.ownScene || barbRoot);
+  playOn(dst, dst.root, e.clip, $("loop").checked);
+  setSpeed($("speed").value / 100);
+
+  if (src) {
+    $("view-src").classList.remove("miss");
+    await loadBvh(e);
+    if (e.src) {
+      showStick(src, e.src);
+    } else {
+      $("view-src").classList.add("miss");
+    }
+  }
+
   playing = true;
   $("play").textContent = "pause";
   $("name").textContent = e.name;
-  $("stat").textContent = e.clip.duration.toFixed(2) + "s  " + e.clip.tracks.length + " tracks";
+  const bits = [e.clip.duration.toFixed(2) + "s  " + e.clip.tracks.length + " tracks"];
+  if (e.src) bits.push("src " + e.src.clip.duration.toFixed(2) + "s");
+  $("stat").textContent = bits.join("  ·  ");
   const rows = [...document.querySelectorAll(".clip")];
   rows.forEach((x, k) => x.classList.toggle("on", k === i));
   rows[i].scrollIntoView({ block: "nearest" });
@@ -191,24 +355,41 @@ async function boot() {
       // same URL, so without this a reload serves the previous bake and the fix looks like it
       // did nothing.
       const b = bust();
-      const g = await loader.loadAsync(mesh + b);
-      root = g.scene; scene.add(root);
+      const g = await gltfLoader.loadAsync(mesh + b);
+      dst.root = g.scene; dst.scene.add(dst.root);
       const names = await (await fetch(dir + "/clips.json" + b, { cache: "no-store" })).json();
-      entries = names.map((n) => ({ name: n, clip: null, url: dir + "/clips/" + n + ".glb" + b }));
+      entries = names.map((n) => ({
+        name: n, clip: null, url: dir + "/clips/" + n + ".glb" + b,
+        bvhUrl: SRC ? SRC + "/" + n + ".bvh" + b : null, src: null, srcErr: null
+      }));
+    } else if (STICKS) {
+      const b = bust();
+      const names = await (await fetch(SRC + "/clips.json" + b, { cache: "no-store" })).json();
+      entries = names.map((n) => ({
+        name: n, clip: null, url: null,
+        bvhUrl: SRC + "/" + n + ".bvh" + b, src: null, srcErr: null
+      }));
+      const label = $("view-dst").querySelector(".vlabel");
+      if (label) label.textContent = "kimodo";
     } else {
-      const g = await loader.loadAsync(GLB || "/generated/bosses/demon/viewer/current/../_base.glb");
-      root = g.scene; scene.add(root);
+      const g = await gltfLoader.loadAsync(GLB || "/generated/bosses/demon/viewer/current/../_base.glb");
+      dst.root = g.scene; dst.scene.add(dst.root);
       entries = g.animations.slice().sort((a, b) => a.name.localeCompare(b.name))
-                 .map((c) => ({ name: c.name, clip: c, url: null }));
+                 .map((c) => ({ name: c.name, clip: c, url: null, bvhUrl: SRC ? SRC + "/" + c.name + ".bvh" : null,
+                                src: null, srcErr: null }));
     }
+    barbRoot = dst.root;
     const m = $("msg"); if (m) m.remove();
-    frameOn(root);
-    mixer = new THREE.AnimationMixer(root);
+    if (dst.root) {
+      frameOn(dst, dst.root, STAND_HEIGHT / STAND_FILL);
+      dst.mixer = new THREE.AnimationMixer(dst.root);
+    }
     $("count").textContent = "(" + entries.length + ")";
     entries.forEach(addRow);
     // ?clip=<name> opens straight on one clip, so a single clip can have its own link
     const want = Q.get("clip");
     const start = want ? Math.max(0, entries.findIndex((e) => e.name === want)) : 0;
+    resize();
     if (entries.length) await pick(start);
     resize();
   } catch (err) {
@@ -221,18 +402,17 @@ boot();
 $("reload").onclick = () => location.reload();
 $("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "pause" : "play"; };
 $("scrub").oninput = (e) => {
-  if (!action) return;
-  action.time = (e.target.value / 1000) * action.getClip().duration;
-  mixer.update(0);
+  if (!dst.action) return;
+  const t = (e.target.value / 1000) * dst.action.getClip().duration;
+  dst.action.time = t;
+  dst.mixer.update(0);
+  if (src && src.action) {
+    src.action.time = t % src.action.getClip().duration;
+    src.mixer.update(0);
+  }
 };
-$("speed").oninput = (e) => {
-  const v = e.target.value / 100;
-  if (mixer) mixer.timeScale = v;
-  $("sv").textContent = v.toFixed(2) + "x";
-};
-$("loop").onchange = (e) => {
-  if (action) action.setLoop(e.target.checked ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
-};
+$("speed").oninput = (e) => setSpeed(e.target.value / 100);
+$("loop").onchange = (e) => setLoop(e.target.checked);
 addEventListener("keydown", (e) => {
   if (e.key === " ") { e.preventDefault(); $("play").click(); }
   const rows = [...document.querySelectorAll(".clip")];
@@ -244,12 +424,19 @@ addEventListener("keydown", (e) => {
 (function tick() {
   requestAnimationFrame(tick);
   const dt = clock.getDelta();
-  if (mixer && playing) mixer.update(dt);
-  if (action && playing) {
-    const d = action.getClip().duration;
-    $("scrub").value = Math.round(((action.time % d) / d) * 1000);
+  if (playing) {
+    if (dst.mixer) dst.mixer.update(dt);
+    if (src && src.mixer) src.mixer.update(dt);
   }
-  controls.update();
-  renderer.render(scene, camera);
+  if (dst.action && playing) {
+    const d = dst.action.getClip().duration;
+    $("scrub").value = Math.round(((dst.action.time % d) / d) * 1000);
+  }
+  dst.controls.update();
+  dst.renderer.render(dst.scene, dst.camera);
+  if (src) {
+    src.controls.update();
+    src.renderer.render(src.scene, src.camera);
+  }
 })();
 </script>
