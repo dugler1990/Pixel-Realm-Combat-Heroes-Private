@@ -1,0 +1,102 @@
+# Mesh pose step 2: skeleton file + one pose per tick for the hero (plan, 2026-12-03, for the user's check)
+
+Goal: the hero's body, worn pieces, held weapon, hit shapes, capsules, footprints and stuck arrows all read one
+pose made once per tick. A held weapon stops copying animation. Pieces stop reading their own animation. Nothing
+looks or hits differently (until 2.5, which moves him onto his own spot).
+Rules: `docs/ARCHITECTURE_mesh_pose.md` (R1, R2, R4, R5, R8, R9, R13). Process doc: `docs/PROCESS_mesh_pose.md`.
+No paid calls, no pod, no pack re-export.
+
+Not in this step: roles file and wounds (step 3), weapons as attachments (4), IK (5), crossfade (6), file split
+(7), bosses (they keep stored frames), switching the barb to the kinref mapping.
+
+## Facts (read 2026-12-03, `feat/weapons`)
+
+- The hero plays whole frames: `MeshBoss.frame_index = lo + int(frame)` (`mesh_boss.py:497-504`). So an
+  unchanged pose is exactly one stored frame, and the check can be number against number.
+- Draw: `PlayerMesh.draw` draws the body at `frame_index`, each piece at `piece_frames()`
+  (`player_mesh.py:223-256`); `_draw_skinned_boss` binds the pack's bone texture and sets `u_frame`
+  (`render_backend.py:1811-1850`); the shader reads row `u_frame` (`:343-349`). `_print_mesh` the same (`:1689`).
+- Grip: `set_pieces` swaps the body and every piece for `gripped()` copies (`player_mesh.py:196-200`,
+  `mesh_boss.py:334-361`): finger matrix = hand matrix x the grip's closed matrix, on every frame.
+- Hits: `PointCloud._mats(frame)` (`mesh_points.py:106`), `WornCloud._mats` stacks every pack's matrices with
+  joint offsets (`:245-274`); `Player.hit_rect / swing_shape / hit_outline` key on `frame_index`
+  (`Player.py:326,352,374`); `stuck_arrows.py:95`; capsules `mesh_boss._pose_capsule_ends` (`:159`),
+  `posed_capsule_ends` (`:399`), `body_regions.py:92,97`.
+- Shared with bosses, not changed here: `body_contact.py:201`, `YsortCameraGroup.py:797`,
+  `combat_unit.py:700-791`, `MeshBoss.draw / body_mask / body_bounds`.
+- The hero's size on screen comes from his rest pose's projection (`player_mesh.py:82-91`), not from the pack's
+  height: the origin rule does not resize him.
+- The rig's stamp exists: `rigging/rig/glb.py:48 bone_hash` (names, parents, rest), in
+  `characters/barb/rig/v1/record.json` = d2281fd9771e.
+- `feat/footprints` has unmerged commits in `player_mesh.py` (+26), `render_backend.py` (+198),
+  `mesh_points.py` (+14).
+
+## Decisions (proposed: the user answers)
+
+| # | Question | Proposed |
+|---|---|---|
+| P1 | Branch | stay on `feat/weapons` (same worktree: level 15 links and venv are there) |
+| P2 | Footprints | merge `feat/footprints` to main, then main into `feat/weapons`, before 2.3 (your go for each merge) |
+| P3 | How a piece proves it is on the body's skeleton | `"skeleton": "<stamp>"` in the piece's `pack.json`, written by a one-off script only after its stored motion equals the body's (diff 0.0); the loader refuses a worn piece whose stamp differs; `export_outfit.py` writes it for new pieces. 25 small text files change, no `skin.npz` |
+| P4 | The origin rule (2.5) shifts him 16 % of his height on screen | built last, behind the number checks; one look from you in the test suite before it is committed |
+
+## Steps
+
+Each sub-step is one commit and leaves the game working.
+
+**2.1 Skeleton file.**
+- `tools/boss_sprite_pipeline/export_skeleton.py` (Blender, read only on the clips blend): writes
+  `Graphics/Meshes/<body>/skeleton.json`: bones in skinning order (name, parent index, rest matrix), armature
+  world matrix, origin and height (R8), `stamp` = the rig record's `bone_hash`, rig id and version. Stops when the
+  blend's bones or parents differ from the rig record.
+- `Code/skeleton.py`: load, `to_local(skin_mats)`, `from_local(root_pos, rotations)`, numpy only.
+- `MeshBossPack` loads `skeleton.json` when present and checks its bone order against `bone_names`.
+- Check: `tests/test_skeleton.py`: every barb frame -> local -> back = the pack's matrices within 2e-07; every
+  non-root bone's local position constant; stamp equals the rig record's.
+
+**2.2 The pose.**
+- `Code/mesh_pose.py`: `Pose` = finished skin matrices `[bones, 4, 4]` float32 + `key`. `hero_pose(body pack,
+  frame, grip)`: the stored frame, then the closed fingers (hand x closed, as `gripped()` does). Key =
+  (body, frame, grip id). Kept: the last pose per character.
+- `PlayerMesh.pose()`: made once per tick in `update`, read by everything below.
+- Check: `tests/test_mesh_pose.py`: for every frame, with and without each installed weapon's grip, the pose
+  equals today's `gripped()` matrices (max difference reported; pass at 1e-06).
+
+**2.3 Draw.**
+- `draw_mesh_boss(..., pose=None)`: with a pose, the bones come from a one-row texture holding that pose
+  (uploaded when the pose's key changes; one texture per character), `u_frame` = 0. Without, as today (bosses).
+- `PlayerMesh.draw`: body and every piece drawn with his pose. `_print_mesh` takes it too.
+- `set_pieces`: no `gripped()` copies. `piece_frames` removed. `gripped()` stays in `mesh_boss.py` until 2.4's
+  checks pass, then goes with its tests.
+- P3: stamps written; a piece without the body's stamp is not worn (one warning).
+- Check: bone textures made for a dressed, armed barb = 1 pose row + the packs' own (counted in a test with the
+  GL calls stubbed); test suite `sword_swing` and a dressed scene, headless; your look not needed (numbers).
+
+**2.4 Hits, capsules, prints, arrows.**
+- `PointCloud.posed(pose)` and `outline(pose, ...)`: every part of a `WornCloud` posed with the one pose
+  (`frames_of` and the per-pack stack removed; all parts index the body's bones). Caches key on `pose.key`.
+- Capsules: `_pose_capsule_ends(pack, mats)` takes matrices; the hero passes his pose's, bosses pass
+  `skin_mats[frame]` (one reader path, R10). `body_regions`, `hit_rect`, `swing_shape`, `hit_outline`,
+  `stuck_arrows` read `skin.pose()`.
+- Check: `tests/test_mesh_pose.py`: posed points of body + fullplate + sword, every frame, new against today's
+  maths written out in the test (max difference reported; pass at 1e-06); capsule ends the same. Tests to
+  update: `tests/test_equipment.py:189-203`, `tests/damage/test_armour_hits.py:133-140`,
+  `tests/test_mesh_player.py`, `tests/damage/test_mesh_points.py:53-77`. Full `pytest`; test suite headless.
+
+**2.5 Origin (R8).**
+- The hero draws and is hit about the skeleton's origin (floor point under the root in the rest pose) instead
+  of the pack's pivot. The depth-clear box from the posed bones (each bone's radius measured once from the
+  body's rest shape), not from the stored box.
+- Check: a test that his idle pose's centre is within 3 % of his height of his feet position (today: 16 %);
+  hit shapes move with the draw (same origin in both, one test); then your look (P4).
+
+**2.6 Docs.** `PROCESS_mesh_pose.md` log; architecture doc "what exists" table; `PROCESS_weapons.md`;
+`PLAN_move_library.md` storage row.
+
+## Risks
+
+- Float order: `gripped()` multiplies all frames at once, the pose one frame; last-digit differences are
+  possible. The checks report the real maximum; over 1e-06 stops the step.
+- A pose uploaded per tick per hero: one 30 x 4 texel row. Co-op heroes each have their own.
+- The footprints merge (P2) touches the same functions; done before 2.3 so it is resolved once.
+- Tests that name frames or piece frames change meaning: listed in 2.4; none deleted without its replacement.

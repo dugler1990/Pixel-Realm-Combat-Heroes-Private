@@ -191,8 +191,8 @@ Generated or made in code (frozen hold, lightning jitter, shatter): per damage t
 None of this exists today (§Facts). Built in phase 3.
 | Piece | What |
 |---|---|
-| current pose | one pose per character per tick, from clip + frame (+ crossfade). Body, worn pieces, stuck arrows and hit outlines all read it instead of reading frame N themselves |
-| crossfade | only when a family starts before the last one's end, or an `interrupt` cuts in: per bone, rotation slerp and position lerp, over `crossfade_frames` |
+| current pose | one pose per character per tick, from clip + frame (+ crossfade). Body, worn pieces, stuck arrows and hit outlines all read it instead of reading frame N themselves. Rules and build order: `docs/ARCHITECTURE_mesh_pose.md` (2026-12-03) |
+| crossfade | only when a family starts before the last one's end, or an `interrupt` cuts in: per bone relative to its parent (rotation slerp; root position lerp), over `crossfade_frames`. Not on the stored finished matrices: measured 2026-12-03, joints open up to 0.45 of his height (`docs/PROCESS_mesh_pose.md`) |
 | family reader | reads the pack's `clips.json`: kind, poses, phases, contact, input_window, start_frame, root, samples |
 | chains | §4 |
 | sample pick | the nearest sample to the asked value (§5) |

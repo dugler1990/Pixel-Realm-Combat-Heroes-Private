@@ -1,6 +1,7 @@
 # Mesh characters: skeleton, shape, animation, pose (2026-12-03, for the user's check)
 
-Status: proposed. Nothing here is built. This doc sets the rules; each step gets its own plan before building.
+Status: direction agreed by the user 2026-12-03; nothing built. This doc sets the rules; each step gets its own
+plan before building. Step 2's plan: `PLAN_mesh_pose_step2.md`. Process doc: `PROCESS_mesh_pose.md`.
 Decided by the user 2026-12-03: one pose per character per tick is the direction; the file split comes later;
 weapons become attachments; a spike first (done, below).
 Reviewed 2026-12-03 by five agents (2 Sonnet, Opus medium / high / extra high): all "right direction, with
@@ -24,7 +25,8 @@ about 6 MB per hero.
 
 ## Spike (2026-12-03, barb, nothing in the repo changed)
 
-Scripts and outputs: session scratchpad `spike/` (`dump_skeleton.py`, `spike.py`, `crossfade_compare.png`).
+Scripts and outputs: session scratchpad `spike/` (`dump_skeleton.py`, `spike.py`, `crossfade_compare.png`), not
+in the repo; the method and numbers are in `PROCESS_mesh_pose.md`.
 Method: parents and rest matrices read from `barb/game_clips/clips.blend` (opened, never saved), tested against
 `Graphics/Meshes/barb/skin.npz` with numpy.
 
@@ -107,7 +109,8 @@ Today a weapon is skinned to barb's hand bone, so it is exported per character a
 **R8. The character's origin belongs to the skeleton, not to the clips.** One rule for every character:
 - origin = the point on the floor under the root bone in the rest pose (x, y of the root's rest head; z = the
   lowest point of the rest mesh, his soles);
-- height = the rest mesh's height;
+- height = the rest mesh's height (the hero's size on screen already comes from his rest pose,
+  `player_mesh.py:82-91`, so this does not resize him);
 - a clip's root position is relative to that origin. Walk and run already have their travel removed
   (`player_clips.py`); a lunge or a jump keeps its travel as motion about the origin;
 - the cull / depth box is bounded at run time from the posed bones (each bone's radius measured once from the
@@ -166,7 +169,8 @@ Each step ships alone and gets its own plan first.
 0. Spike. Done.
 1. This doc, checked by the user.
 2. Skeleton file for the barb + one pose per tick on today's packs: draw, pieces, grip as a finger override, hit
-   shapes, capsules, prints, arrows. Check: R13, plus the test suite.
+   shapes, capsules, prints, arrows, then the origin rule. Check: R13, plus the test suite.
+   Plan: `PLAN_mesh_pose_step2.md`.
 3. Wounds on the pose and on roles.
 4. Weapons as attachments.
 5. Two-handed: run-time left-arm IK. First an offline reach check on the sweep.
@@ -177,14 +181,15 @@ Separate small job, any time: drop unused vertices (about two thirds of all pack
 identical textures (the 10 fullplate `albedo.png` are byte-identical), weapon triangle counts (18.6k-47k against
 3,500 planned).
 
-## Open decisions (the user answers)
+## Decisions
 
-| # | Question | Proposed |
+| # | Question | Answer |
 |---|---|---|
-| A1 | Origin rule (R8) applied in step 2, with one look from the user (he shifts 16 % of his height to stand on his own spot) | yes |
-| A2 | `feat/footprints` has unmerged commits in the same files (`player_mesh.py`, `render_backend.py`, `mesh_points.py`). Not a design matter, only merge order | merge it to main before step 2 starts |
-| A3 | Who redoes the wounds pose code (step 3): this branch, or the mesh-wounds chat | this branch, after step 2; its rules and tests untouched |
+| A1 | Origin (R8) | user 2026-12-03: do it properly and generally, from the skeleton. Built in step 2.5, with one look from him |
+| A2 | `feat/footprints` (unmerged commits in `player_mesh.py`, `render_backend.py`, `mesh_points.py`) | user 2026-12-03: not a design matter, can be merged. Merge order only: before step 2.3 |
+| A3 | Wounds pose code (step 3) | open: talked through after step 2. Its rules, hooks and tests are kept; the pose patch (`wound_pose.py`, 175 lines) becomes one override step on the pose |
 | A4 | Bosses later on the same animation format (stored textures built from it at load) | not now; R10 keeps the door open |
+| A5 | The barb's game clips from the kinref mapping instead of the live one | open. Proposed: after step 2, when it is a body rebuild only |
 
 ## Not solved by this
 

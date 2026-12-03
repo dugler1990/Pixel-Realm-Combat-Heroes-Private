@@ -156,6 +156,9 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
 - 2026-12-03: ground items: ItemVisual draws pictures at their own size; the 256 px outfit icons lay 256 px wide (screenshot).
   Now a picture over a tile shrinks to half a tile (75 px); the hand-made item pictures (all under 150 px) unchanged.
   Screenshot, test suite window on level 15: 24 items right of the hero, armour rows then weapons.
+- 2026-12-03: two-handed paused (`PLAN_two_handed.md` marked). Order now set by `docs/ARCHITECTURE_mesh_pose.md`:
+  one pose per tick first (step 2), weapons as rigid attachments at a hand socket (step 4: a weapon made once,
+  the grip per character), two-handed by run-time left-arm IK (step 5).
 
 ## Tried and dropped
 
