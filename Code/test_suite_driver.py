@@ -1603,10 +1603,6 @@ class IceFog(Scene):
 
 
 SCENARIOS = (KnockbackMass, ArrowsStop, PlateShove, ArrowsWhereDrawn, PointsVsCapsules, PlateStops,
-             Haste, Fire, Ice, IceNaked, Desert, Lava)
-
-
-SCENARIOS = (KnockbackMass, ArrowsStop, PlateShove, ArrowsWhereDrawn, PointsVsCapsules, PlateStops,
              Haste, Fire, Ice, IceNaked, Desert, Lava, Holy, Venom, StuckArrows, SwordSwing)
 # Named only. A full combat run does not dig a hole or open the fog circle.
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, Wave, IceFog)
