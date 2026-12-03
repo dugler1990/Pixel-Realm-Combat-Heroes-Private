@@ -29,6 +29,8 @@ for act in bpy.data.actions:
         continue
     arm.animation_data_create()
     arm.animation_data.action = act
+    if getattr(act, "slots", None):                  # Blender 4.4+: without its slot the action does not play
+        arm.animation_data.action_slot = act.slots[0]
     lo, hi = (int(round(x)) for x in act.frame_range)
     gaps = []
     for f in range(lo, hi + 1):

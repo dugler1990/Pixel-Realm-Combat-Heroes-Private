@@ -344,15 +344,17 @@ class MeshBossPack:
         if made is not None:
             return made
         index = {n: i for i, n in enumerate(base.bone_names)}
-        if grip["hand"] not in index or not any(b in index for b in grip["fingers"]):
+        hands = [h for h in grip["hands"] if h["hand"] in index and any(b in index for b in h["fingers"])]
+        if not hands:
             return base
         made = copy.copy(base)
         made.name, made.base = key, base
         mats = np.array(base.skin_mats, dtype=np.float32, copy=True)
-        hand = mats[:, index[grip["hand"]]]
-        for bone, closed in grip["fingers"].items():
-            if bone in index:
-                mats[:, index[bone]] = hand @ np.asarray(closed, dtype=np.float32)
+        for h in hands:                                  # one hand, or both on a two-handed weapon
+            hand = mats[:, index[h["hand"]]]
+            for bone, closed in h["fingers"].items():
+                if bone in index:
+                    mats[:, index[bone]] = hand @ np.asarray(closed, dtype=np.float32)
         made.skin_mats = mats
         made._posed_ends_cache = {}
         MeshBossPack._cache[key] = made

@@ -20,6 +20,12 @@ Copy-Item "$B\bosses\barb\outfits\sword_a\grip\hand_grip.json" Graphics\Meshes\b
 Code\sprite_venv\Scripts\python.exe tools\boss_sprite_pipeline\_checks\draw_equipment.py <out.png> --pieces barb_weapons/sword --px 64 --clips idle,move,run,attack,cast,jump
 Code\sprite_venv\Scripts\python.exe tools\boss_sprite_pipeline\_checks\draw_equipment.py <out.png> --pieces barb_weapons/sword --px 200 --strip attack
 ```
+Grip code: `explode2/weapon_grip.py` (Blender steps: load, fit, close_hand, attach, sheet) + `explode2/grip_fit.py`
+(the geometry, numpy only; tests/test_grip_fit.py). Fingers: the chain curls, every finger bone the same angle, until
+a finger's skin would enter the handle or a finger past its first bone enters the palm (FIST_STEPS, FIST_MAX_BEND).
+grip.json `measures`: each finger bone's and the palm's gap to the handle surface (negative = inside).
+hand_grip.json / pack grip.json: `{"hands": [{hand, fingers, bend_deg}], made_by}` (a list: two-handed later).
+Several grips on one sheet: `python tools\boss_sprite_pipeline\_checks\grip_sheet.py <out.png> <run>\grip ...`.
 Check: pack.json bones / frames / ranges equal the body's (30 / 285 / attack 0-31); grip.json `bend_deg`. Pictures:
 `$B\bosses\barb\outfits\sword_a\grip\GRIP_CHECK.png` (with hand close-ups), `...\sword_a\draw\` (game draw: the
 fingers there come from grip.json at draw time). One-off close-up test: `...\sword_a\grip\fist_test.py`.
@@ -49,7 +55,10 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
 | sword held by the blade tip, hilt forward | grip's handle = thinner end; a pommel makes the hilt end wider | `--handle bottom` (default): the end at the bottom of the drawing (user 2026-12-02) |
 | GRIP_CHECK.png shows no body | `--save-blend` deleted the body before the sheet rendered | sheet renders first, then the body goes (user 2026-12-02) |
 | sword passed through an open hand | no fist; grip point on the hand bone (inside the hand) | closed hand (D15): handle in the palm pocket, finger bones bent round it, applied at draw time |
-| finger bones 17 / 19 stop at 120, 18 at 0 | 17's own skin never reaches the handle (it folds into the palm below it), so it stops at FIST_MAX_BEND; 18 then already touches; 19 to the cap | open: the look comes from the cap, not the touch (user saw it, went ahead) |
+| finger bones 17 / 19 stop at 120, 18 at 0 (fixed fist, any handle) | each bone alone bent until its own skin touched; 17's skin never reaches the pocket handle (about 131 deg away), so it stopped at the cap | the chain curls together until any finger skin touches (2026-12-03) |
+| fingers curl only 6 deg | palm check on all finger skin: the first bone's knuckle skin folds under the palm surface | palm check only on the bones past the first |
+| hand_gap.py: same gap, spread 0, every clip | action set without its slot (Blender 4.4+): rest pose measured | slot set (2026-12-03) |
+| palm gap to the handle about -1 radius (sword_a) | the pocket puts the handle on the palm surface measured mid-hand; other palm skin sits higher | open: recorded in grip.json measures |
 | sword pack 33,355 tris, not 3,500 | COLLAPSE decimate stops at the TRELLIS mesh's seams (759,200 tris, 534,845 verts) | open: first test runs at 33k |
 | pod.py address: "no public IP / TCP 22" | ssh refused the key (stderr swallowed) | try the repo's `ppp` key; read ssh's own error first |
 | TRELLIS setup "no CUDA torch", then the run waits forever | the pod's GPU: cuInit 999 with nvidia-smi fine (host fault) | new pod, documented image |
@@ -129,6 +138,12 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   (min 0.13-0.44); w_spear_throw_00 0.55 (17/60 frames under 0.15); sword_slash_v1_00 (one-handed) 0.52. No two-handed
   or spear clip brings the hands together on the barb: the off hand needs IK in every one.
 
+- 2026-12-03: grip quality pass (user go): weapon_grip.py split into steps, geometry in grip_fit.py (4 tests), finger
+  chain curls together, measures in grip.json, hand_grip.json as a hands list (mesh_boss.gripped loops hands; installed
+  sword grip.json rewrapped, same numbers; sword_swing PASS), _checks/grip_sheet.py, hand_gap.py slot fix. sword_a
+  (scratch, same model / settings): curl 58 deg each, gaps 17 +2.1r, 18 +0.6r, 19 +0.1r, palm -1.0r (r 0.0067);
+  close-ups: fingers wrap the hilt, tips over it (old: fixed fist 120/0/120). 115 s per grip with the sheet.
+
 ## Tried and dropped
 
 - Club concept prompt "A heavy wooden club ... with iron studs" (2026-12-02): refused by OpenAI's safety system
@@ -136,5 +151,8 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
 - Handle = the thinner end (weapon_grip.py, 2026-11-14): worked on a box sword; picked the tip on the TRELLIS sword.
 - Grip point at the palm, 40 % along the hand bone, blade forward + `--turn` (2026-11-14): the handle ran through an
   open hand. Replaced by the closed hand (D15).
+- Each finger bone bent alone until its own skin touched the handle (D15 first build, 2026-12-02): 120 / 0 / 120 for
+  swords, 120 / 0 / 0 for clubs, the look came from the cap. Replaced by the chain curling together (2026-12-03).
+- Palm check on every finger bone's skin (2026-12-03): stopped the curl at 6 deg (knuckle skin). Only the outer bones.
 - Handle in front of the finger base by the palm surface measured as a maximum (test 1, 2026-12-02): that was the
   thumb pad; the first finger could not reach the handle.
