@@ -93,6 +93,11 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   Full-body pins on 2 frames did not make clips limp (Sept's limp anchors pinned more). Not yet seen by eye.
   R3a: right foot's highest point, 3 takes each: "thigh" 1.20 / 1.54 / 1.35 m, "chest" 1.29 / 1.57 / 1.41,
   "head" 1.28 / 1.57 / 1.44. Wording does not set kick height: R3b (foot pin at contact) needed.
+- 2026-12-03 session B on the barb for his eye check: take 00 of each, R2 snapped (own length, N 6) none / endeff /
+  fullbody, R3a raw; rigging library (anim-suite code, `--character barb`, live mapping: pose check fails on the arms),
+  every frame rendered (`rigfix/anim_video.py`), side by side with frame numbers burned in, 15 fps:
+  `anim_library/snap_tests/20261203_b/videos/` (cross, roundhouse, roll_side, kick_heights; `all_four.mp4` = all four
+  twice each). Waits on him: pin way, and contact frames for R3b.
 
 ## Tried and dropped
 | Tried | Result | Why dropped |
