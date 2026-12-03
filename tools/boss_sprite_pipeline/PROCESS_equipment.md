@@ -47,7 +47,7 @@ Game code:
 | Symptom | Cause | Fix |
 |---|---|---|
 | a second skinned pack drew the first one's mesh | one shared VBO / EBO for every skinned pack, cached per pack name | fixed: buffers per pack (`_skin_pack_state`) |
-| skin shows through the plate (chest in the attack, knees) | the body is drawn whole under the pieces | open: hide the body under worn pieces (as explode_pose `--hide-under`) |
+| skin shows through the plate (chest in the attack, knees) | the body is drawn whole under the pieces | fixed: the body is drawn without the skin worn pieces hide, plates bend up to `plate_bend` (PLAN_armour_hide.md) |
 | inventory: only Tab reached the body, Left / Right stepped the body in list order, a wrong slot did nothing silently | three cursors joined by Tab; no fit shown | fixed: one cursor by direction, fit glow (inventory_view.py) |
 
 ## Log

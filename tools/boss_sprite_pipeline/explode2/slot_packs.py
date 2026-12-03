@@ -1,6 +1,6 @@
 """One clips blend per armour slot: the slot's mesh on the clips' armature, rigid on the bones it sits on.
 
-    .venv-bpy/Scripts/python.exe slot_packs.py <clips.blend> <body_rigged.glb> <roles.json> <slots_parts.glb> <out_dir>
+    .venv-bpy/Scripts/python.exe slot_packs.py <clips.blend> <body_rigged.glb> <roles.json> <slots_parts.glb> <out_dir> [--bend c]
 
 <clips.blend>: player_clips.py output (armature + the game clips), the skeleton the slots go on.
 <body_rigged.glb>: the body on that skeleton (rig_game); each slot vertex takes the bone weights of the body skin
@@ -10,6 +10,8 @@ nearest to it, then the slot's rule makes it rigid (plates do not stretch with t
     shoulder_* collarbone or upper arm       gauntlet_* forearm or hand     boot_*   shin, foot or toes
     loincloth  hips at the waist, up to 50 % thighs at the hem (explode_common.piece_weights, as the skirt)
     (each vertex one bone where two or three are listed: the one whose skin weighs most under it)
+--bend c (0..1, default 0): plates bend with the skin up to c: weights = rigid x (1 - c) + the skin's under it x c,
+so a plate bends at most that share of the skin's own bend at a joint (loincloth unchanged: it follows its rule).
 
 Writes <out_dir>/<slot>.blend (armature + that slot only, for export_mesh_runtime.py) and slot_packs.json.
 """
@@ -24,7 +26,13 @@ from scipy.spatial import cKDTree
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "explode"))
 from explode_common import piece_weights  # noqa: E402
 
-CLIPS, BODY, ROLES, SLOTS, OUT = (os.path.abspath(a) for a in sys.argv[1:6])
+ARGS = sys.argv[1:]
+BEND = 0.0
+if "--bend" in ARGS:
+    i = ARGS.index("--bend")
+    BEND = float(ARGS[i + 1])
+    del ARGS[i:i + 2]
+CLIPS, BODY, ROLES, SLOTS, OUT = (os.path.abspath(a) for a in ARGS[:5])
 os.makedirs(OUT, exist_ok=True)
 K = 4
 roles = json.load(open(ROLES))
@@ -74,7 +82,7 @@ H = float(np.ptp(B[:, 2]))
 tree = cKDTree(B)
 for o in new:
     bpy.data.objects.remove(o, do_unlink=True)
-log("body", len(B), "verts,", len(gnames), "groups")
+log("body", len(B), "verts,", len(gnames), "groups, bend", BEND)
 
 new = import_glb(SLOTS)
 slots = [o for o in new if o.type == "MESH"]
@@ -100,6 +108,8 @@ for o in slots:
         pick = np.array(cols)[np.argmax(Wa[:, cols], 1)]
         out = np.zeros_like(Wa)
         out[np.arange(len(P)), pick] = 1
+        if BEND > 0:
+            out = out * (1.0 - BEND) + Wa / np.maximum(Wa.sum(1, keepdims=True), 1e-9) * BEND
     o.vertex_groups.clear()
     used = np.nonzero(out.sum(0) > 0)[0]
     for j in used:

@@ -152,3 +152,22 @@ def match_by_centre(done, shells, log=print):
             out[sn] = done[dn]; used.add(dn)
             log(f"{dn} -> {sn} (centre {dist:.4f} apart)")
     return out
+
+
+HIDE_OUT, HIDE_IN = 0.06, 0.03     # x height: part in front of the skin / skin poking out through the part
+
+
+def covered_faces(centres, normals, part_verts, part_tris, h):
+    """Which body faces a worn part covers: a ray from the face centre along its normal meets the part within
+    HIDE_OUT x h (skin under the plate), or against its normal within HIDE_IN x h (skin poking out through it).
+    The caller picks the faces to test (those on the bones the part covers). Bool per face. explode_pose.py
+    --hide-under (deletes them) and explode2/piece_hides.py (the game draws the body without them) use it."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    bvh = BVHTree.FromPolygons([tuple(v) for v in np.asarray(part_verts, float)],
+                               [tuple(int(i) for i in t) for t in np.asarray(part_tris)], all_triangles=True)
+    out = np.zeros(len(centres), bool)
+    for i, (c, n) in enumerate(zip(np.asarray(centres, float), np.asarray(normals, float))):
+        c, n = Vector(c), Vector(n)
+        out[i] = bvh.ray_cast(c + n * 1e-5 * h, n, HIDE_OUT * h)[0] is not None or             bvh.ray_cast(c - n * 1e-5 * h, -n, HIDE_IN * h)[0] is not None
+    return out

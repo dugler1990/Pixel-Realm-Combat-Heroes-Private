@@ -3,7 +3,8 @@
     python -m tools.boss_sprite_pipeline.equip_install <character> <outfit> [--items-only]
 
 For an armour or cut outfit whose export made <run>/packs/<slot>/ (a weapon outfit: one slot, its "weapon"):
-- each pack copied to Graphics/Meshes/<pack>/<slot>/ (the game loads it as "<pack>/<slot>");
+- each pack copied to Graphics/Meshes/<pack>/<slot>/ (the game loads it as "<pack>/<slot>"), with the body skin it
+  hides on the character's body pack ("clips_from"): explode2/piece_hides.py -> hides.npz (not for a weapon);
 - an icon per slot (explode2/piece_icons.py) -> Graphics/Standard_Items/outfits/<pack>_<slot>.png;
 - one item per slot in Graphics/Standard_Items/outfit_items.json (this outfit's entries replaced, others kept),
   item_id <pack>_<slot>, from Code/equipment.py PIECES: armour "armour_equip" {"slot", "side", "mesh_piece"},
@@ -71,6 +72,10 @@ def install(character: str, outfit: str, items_only: bool = False) -> dict:
             if dst.exists():
                 shutil.rmtree(dst)
             shutil.copytree(packs / s, dst)
+        if ctx.o.get("kind") != "weapon":                # a held weapon hides no skin
+            of.call([ctx.bpy, of.TOOLS / "explode2" / "piece_hides.py", REPO / "Graphics" / "Meshes", ctx.o["clips_from"],
+                     ctx.data(ctx.o["roles"]), ctx.data(ctx.o["rig_game"]), *[f"{pack}/{s}" for s in slots]],
+                    ok="PIECE_HIDES_OK", show=False)
         of.call([ctx.bpy, of.TOOLS / "explode2" / "piece_icons.py", packs, ICONS / "_tmp", *slots], ok="ICONS_OK",
                 show=False)
         for s in slots:
