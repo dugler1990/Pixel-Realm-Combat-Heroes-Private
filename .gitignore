@@ -108,3 +108,6 @@ tools/pipe.tgz
 # Big generated level folders (hundreds of MB): kept out of git.
 levels/Frostreach/bitter_floe_7x6_play/
 levels/Frostreach/bitter_floe_07/
+
+# Armour-hide trial packs (26 MB each, test-only builds); never commit.
+Graphics/Meshes/_trial_*/

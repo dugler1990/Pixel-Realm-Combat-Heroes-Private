@@ -53,7 +53,7 @@ import numpy as np
 from mathutils import Matrix, Vector, kdtree
 from PIL import Image, ImageDraw
 
-from explode_common import fit_poses, piece_weights, set_pose, test_poses, world_verts
+from explode_common import covered_faces, fit_poses, piece_weights, set_pose, test_poses, world_verts
 from explode_common import skin_bones as common_skin_bones
 
 HIDE_BODY = "--hide-body" in sys.argv
@@ -92,7 +92,6 @@ if GIF:
 KEY_FRAMES, CLIP_STEP, SWEEP_STEPS = 5, 6, (8 if GIF else 2)
 ARGS = [a for a in sys.argv[1:] if a not in ("--hide-body", "--texture", "--dqs", "--rigid", "--aligned", "--hide-under",
                                              "--sweep", "--tuck", "--hide-head", "--mask")]
-HIDE_OUT, HIDE_IN = 0.06, 0.03     # x height: part in front of the skin / skin poking out through the part
 PIECE_BONES = set()                # bones the worn parts sit on (copied skin, >= 10 % of a part's weight)
 BASE, ROLES, OUT = (os.path.abspath(a) for a in ARGS[:3])
 VARIANTS = [(a.split("=", 1)[0], os.path.abspath(a.split("=", 1)[1])) for a in ARGS[3:]]
@@ -343,7 +342,6 @@ def hide_under(parts):
     through it: the naked barb is bulkier than the armour), and one of its vertices' main bone is a bone the
     piece covers (skin_bones: an arm hanging beside the torso keeps its skin). Done once, at rest."""
     import bmesh
-    from mathutils.bvhtree import BVHTree
     verts, tris = [], []
     for o in parts:
         P = world_verts(o)
@@ -351,7 +349,6 @@ def hide_under(parts):
         o.data.polygons.foreach_get("vertices", T)
         tris += (T.reshape(-1, 3) + len(verts)).tolist()
         verts += P.tolist()
-    bvh = BVHTree.FromPolygons(verts, tris, all_triangles=True)
     main = W.argmax(1)
     covered = {gnames.index(b) for o in parts for b in skin_bones(o.name.split(".")[0]) if b in gnames}
     PIECE_BONES.clear()
@@ -360,14 +357,11 @@ def hide_under(parts):
     mw, rot = body.matrix_world, body.matrix_world.to_3x3()
     bm = bmesh.new()
     bm.from_mesh(body.data)
-    kill = []
-    for f in bm.faces:
-        if not any(keep_bone[v.index] for v in f.verts):
-            continue
-        c, n = mw @ f.calc_center_median(), (rot @ f.normal).normalized()
-        if bvh.ray_cast(c + n * 1e-5 * hB, n, HIDE_OUT * hB)[0] is not None or \
-                bvh.ray_cast(c - n * 1e-5 * hB, -n, HIDE_IN * hB)[0] is not None:
-            kill.append(f)
+    faces = [f for f in bm.faces if any(keep_bone[v.index] for v in f.verts)]
+    centres = [tuple(mw @ f.calc_center_median()) for f in faces]
+    normals = [tuple((rot @ f.normal).normalized()) for f in faces]
+    hit = covered_faces(centres, normals, verts, tris, hB) if faces else []
+    kill = [f for f, k in zip(faces, hit) if k]
     bmesh.ops.delete(bm, geom=kill, context="FACES")
     bm.to_mesh(body.data)
     bm.free()

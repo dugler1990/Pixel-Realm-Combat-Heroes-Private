@@ -101,6 +101,8 @@ class PlayerMesh:
         self._attack_time = None
         self.pieces = {}                 # worn pieces drawn now: pack name -> MeshBoss
         self._piece_cache = {}           # every piece loaded so far (None: failed to load)
+        self._hides = {}                 # piece pack name -> body triangles it hides (body_hides.py)
+        self.body_hide = None            # (worn set, the body's triangles left to draw), None: draw the whole body
 
     def update(self, player, dt=None):
         if dt is None or dt <= 0:
@@ -193,6 +195,22 @@ class PlayerMesh:
                     logging.getLogger(__name__).warning("piece %r not loaded: %s", name, exc)
                     cache[name] = None
         self.pieces = {name: cache[name] for name in names if cache[name] is not None}
+        self._update_body_hide()
+
+    def _update_body_hide(self):
+        """The body's triangles left to draw under the worn pieces (each piece's hides.npz)."""
+        import numpy as np
+        from body_hides import load_hides, visible_indices
+        body = self.skin.pack
+        for name, piece in self.pieces.items():
+            if name not in self._hides:
+                self._hides[name] = load_hides(piece.pack, body)
+        worn = tuple(sorted(name for name in self.pieces if len(self._hides[name])))
+        if not worn:
+            self.body_hide = None
+        elif self.body_hide is None or self.body_hide[0] != worn:
+            hidden = np.unique(np.concatenate([self._hides[name] for name in worn]))
+            self.body_hide = (worn, visible_indices(body, hidden))
 
     def piece_frames(self):
         """(name, MeshBoss, frame) of each worn piece: the body's clip and step looked up in the piece's
@@ -222,7 +240,7 @@ class PlayerMesh:
         if not self.pieces:
             return self.skin.draw(backend, feet, yaw, self.height_px, tint=body_tint)
         if not draw(body, frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
-                    tint=body_tint, clear_pad=self.PIECE_CLEAR_PAD):
+                    tint=body_tint, clear_pad=self.PIECE_CLEAR_PAD, triangles=self.body_hide):
             return False
         for name, piece, piece_frame in self.piece_frames():
             draw(piece.pack, piece_frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,

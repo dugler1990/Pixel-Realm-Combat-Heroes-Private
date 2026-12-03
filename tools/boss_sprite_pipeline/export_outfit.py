@@ -1,6 +1,6 @@
 """Game packs from an outfit run: the last step of the outfit pipeline (outfit.py runs it; PROCESS_outfit.md).
 
-    python -m tools.boss_sprite_pipeline.export_outfit <character> <outfit>
+    python -m tools.boss_sprite_pipeline.export_outfit <character> <outfit> [--bend c]
 
 body    the painted body into the clips blend (swap_body.py), exported as Graphics/Meshes/<pack> (skinned,
         40k tris, 1024 texture, the clips of the "clips_from" pack), body capsules baked, clips.json copied from the pack the
@@ -9,6 +9,8 @@ body    the painted body into the clips blend (swap_body.py), exported as Graphi
 armour  one pack per slot (explode2/slot_packs.py: rigid on the clips' skeleton) in <run>/packs/<slot>/;
 cut     the game cannot draw slot packs yet, so they stay out of Graphics/. Check: every pack loads as a
         PlayerMesh, frames and size printed.
+        Plates bend with the skin up to the outfit's "plate_bend" (slot_packs.py --bend; none: rigid).
+--bend c: a trial at another bend: packs go to <run>/packs_bend<c>/ (the run's packs kept).
 """
 from __future__ import annotations
 
@@ -83,11 +85,12 @@ def export_body(o: dict, ctx: of.Ctx) -> dict:
             "max_err": next((l.split("max_err")[1].strip() for l in out.splitlines() if "wrote skin.npz" in l), None)}
 
 
-def export_slots(o: dict, ctx: of.Ctx) -> dict:
+def export_slots(o: dict, ctx: of.Ctx, trial_bend: float | None = None) -> dict:
     slots = ctx.out("slots", "slots")
-    packs = ctx.work / "packs"
+    packs = ctx.work / ("packs" if trial_bend is None else f"packs_bend{trial_bend:g}")
+    bend = o.get("plate_bend", 0) if trial_bend is None else trial_bend
     run([ctx.bpy, of.TOOLS / "explode2" / "slot_packs.py", ctx.data(o["clips_blend"]), ctx.data(o["rig_game"]),
-         ctx.data(o["roles"]), slots, packs], ok="SLOT_PACKS_OK")
+         ctx.data(o["roles"]), slots, packs, "--bend", bend], ok="SLOT_PACKS_OK")
     info = json.loads((packs / "slot_packs.json").read_text(encoding="utf-8"))
     total = sum(v["faces"] for v in info.values())
     result = {}
@@ -118,10 +121,16 @@ def load_check(pack: str) -> dict:
 
 
 def main(argv=None) -> None:
-    character, outfit = (argv or sys.argv[1:])[:2]
+    args = list(argv or sys.argv[1:])
+    bend = None
+    if "--bend" in args:
+        i = args.index("--bend")
+        bend = float(args[i + 1])
+        del args[i:i + 2]
+    character, outfit = args[:2]
     ctx = of.Ctx(character, outfit)
     o = ctx.o
-    result = export_body(o, ctx) if o["kind"] == "body" else export_slots(o, ctx)
+    result = export_body(o, ctx) if o["kind"] == "body" else export_slots(o, ctx, bend)
     print("EXPORT_OK", json.dumps(result)[:400])
 
 
