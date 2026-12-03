@@ -20,7 +20,7 @@ def ssh(script, timeout=1800):
 
 
 def run(cmd):
-    o = ssh('echo @@""BEG; ' + cmd + '; echo @@""END')
+    o = ssh('echo @@""BEG\n' + cmd + '\necho @@""END')   # newlines, not ";": a command may end in "&"
     m = re.search(r"@@BEG\n(.*)@@END", o, re.S)
     return re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", m.group(1) if m else o)
 
