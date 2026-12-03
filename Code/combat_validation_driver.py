@@ -22,7 +22,7 @@ from damage_data import attack
 from Entity import knockback_scale
 from hashRect import HashableRect
 from Interaction import InteractionContext
-from Settings import ability_data
+from Settings import TILESIZE, ability_data, monster_data
 
 ARCHER = "warrior_00"
 FULL_PLATE = ("barb_fullplate_belt", "barb_fullplate_boot_l", "barb_fullplate_boot_r", "barb_fullplate_chest",
@@ -478,8 +478,143 @@ def condition_name(cond_id):
     return CONDITIONS[cond_id].name
 
 
+class Wave(Scene):
+    """Stay in the arena. Ctrl+E builds a wave, Spawn puts it in a corner, then you fight."""
+
+    NAME = "wave"
+    WATCH = "Ctrl+E builds a wave. Spawn, then fight. It stays until you close the window."
+    SECONDS = None
+    FAST_SECONDS = 0.0
+    _ROWS = ("type", "count", "corner", "add", "groups", "health", "spawn", "clear")
+    _CORNERS = ("NW", "NE", "SW", "SE")
+    _STEP = 48
+
+    def setup(self, level):
+        hero = level.player
+        self.open = False
+        self.row = 0
+        self.types = sorted(monster_data)
+        self.type_i = self.types.index("demon_dog") if "demon_dog" in self.types else 0
+        self.count = 1
+        self.corner_i = 0
+        self.groups = []
+        self.cap = max(100, int(hero.stats.get("health", hero.health)))
+        self.health = self.cap
+        self.tile = TILESIZE
+        self.box = level._benchmark_arena_tile_bounds()[:4]
+        level.wave_menu_open = False
+        self.lines = self._text(level)
+
+    def tick(self, level, dt):
+        keys = level.input_manager
+        ctrl = keys.is_key_pressed(pygame.K_LCTRL) or keys.is_key_pressed(pygame.K_RCTRL)
+        if ctrl and keys.is_key_just_pressed(pygame.K_e):
+            self.open = not self.open
+        elif self.open and keys.is_key_just_pressed(pygame.K_ESCAPE):
+            self.open = False
+        elif self.open:
+            self._keys(level, keys)
+        level.wave_menu_open = self.open
+        self.lines = self._text(level)
+
+    def _keys(self, level, keys):
+        if keys.is_key_just_pressed(pygame.K_UP):
+            self.row = (self.row - 1) % len(self._ROWS)
+        elif keys.is_key_just_pressed(pygame.K_DOWN):
+            self.row = (self.row + 1) % len(self._ROWS)
+        elif keys.is_key_just_pressed(pygame.K_LEFT):
+            self._change(level, -1)
+        elif keys.is_key_just_pressed(pygame.K_RIGHT):
+            self._change(level, 1)
+        elif keys.is_key_just_pressed(pygame.K_RETURN):
+            self._act(level)
+
+    def _change(self, level, step):
+        row = self._ROWS[self.row]
+        if row == "type":
+            self.type_i = (self.type_i + step) % len(self.types)
+        elif row == "count":
+            self.count = min(20, max(1, self.count + step))
+        elif row == "corner":
+            self.corner_i = (self.corner_i + step) % len(self._CORNERS)
+        elif row == "health":
+            self.health = min(self.cap, max(100, self.health + step * 100))
+            self._apply_health(level)
+
+    def _act(self, level):
+        row = self._ROWS[self.row]
+        if row == "add":
+            self.groups.append((self.count, self.types[self.type_i], self._CORNERS[self.corner_i]))
+        elif row == "groups" and self.groups:
+            self.groups.pop()
+        elif row == "spawn":
+            self._spawn(level)
+            self.open = False
+        elif row == "clear":
+            remove_enemies(level)
+
+    def _apply_health(self, level):
+        hero = level.player
+        hero.stats["health"] = self.health
+        hero.health = self.health
+
+    def _corner_feet(self, corner, index):
+        """Feet of one body, inside the open floor, stepped toward the middle."""
+        min_tx, max_tx, min_ty, max_ty = self.box
+        tile = self.tile
+        col, row = index % 5, index // 5
+        spot = {
+            "NW": (min_tx + 1, min_ty + 1, 1, 1),
+            "NE": (max_tx - 1, min_ty + 1, -1, 1),
+            "SW": (min_tx + 1, max_ty - 1, 1, -1),
+            "SE": (max_tx - 1, max_ty - 1, -1, -1),
+        }[corner]
+        tx, ty, sx, sy = spot
+        x = (tx + 0.5) * tile + sx * col * self._STEP
+        y = (ty + 0.5) * tile + sy * row * self._STEP
+        return x, y
+
+    def _spawn(self, level):
+        px, py = level.player.hitbox.midbottom
+        for count, name, corner in self.groups:
+            for i in range(count):
+                x, y = self._corner_feet(corner, i)
+                spawn_at(level, name, x - px, y - py)
+
+    def _text(self, level):
+        alive = len(getattr(level.spawner, "enemies", ()) or ())
+        if not self.open:
+            return [f"Ctrl+E    health {level.player.health:.0f}    alive {alive}"]
+        rows = []
+        shown = {
+            "type": self.types[self.type_i],
+            "count": str(self.count),
+            "corner": self._CORNERS[self.corner_i],
+            "add": "",
+            "groups": "enter drops the last",
+            "health": f"{self.health:.0f}",
+            "spawn": "",
+            "clear": "",
+        }
+        for i, name in enumerate(self._ROWS):
+            mark = ">" if i == self.row else " "
+            rows.append(f"{mark} {name}  {shown[name]}".rstrip())
+        if not self.groups:
+            rows.append("  (no groups yet)")
+        for count, name, corner in self.groups:
+            rows.append(f"  {count}  {name}  {corner}")
+        rows.append(f"alive {alive}    arrows change    enter acts    esc closes")
+        return rows
+
+    def decide(self, level):
+        return "probe", f"groups {len(self.groups)} health {self.health:.0f}"
+
+    def teardown(self, level):
+        level.wave_menu_open = False
+
+
 SCENARIOS = (KnockbackMass, ArrowsStop, PlateShove, ArrowsWhereDrawn, PointsVsCapsules, PlateStops,
-             Haste, Elemental)
+             Haste, Elemental, Wave)
 
 
 # --- the driver ----------------------------------------------------------------------------------
@@ -535,7 +670,7 @@ class CombatValidationDriver:
             self.scene.tick(level, dt)
             limit = self.scene.FAST_SECONDS if RUNTIME.fast_mode else self.scene.SECONDS
             self._overlay("RUNNING")
-            if self.scene.t >= limit:
+            if limit is not None and self.scene.t >= limit:
                 self.status, self.details = self.scene.decide(level)
                 RUNTIME.record(self.scene.NAME, self.status != "fail", self.details,
                                ms=(time.perf_counter() - self.started_ms) * 1000.0, status=self.status)
