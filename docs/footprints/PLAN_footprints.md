@@ -334,3 +334,5 @@ stride) → step 3 → landing (crater, ring, puff, `prints_land`) → steps 4�
 - Prints vanish about 2 screens away (the camera map). Candidate D keeps them.
 - CPU and server backends: no prints. Multiplayer: each client prints what it draws.
 - Point lights don't shade the dents by direction; only the mesh light does.
+
+**Deep snow** (sink, slower, landing burial, spray): [PLAN_deep_snow.md](PLAN_deep_snow.md).
