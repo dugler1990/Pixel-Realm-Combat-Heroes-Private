@@ -126,9 +126,10 @@ def _substeps(prev, feet, cfg):
 
 
 # --- sinking (PLAN_deep_snow.md 2) -------------------------------------------------------------------
-def _foot_sink_frac(body, skin, cfg):
-    """The mean `sink_frac` of the ground cells (mask_px) under his feet now: the posed points low enough
-    to press (press_height_frac), put on the ground where the camera draws them. None: no foot down."""
+def _foot_materials(body, skin, cfg):
+    """The material (or None) of each ground cell (mask_px) under his feet now: the posed points within the
+    press height (press_height_frac) of his lowest point, put on the ground where the camera draws them. From
+    the lowest point, not the ground: the run clip's feet never come that close to it."""
     import math
 
     import numpy as np
@@ -139,9 +140,8 @@ def _foot_sink_frac(body, skin, cfg):
     pack = skin.skin.pack
     scale = skin.height_px / max(pack.height_units, 1e-6)
     p = mesh_points.cloud(pack).posed(skin.skin.frame_index)
-    q = p[p[:, 2] * scale <= cfg["press_height_frac"] * skin.height_px]
-    if not len(q):
-        return None
+    z = p[:, 2] * scale
+    q = p[z <= z.min() + cfg["press_height_frac"] * skin.height_px]
     yaw = math.radians(skin.yaw_deg())
     c, s = math.cos(yaw), math.sin(yaw)
     fx, fy = mesh_ground_feet(body)
@@ -149,17 +149,19 @@ def _foot_sink_frac(body, skin, cfg):
     wy = fy - (q[:, 0] * s + q[:, 1] * c) * scale * _sin_elev()
     grid = int(cfg["mask_px"])
     cells = np.unique(np.stack([wx // grid, wy // grid], axis=1).astype(np.int64), axis=0)
+    return [material_at((cx + 0.5) * grid, (cy + 0.5) * grid) for cx, cy in cells]
+
+
+def _mean(names, key, default, cfg):
+    """The mean of materials.<name>.<key> over `names` (None, or a material without it: `default`)."""
     mats = cfg["materials"]
-    total = 0.0
-    for cx, cy in cells:
-        name = material_at((cx + 0.5) * grid, (cy + 0.5) * grid)
-        total += mats[name].get("sink_frac", 0.0) if name is not None else 0.0
-    return total / len(cells)
+    return sum(mats[n].get(key, default) if n is not None else default for n in names) / len(names)
 
 
 def update_sink(body, dt):
     """Advance body.sink_px toward the ground under his feet: eased at sink_rate_px_s; airborne 0; the
-    first frame down and a teleport (> teleport_px) snap. Mesh bodies; sprite bodies: step 5."""
+    first frame down and a teleport (> teleport_px) snap. Also body.ground_speed_mul, the mean speed_mul
+    under his feet (PLAN_deep_snow.md 3; conditions.speed_of reads it). Mesh bodies; sprite bodies: step 5."""
     import math
 
     from Support import mesh_ground_feet
@@ -167,6 +169,7 @@ def update_sink(body, dt):
     skin = getattr(body, "mesh_skin", None)
     if not enabled or skin is None:
         body.sink_px = 0.0
+        body.ground_speed_mul = 1.0
         body._sink_feet = None
         return
     cfg = config()
@@ -175,9 +178,9 @@ def update_sink(body, dt):
         body._sink_feet = None                 # landing snaps (step 3 sets the landing depth)
         return
     feet = mesh_ground_feet(body)
-    frac = _foot_sink_frac(body, skin, cfg)
-    if frac is not None:
-        body._sink_goal = frac * skin.height_px
+    names = _foot_materials(body, skin, cfg)
+    body._sink_goal = _mean(names, "sink_frac", 0.0, cfg) * skin.height_px
+    body.ground_speed_mul = _mean(names, "speed_mul", 1.0, cfg)
     goal = getattr(body, "_sink_goal", 0.0)
     prev = getattr(body, "_sink_feet", None)
     if prev is None or math.hypot(feet[0] - prev[0], feet[1] - prev[1]) > cfg["teleport_px"]:

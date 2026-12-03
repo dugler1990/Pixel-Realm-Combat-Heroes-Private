@@ -16,6 +16,11 @@ FPS = 30
 # pressed again within RUN_DOUBLE_TAP_MS of its last press, he runs at full speed until no direction is held.
 WALK_SPEED_FACTOR = 0.5
 RUN_DOUBLE_TAP_MS = 250
+# Movement keeps the part of a px each step did not take and adds it to the next (Entity.move), so
+# speeds between whole px (deep snow x 0.6, a walk of 2.5) are kept on average. Open decision
+# (Douglas, PLAN_deep_snow.md Decisions): on for now. With it his walk is 2.5 px per frame, without it
+# 2.0 (the velocity nears 2.5 from below and rounds down; snow_walk, NOTES_footprints.md 2026-12-03).
+SUBPIXEL_CARRY = True
 # Draw Graphics/Meshes/<name> when a skin pack exists. PRCH_MESH_BOSS=0 forces sprites.
 USE_MESH_BOSS = os.environ.get("PRCH_MESH_BOSS", "1") != "0"
 MESH_BOSS_HEIGHT_PX = int(os.environ.get("PRCH_MESH_BOSS_HEIGHT", "650"))

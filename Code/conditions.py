@@ -153,8 +153,16 @@ def bonus(entity, stat, defs=None):
 
 
 def speed_of(entity):
-    """The speed to move at: the stat, plus live buffs. A slow cannot push it below 0."""
-    return max(0, entity.stats["speed"] + bonus(entity, "speed"))
+    """The speed to move at: the stat, plus live buffs, times the ground's slow under its feet (deep
+    snow, sand: PLAN_deep_snow.md 3; not in the air). A slow cannot push it below 0."""
+    return max(0, entity.stats["speed"] + bonus(entity, "speed")) * ground_speed_mul(entity)
+
+
+def ground_speed_mul(entity):
+    """The ground's slow under `entity`'s feet (footprints.update_sink), 1 in the air."""
+    if getattr(entity, "airborne", False):
+        return 1.0
+    return getattr(entity, "ground_speed_mul", 1.0)
 
 
 def save_succeeds(rng, stat, difficulty):

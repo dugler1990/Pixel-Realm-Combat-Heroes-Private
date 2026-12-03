@@ -61,8 +61,8 @@ water: none (slipping, blocking: later, not here).
   mud 0.08, hard_sand / ice / cliff / water / stone 0). Snow and sand at 1-2 px would not show (the
   draw is rounded at 0.5 px), so they are at least a few px or 0.
 - **Target over the body, not a point:** the average `sink_frac` of the `mask_px` cells under his posed
-  points below the press height (the points that print), so a floe edge every ~27 px doesn't bob him.
-  No foot down (a stride's flight): the last target stays.
+  points within the press height of his lowest point (his feet), so a floe edge every ~27 px doesn't bob
+  him. From the lowest point, not the ground: the run clip's feet never come within the press height.
 - **Ease:** walking changes ease at `sink_rate_px_s` (*proposed* 60). Airborne: sink 0, and the first
   frame down snaps to the target (step 3 replaces that with the landing sink), no frame at full height.
 - **State lives on the body**, advanced in its update (`Entity`, next to movement), not in the draw pass:
@@ -89,8 +89,9 @@ water: none (slipping, blocking: later, not here).
 
 ## 3. Slower
 - `materials.*.speed_mul` (*proposed*: deep_snow 0.6, snow 0.9, deep_sand 0.85, sand 0.95, mud 0.8, others
-  1). Applied in `conditions.speed_of` (where slows already live), × the climb factor (4.). Gameplay, on
-  whenever the body is on a material, not tied to `footprints.enabled` or the GPU.
+  1). Applied in `conditions.speed_of` (where slows already live), × the climb factor (4.); 1 in the air.
+  The mean `speed_mul` over the same foot cells as the sink, kept on the body (`ground_speed_mul`, set in
+  `footprints.update_sink`).
 - **Sub-pixel carry (open, see Decisions):** without it the multipliers vanish at walking speed (5 × 0.5 =
   2.5 → 3 px; 1.5, 2.25, 2.375 → 2). Each body carries the leftover fraction to the next frame
   (`Entity.py:62-67`). Measured first in `snow_walk`; if Douglas drops it, the multipliers are chosen so
@@ -155,7 +156,9 @@ water: none (slipping, blocking: later, not here).
 1. Sink on the body, clip + line, both draw paths, shadow crop, hits follow; final capture; scene
    `snow_sink`. Trench option shown. Douglas looks. **Built 2026-12-03, PASS** (NOTES_footprints.md).
 2. Speed in `speed_of` (+ dash); sub-pixel carry measured with and without; scene `snow_walk`. Douglas
-   decides the carry.
+   decides the carry. **Built 2026-12-03, PASS.** Carry: `Settings.SUBPIXEL_CARRY` (on). Without it his
+   normal walk is 2.0 px/frame, not 2.5 (the velocity approaches 2.5 from below and rounds down), and snow
+   walks like normal ground; with it 2.5 (25 % faster than the game now).
 3. Burial in `leap_slam`, hole, climb out, crater depth from the centre; scene `snow_land` (no spray).
 4. Spray in the y-sort; `snow_land` with spray; `snow_look`.
 5. Sprite monsters: sink (image cut) and speed; a raccoon in `snow_walk`.
@@ -177,6 +180,8 @@ water: none (slipping, blocking: later, not here).
 | `sink_line_px` | 2 | darker band above the cut, in the material's `shadow` tint |
 | `sink_trench` | false | option: sunk shins print a trench |
 | `materials.*.speed_mul` | deep_snow 0.6, snow 0.9, deep_sand 0.85, sand 0.95, mud 0.8, others 1 | |
+| `Settings.SUBPIXEL_CARRY` | on | open decision |
+| `tests.speed_ramp_within` / `tests.speed_frames` | 0.01 / 40 | snow_walk: speed counted once the velocity is within 1 % of its target, over 40 frames |
 | `landing_sink_frac` | 0.45 × charge (min: walking sink) | of body height |
 | `hole_radius_frac` | 0.15 | of body height |
 | `climb_out_s` / `climb_speed_mul` | 1.2 × charge / 0.4 | |

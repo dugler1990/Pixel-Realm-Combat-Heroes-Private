@@ -108,8 +108,10 @@ class DashAbility(PlayerAbility):
             return
 
         direction = runtime["direction"]
+        from conditions import ground_speed_mul
+
         speed = entity_speed(entity)
-        delta = speed * runtime["speed_mult"]
+        delta = speed * runtime["speed_mult"] * ground_speed_mul(entity)   # deep snow slows a dash too
         if direction == "left":
             delta = -delta
         elif direction != "right":

@@ -27,7 +27,7 @@ from damage_data import attack
 from Entity import knockback_scale
 from hashRect import HashableRect
 from Interaction import InteractionContext
-from Settings import ability_data
+from Settings import WALK_SPEED_FACTOR, ability_data
 
 ARCHER = "warrior_00"
 FULL_PLATE = ("barb_fullplate_belt", "barb_fullplate_boot_l", "barb_fullplate_boot_r", "barb_fullplate_chest",
@@ -771,6 +771,22 @@ def lay_snow_ground(level):
     footprints.clear_surfaces()
     footprints.set_surface_mask(rect, classes, test_ground.SNOW_CLASSES, cfg["classes"]["cell_px"])
     return rect, classes, cfg["classes"]["cell_px"]
+
+
+def clear_of_sprites(level, rect, shape, cell):
+    """(rows, cols) bool over a snow cut at `rect`: False where the hero would touch, or a capture around him
+    would take in, another drawn sprite (the arena walls)."""
+    import numpy as np
+
+    hero, group = level.player, level.layout_manager.visible_sprites
+    clear = np.ones(shape, bool)
+    for sprite in group.sprites():
+        if sprite is hero or sprite in group.ground_sprites or not hasattr(sprite, "rect"):
+            continue
+        near = sprite.rect.inflate(2 * hero.rect.width + 32, 2 * hero.rect.height + 32).move(-rect.left, -rect.top)
+        clear[max(near.top // cell, 0):max(near.bottom // cell + 1, 0),
+              max(near.left // cell, 0):max(near.right // cell + 1, 0)] = False
+    return clear
 
 
 def clear_test_ground(level):
@@ -1876,16 +1892,7 @@ class SnowSink(Scene):
         except FileNotFoundError as missing:
             self.error = f"art missing: {missing}"
             return
-        # cells where his capture would take in another drawn sprite (the arena walls): not a spot
-        hero, group = level.player, level.layout_manager.visible_sprites
-        clear = np.ones(cls.shape, bool)
-        for sprite in group.sprites():
-            if sprite is hero or sprite in group.ground_sprites or not hasattr(sprite, "rect"):
-                continue
-            near = sprite.rect.inflate(2 * hero.rect.width + 32, 2 * hero.rect.height + 32).move(-self.rect.left,
-                                                                                                  -self.rect.top)
-            clear[max(near.top // cell, 0):max(near.bottom // cell + 1, 0),
-                  max(near.left // cell, 0):max(near.right // cell + 1, 0)] = False
+        clear = clear_of_sprites(level, self.rect, cls.shape, cell)
         self.points = {}
         for name, k in self.SPOTS:                    # the cell deepest inside its class
             dist = nd.distance_transform_edt((cls == k) & clear)
@@ -2050,8 +2057,171 @@ class SnowSink(Scene):
         clear_test_ground(level)
 
 
+class SnowWalk(Scene):
+    """Deep snow step 2: slower. He walks right on deep snow, snow and water (the cell deepest inside each,
+    put back to its start when he nears the edge), walking and running, with and without the sub-pixel
+    carry (Settings.SUBPIXEL_CARRY). Speed = mean px per frame once the velocity is within
+    tests.speed_ramp_within of its target, over tests.speed_frames frames. With the carry it must be within
+    spacing_tol of base x speed_mul; without it, what rounding gives is recorded. Also: print depth on each
+    class (deep > snow > water), and the sink never changes faster than sink_rate_px_s."""
+
+    NAME = "snow_walk"
+    WATCH = "he walks then runs right on deep snow, snow and water, with the sub-pixel carry on then off"
+    SECONDS = 50.0
+    FAST_SECONDS = 50.0
+    GRASS = False
+    CLASSES = (("deep_snow", 2), ("snow", 1), ("water", 4))
+
+    def setup(self, level):
+        import numpy as np
+        from scipy import ndimage as nd
+
+        import footprints
+        import Settings
+
+        self.error, self.rows, self.text = "", [], ""
+        self.carry_saved = Settings.SUBPIXEL_CARRY
+        self.cfg = footprints.config()
+        try:
+            self.rect, cls, cell = lay_snow_ground(level)
+        except FileNotFoundError as missing:
+            self.error = f"art missing: {missing}"
+            return
+        clear = clear_of_sprites(level, self.rect, cls.shape, cell)
+        self.points = {}
+        for name, k in self.CLASSES:
+            dist = nd.distance_transform_edt((cls == k) & clear)
+            r, c = np.unravel_index(int(np.argmax(dist)), dist.shape)
+            # start left of the centre so he walks right through the widest part
+            room = float(dist[r, c] * cell)
+            self.points[name] = (int(self.rect.left + (c + 0.5) * cell - room / 2),
+                                 int(self.rect.top + (r + 0.5) * cell), room)
+        self.queue = [(carry, gait, name) for carry in (True, False) for gait in ("walk", "run")
+                      for name, _ in self.CLASSES]
+        self.segment = None
+        self.depth = {}
+        self.sink_over = 0.0
+        self.last = None
+        footprints.enabled = True
+
+    def _start(self, level):
+        import Settings
+
+        self.segment = self.queue.pop(0)
+        carry, gait, name = self.segment
+        Settings.SUBPIXEL_CARRY = carry
+        x, y, _ = self.points[name]
+        hero = level.player
+        hero.hitbox.midbottom = (x, y)
+        hero.plant_sprite_on_hitbox()
+        hero.velocity.update(0, 0)
+        hero.direction.update(0, 0)
+        self.steps, self.last, self.jumped = [], None, 2
+
+    def tick(self, level, dt):
+        import footprints
+        from conditions import speed_of
+
+        if self.error:
+            self.lines = [self.error]
+            return
+        if not getattr(level.layout_manager.visible_sprites.backend, "supports_prints", False):
+            self.error = "no GPU print support (CPU backend: run windowed)"
+            return
+        hero = level.player
+        keys = level.input_manager.current_key_states
+        if self.segment is None:
+            if not self.queue:
+                keys[pygame.K_RIGHT] = False
+                self.lines = [self.text]
+                return
+            self._start(level)
+        carry, gait, name = self.segment
+        x0, y0, room = self.points[name]
+        x = hero.hitbox.midbottom[0]
+        feet = hero.hitbox.midbottom
+        # the sink never eases faster than sink_rate (a teleport snaps: left out)
+        if self.last is not None and not self.jumped:     # a jump snaps: this tick and the next left out
+            self.sink_over = max(self.sink_over, abs(hero.sink_px - self.last[2]) - self.cfg["sink_rate_px_s"] * dt)
+        target = speed_of(hero) * (1.0 if gait == "run" else WALK_SPEED_FACTOR)
+        if self.last is not None and 0 <= x - self.last[0] < 50:
+            ramped = abs(target - hero.velocity.x) <= self.cfg["tests"]["speed_ramp_within"] * target
+            if ramped and hero.ground_speed_mul == self.last[3]:
+                self.steps.append(x - self.last[0])
+        self.last = (feet[0], feet[1], hero.sink_px, hero.ground_speed_mul)
+        self.jumped = max(self.jumped - 1, 0)
+        keys[pygame.K_RIGHT] = True
+        if gait == "run":
+            hero.running = True
+        if x > x0 + room - 30:                       # near the edge: back to the start, still walking
+            hero.hitbox.midbottom = (x0, y0)
+            hero.plant_sprite_on_hitbox()
+            self.jumped = 2
+        if len(self.steps) >= self.cfg["tests"]["speed_frames"]:
+            base = hero.stats["speed"] * (1.0 if gait == "run" else WALK_SPEED_FACTOR)
+            mul = self.cfg["materials"][name].get("speed_mul", 1.0)
+            self.rows.append({"carry": carry, "gait": gait, "name": name, "want": base * mul,
+                              "got": sum(self.steps) / len(self.steps), "mul": hero.ground_speed_mul})
+            if carry and gait == "walk":
+                from Support import mesh_ground_feet
+
+                gx, gy = mesh_ground_feet(hero)               # prints are at the ground feet, not the hitbox
+                self.depth[name] = self._depth(x0 + gx - hero.hitbox.midbottom[0],
+                                               y0 + gy - hero.hitbox.midbottom[1], room)
+            self.segment = None
+            keys[pygame.K_RIGHT] = False
+            hero.running = False
+            self.text = self._summary()
+        self.lines = [f"carry {'on' if carry else 'off'}  {gait}  {name}  speed x{hero.ground_speed_mul:.2f}  "
+                      f"sink {hero.sink_px:.1f}", self.text]
+
+    def _depth(self, x0, y0, room):
+        """Deepest print along his path on this class: the walk's box at his ground feet (x0, y0), his
+        stance reach above them."""
+        import footprints
+
+        got = footprints.read_model()
+        if got is None:
+            return 0.0
+        arr, texel = got
+        n = arr.shape[0]
+        xs = (range(int(x0) // texel, int(x0 + room) // texel))
+        ys = (range(int(y0 - 30) // texel, int(y0 + 4) // texel))
+        return float(max(arr[y % n, x % n] for y in ys for x in xs))
+
+    def _summary(self):
+        parts = [f"{'carry' if r['carry'] else 'no carry'} {r['gait']} {r['name']}: {r['got']:.2f} px/frame "
+                 f"(want {r['want']:.2f})" for r in self.rows]
+        if self.depth:
+            parts.append("print depth " + ", ".join(f"{k} {v:.1f}" for k, v in self.depth.items()))
+        parts.append(f"sink over rate {self.sink_over:.3f} px")
+        return "; ".join(parts)
+
+    def decide(self, level):
+        if self.error:
+            return "fail", self.error
+        if self.queue or self.segment is not None:
+            return "fail", "not finished: " + self._summary()
+        tol = self.cfg["tests"]["spacing_tol"]
+        bad = [f"{r['gait']} {r['name']} {r['got']:.2f} vs {r['want']:.2f}" for r in self.rows
+               if r["carry"] and abs(r["got"] - r["want"]) > tol * r["want"]]
+        d = self.depth
+        if not d.get("deep_snow", 0) > d.get("snow", 0) > d.get("water", 0) - 1e-9:
+            bad.append("print depth not deep > snow > water")
+        if self.sink_over > 1e-6:
+            bad.append(f"sink eased {self.sink_over:.3f} px past sink_rate")
+        return ("fail" if bad else "pass"), self._summary() + (" | " + "; ".join(bad) if bad else "")
+
+    def teardown(self, level):
+        import Settings
+
+        Settings.SUBPIXEL_CARRY = self.carry_saved
+        level.player.running = False
+        clear_test_ground(level)
+
+
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
-                   PrintsMoves, PrintsLand, SnowClasses, SnowSink)
+                   PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk)
 
 
 # --- conditions ------------------------------------------------------------------------------------
