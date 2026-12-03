@@ -359,6 +359,9 @@ class YSortCameraGroup(pygame.sprite.Group):
         hole = getattr(self, "water_hole", None)
         if hole is not None:
             hole.draw(self)
+        fog_debug = getattr(self, "ice_fog_debug", None)
+        if fog_debug is not None:
+            fog_debug.draw(self)
 
         if self.ground_chunks:
             # Only the chunks the camera can see. cache_key stays id(surface) to match
