@@ -1,5 +1,5 @@
 {
- "_note": "Sunspine (area 19, level 01; game level 12 is sunspine_7x6_play). Fields with TODO are the user's to fill; every script refuses to run until they are.",
+ "_note": "Sunspine (area 19, level 01; game level 12 is sunspine_7x6_play). Fields with TODO are the user's to fill; every script refuses to run until they are. Per object, optional (defaults in config.py; the review's settings panel writes them): min_box, max_box (null = no limit), view; after comparing the two ways on a large object: \"large\": \"bigger\" or \"shrink\".",
  "slug": "sunspine_7x6_refined",
  "title": "Sunspine Refined",
  "original": "TODO: the picture Sunspine was split into the 7x6 grid from (not on this PC; probably the Linux machine)",

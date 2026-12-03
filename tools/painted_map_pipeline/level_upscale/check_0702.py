@@ -90,25 +90,49 @@ keep = json.load(open(os.path.join(HERE, "levels", "07_02_keep.json")))["keep"]
 land = [a for a in new.tile_names(*lv["map_px"]) if a[0] in keep]
 parts = [n for i in (0, 1) for k, (n, _, _) in enumerate(land) if k % 2 == i]
 same(f"2-GPU split covers the {len(keep)} land tiles once", sorted(parts), sorted(keep))
-# 7. detection image (07/02's was made on this PC; on the pod a different Pillow may give other JPEG bytes)
-run("detect.py", "image", PASS1, os.path.join(CK, "detect_image.jpg"))
+# 7. detection image + review image (07/02's detection image was made on this PC; on the pod a different Pillow may
+#    give other JPEG bytes)
+run("detect.py", "image", PASS1, os.path.join(CK, "detect_image.jpg"), os.path.join(CK, "review_image.png"))
 same("detection image bytes", md5(os.path.join(CK, "detect_image.jpg")), md5(os.path.join(OR, "work_level_half.jpg")))
-# 8. plan of refine tiles from the saved detections
-for f in ("detect_0.json", "detect_1.json"):
-    shutil.copy(os.path.join(OR, "work", f), CK)
-run("plan_tiles.py", PASS1, CK, os.path.join(CK, "detect_0.json"), os.path.join(CK, "detect_1.json"))
-pn, po = json.load(open(os.path.join(CK, "plan.json"))), json.load(open(os.path.join(OR, "work", "plan.json")))
-same(f"refine tiles ({len(po['tiles'])})", pn["tiles"], po["tiles"])
-same("refine tile pictures, pixel for pixel", all(np.array_equal(np.asarray(Image.open(os.path.join(CK, "tiles", t["name"] + ".png"))),
+same("review image size", Image.open(os.path.join(CK, "review_image.png")).size, (oc.MAP_W // 4, oc.MAP_H // 4))
+# 8. what detection looks at: 07/02 = the land tiles, sorted, all keywords asked together
+same("detection jobs", [(v, l, n, x, y) for v, l, n, x, y in new.detect_jobs(lv, keep)],
+     [(1408, list(oc.OBJECTS), n, x, y) for n, x, y in sorted(new.tile_names(*lv["map_px"])) if n in keep])
+# 9. finds + refine tiles from the saved detections (07/02 grouped the detector's boxes)
+import tiling  # noqa: E402
+det = [json.load(open(os.path.join(OR, "work", f))) for f in ("detect_0.json", "detect_1.json")]
+nb, merged = tiling.finds(lv, det)
+po = json.load(open(os.path.join(OR, "work", "plan.json")))
+tl = tiling.group(merged, *lv["map_px"], pad=new.MASK_MARGIN)
+same(f"finds -> refine tiles ({len(po['tiles'])})", [{k: v for k, v in t.items() if k not in ("w", "h")} for t in tl], po["tiles"])
+full = Image.open(PASS1).convert("RGB")
+tiling.cut(full, tl, os.path.join(CK, "tiles_0702"))
+same("refine tile pictures, pixel for pixel", all(np.array_equal(np.asarray(Image.open(os.path.join(CK, "tiles_0702", t["name"] + ".png"))),
                                                                   np.asarray(Image.open(os.path.join(OR, "work", "tiles", t["name"] + ".png"))))
                                                    for t in po["tiles"]), True)
-# 9. approved plan from the user's saved export
-dst = os.path.join(CK, "review", "publish", "whole_map"); os.makedirs(dst, exist_ok=True)
-shutil.copy(os.path.join(OR, "work", "review", "publish", "whole_map", "polygons.json"), dst)
-run("approved.py", CK, PASS1)
-an, ao = json.load(open(os.path.join(CK, "plan_approved.json"))), json.load(open(os.path.join(OR, "work", "plan_approved.json")))
-same("approved plan", (an["tiles"], an["new_tiles"]), (ao["tiles"], ao["new_tiles"]))
-# 10. paste with the saved regenerated tiles -> the level 15 map
+# 10. the new approved plan (tiles planned from your approval) on 07/02's saved export
+EXP = os.path.join(OR, "work", "review", "publish", "whole_map", "polygons.json")
+AP = os.path.join(CK, "approved"); os.makedirs(AP, exist_ok=True)
+run("approved.py", EXP, PASS1, AP)
+an = json.load(open(os.path.join(AP, "plan_approved.json")))
+objs = [(o, t) for t in an["tiles"] for o in t["objects"]]
+same("approved plan: all 35 objects, each inside its tile by EDGE_MARGIN, none large",
+     (len(objs), all(o["box"][0] - t["x"] >= new.EDGE_MARGIN and o["box"][1] - t["y"] >= new.EDGE_MARGIN and
+                     t["x"] + t["w"] - o["box"][2] >= new.EDGE_MARGIN and t["y"] + t["h"] - o["box"][3] >= new.EDGE_MARGIN for o, t in objs),
+      any(t.get("large") for t in an["tiles"])), (35, True, False))
+same("approved tiles = crops of pass 1", all(np.array_equal(np.asarray(Image.open(os.path.join(AP, "tiles", t["name"] + ".png"))),
+                                                             np.asarray(full.crop((t["x"], t["y"], t["x"] + t["w"], t["y"] + t["h"]))))
+                                              for t in an["tiles"]), True)
+# 11. large tiles (the pyramid of level 12: ~2135 x 1847 px)
+pyr = {"label": "igloo", "box": [6280, 3001, 8415, 4848]}
+lt = tiling.large_tile("L000", pyr, *lv["map_px"])
+same("large tile holds the pyramid by EDGE_MARGIN, sides multiples of 64, inside the map",
+     (not tiling.fits(pyr["box"]), lt["w"] % 64, lt["h"] % 64, pyr["box"][0] - lt["x"] >= 128, pyr["box"][1] - lt["y"] >= 128,
+      lt["x"] + lt["w"] - pyr["box"][2] >= 128, lt["y"] + lt["h"] - pyr["box"][3] >= 128, lt["x"] >= 0, lt["y"] >= 0),
+     (True, 0, 0, True, True, True, True, True, True))
+same("shrink size: longer side 1408, multiples of 16", (max(tiling.shrink_size(lt["w"], lt["h"])), [v % 16 for v in tiling.shrink_size(lt["w"], lt["h"])]), (1408, [0, 0]))
+# 12. paste with 07/02's saved approved plan and regenerated tiles -> the level 15 map
+shutil.copy(os.path.join(OR, "work", "plan_approved.json"), CK)
 if os.path.exists(os.path.join(CK, "refined")):
     shutil.rmtree(os.path.join(CK, "refined"))
 shutil.copytree(os.path.join(OR, "work", "refined"), os.path.join(CK, "refined"))

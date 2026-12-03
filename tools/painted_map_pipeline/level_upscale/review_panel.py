@@ -1,0 +1,166 @@
+"""SETTINGS PANEL, THIS PC (started by review.py --open; needs the pod on and env POD, POD_KEY, LEVEL):
+    python -X utf8 review_panel.py <work folder>          -> http://127.0.0.1:PANEL_PORT/
+Per keyword (or all): what Qwen is asked, its yes/no gate question, min / max size of a find (map px; empty max = no
+limit), view (map px Qwen sees at once). "Rerun Qwen" saves the settings into the level file, sends it to the pod,
+reruns detection for that keyword only on both GPUs, and replaces that keyword's finds on the review page; objects
+you drew by hand and every other keyword's objects are kept. Then reload the review page. Each rerun is logged in
+<work>/review/reruns.jsonl. The review page itself is not changed: the panel switches it to its "_reload" chunk,
+rewrites the saved state, and switches it back, so the page re-reads it."""
+import json, os, sys, threading, time, traceback, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from config import POD_DIR, REVIEW_PORT, REVIEW_SCALE, PANEL_PORT, MIN_BOX, MAX_BOX, VIEW, level_path, load_level, setting
+from tiling import finds, review_item
+import pod
+
+WORK = os.path.abspath(sys.argv[1])
+REV = os.path.join(WORK, "review")
+STATE = os.path.join(REV, "cache", "whole_map", "review.json")
+status = {"busy": False, "log": []}
+lock = threading.Lock()
+
+
+def say(line):
+    status["log"].append(time.strftime("%H:%M:%S ") + line); print(line, flush=True)
+
+
+def page(path):
+    port = int(os.environ.get("REVIEW_PORT_OVERRIDE") or REVIEW_PORT)   # override: tests only
+    urllib.request.urlopen(f"http://127.0.0.1:{port}/api/chunk/{path}", timeout=600).read()
+
+
+def save_settings(changes):
+    """changes: {keyword or "*": {field: value}}; written into the level file (other fields untouched)."""
+    p = level_path()
+    raw = json.load(open(p, encoding="utf-8-sig"))
+    for kw, fields in changes.items():
+        for k in (raw["objects"] if kw == "*" else [kw]):
+            for f, v in fields.items():
+                if f in ("ask", "gate") and v:
+                    raw["objects"][k][f] = v
+                elif f in ("min_box", "view") and v not in ("", None):
+                    raw["objects"][k][f] = int(v)
+                elif f == "max_box":
+                    raw["objects"][k][f] = None if v in ("", None) else int(v)
+    json.dump(raw, open(p, "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+    return load_level()
+
+
+def replace_on_page(kw, new):
+    """The keyword's finds on the review page -> new (hand-drawn ones and other keywords kept). Returns how many went."""
+    page("_reload")                      # the page lets go of whole_map (its state is saved on every change)
+    st = json.load(open(STATE, encoding="utf-8"))
+    old = st.get("main", [])
+    keep = [m for m in old if m.get("class") != kw or m.get("drawn")]
+    nxt = int(st.get("main_next", len(old) + 1))
+    for it in new:
+        area = abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(it["points"], it["points"][1:] + it["points"][:1]))) / 2
+        keep.append({**it, "area": area, "main_id": f"M{nxt:04d}"}); nxt += 1
+    st["main"], st["main_next"] = keep, nxt
+    tmp = STATE + ".panel.tmp"; json.dump(st, open(tmp, "w", encoding="utf-8")); os.replace(tmp, STATE)
+    page("whole_map")                    # the page re-reads the state
+    return sum(1 for m in old if m.get("class") == kw and not m.get("drawn"))
+
+
+def rerun(kw, changes):
+    try:
+        lv = save_settings(changes)
+        say(f"rerun {kw}: settings saved to {level_path()}")
+        pod.put(level_path(), f"{POD_DIR}/level.json")
+        tag = "".join(c if c.isalnum() else "_" for c in kw)
+        outs = [f"{POD_DIR}/work/rerun_{tag}_{i}.json" for i in (0, 1)]
+        logs = [f"{POD_DIR}/rerun_{tag}_{i}.log" for i in (0, 1)]
+        pod.run(f"rm -f {' '.join(outs + logs)}; cd /workspace && . vlm/bin/activate && for i in 0 1; do "
+                f"(CUDA_VISIBLE_DEVICES=$i setsid nohup python3 -u {POD_DIR}/detect.py level {POD_DIR}/work/detect_image.jpg "
+                f"{POD_DIR}/keep.json {POD_DIR}/work/rerun_{tag}_$i.json $i 2 '{kw}' > {POD_DIR}/rerun_{tag}_$i.log 2>&1 < /dev/null &); done")
+        say(f"rerun {kw}: Qwen running on both GPUs")
+        t0 = time.time()
+        while True:
+            time.sleep(15)
+            o = pod.run(f"for f in {' '.join(logs)}; do tail -n1 $f; done")
+            if o.count("DETECT_DONE") == 2:
+                break
+            if "Error" in o or "Traceback" in o or time.time() - t0 > 3600:
+                raise RuntimeError("detection failed on the pod: " + o[-500:])
+        loc = []
+        for i, o in enumerate(outs):
+            loc.append(os.path.join(WORK, "rerun", f"{tag}_{i}.json")); pod.get(o, loc[-1])
+        n, objs = finds(lv, [json.load(open(f)) for f in loc])
+        new = [review_item(o, REVIEW_SCALE) for o in objs]
+        gone = replace_on_page(kw, new)
+        with open(os.path.join(REV, "reruns.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "keyword": kw, "settings": lv["objects"][kw],
+                                "boxes": n, "finds": len(new), "replaced": gone}) + "\n")
+        say(f"rerun {kw}: {len(new)} finds (were {gone}; drawn by hand kept). RELOAD THE REVIEW PAGE.")
+    except BaseException as e:   # pod.py stops with SystemExit on a failed transfer
+        traceback.print_exc(); say(f"rerun {kw} FAILED: {e!r}")
+    finally:
+        status["busy"] = False
+
+
+HTML = """<!doctype html><meta charset=utf-8><title>Qwen settings</title>
+<style>body{font:14px sans-serif;margin:16px}td,th{padding:3px 6px;vertical-align:top}input[type=text]{width:360px}
+input[type=number]{width:80px}#log{white-space:pre;background:#eee;padding:8px;margin-top:12px}</style>
+<h3>Qwen detection settings per keyword</h3>
+<p>Sizes in map px. Max empty = no limit. View = how much map Qwen sees at once (bigger sees big objects whole).
+Defaults: min %(MIN)s, max %(MAX)s, view %(VIEW)s. "Rerun Qwen" saves, reruns that keyword on the pod (~1-5 min), and
+replaces its finds on the review page (hand-drawn kept). Then reload the review page.</p>
+<table id=t><tr><th>keyword</th><th>asked to find / gate question</th><th>min</th><th>max</th><th>view</th><th></th></tr></table>
+<div id=log></div>
+<script>
+let lv;
+async function load(){lv=await (await fetch('/api/level')).json();const t=document.getElementById('t');
+ const rows=[['*',{ask:'',gate:'',min_box:'',max_box:'',view:''}]].concat(Object.entries(lv));
+ for(const [k,o] of rows){const r=t.insertRow();const id=k.replace(/\\W/g,'_');
+  r.innerHTML=`<td><b>${k=='*'?'all keywords':k}</b></td><td>${k=='*'?'(sizes and view only)':`<input type=text id=a_${id} value="${o.ask}"><br><input type=text id=g_${id} value="${o.gate}">`}</td>
+  <td><input type=number id=n_${id} value="${o.min_box??''}"></td><td><input type=number id=x_${id} value="${o.max_box??''}"></td>
+  <td><input type=number id=v_${id} value="${o.view??''}"></td><td>${k=='*'?`<button onclick="go('*')">Save for all</button>`:`<button onclick="go('${k}')">Rerun Qwen</button>`}</td>`;}}
+async function go(k){const id=k.replace(/\\W/g,'_');const v=s=>document.getElementById(s+id)?.value;
+ const ch={};ch[k]={min_box:v('n_'),max_box:v('x_'),view:v('v_')};if(k!='*'){ch[k].ask=v('a_');ch[k].gate=v('g_');}
+ if(k=='*'){for(const f of ['min_box','view'])if(ch[k][f]==='')delete ch[k][f];if(document.getElementById('x_'+id).value==='')delete ch[k].max_box;}
+ const r=await (await fetch('/api/'+(k=='*'?'save':'rerun'),{method:'POST',body:JSON.stringify({keyword:k,changes:ch})})).json();
+ if(r.error)alert(r.error);if(k=='*')location.reload();}
+setInterval(async()=>{const s=await (await fetch('/api/status')).json();document.getElementById('log').textContent=(s.busy?'RUNNING...\\n':'')+s.log.slice(-15).join('\\n')},2000);
+load();
+</script>"""
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        return
+
+    def send(self, data, ctype="application/json"):
+        b = data.encode() if isinstance(data, str) else json.dumps(data).encode()
+        self.send_response(200); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(b)
+
+    def do_GET(self):
+        if self.path == "/api/level":
+            lv = load_level()
+            return self.send({k: {"ask": o["ask"], "gate": o["gate"], **{f: setting(lv, k, f) for f in ("min_box", "max_box", "view")}}
+                              for k, o in lv["objects"].items()})
+        if self.path == "/api/status":
+            return self.send(status)
+        self.send(HTML % {"MIN": MIN_BOX, "MAX": MAX_BOX or "none", "VIEW": VIEW}, "text/html; charset=utf-8")
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        with lock:
+            if status["busy"]:
+                return self.send({"error": "a rerun is already running"})
+            if self.path == "/api/save":
+                save_settings(body["changes"]); say("settings saved for all keywords (no rerun)")
+                return self.send({"ok": True})
+            if self.path == "/api/rerun":
+                if body["keyword"] not in load_level()["objects"]:
+                    return self.send({"error": "unknown keyword"})
+                status["busy"] = True
+                threading.Thread(target=rerun, args=(body["keyword"], body["changes"]), daemon=True).start()
+                return self.send({"ok": True})
+        self.send({"error": "not found"})
+
+
+if __name__ == "__main__":
+    load_level()
+    print(f"settings panel: http://127.0.0.1:{PANEL_PORT}/", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", PANEL_PORT), H).serve_forever()

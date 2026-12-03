@@ -9,12 +9,25 @@ Proof the scripts reproduce 07/02: `check_0702.py` (last run: see the log at the
 2. **Leonardo** x4 of the whole picture, one call (<= 105 MP).
 3. **Pass 1** (pod): Leonardo result stretched to map size; Flux.1-dev redraws it in 1408 px tiles (overlap 256) from
    noise, held by the jasperai ControlNet at 0.6, no prompt; tiles blended. Only tiles that touch land are drawn.
-4. **Find objects** (pod): Qwen2.5-VL-7B on each land tile: yes/no per object type, then boxes.
-5. **Regenerate the objects** (pod): per refine tile, img2img 0.7 of pass 1 + jasperai 0.5 + a prompt from Qwen's
-   yes/no checklist.
-6. **You confirm** on your review page: take out wrong finds, draw missing ones, Export main.
-7. **Paste**: only the approved outlines go into pass 1; everything else stays pass 1 pixel for pixel.
-8. **Publish** as a playable level with the player spawn.
+4. **Find objects** (pod): Qwen2.5-VL-7B looks at the map piece by piece: yes/no per keyword, then boxes.
+5. **You review** on your review page, the pod still on: take out wrong finds, draw missing ones. A keyword finds too
+   little or too much: change its settings in the settings panel (wording, gate question, min / max size, view) and
+   **Rerun Qwen** for that keyword. Then Export main.
+6. **Regenerate only what you approved** (pod): refine tiles around your outlines; img2img 0.7 of pass 1 + jasperai 0.5
+   + a prompt from Qwen's yes/no checklist. An object too big for a 1408 tile gets its own large tile, done two ways
+   ("bigger" and "shrink"); you pick one per keyword after comparing.
+7. **Paste**: only your outlines go into pass 1; everything else stays pass 1 pixel for pixel.
+8. **Publish** as a new playable level with the player spawn.
+
+## Keyword settings (level file, per object; the settings panel writes them)
+| setting | default | means |
+|---|---|---|
+| `ask` | (level file) | what Qwen is asked to find |
+| `gate` | (level file) | yes/no question asked first; no "yes" = Qwen does not look for boxes there |
+| `min_box` | 100 | finds with a side under this (map px) are dropped |
+| `max_box` | none | finds with a side over this are dropped (07/02 ran with 900) |
+| `view` | 1408 | map px Qwen sees at once; bigger sees big objects whole (and small ones less well) |
+| `large` | not set | for objects bigger than a refine tile: `"bigger"` or `"shrink"`, after comparing |
 
 ## What you need
 - RunPod account; a 2x A40 pod, PyTorch template (torch 2.8, CUDA 12.8), **300 GB volume**.
@@ -22,8 +35,8 @@ Proof the scripts reproduce 07/02: `check_0702.py` (last run: see the log at the
 - Leonardo API key in env `LEONARDO_API_KEY`. About $2.80 a level.
 - SSH key `C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Private\ppp` (the key RunPod has).
 - Your review page `C:\Users\Douglas\sam3local-review-page` (branch feat/review-page) with its `.venv`.
-- Time: setup ~15 min; pass 1 ~1 min a land tile per GPU (Sunspine ~151 land tiles: ~80 min); objects ~20 min;
-  downloads ~30-60 min (pass 1 is ~350 MB through the SSH proxy). Publish ~15 min.
+- Time: setup ~15 min; pass 1 ~1 min a land tile per GPU (Sunspine ~151 land tiles: ~80 min); detection ~5 min;
+  your review (pod on); regenerate ~15 min for ~25 tiles; pass 1 download ~30-60 min (runs during your review).
 
 ## Run it (PowerShell). Every step prints a DONE line or stops with the reason.
 ```powershell
@@ -33,11 +46,11 @@ $PY = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Private\Code\sprite_venv\Scrip
 cd $LU
 $env:LEVEL = "$LU\levels\sunspine_7x6.json"     # the level file; fill every TODO in it first (scripts refuse otherwise)
 $NAME = "sunspine_7x6"                            # short name for this run's files
-$WK = "$LU\work\$NAME"; New-Item -ItemType Directory -Force $WK | Out-Null
+$WK = "$LU\work\$NAME"; New-Item -ItemType Directory -Force "$WK\review" | Out-Null
 
 # 1. Leonardo (this PC, ~5 min, ~$2.80). LOOK: $WK\leonardo\OVERVIEW_10pct.png
 & $PY -X utf8 leonardo.py $WK\leonardo
-# 2. Land tiles (this PC). LOOK: $WK\keep_overview.png - green drawn, red skipped; no painted land in a red tile.
+# 2. Land tiles (this PC). LOOK: $WK\keep_overview.png - green drawn, red skipped; no painted land in a red-only tile.
 & $PY -X utf8 land_tiles.py $WK\keep.json
 
 # 3. Pod: start it on RunPod; copy its Connect "SSH" line's user@host
@@ -47,59 +60,57 @@ $env:POD = "<id>@ssh.runpod.io"; $env:POD_KEY = "C:\Users\Douglas\Pixel-Realm-Co
 & $PY -X utf8 -I pod.py put pod_setup.sh /workspace/lu/pod_setup.sh
 & $PY -X utf8 -I pod.py run "setsid nohup bash /workspace/lu/pod_setup.sh > /dev/null 2>&1 < /dev/null &"
 # while setup runs (~15 min), upload the rest:
-foreach ($f in "config.py","tiles_run.py","detect.py","plan_tiles.py","prompts.py","refine.py","pod_run.sh","pod_new_tiles.sh") { & $PY -X utf8 -I pod.py put $f /workspace/lu/$f }
+foreach ($f in "config.py","tiling.py","tiles_run.py","detect.py","finds.py","approved.py","prompts.py","refine.py","pod_pass1.sh","pod_objects.sh") { & $PY -X utf8 -I pod.py put $f /workspace/lu/$f }
 & $PY -X utf8 -I pod.py put $env:LEVEL /workspace/lu/level.json
 & $PY -X utf8 -I pod.py put $WK\keep.json /workspace/lu/keep.json
 & $PY -X utf8 -I pod.py put (Get-ChildItem $WK\leonardo\leo_x4_raw.*).FullName /workspace/lu/in/input.png
 # setup finished? last line must be SETUP_DONE (and TOKEN_FILE_REMOVED yes above it)
 & $PY -X utf8 -I pod.py run "tail -4 /workspace/lu/setup.log"
 
-# 4. Everything on the GPUs in one go (~2 h for Sunspine). Safe to start again after a crash: it resumes.
-& $PY -X utf8 -I pod.py run "setsid nohup bash /workspace/lu/pod_run.sh $NAME > /dev/null 2>&1 < /dev/null &"
-# progress (last line RUN_DONE when finished, RUN_FAILED + the line if not):
-& $PY -X utf8 -I pod.py run "tail -2 /workspace/lu/run.log; tail -qn1 /workspace/lu/pass1_part*.log /workspace/lu/refine.log 2>/dev/null; nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader"
+# 4. Pass 1 + detection on both GPUs (~1.5 h for Sunspine). Safe to start again after a crash: it resumes.
+& $PY -X utf8 -I pod.py run "setsid nohup bash /workspace/lu/pod_pass1.sh $NAME > /dev/null 2>&1 < /dev/null &"
+# progress (last line PASS1_DONE when finished, PASS1_FAILED + the line if not):
+& $PY -X utf8 -I pod.py run "tail -2 /workspace/lu/pass1.log; tail -qn1 /workspace/lu/pass1_part*.log 2>/dev/null; nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader"
 
-# 5. Download (pass 1 is the big one), then STOP THE POD on RunPod.
-foreach ($f in "pass1_overview_10pct.jpg","plan.json","prompts.json","detect_0.json","detect_1.json","tiles.tar","refined.tar","OVERVIEW objects found.jpg") { & $PY -X utf8 -I pod.py get "/workspace/lu/work/$f" "$WK\$f" }
+# 5. What the review needs (small), then start the pass-1 download in its own window (long; runs during the review).
+foreach ($f in "finds.json","detect_0.json","detect_1.json","pass1_overview_10pct.jpg") { & $PY -X utf8 -I pod.py get "/workspace/lu/work/$f" "$WK\$f" }
+& $PY -X utf8 -I pod.py get /workspace/lu/work/review_image.png $WK\review\whole_map.png
 & $PY -X utf8 -I pod.py get /workspace/lu/versions.txt $WK\versions.txt
-& $PY -X utf8 -I pod.py get /workspace/tile/out/$NAME.png $WK\pass1.png
-```
-**Stop the pod now** (RunPod page). The volume keeps the setup if you stop, not terminate.
-```powershell
-cd $WK; tar -xf tiles.tar; tar -xf refined.tar; cd $LU
-# 6. LOOK at pass 1 ($WK\pass1_overview_10pct.jpg). Then your review page with Qwen's finds (port 8771):
-& $PY -X utf8 -I review.py $WK\pass1.png $WK --open
-#    On the page, main tab: click wrong finds out, Ctrl + click to fix a shape, New object to draw, then Export main.
-# 7. Approved plan
-& $PY -X utf8 -I approved.py $WK $WK\pass1.png
-#    If it says "need a new refine tile first: N" (N > 0): see "Objects you drew" below, then come back here.
-# 8. Paste. LOOK: $WK\map_q95.jpg and the BEFORE_AFTER pictures next to it.
-& $PY -X utf8 -I paste.py $WK $WK\pass1.png $WK\map
-# 9. Publish into the game (checkout in the level file's publish.repo; ~15 min). Then in that checkout add
-#    levels/Frostreach/<slug>/ to .gitignore and commit Code/LevelSelection.py, Code/level_layouts.py, the card.
-& $PY -X utf8 publish.py $WK\map.png
-```
+Start-Process powershell -ArgumentList "-NoExit","-Command","`$env:POD='$env:POD'; `$env:POD_KEY='$env:POD_KEY'; cd '$LU'; & '$PY' -X utf8 -I pod.py get /workspace/tile/out/$NAME.png '$WK\pass1.png'"
 
-## Objects you drew where no refine tile was (only if step 7 says so)
-`approved.py` has cut their tiles into `$WK\tiles_new\`. Start the pod again (same volume), then:
+# 6. LOOK at pass 1 ($WK\pass1_overview_10pct.jpg). Then the review page (port 8771) + settings panel (port 8772):
+& $PY -X utf8 -I review.py $WK --open
+#    Review page, main tab: click wrong finds out, Ctrl + click to fix a shape, New object to draw a missing one.
+#    Settings panel: change a keyword's settings, Rerun Qwen (pod, ~1-5 min), RELOAD the review page; repeat as needed.
+#    Done: Export main on the review page.
+
+# 7. Regenerate what you approved (pod, ~15 min)
+& $PY -X utf8 -I pod.py put $WK\review\publish\whole_map\polygons.json /workspace/lu/work/polygons.json
+& $PY -X utf8 -I pod.py put $env:LEVEL /workspace/lu/level.json
+& $PY -X utf8 -I pod.py run "setsid nohup bash /workspace/lu/pod_objects.sh $NAME > /dev/null 2>&1 < /dev/null &"
+& $PY -X utf8 -I pod.py run "tail -3 /workspace/lu/objects.log"        # wait for OBJECTS_DONE
+& $PY -X utf8 -I pod.py get /workspace/lu/work/refined.tar $WK\refined.tar
+# the pass-1 download window must say GOT ... (not MISMATCH) before you stop the pod
+```
+**Stop the pod now** (RunPod page). The volume keeps everything if you stop, not terminate.
 ```powershell
-& $PY -X utf8 -I pod.py run "setsid nohup bash /workspace/lu/pod_setup.sh > /dev/null 2>&1 < /dev/null &"   # restarts ComfyUI; installs nothing new
-cd $WK; tar -cf tiles_new.tar tiles_new; cd $LU
-& $PY -X utf8 -I pod.py put $WK\tiles_new.tar /workspace/lu/work/tiles_new.tar
-& $PY -X utf8 -I pod.py run "tail -1 /workspace/lu/setup.log"        # wait for SETUP_DONE
-& $PY -X utf8 -I pod.py run "setsid nohup bash /workspace/lu/pod_new_tiles.sh > /dev/null 2>&1 < /dev/null &"
-& $PY -X utf8 -I pod.py run "tail -1 /workspace/lu/new_tiles.log"    # wait for NEW_DONE
-& $PY -X utf8 -I pod.py get /workspace/lu/work/refined_new.tar $WK\refined_new.tar
-# STOP THE POD. Then:
-cd $WK; tar -xf refined_new.tar; Copy-Item refined_new\*.png refined\; cd $LU
-# go on with step 8 (paste)
+cd $WK; tar -xf refined.tar; cd $LU
+# 8. Paste. LOOK: $WK\map_q95.jpg and the BEFORE_AFTER pictures next to it.
+#    If it stops about large objects: compare $WK\map_LARGE_*_bigger_vs_shrink.jpg (left bigger, right shrink),
+#    set "large": "bigger" or "shrink" for that keyword in the level file, run paste again.
+& $PY -X utf8 -I paste.py $WK $WK\pass1.png $WK\map
+# 9. Publish into the game as a new level (checkout in the level file's publish.repo; ~15 min). Then in that checkout
+#    add levels/Frostreach/<slug>/ to .gitignore and commit Code/LevelSelection.py, Code/level_layouts.py, the card.
+& $PY -X utf8 publish.py $WK\map.png
 ```
 
 ## If something goes wrong
 - `level file ... not finished`: fill the TODO fields in the level file.
 - Pod gone or restarted: the volume `/workspace` keeps models, venvs, pieces and results. Run the setup line again
-  (step 3, needs the token only if a model is missing), then step 4 again: it resumes where it stopped.
-- `RUN_FAILED line N`: `pod.py run "tail -20 /workspace/lu/run.log"` and the part logs in `/workspace/lu/`.
+  (step 3; needs the token only if a model is missing), then the step you were at: it resumes.
+- `PASS1_FAILED` / `OBJECTS_FAILED line N`: `pod.py run "tail -20 /workspace/lu/pass1.log"` (or objects.log) and the
+  part logs in `/workspace/lu/`.
+- A rerun says FAILED: the panel shows why; `/workspace/lu/rerun_<keyword>_0.log` on the pod.
 - `MISMATCH` on put/get: run the same line again.
 - Unicode errors in PowerShell output: keep `-X utf8`.
 - Git Bash instead of PowerShell: prefix pod.py lines with `MSYS_NO_PATHCONV=1`.
@@ -107,30 +118,35 @@ cd $WK; tar -xf refined_new.tar; Copy-Item refined_new\*.png refined\; cd $LU
 ## Files
 | File | Where | Does |
 |---|---|---|
-| `config.py` | both | process settings (07/02 values), level file loading, tile grid, prompt, label rule |
-| `levels/*.json` | both | one per level: original, map size, land, objects, checklist, prompt words, spawn, publish |
-| `leonardo.py` | PC | step 1 |
-| `land_tiles.py` | PC | step 2 |
+| `config.py` | both | process settings (07/02 values), keyword defaults, level file, grids, prompt, label rule |
+| `tiling.py` | both | merging finds, refine tiles (normal and large), review outlines |
+| `levels/*.json` | both | one per level: original, map size, land, keywords, checklist, prompt words, spawn, publish |
+| `leonardo.py`, `land_tiles.py` | PC | steps 1-2 |
 | `pod.py` | PC | run / put / get / secret through RunPod's SSH proxy |
 | `pod_setup.sh` | pod | install (pinned) + start one ComfyUI per GPU |
-| `pod_run.sh` | pod | pass 1, detection, plan, prompts, regenerate |
-| `tiles_run.py` | pod | pass 1 (draw per GPU, blend) |
-| `detect.py`, `plan_tiles.py`, `prompts.py`, `refine.py` | pod | steps 4-5 |
-| `review.py` (+ `review_prefill.py`) | PC | step 6: finds onto the review page |
-| `approved.py`, `paste.py`, `publish.py` | PC | steps 7-9 |
-| `pod_new_tiles.sh` | pod | objects drawn where no refine tile was |
+| `pod_pass1.sh` | pod | pass 1, detection image, detection, finds |
+| `tiles_run.py`, `detect.py`, `finds.py` | pod | pass 1 (draw per GPU, blend); Qwen detection; finds |
+| `review.py` (+ `review_prefill.py`), `review_panel.py` | PC | finds on the review page; settings panel with Rerun Qwen |
+| `pod_objects.sh` | pod | approved plan, prompts, regenerate |
+| `approved.py`, `prompts.py`, `refine.py` | pod | refine tiles from your outlines; prompts; regenerate |
+| `paste.py`, `publish.py` | PC | steps 7-8 |
 | `check_0702.py` | PC | proves the scripts reproduce 07/02 |
 
 ## Not covered
-- Objects over 900 px (`MAX_BOX`) are dropped (a large building stays pass 1). Changing that is a new rule: ask first.
-- Signposts, boats, paths: not regenerated (the polish did not improve them on 07/02).
-- Detection and refine were tuned on ice objects only; a new level's object list is untested until its review.
+- Signposts, boats, paths: not regenerated on 07/02 (the polish did not improve them); add them as keywords to try.
+- Detection and regeneration were tuned on ice objects only; a new level's keywords are untested until its review.
+- Large objects: both ways are untested until the first level that has one.
 - Determinism: same inputs, same pinned versions -> same results was seen on 07/02 for one GPU; two GPUs giving the
-  same tile as one was not measured.
+  same tile as one was not measured. A rerun of one keyword asks Qwen about that keyword alone, which can differ from
+  the first run that asked about all keywords of the same view together.
 
 ## Log
 - 2026-12-03: built from the 07/02 scripts (`Downloads\open_models_test_2026-11-30\`). `check_0702.py`: CHECK_PASSED
   (settings, prompts, label rule, both ComfyUI requests, Leonardo size, 2-GPU split, detection image bytes, refine
   tiles, approved plan, final map = level 15 pixel for pixel). Found on the way: 07/02's detection image was made from
   pass 1's q95 JPEG (now the script's recipe). `land_tiles.py` on Sunspine's outline: 151 of 220 tiles.
-  Not yet run: the pod scripts (`pod_setup.sh`, `pod_run.sh`, 2-GPU pass 1), `leonardo.py` (costs), `publish.py`.
+- 2026-12-03: keyword settings (min/max size, view, wording; no max by default), large refine tiles (two ways),
+  settings panel with Rerun Qwen, regenerate after the review. `check_0702.py`: CHECK_PASSED (adds: detection jobs,
+  approved tiles from 07/02's export, large tile geometry). Panel's page update tested on the real review page with
+  07/02's finds (keyword replaced, hand-drawn kept, other keywords kept).
+  Not yet run: the pod scripts, `leonardo.py` (costs), `publish.py`, Rerun Qwen end to end (needs the pod).

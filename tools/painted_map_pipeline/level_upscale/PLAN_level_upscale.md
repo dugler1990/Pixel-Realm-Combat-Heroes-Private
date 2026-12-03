@@ -78,11 +78,47 @@ B4. This PC: user looks at pass 1; review page (confirm / remove / draw, Export 
 B5. An approved object no regenerated tile covers -> one short pod run of steps 3-4 for those tiles only.
 B6. Anything the runbook missed is fixed in the runbook, not done by hand.
 
+## Part C: large objects, settings per object type (decided by the user 2026-12-03)
+Decided: Sunspine becomes a **new level** (level 12 stays as it is). The 900 px limit goes: **size limit per object
+type** in the level file.
+
+Why it is more than a number: a refine tile is 1408 px, and an object must sit 128 px inside it, so the largest object a
+tile holds is ~1110 px. The pyramid (~2100 x 1850 px in level 12) does not fit. Also Qwen sees one 1408 tile at a time,
+so a pyramid is cut across several tiles; its boxes may or may not merge into one.
+
+Built 2026-12-03 (Parts C and D; see RUNBOOK.md log).
+C1. Level file, per object type: `max_box` (px; default **no limit**, user 2026-12-03; 07/02's file keeps 900).
+C2. Objects bigger than a refine tile get their own **large refine tile**. Two ways, both tested on the pyramid in the
+    first Sunspine pod run (same pod session, ~5 min), the user picks by eye:
+    - **a. Bigger tile**: the refine tile sized to the object + margins (e.g. ~2400 px), same settings. Same detail,
+      but Flux was only ever run at 1408 here; bigger may distort.
+    - **b. Shrink, regenerate, enlarge**: the object's area shrunk to 1408, regenerated as now, enlarged back. Known
+      behaviour, loses some sharpness (pyramid ~0.6x).
+    The pick becomes a per-object-type setting (`large: "bigger" | "shrink"`).
+C3. Big objects Qwen misses or splits: the user draws them on the review page (New object); `approved.py` makes a large
+    refine tile for any outline bigger than a tile, and `pod_new_tiles.sh` regenerates it.
+C4. `check_0702.py` must still pass (07/02 has no large objects).
+
+## Part D: tune Qwen's detection per keyword from the review (decided by the user 2026-12-03)
+The review only lets the user remove finds; it cannot show what Qwen missed. So the user must be able to change what
+Qwen is given, per keyword (or for all), rerun it, and see whether it now finds what it should.
+D1. Per keyword in the level file (defaults = 07/02 values, the same for every keyword):
+    - wording: what Qwen is asked to find, and the yes/no gate question;
+    - min size (100 px) and max size (900 px) of a find;
+    - view size: how much map Qwen sees at once (1408 px). A bigger view lets it see a pyramid whole.
+D2. Beside the review page, a small settings panel (the review page itself stays unchanged): pick a keyword (or all),
+    change its settings, **Rerun Qwen**. The pod reruns detection for that keyword only (~1-3 min on 2 GPUs); that
+    keyword's finds on the review page are replaced, the user's decisions on other keywords are kept. The settings
+    used are saved into the level file, so the final run can be repeated.
+D3. Order changes: detect -> **review with reruns (pod stays on)** -> regenerate only the approved objects -> stop the
+    pod -> paste -> publish. Cheaper than regenerating every find, and no second pod session for drawn objects.
+    (This PC has no NVIDIA GPU, so Qwen can only run on the pod.)
+D4. `check_0702.py` must still pass with the defaults.
+
 ## Open (user decides)
+0. ~~Rerun Qwen from the interface~~: decided, Part D.
 1. Sunspine original picture (placeholder).
 2. Objects to find and regenerate in Sunspine, and the checklist (the ice ones do not fit).
-3. Objects over 900 px are dropped (`step2_plan.py:19`); the pyramid is larger. Keep the limit, or a rule for big
-   objects?
-4. Publish: new level (bare map: level 12's pyramid buildings, walls, enemies not carried over), or replace level
-   12's ground picture (same size, keeps all of that)?
+3. ~~900 px limit~~: decided, Part C.
+4. ~~Publish~~: decided, new level; level 12 untouched.
 5. Direct route (no Leonardo) as well? Default: Leonardo only, as 07/02.

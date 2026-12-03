@@ -1,5 +1,5 @@
 {
- "_note": "Frostreach 07/02 as run 2026-12-01/03 (level 15). Pass 1 then drew all 220 tiles; land_keep is the 115-tile list the object steps used.",
+ "_note": "Frostreach 07/02 as run 2026-12-01/03 (level 15). Pass 1 then drew all 220 tiles; land_keep is the 115-tile list the object steps used. max_box 900 = the limit 07/02 ran with (the default is no limit).",
  "slug": "frostreach_07_02_refined",
  "title": "Frostreach 07/02 Refined",
  "original": "C:/Users/Douglas/Pixel-Realm-Combat-Heroes-Private/generated/world_levels/frostreach_frame/subs/07/levels/02/composed/composed.png",
@@ -8,13 +8,13 @@
  "objects": {
   "igloo": {"ask": "igloo (a round dome-shaped hut)",
             "gate": "Is there at least one igloo (a round dome-shaped hut) in this picture?",
-            "colour": [0, 255, 0]},
+            "colour": [0, 255, 0], "max_box": 900},
   "cave entrance": {"ask": "cave entrance (a dark opening in a rock face)",
                     "gate": "Is there a dark cave entrance (a black opening in a rock face) in this picture?",
-                    "colour": [255, 40, 40]},
+                    "colour": [255, 40, 40], "max_box": 900},
   "ice hole": {"ask": "round hole in the ice filled with dark water",
                "gate": "Is there a round hole in the ice filled with dark water in this picture?",
-               "colour": [0, 255, 255]}
+               "colour": [0, 255, 255], "max_box": 900}
  },
  "confusable": [["cave entrance", "ice hole"]],
  "checklist": [

@@ -13,11 +13,14 @@ P1_STRENGTH, P1_STEPS = 0.6, 28      # jasperai ControlNet strength, steps; from
 # ---- objects ----
 DETECT_SCALE = 2                     # detection image = pass 1 shrunk by this factor (Lanczos, JPEG q90); 07/02 ran at 2
 DETECT_JPEG_QUALITY = 90
-MIN_BOX = 100                        # boxes with a side under this many map px are dropped
-MAX_BOX = 900                        # boxes with a side over this many map px are dropped (step2_plan.py on 07/02)
+# Per keyword (object type) in the level file, with these defaults; changed from the review's settings panel:
+MIN_BOX = 100                        # "min_box": finds with a side under this many map px are dropped
+MAX_BOX = None                       # "max_box": finds with a side over this are dropped; None = no limit (07/02: 900)
+VIEW = 1408                          # "view": map px Qwen sees at once (07/02: 1408, the pass-1 tile)
 MASK_MARGIN, MASK_FEATHER = 20, 12   # px added around each box; Gaussian blur of the mask edge
 EDGE_MARGIN = 128                    # an object must sit at least this far inside its refine tile
-REVIEW_EDGE = 64                     # an approved outline must sit this far inside its refine tile
+REVIEW_EDGE = 64                     # 07/02 only: an approved outline had to sit this far inside an existing tile
+LARGE_ROUND = 64                     # a large refine tile's sides are rounded up to a multiple of this
 # Regenerate = "B2" (approved 2026-12-02): img2img of the pass-1 tile, held by the jasperai ControlNet on that same tile.
 DENOISE, CN_STRENGTH = 0.7, 0.5
 STEPS, GUIDANCE, SEED, SAMPLER, SCHEDULER = 28, 3.5, 5227, "euler", "simple"
@@ -25,6 +28,7 @@ STEPS, GUIDANCE, SEED, SAMPLER, SCHEDULER = 28, 3.5, 5227, "euler", "simple"
 SAM_REVIEW_DIR = "C:/Users/Douglas/sam3local-review-page"
 SAM_REVIEW_COMMIT = "b590d40"        # the commit the 07/02 review ran on (branch feat/review-page)
 REVIEW_SCALE, REVIEW_PORT = 4, 8771  # the whole map is shown shrunk by this factor
+PANEL_PORT = 8772                    # the settings panel beside the review page (review_panel.py)
 # ---- pod ----
 POD_DIR = "/workspace/lu"
 QWEN = "/workspace/hf/Qwen2.5-VL-7B-Instruct"
@@ -66,6 +70,42 @@ def build_prompt(lv, yes):
     pr = lv["prompt"]
     ph = [p for k, _, p in lv["checklist"] if k in yes] or [pr["fallback"]]
     return pr["head"] + pr["land"] + "; ".join(ph) + "." + pr["tail"]
+
+
+def setting(lv, label, key):
+    """A keyword's own setting, else the default above (min_box, max_box, view)."""
+    return lv["objects"][label].get(key, {"min_box": MIN_BOX, "max_box": MAX_BOX, "view": VIEW}[key])
+
+
+def view_grid(w, h, view):
+    """Detection views of one size: (name, x, y). The 1408 view is the pass-1 grid itself (names rJJcII, as 07/02);
+    other sizes overlap by the same share (256 / 1408) and are named v<size>_rJJcII."""
+    if view == TILE:
+        return tile_names(w, h)
+    ov = round(OVERLAP * view / TILE)
+    return [(f"v{view}_r{j:02d}c{i:02d}", x, y) for j, y in enumerate(starts(h, view, ov)) for i, x in enumerate(starts(w, view, ov))]
+
+
+def detect_jobs(lv, keep, only=None):
+    """What detection looks at, in order: (view, keywords asked together, view name, x, y). Keywords with the same view
+    size are asked together (07/02: all three at 1408). A 1408 view is a pass-1 tile: looked at if it is in keep (touches
+    land, as 07/02); a view of another size: if it overlaps a pass-1 tile in keep. keep None = every view."""
+    only = list(lv["objects"]) if only is None else only
+    bad = [k for k in only if k not in lv["objects"]]
+    if bad:
+        raise SystemExit(f"not keywords of this level: {bad}")
+    w, h = lv["map_px"]
+    land = None if keep is None else {nm: (x, y) for nm, x, y in tile_names(w, h) if nm in set(keep)}
+    views = {}
+    for lab in only:
+        views.setdefault(setting(lv, lab, "view"), []).append(lab)
+    jobs = []
+    for view, labels in sorted(views.items()):
+        for nm, x, y in sorted(view_grid(w, h, view)):
+            if land is None or (nm in land if view == TILE else any(
+                    x < lx + TILE and lx < x + view and y < ly + TILE and ly < y + view for lx, ly in land.values())):
+                jobs.append((view, labels, nm, x, y))
+    return jobs
 
 
 def keep_label(lab, yes, confusable):

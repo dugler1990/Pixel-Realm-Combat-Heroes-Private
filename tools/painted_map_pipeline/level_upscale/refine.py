@@ -61,7 +61,8 @@ if __name__ == "__main__":
                 print("FAILED", name, json.dumps(h[pid]["status"])[:1500], flush=True); continue
             f = [im for o in h[pid]["outputs"].values() for im in o.get("images", [])][0]
             im = Image.open(OUTDIR / f.get("subfolder", "") / f["filename"]).convert("RGB")
-            assert im.size == (TILE, TILE), im.size
+            want = Image.open(tiles / f"{name}.png").size   # TILE, or a large tile's own size
+            assert im.size == want, (im.size, want)
             im.save(out / f"{name}.png")
             print(f"DONE {name} {api} {time.time() - t:.0f}s", flush=True)
 
