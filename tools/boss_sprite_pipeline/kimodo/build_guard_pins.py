@@ -8,6 +8,8 @@ heading, moved to its smooth root (x, z); height as the pose has it. The referen
   fullbody  FullBodyConstraintSet: every joint
   endeff    EndEffectorConstraintSet on both hands and feet, plus Root2DConstraintSet (where he stands, heading)
 A saved constraint keeps joint rotations and the root only (R1, 2026-12-03), so both pin a whole real pose.
+  --pin-joint J   also pin joint J (EndEffector) at the reference's frame where J is highest, with the reference's
+                  own pose of that frame (R3c: a kick's foot held at the best take's height).
 """
 import argparse
 import json
@@ -20,6 +22,7 @@ from kimodo.skeleton import SOMASkeleton77
 ap = argparse.ArgumentParser()
 ap.add_argument("pose"); ap.add_argument("ref"); ap.add_argument("frames", type=int); ap.add_argument("out")
 ap.add_argument("--way", required=True, choices=("fullbody", "endeff"))
+ap.add_argument("--pin-joint")
 a = ap.parse_args()
 
 p = json.load(open(a.pose))
@@ -53,5 +56,16 @@ if a.way == "fullbody":
 else:
     cons = [kc.EndEffectorConstraintSet(skel, idx, gp, gr, sr, joint_names=["LeftHand", "RightHand", "LeftFoot", "RightFoot"]),
             kc.Root2DConstraintSet(skel, idx, sr, global_root_heading=hd)]
+msg = ""
+if a.pin_joint:
+    j = list(skel.bone_order_names).index(a.pin_joint)
+    g = int(np.argmax(r["posed_joints"][:, j, 1]))
+    if g in frames:
+        raise SystemExit("%s is highest on a guard frame (%d)" % (a.pin_joint, g))
+    cons.append(kc.EndEffectorConstraintSet(
+        skel, torch.tensor([g]), torch.tensor(r["posed_joints"][g:g + 1].astype(np.float32)),
+        torch.tensor(r["global_rot_mats"][g:g + 1].astype(np.float32)),
+        torch.tensor(r["smooth_root_pos"][g:g + 1][:, [0, 2]].astype(np.float32)), joint_names=[a.pin_joint]))
+    msg = " + %s at frame %d (%.2f m)" % (a.pin_joint, g, r["posed_joints"][g, j, 1])
 kc.save_constraints_lst(a.out, cons)
-print("GUARD_PINS", a.way, "frames", frames, "->", a.out, flush=True)
+print("GUARD_PINS", a.way, "frames", frames, msg, "->", a.out, flush=True)

@@ -1,0 +1,87 @@
+[
+ {
+  "name": "c_above_head",
+  "prompt": "A martial artist in a guard stance throws a right roundhouse kick higher than his own head, kicking leg fully straight, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 5,
+  "seed": 12345,
+  "kick": "standing"
+ },
+ {
+  "name": "c_taekwondo",
+  "prompt": "A taekwondo fighter in a guard stance snaps a fast high right roundhouse kick to head height, leaning far back, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "kick": "standing"
+ },
+ {
+  "name": "c_muaythai_head",
+  "prompt": "A Muay Thai fighter in a guard stance swings his right shin into a high head kick, swinging his right arm down for power, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 5,
+  "seed": 12345,
+  "kick": "standing"
+ },
+ {
+  "name": "c_movie",
+  "prompt": "An action movie hero in a guard stance throws a big flashy high kick, his right leg straight up past his head, holds it for a moment, then returns to his guard.",
+  "duration": "3.0",
+  "samples": 5,
+  "seed": 12345,
+  "kick": "standing"
+ },
+ {
+  "name": "c_crescent",
+  "prompt": "A martial artist in a guard stance swings his straight right leg up in a wide arc over his head and down in a crescent kick, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 5,
+  "seed": 12345,
+  "kick": "standing"
+ },
+ {
+  "name": "c_axe",
+  "prompt": "A martial artist in a guard stance raises his straight right leg far above his head and brings the heel straight down in an axe kick, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 5,
+  "seed": 12345,
+  "kick": "standing"
+ },
+ {
+  "name": "c_jump_kick",
+  "prompt": "A martial artist in a guard stance jumps off both feet and kicks high with his right leg in the air, then lands back in his guard.",
+  "duration": "3.0",
+  "samples": 5,
+  "seed": 12345,
+  "kick": "jumping"
+ },
+ {
+  "name": "c_run_jump_kick",
+  "prompt": "A martial artist runs three steps forward, leaps and throws a flying side kick at head height, then lands and returns to his guard.",
+  "duration": "3.5",
+  "samples": 5,
+  "seed": 12345,
+  "kick": "jumping"
+ },
+ {
+  "name": "guard_boxing",
+  "prompt": "A person stands in a boxing guard, fists up by the chin, elbows in, chin down, bouncing lightly on the balls of his feet.",
+  "duration": "4.0",
+  "samples": 3,
+  "seed": 12345
+ },
+ {
+  "name": "guard_shaolin",
+  "prompt": "A person stands in a Shaolin kung fu stance, feet wide in a low horse stance, one open hand forward and the other by his chest, holding still.",
+  "duration": "4.0",
+  "samples": 3,
+  "seed": 12345
+ },
+ {
+  "name": "stand_neutral",
+  "prompt": "A person stands relaxed in place, arms at his sides, shifting his weight slightly.",
+  "duration": "4.0",
+  "samples": 3,
+  "seed": 12345
+ }
+]
