@@ -1,0 +1,270 @@
+"""Footprints: which ground takes prints, and the settings (docs/footprints/PLAN_footprints.md).
+
+No GL here. Every number comes from config/footprints.json.
+"""
+from __future__ import annotations
+
+import json
+import os
+
+import pygame
+
+_CONFIG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "footprints.json")
+_config = None
+
+# (rect, material), later entries win where they overlap.
+_surfaces: list[tuple[pygame.Rect, str]] = []
+
+
+def config() -> dict:
+    global _config
+    if _config is None:
+        with open(_CONFIG_PATH, encoding="utf-8") as f:
+            _config = json.load(f)
+    return _config
+
+
+def set_surface(rect, material):
+    """World rect `rect` is `material` (a key of config()['materials'])."""
+    if material not in config()["materials"]:
+        raise KeyError(f"no material {material!r} in footprints.json")
+    _surfaces.append((pygame.Rect(rect), material))
+
+
+def clear_surfaces():
+    _surfaces.clear()
+
+
+def material_at(x, y):
+    """The material at world (x, y), or None where nothing was set."""
+    for rect, material in reversed(_surfaces):
+        if rect.collidepoint(x, y):
+            return material
+    return None
+
+
+def takes_prints(material):
+    return material is not None and config()["materials"][material].get("thickness_px", 0) > 0
+
+
+# --- contact (plan: 1. Contact) --------------------------------------------------------------------
+# On when something set surfaces (a test scene now; a level's surface.json later).
+enabled = False
+debug_contact = False       # draw the contact texture over the ground (red)
+
+
+class _Contact:
+    target = None           # backend print target, or None
+    origin = (0, 0)         # world px of texel (0, 0)
+    texel = 2
+    bodies = []             # (sprite, feet world) drawn this frame
+    backend = None
+
+
+contact = _Contact()
+
+
+def before_ground(group, focus):
+    """The contact pass: every mesh body near the ground, seen from below, into a camera-local texture.
+    Runs once per frame before the ground draw (YsortCameraGroup.custom_draw)."""
+    backend = group.backend
+    contact.target = None
+    contact.bodies = []
+    if not enabled or not getattr(backend, "supports_prints", False):
+        return
+    from Support import mesh_feet_world
+
+    cfg = config()
+    texel = int(cfg["texel_px"])
+    margin = int(cfg["view_margin_px"])
+    view_w, view_h = backend.get_size()
+    ox = (int(group.offset.x) - margin) // texel * texel
+    oy = (int(group.offset.y) - margin) // texel * texel
+    w = -(-(view_w + 2 * margin) // texel)
+    h = -(-(view_h + 2 * margin) // texel)
+    target = backend.print_target("contact", w, h)
+    if target is None:
+        return
+    reach = pygame.Rect(ox, oy, w * texel, h * texel)
+    fogged = group._fogged_buildings()
+    backend.begin_print(target)
+    try:
+        for sprite in group.sprites():
+            skin = getattr(sprite, "mesh_skin", None)
+            if skin is None or getattr(sprite, "airborne", False):
+                continue
+            feet = mesh_feet_world(sprite)
+            if not reach.collidepoint(feet) or not takes_prints(material_at(*feet)):
+                continue
+            if fogged and group._in_fog(sprite, focus, fogged):
+                continue
+            backend.set_print_press(cfg["press_height_frac"] * skin.height_px, cfg["press_curve"], texel)
+            skin.draw(backend, (feet[0] - ox, feet[1] - oy), wearer=sprite)
+            contact.bodies.append((sprite, feet))
+    finally:
+        backend.end_print()
+    contact.target, contact.origin, contact.texel, contact.backend = target, (ox, oy), texel, backend
+    _model_step(group, backend, cfg, target, (ox, oy), texel)
+
+
+# --- ground model (plan: 2. Ground model) ----------------------------------------------------------
+# A map that follows the camera: N x N texels, world texel (x, y) at (x mod N, y mod N). Texels that scroll
+# into the window are cleared. Method A (first version): depth = max(depth, contact * thickness), no fill.
+
+class _Model:
+    target = None
+    window = None           # (x0, y0) world texel of the window's top-left, or None: clear all first
+    mat = None              # material map uniforms for the backend
+
+
+model = _Model()
+
+
+def material_order():
+    """Index 0 is no material; then the materials in footprints.json order (at most 7)."""
+    return [None] + list(config()["materials"])
+
+
+def _material_map(backend, cfg, ox, oy, w_px, h_px):
+    """Camera-local material indices at mask_px per texel, uploaded; the uniforms the passes need."""
+    import numpy as np
+
+    mask = int(cfg["mask_px"])
+    mox, moy = ox // mask * mask, oy // mask * mask
+    mw, mh = -(-(ox + w_px - mox) // mask), -(-(oy + h_px - moy) // mask)
+    arr = np.zeros((mh, mw), dtype=np.uint8)
+    order = material_order()
+    for rect, name in _surfaces:
+        x0, y0 = max(0, (rect.left - mox) // mask), max(0, (rect.top - moy) // mask)
+        x1, y1 = min(mw, -(-(rect.right - mox) // mask)), min(mh, -(-(rect.bottom - moy) // mask))
+        if x1 > x0 and y1 > y0:
+            arr[y0:y1, x0:x1] = order.index(name)
+    backend.print_material_texture(arr)
+    mats = cfg["materials"]
+    pad = [0.0] * (8 - len(order))
+    white = [(1.0, 1.0, 1.0)] * (8 - len(order))
+
+    def col(name, key):
+        return tuple(mats[name].get(key, (1.0, 1.0, 1.0))) if name else (1.0, 1.0, 1.0)
+
+    return {
+        "tex": backend._print_mat_tex, "origin": (mox, moy), "mask_px": mask, "size": (mw, mh),
+        "thick": [float(mats[n].get("thickness_px", 0)) if n else 0.0 for n in order] + pad,
+        "rim": [float(mats[n].get("rim_amount", 0.0)) if n else 0.0 for n in order] + pad,
+        "shadow": [col(n, "shadow") for n in order] + white,
+        "rimtint": [col(n, "rim") for n in order] + white,
+    }
+
+
+def _wrap(a, n, size):
+    """[a, a + n) modulo size as at most two (start, length) intervals."""
+    a %= size
+    n = min(n, size)
+    if a + n <= size:
+        return [(a, n)]
+    return [(a, size - a), (0, n - (size - a))]
+
+
+def _scroll_clears(old, new, size):
+    """Model rects (x, y, w, h) to clear when the window's top-left moves from `old` to `new` (texels)."""
+    if old is None or abs(new[0] - old[0]) >= size or abs(new[1] - old[1]) >= size:
+        return [(0, 0, size, size)]
+    rects = []
+    dx, dy = new[0] - old[0], new[1] - old[1]
+    if dx:
+        start = old[0] + size if dx > 0 else new[0]
+        rects += [(x, 0, n, size) for x, n in _wrap(start, abs(dx), size)]
+    if dy:
+        start = old[1] + size if dy > 0 else new[1]
+        rects += [(0, y, size, n) for y, n in _wrap(start, abs(dy), size)]
+    return rects
+
+
+def _model_step(group, backend, cfg, target, origin, texel):
+    n = int(cfg["map_texels"])
+    mt = backend.print_float_target("model_a", n)
+    if mt is None:
+        model.target = None
+        return
+    view_w, view_h = backend.get_size()
+    window = (int((group.offset.x + view_w / 2) // texel) - n // 2,
+              int((group.offset.y + view_h / 2) // texel) - n // 2)
+    if mt is not model.target:
+        model.window = None
+    backend.print_clear_rects(mt, _scroll_clears(model.window, window, n))
+    model.target, model.window = mt, window
+    ox, oy = origin
+    model.mat = _material_map(backend, cfg, ox, oy, target["w"] * texel, target["h"] * texel)
+    bx, by = (ox // texel) % n, (oy // texel) % n
+    copies = [(bx, by), (bx - n, by), (bx, by - n), (bx - n, by - n)]
+    backend.print_model_write_a(mt, target, copies, origin, texel, model.mat)
+
+
+# --- draw (plan: 3. Draw) -----------------------------------------------------------------------------
+capture_request = None      # screen rect: after_ground reads the screen before and after the overlay
+capture_result = None       # (before, after, offset) for that rect
+
+
+def _light_world():
+    """The mesh light (PlayerMesh.draw's default light_dir: model space, +y up-screen) in world px axes
+    (+y down-screen), normalised."""
+    import inspect
+    import math
+
+    from player_mesh import PlayerMesh
+
+    lx, ly, lz = inspect.signature(PlayerMesh.draw).parameters["light_dir"].default
+    norm = math.sqrt(lx * lx + ly * ly + lz * lz)
+    return lx / norm, -ly / norm, lz / norm
+
+
+def after_ground(group):
+    """Right after the ground chunks: the prints (overlay), then the contact debug view."""
+    global capture_request, capture_result
+    backend = group.backend
+    if model.target is not None and contact.target is not None:
+        import math
+
+        from Settings import VIEW_ELEVATION_DEG
+
+        cfg = config()
+        before = backend.read_screen(capture_request) if capture_request else None
+        if cfg["draw"] == "overlay":
+            backend.print_overlay(model.target, (group.offset.x, group.offset.y), contact.texel,
+                                  math.sin(math.radians(VIEW_ELEVATION_DEG)), _light_world(),
+                                  cfg["relief_gain"], cfg["rim_blur_px"] / contact.texel, model.mat)
+        if capture_request:
+            capture_result = (before, backend.read_screen(capture_request), (group.offset.x, group.offset.y))
+            capture_request = None
+    if contact.target is None or not debug_contact:
+        return
+    ox, oy = contact.origin
+    t = contact.target
+    backend.draw_print_debug(
+        t, (ox - group.offset.x, oy - group.offset.y, t["w"] * contact.texel, t["h"] * contact.texel))
+
+
+def read_contact():
+    """(array (h, w), origin world px, texel px) of the last contact pass, or None. Tests only: a GPU stall."""
+    if contact.target is None:
+        return None
+    return contact.backend.read_print_target(contact.target), contact.origin, contact.texel
+
+
+def read_model():
+    """(array (N, N), texel px): world texel (x, y) is at [y mod N, x mod N]. Tests only: a GPU stall."""
+    if model.target is None:
+        return None
+    return contact.backend.read_print_target(model.target), contact.texel
+
+
+def reset():
+    """Off, no surfaces, nothing drawn; the model is cleared on its next use."""
+    global enabled, debug_contact, capture_request, capture_result
+    enabled = False
+    debug_contact = False
+    clear_surfaces()
+    contact.target = None
+    contact.bodies = []
+    model.window = None
+    capture_request = capture_result = None
