@@ -26,7 +26,7 @@ DENOISE, CN_STRENGTH = 0.7, 0.5
 STEPS, GUIDANCE, SEED, SAMPLER, SCHEDULER = 28, 3.5, 5227, "euler", "simple"
 # ---- review page (the user's, used unchanged) ----
 SAM_REVIEW_DIR = "C:/Users/Douglas/sam3local-review-page"
-SAM_REVIEW_COMMIT = "b590d40"        # the commit the 07/02 review ran on (branch feat/review-page)
+SAM_REVIEW_COMMIT = "609b97e"        # branch feat/review-page; 07/02 ran on b590d40, this adds remove / bring back in main
 REVIEW_SCALE, REVIEW_PORT = 4, 8771  # the whole map is shown shrunk by this factor
 PANEL_PORT = 8772                    # the settings panel beside the review page (review_panel.py)
 # ---- pod ----
