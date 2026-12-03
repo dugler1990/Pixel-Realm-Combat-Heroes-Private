@@ -308,6 +308,9 @@ def _write_child_config(
         "margin": 0,
     }
     child.pop("split", None)
+    # A level is a part of the chunk with empty space around it: send its shape as the mask.
+    # Without it the model paints over the empty space (07/01, 2026-12-03).
+    child["generation"] = {**dict(child.get("generation") or {}), "mask_edits": True}
     config_path = child_root / "config.json"
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(json.dumps(child, indent=2), encoding="utf-8")
