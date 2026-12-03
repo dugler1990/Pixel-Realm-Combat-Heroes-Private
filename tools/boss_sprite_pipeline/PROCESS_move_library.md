@@ -65,6 +65,12 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   hand 0.022 / 0.064 / 0.044 m from target (control 0.41-0.80); foot 0.060 / 0.027 / 0.416 m (control 1.93-2.08).
   Pins work when the pin is a whole real pose. Not yet seen by eye.
 
+- 2026-12-03 Muay Thai guard: the 3 takes mapped on the barb (rigging library, anim-suite code, `--character barb`,
+  `ANIM_DATA_ROOT` = Boss, scratch output; pose check: take 1 FAIL right arm 53.6 deg), every 10th frame rendered
+  (`rigfix/anim_video.py`), sheet `anim_library/poses/_candidates/muaythai/GUARD_CANDIDATES.png` (36 numbered).
+  His pick: #5 = take 0 frame 40 ("hands a little weird on the barb": live mapping). Saved
+  `anim_library/poses/muaythai/guard.json` (npz fields at that frame + the BVH frame line).
+
 ## Tried and dropped
 | Tried | Result | Why dropped |
 |---|---|---|
