@@ -33,6 +33,16 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   input window and start frame; interrupt and loop kinds; R0 and R4 added; R1 measures pins from the npz.
   Out of scope by his call: two-handed grip, two-person moves, anim web naming.
 
+- 2026-12-03: his go on the plan, D1 Muay Thai, R4. R0 written: `kimodo/build_pins.py` (pins at the control's
+  middle frame F to each joint's position and rotation at its farthest frame G; built on SOMASkeleton30 and 77),
+  `kimodo/pin_report.py` (distance to target at F; tested here on made-up data only), `cells_session_a.json`
+  (R1 controls with and without post-processing, R2 unpinned cross / roundhouse / roll_side at their own length
+  and 4 s with their own seeds, Muay Thai guard idle 4 s), `cells_r1_pins.json` (s30 / s77 x post on / off),
+  `r_session_a.sh` (pod). `build_pins.py` untested: Kimodo is not installed here.
+- 2026-12-03: R4 candidates: `rigfix/idle_pick.py` (feat/anim-suite copy) on the barb (`barb/rigfix/barb_final_nb.glb`,
+  `barb/gear_test/barb_roles.json`), 9 clips (idle_v1, idle_v2, box_guard_v1, 3 takes each) -> 18 poses,
+  `Boss/generated/bosses/anim_library/poses/_candidates/IDLE_CANDIDATES.png`. Pick -> `PICK=<n>` writes `idle_pose.json`.
+
 ## Tried and dropped
 | Tried | Result | Why dropped |
 |---|---|---|
