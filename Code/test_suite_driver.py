@@ -96,6 +96,10 @@ class Scene:
         """(status, details): status 'pass' / 'fail' / 'probe'."""
         return "probe", ""
 
+    def on_hold(self, level, dt):
+        """While the result is held on screen (--hold-seconds): keys for looking, nothing measured."""
+        pass
+
     def teardown(self, level):
         pass
 
@@ -1806,9 +1810,14 @@ class SnowClasses(Scene):
         if self.error:
             self.lines = [self.error]
             return
-        if level.input_manager.is_key_just_pressed(pygame.K_t):
-            footprints.debug_layer = None if footprints.debug_layer else self.tint
+        self.on_hold(level, dt)
         self.lines = ["T: classes on/off (green deep snow, yellow snow, purple cliff, red water)", self.text]
+
+    def on_hold(self, level, dt):
+        import footprints
+
+        if not self.error and level.input_manager.is_key_just_pressed(pygame.K_t):
+            footprints.debug_layer = None if footprints.debug_layer else self.tint
 
     def decide(self, level):
         if self.error:
@@ -1933,6 +1942,7 @@ class TestSuiteDriver:
                 self.hold_left = RUNTIME.hold_seconds
                 self.state = "hold"
         if self.state == "hold":
+            self.scene.on_hold(level, dt)
             self._overlay(self.status.upper(), [f"{self.status.upper()}: {self.details}"])
             self.hold_left -= dt
             if self.hold_left <= 0:
