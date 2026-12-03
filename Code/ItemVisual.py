@@ -48,7 +48,7 @@ class ItemVisual(pygame.sprite.Sprite):
         self.float_offset += self.float_direction * self.float_speed  # Adjust float speed
         if abs(self.float_offset) > self.float_amplitude:  # Adjust float range
             self.float_direction *= -1
-        self.rect.y += self.float_offset
+        self.rect.y = round(self.item.pos[1] + self.float_offset)   # about its place: adding it each frame drifted
 
     # Should not be a part of this class really
 def scale_image_to_tile(image, tile_size):
