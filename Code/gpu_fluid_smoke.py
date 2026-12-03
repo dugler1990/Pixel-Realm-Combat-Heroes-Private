@@ -296,14 +296,15 @@ in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_density;
 uniform float u_gain;
+uniform vec3 u_cool;
+uniform vec3 u_warm;
+uniform float u_alpha_cap;
 void main() {
     float d = texture(u_density, v_uv).r;
     float a = smoothstep(0.015, 0.28, d) * u_gain;
-    a = clamp(a, 0.0, 0.5);
-    // Warm near fire / denser cores, cooler blue-grey as it thins.
-    vec3 cool = vec3(0.28, 0.34, 0.46);
-    vec3 warm = vec3(0.78, 0.42, 0.18);
-    vec3 col = mix(cool, warm, smoothstep(0.04, 0.40, d));
+    a = clamp(a, 0.0, u_alpha_cap);
+    // Density mixes thin→thick between cool and warm (meteor: orange cores; fog: both cool).
+    vec3 col = mix(u_cool, u_warm, smoothstep(0.04, 0.40, d));
     fragColor = vec4(col, a);
 }
 """
@@ -316,6 +317,9 @@ out vec4 fragColor;
 uniform sampler2D u_density;
 uniform float u_gain;
 uniform float u_rise;
+uniform vec3 u_cool;
+uniform vec3 u_warm;
+uniform float u_alpha_cap;
 void main() {
     // Sample density from below this pixel so the plume reads above the source.
     float a_acc = 0.0;
@@ -327,14 +331,12 @@ void main() {
         if (uv.y < 0.0 || uv.y > 1.0) continue;
         float d = texture(u_density, uv).r;
         float w = (1.0 - 0.55 * t) * smoothstep(0.02, 0.35, d);
-        vec3 cool = vec3(0.38, 0.40, 0.46);
-        vec3 warm = vec3(0.72, 0.40, 0.20);
-        // Higher samples cool off — height reads as warm→cool.
-        col_acc += mix(cool, warm, smoothstep(0.04, 0.4, d) * (1.0 - t)) * w;
+        // Higher samples cool off — height reads as warm→cool when warm is fire-orange.
+        col_acc += mix(u_cool, u_warm, smoothstep(0.04, 0.4, d) * (1.0 - t)) * w;
         a_acc += w;
         wsum += 1.0 - 0.55 * t;
     }
-    float a = clamp(a_acc * u_gain * 0.48, 0.0, 0.38);
+    float a = clamp(a_acc * u_gain * 0.48, 0.0, u_alpha_cap);
     vec3 col = (a_acc > 1e-4) ? (col_acc / max(a_acc, 1e-4)) : vec3(0.5);
     fragColor = vec4(col, a);
 }
@@ -415,6 +417,13 @@ class GpuFluidSmoke:
         self.ground_gain = 0.75
         self.rise_gain = 0.88
         self.rise_uv = 0.14
+        # Display palette (meteor fire defaults). Fog attaches a cool bank instead.
+        self.cool_rgb = (0.28, 0.34, 0.46)
+        self.warm_rgb = (0.78, 0.42, 0.18)
+        self.rise_cool_rgb = (0.38, 0.40, 0.46)
+        self.rise_warm_rgb = (0.72, 0.40, 0.20)
+        self.ground_alpha_cap = 0.5
+        self.rise_alpha_cap = 0.38
         # Wind boosts swirl/lift gently; hard-capped so pin/storms can't destabilize.
         self.wind_curl_gain = 0.04
         self.wind_buoyancy_gain = 0.03
@@ -436,6 +445,23 @@ class GpuFluidSmoke:
                 vel_v=-float(rise),  # up-screen after UV convert
             )
         )
+
+    def clear_smoke(self):
+        """Wipe density and stop drawing — for tuners when volume is dialed down."""
+        self._queue.clear()
+        self._steps_left = 0
+        self._show = False
+        if not self._ready or self._failed or self._density is None:
+            return
+        self._blit(self._programs["clear"], self._density.write, {"u_value": (0, 0, 0, 1)})
+        self._density.swap()
+        self._blit(self._programs["clear"], self._density.write, {"u_value": (0, 0, 0, 1)})
+        self._density.swap()
+        self._blit(self._programs["clear"], self._velocity.write, {"u_value": (0, 0, 0, 1)})
+        self._velocity.swap()
+        self._blit(self._programs["clear"], self._velocity.write, {"u_value": (0, 0, 0, 1)})
+        self._velocity.swap()
+
 
     def step(self, dt, weather, camera_offset, view_size):
         if self._failed:
@@ -505,12 +531,26 @@ class GpuFluidSmoke:
     def draw_ground(self):
         if not self._ready or not self._show:
             return
-        self._draw_display(self._programs["display_ground"], self.ground_gain, rise=False)
+        self._draw_display(
+            self._programs["display_ground"],
+            self.ground_gain,
+            rise=False,
+            cool=self.cool_rgb,
+            warm=self.warm_rgb,
+            alpha_cap=self.ground_alpha_cap,
+        )
 
     def draw_rise(self):
         if not self._ready or not self._show:
             return
-        self._draw_display(self._programs["display_rise"], self.rise_gain, rise=True)
+        self._draw_display(
+            self._programs["display_rise"],
+            self.rise_gain,
+            rise=True,
+            cool=self.rise_cool_rgb,
+            warm=self.rise_warm_rgb,
+            alpha_cap=self.rise_alpha_cap,
+        )
 
     def shutdown(self):
         if not self._ready:
@@ -827,7 +867,7 @@ class GpuFluidSmoke:
             glViewport(0, 0, int(w), int(h))
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 
-    def _draw_display(self, program, gain, rise: bool):
+    def _draw_display(self, program, gain, rise: bool, cool, warm, alpha_cap):
         if self.backend is not None:
             flush = getattr(self.backend, "_flush_batch", None)
             if callable(flush):
@@ -841,6 +881,19 @@ class GpuFluidSmoke:
         glBindTexture(GL_TEXTURE_2D, self._density.read.tex)
         glUniform1i(glGetUniformLocation(program, "u_density"), 0)
         glUniform1f(glGetUniformLocation(program, "u_gain"), float(gain))
+        glUniform3f(
+            glGetUniformLocation(program, "u_cool"),
+            float(cool[0]),
+            float(cool[1]),
+            float(cool[2]),
+        )
+        glUniform3f(
+            glGetUniformLocation(program, "u_warm"),
+            float(warm[0]),
+            float(warm[1]),
+            float(warm[2]),
+        )
+        glUniform1f(glGetUniformLocation(program, "u_alpha_cap"), float(alpha_cap))
         if rise:
             loc = glGetUniformLocation(program, "u_rise")
             if loc >= 0:
