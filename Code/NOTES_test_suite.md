@@ -1,6 +1,6 @@
-# Test suite
+# Test suite: wave scene
 
-Branch `feat/test-suite`. Folder `C:\Users\Douglas\Pixel-Realm-test-suite`.
+Built on `feat/test-suite`, on main since 2026-12-03. Named only (`EXTRA_SCENARIOS`): no clock, so a full run leaves it out. Suite doc: `Code/PROCESS_test_suite.md`.
 
 ## Method
 
