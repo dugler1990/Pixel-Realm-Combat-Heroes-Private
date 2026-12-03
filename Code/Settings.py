@@ -225,7 +225,7 @@ ability_data = {
             "air_status": "jump_{dir}",
             "land_status": "land_{dir}",
             "end_status": "{dir}_idle",
-            "particle_template": "leap_impact",
+            # "particle_template": "leap_impact",   # off 2026-12-03 (Douglas): old dust; the ground crater shows the landing
         },
     },
 }
