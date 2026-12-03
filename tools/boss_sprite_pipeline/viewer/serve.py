@@ -69,7 +69,7 @@ class H(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def end_headers(self):
-        if self.path.endswith((".json", ".html", "/")):
+        if self.path.endswith((".json", ".html", ".bvh", "/")):
             self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
@@ -103,5 +103,6 @@ class H(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     print("root   %s" % ROOT)
     print("open   http://localhost:%d/tools/boss_sprite_pipeline/viewer/"
-          "?base=/generated/bosses/demon/picks/approved9" % PORT)
+          "?base=/generated/bosses/barb/viewer/ik_test2"
+          "&src=/generated/bosses/barb/anim_test/bvh_fixed_test" % PORT)
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

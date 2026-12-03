@@ -79,3 +79,6 @@ Graphics/Meshes/**/mesh.npz
 /pod_upload.zip
 /tmp/
 tools/pipe.tgz
+
+# Pod sync mirrors (GBs of pod output); never commit.
+generated/pod_sync/
