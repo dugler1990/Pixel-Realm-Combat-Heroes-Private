@@ -32,7 +32,11 @@
     "mud":   {"thickness_px": 6, "repose_deg": 20, "settle_per_s": 0.02, "push_out": 0.7, "rim_amount": 0.2, "pack_gain": 0.5,
               "shadow": [0.60, 0.50, 0.42], "rim": [1.0, 1.0, 1.0], "packed": [0.70, 0.62, 0.55]},
     "ice":   {"thickness_px": 0, "look": "scuff", "scuff": 0.4, "tint": [1.25, 1.25, 1.30]},
-    "stone": {"thickness_px": 0}
+    "stone": {"thickness_px": 0},
+    "deep_snow": {"thickness_px": 24, "repose_deg": 60, "settle_per_s": 0.05, "push_out": 0.5, "rim_amount": 0.5, "pack_gain": 1.0,
+              "shadow": [0.72, 0.80, 0.95], "rim": [1.06, 1.06, 1.08], "packed": [0.85, 0.90, 1.00]},
+    "cliff": {"thickness_px": 0},
+    "water": {"thickness_px": 0}
   },
   "weather": {
     "snowfall_px_per_s": 0.25,
@@ -50,7 +54,7 @@
     "depth": 1.0
   },
   "crater": {"depth": "thickness", "profile": "cosine", "radius_frac": 0.4, "ring_height_frac": 0.3, "ring_width_frac": 0.5},
-  "mask_px": 8,
+  "mask_px": 4,
   "mask_tol": 24,
   "test_ground": {
     "_doc": "Level cut-out laid into the test arena. sunspine chunk_00_01 is the sand level (dunes, rocks, a stone riverbed). Source px; the arena is 9 tiles = 1350 px.",
@@ -62,6 +66,25 @@
     "_strips_doc": "prints_materials: strips across the walk, dx from the hero start anchor [material, dx0, dx1]; only thickness differs between the sands",
     "material_strips": [["deep_sand", -450, -150], ["sand", -150, 150], ["hard_sand", 150, 450], ["stone", 450, 650]],
     "strips_walk": [-450, 650]
+  },
+  "snow_ground": {
+    "_doc": "PLAN_deep_snow.md 1. Pre-cut once from the 277 Mpx background (gitignored level), classes by colour.",
+    "source": "../levels/Frostreach/bitter_floe_7x6_play/background.png",
+    "cut_center": [15400, 5580],
+    "cut_size": [1350, 1350],
+    "cut_file": "../levels/Frostreach/bitter_floe_7x6_play/export/footprints_cut/snow_cut.png"
+  },
+  "classes": {
+    "_doc": "PLAN_deep_snow.md 1: per cell_px cell; water on a 5x5-cell smoothed image; regions under min_region_cells merge.",
+    "cell_px": 4,
+    "water_blue": 55,
+    "water_lum": 120,
+    "cliff_blue": 40,
+    "cliff_std": 18,
+    "cliff_near_cells": 8,
+    "deep_lum": 205,
+    "deep_std": 14,
+    "min_region_cells": 16
   },
   "tests": {
     "walk_px": 600,

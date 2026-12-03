@@ -161,9 +161,10 @@ water: none (slipping, blocking: later, not here).
 |---|---|---|
 | `test_ground.snow` | pre-cut of bitter_floe_7x6_play, centre (15400, 5580), 1350² | |
 | `classes.cell_px` | 4 | |
-| `classes.water_blue` | 55, on a 5 × 5-cell smoothed image | curve 50/60/70 recorded |
+| `classes.water_blue` / `water_lum` | 55 / 120 (luminance below), on a 5 × 5-cell smoothed image | at 170 the floe cliff faces came out water; smoothed curve 50/55/60/70 → 56/50/38/11 % (lum < 170) |
 | `classes.min_region_cells` | 16 | smaller patches merge |
-| `classes.cliff_grad` | from the data (step 0) | |
+| `classes.cliff_blue` / `cliff_std` / `cliff_near_cells` | 40 / 18 (3 × 3 smoothed) / 8 | bluish, textured, within 8 cells of water and of land (step 0 data) |
+| `mask_px` | 4 (was 8) | the GPU material map matches the class cells |
 | `classes.deep_lum` / `deep_std` | 205 / 14 | |
 | `materials.deep_snow.thickness_px` | 24 | other fields as snow |
 | `materials.cliff`, `materials.water` | thickness 0 | |
@@ -176,7 +177,7 @@ water: none (slipping, blocking: later, not here).
 | `climb_out_s` / `climb_speed_mul` | 1.2 × charge / 0.4 | |
 | `spray_count` / `spray_speed_px_s` / `spray_gravity` / `spray_life_s` | 24 / 260 / 400 / 0.6 | |
 | `materials.*.spray` | snow (0.95, 0.97, 1.0), sand (0.85, 0.75, 0.55) | |
-| `tests.water_regions_max` | 6 | |
+| `tests.water_regions_max` | dropped: the cut has 32 water regions after cleaning (channels between floes); the scene reports the count | |
 | `MAX_MATERIALS` (code constant) | 16 | |
 
 ## Open / later

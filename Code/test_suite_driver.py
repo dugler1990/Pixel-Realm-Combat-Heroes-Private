@@ -736,6 +736,26 @@ def lay_test_ground(level):
     return rect
 
 
+def lay_snow_ground(level):
+    """The deep-snow test ground (PLAN_deep_snow.md 1): the pre-cut snow level piece under the hero, its
+    ground classes as a footprints mask. Returns (world rect, classes array, cell px)."""
+    import numpy as np
+
+    import footprints
+    import test_ground
+
+    cfg = footprints.config()
+    sg = cfg["snow_ground"]
+    path = test_ground.pre_cut(sg["source"], sg["cut_center"], sg["cut_size"], sg["cut_file"])
+    w, h = sg["cut_size"]
+    rect = test_ground.lay_cutout(level, path, (w // 2, h // 2), (w, h), level.player.hitbox.center)
+    rgb = np.asarray(pygame.surfarray.pixels3d(pygame.image.load(path))).swapaxes(0, 1).copy()
+    classes = test_ground.classify_snow(rgb, cfg["classes"])
+    footprints.clear_surfaces()
+    footprints.set_surface_mask(rect, classes, test_ground.SNOW_CLASSES, cfg["classes"]["cell_px"])
+    return rect, classes, cfg["classes"]["cell_px"]
+
+
 def clear_test_ground(level):
     import footprints
     import test_ground
@@ -1717,8 +1737,96 @@ class PrintsLand(Scene):
         clear_test_ground(level)
 
 
+class SnowClasses(Scene):
+    """Deep snow step 0: the snow cut and its ground classes (snow, deep snow, cliff, water). T: tint on/off.
+    Douglas judges the look; the numbers say how the rule split the cut."""
+
+    NAME = "snow_classes"
+    WATCH = ("the snow level piece; T shows the classes: green deep snow, yellow snow, purple cliff, red water. "
+             "He stands on a floe")
+    SECONDS = 4.0
+    FAST_SECONDS = 4.0
+    GRASS = False
+    TINT = {1: (240, 200, 60), 2: (60, 220, 90), 3: (160, 90, 230), 4: (230, 60, 60)}
+    TINT_ALPHA = 110
+
+    def setup(self, level):
+        import numpy as np
+
+        import footprints
+        import test_ground
+
+        self.error, self.text = "", ""
+        try:
+            self.rect, self.classes, self.cell = lay_snow_ground(level)
+        except FileNotFoundError as missing:
+            self.error = f"art missing: {missing}"
+            return
+        cls = self.classes
+        rgba = np.zeros(cls.shape + (4,), np.uint8)
+        for k, col in self.TINT.items():
+            rgba[cls == k] = col + (self.TINT_ALPHA,)
+        big = np.repeat(np.repeat(rgba, self.cell, 0), self.cell, 1)
+        surf = pygame.Surface((big.shape[1], big.shape[0]), pygame.SRCALPHA)
+        pygame.surfarray.pixels3d(surf)[:] = big[..., :3].swapaxes(0, 1)
+        pygame.surfarray.pixels_alpha(surf)[:] = big[..., 3].swapaxes(0, 1)
+        self.tint = (surf, self.rect.topleft)
+        footprints.debug_layer = self.tint
+        # stand him on the largest deep-snow patch
+        from scipy import ndimage as nd
+
+        lab, n = nd.label(cls == 2)
+        if n:
+            sizes = nd.sum(cls == 2, lab, range(1, n + 1))
+            r, c = nd.center_of_mass(lab == 1 + int(np.argmax(sizes)))
+            hero = level.player
+            hero.hitbox.midbottom = (int(self.rect.left + (c + 0.5) * self.cell),
+                                     int(self.rect.top + (r + 0.5) * self.cell))
+            hero.plant_sprite_on_hitbox()
+        footprints.enabled = True
+        names = ("none",) + test_ground.SNOW_CLASSES
+        shares = {names[k]: float((cls == k).mean()) for k in range(1, 5)}
+        smallest = {}
+        for k in range(1, 5):
+            lab, n = nd.label(cls == k)
+            smallest[names[k]] = int(nd.sum(cls == k, lab, range(1, n + 1)).min()) if n else 0
+        _, water_regions = nd.label(cls == 4)
+        self.numbers = {"shares": shares, "smallest patch (cells)": smallest, "water regions": water_regions}
+        self.text = ("shares " + ", ".join(f"{k} {100 * v:.0f}%" for k, v in shares.items())
+                     + f"; water regions {water_regions}; smallest patch (cells) "
+                     + ", ".join(f"{k} {v}" for k, v in smallest.items()))
+        dump = os.environ.get("PRCH_PRINTS_DUMP")
+        if dump:
+            os.makedirs(dump, exist_ok=True)
+            pygame.image.save(surf, os.path.join(dump, "snow_classes_tint.png"))
+
+    def tick(self, level, dt):
+        import footprints
+
+        if self.error:
+            self.lines = [self.error]
+            return
+        if level.input_manager.is_key_just_pressed(pygame.K_t):
+            footprints.debug_layer = None if footprints.debug_layer else self.tint
+        self.lines = ["T: classes on/off (green deep snow, yellow snow, purple cliff, red water)", self.text]
+
+    def decide(self, level):
+        if self.error:
+            return "fail", self.error
+        # every class present; the rule's own floor (min_region_cells) holds after the majority pass
+        import footprints
+
+        floor = footprints.config()["classes"]["min_region_cells"]
+        ok = all(v > 0 for v in self.numbers["shares"].values())
+        small = [k for k, v in self.numbers["smallest patch (cells)"].items() if 0 < v < floor]
+        return ("pass" if ok and not small else "fail"), self.text + (f"; under {floor} cells: {small}" if small else "")
+
+    def teardown(self, level):
+        clear_test_ground(level)
+
+
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
-                   PrintsMoves, PrintsLand)
+                   PrintsMoves, PrintsLand, SnowClasses)
 
 
 # --- conditions ------------------------------------------------------------------------------------

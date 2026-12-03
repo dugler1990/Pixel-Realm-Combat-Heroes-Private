@@ -444,6 +444,9 @@ void main()
 """
 
 
+# Footprints: material arrays in the print shaders (index 0 = none); footprints.py reads it off the backend.
+PRINT_MAX_MATERIALS = 16
+
 # Footprints quad passes: one vertex shader that places a unit quad over `u_rect` (target px, y = row).
 _PRINT_QUAD_VERTEX_SHADER = """
 #version 330 core
@@ -463,7 +466,7 @@ uniform sampler2D u_mat;
 uniform vec2  u_mat_origin;
 uniform float u_mask_px;
 uniform ivec2 u_mat_size;
-uniform float u_thick[8];
+uniform float u_thick[""" + str(PRINT_MAX_MATERIALS) + """];
 int material_at(vec2 world)
 {
     ivec2 t = ivec2(floor((world - u_mat_origin) / u_mask_px));
@@ -557,9 +560,9 @@ uniform float u_sin_elev;
 uniform vec3  u_light;
 uniform float u_relief;
 uniform float u_rim_r;
-uniform vec3  u_shadow[8];
-uniform vec3  u_rimtint[8];
-uniform float u_rim[8];
+uniform vec3  u_shadow[""" + str(PRINT_MAX_MATERIALS) + """];
+uniform vec3  u_rimtint[""" + str(PRINT_MAX_MATERIALS) + """];
+uniform float u_rim[""" + str(PRINT_MAX_MATERIALS) + """];
 """ + _PRINT_MATERIAL_GLSL + """
 out vec4 frag_color;
 float depth_at(ivec2 w)
@@ -1488,6 +1491,7 @@ class GPUBackend(RenderBackend):
 
     # --- footprints print mode -------------------------------------------------------------------
     supports_prints = True
+    PRINT_MAX_MATERIALS = PRINT_MAX_MATERIALS
 
     def print_target(self, name, w, h):
         """An R16F texture + framebuffer `name`, w x h texels; made or resized on demand."""
@@ -1674,7 +1678,7 @@ class GPUBackend(RenderBackend):
 
     @staticmethod
     def _print_material_uniforms(prog, mat):
-        """mat: {"origin", "mask_px", "size", "thick": [8]} plus, for the overlay, shadow/rimtint/rim."""
+        """mat: {"origin", "mask_px", "size", "thick": [PRINT_MAX_MATERIALS]} plus, for the overlay, shadow/rimtint/rim."""
         u = lambda n: glGetUniformLocation(prog, n)  # noqa: E731
         glActiveTexture(GL_TEXTURE1)
         glBindTexture(GL_TEXTURE_2D, mat["tex"])
@@ -1682,7 +1686,7 @@ class GPUBackend(RenderBackend):
         glUniform2f(u("u_mat_origin"), *[float(v) for v in mat["origin"]])
         glUniform1f(u("u_mask_px"), float(mat["mask_px"]))
         glUniform2i(u("u_mat_size"), *[int(v) for v in mat["size"]])
-        glUniform1fv(u("u_thick"), 8, np.asarray(mat["thick"], dtype=np.float32))
+        glUniform1fv(u("u_thick"), PRINT_MAX_MATERIALS, np.asarray(mat["thick"], dtype=np.float32))
 
     def print_model_write_a(self, model, contact, copies, contact_origin, texel, mat):
         """Method A: max the contact (x material thickness) into `model` at each copy position (texels)."""
@@ -1781,9 +1785,9 @@ class GPUBackend(RenderBackend):
         glUniform3f(u("u_light"), *[float(v) for v in light])
         glUniform1f(u("u_relief"), float(relief))
         glUniform1f(u("u_rim_r"), float(rim_r))
-        glUniform3fv(u("u_shadow"), 8, np.asarray(mat["shadow"], dtype=np.float32))
-        glUniform3fv(u("u_rimtint"), 8, np.asarray(mat["rimtint"], dtype=np.float32))
-        glUniform1fv(u("u_rim"), 8, np.asarray(mat["rim"], dtype=np.float32))
+        glUniform3fv(u("u_shadow"), self.PRINT_MAX_MATERIALS, np.asarray(mat["shadow"], dtype=np.float32))
+        glUniform3fv(u("u_rimtint"), self.PRINT_MAX_MATERIALS, np.asarray(mat["rimtint"], dtype=np.float32))
+        glUniform1fv(u("u_rim"), self.PRINT_MAX_MATERIALS, np.asarray(mat["rim"], dtype=np.float32))
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, model["tex"])
         glUniform1i(u("u_model"), 0)

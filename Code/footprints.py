@@ -31,8 +31,38 @@ def set_surface(rect, material):
     _surfaces.append((pygame.Rect(rect), material))
 
 
+# Painted masks (PLAN_deep_snow 1): (x0, y0 world px of cell (0, 0), cell px, uint8 material indices into
+# material_order()). Under the rects: a rect wins where both say something.
+_masks: list = []
+
+
+def set_surface_mask(rect, classes, names, cell_px):
+    """World rect `rect` is covered by `classes` (rows, cols; 0 = nothing, k = names[k - 1]), one per
+    `cell_px` px from the rect's top-left. Resampled onto the world grid at `mask_px` so the GPU map and
+    material_at agree cell for cell."""
+    import numpy as np
+
+    order = material_order()
+    for name in names:
+        if name not in config()["materials"]:
+            raise KeyError(f"no material {name!r} in footprints.json")
+    lut = np.array([0] + [order.index(n) for n in names], dtype=np.uint8)
+    rect = pygame.Rect(rect)
+    grid = int(config()["mask_px"])
+    x0, y0 = rect.left // grid * grid, rect.top // grid * grid
+    xs = np.arange(x0, rect.right, grid) + grid / 2          # world cell centres
+    ys = np.arange(y0, rect.bottom, grid) + grid / 2
+    cx = np.clip(((xs - rect.left) // cell_px).astype(int), 0, classes.shape[1] - 1)
+    cy = np.clip(((ys - rect.top) // cell_px).astype(int), 0, classes.shape[0] - 1)
+    mat = lut[classes[np.ix_(cy, cx)]]
+    outside = ((xs < rect.left) | (xs >= rect.right))[None, :] | ((ys < rect.top) | (ys >= rect.bottom))[:, None]
+    mat[outside] = 0
+    _masks.append((x0, y0, grid, mat))
+
+
 def clear_surfaces():
     _surfaces.clear()
+    _masks.clear()
 
 
 def material_at(x, y):
@@ -40,6 +70,10 @@ def material_at(x, y):
     for rect, material in reversed(_surfaces):
         if rect.collidepoint(x, y):
             return material
+    for x0, y0, grid, mat in reversed(_masks):
+        col, row = int((x - x0) // grid), int((y - y0) // grid)
+        if 0 <= row < mat.shape[0] and 0 <= col < mat.shape[1] and mat[row, col]:
+            return material_order()[mat[row, col]]
     return None
 
 
@@ -51,6 +85,7 @@ def takes_prints(material):
 # On when something set surfaces (a test scene now; a level's surface.json later).
 enabled = False
 debug_contact = False       # draw the contact texture over the ground (red)
+debug_layer = None          # (pygame surface, world top-left): drawn over the ground, for test scenes
 
 
 class _Contact:
@@ -205,7 +240,8 @@ model = _Model()
 
 
 def material_order():
-    """Index 0 is no material; then the materials in footprints.json order (at most 7)."""
+    """Index 0 is no material; then the materials in footprints.json order (the backend's
+    PRINT_MAX_MATERIALS - 1 at most)."""
     return [None] + list(config()["materials"])
 
 
@@ -218,6 +254,19 @@ def _material_map(backend, cfg, ox, oy, w_px, h_px):
     mw, mh = -(-(ox + w_px - mox) // mask), -(-(oy + h_px - moy) // mask)
     arr = np.zeros((mh, mw), dtype=np.uint8)
     order = material_order()
+    limit = backend.PRINT_MAX_MATERIALS
+    if len(order) > limit:
+        raise ValueError(f"{len(order) - 1} materials in footprints.json: the shaders take {limit - 1}")
+    for x0, y0, grid, mat in _masks:                     # masks first, rects over them
+        if grid != mask:
+            raise ValueError("a mask made at another mask_px")
+        c0, r0 = (mox - x0) // mask, (moy - y0) // mask     # mask cell under arr[0, 0]
+        a0, b0 = max(0, -c0), max(0, -r0)
+        a1, b1 = min(mw, mat.shape[1] - c0), min(mh, mat.shape[0] - r0)
+        if a1 > a0 and b1 > b0:
+            part = mat[b0 + r0:b1 + r0, a0 + c0:a1 + c0]
+            view = arr[b0:b1, a0:a1]
+            np.copyto(view, part, where=part > 0)
     for rect, name in _surfaces:
         x0, y0 = max(0, (rect.left - mox) // mask), max(0, (rect.top - moy) // mask)
         x1, y1 = min(mw, -(-(rect.right - mox) // mask)), min(mh, -(-(rect.bottom - moy) // mask))
@@ -225,8 +274,8 @@ def _material_map(backend, cfg, ox, oy, w_px, h_px):
             arr[y0:y1, x0:x1] = order.index(name)
     backend.print_material_texture(arr)
     mats = cfg["materials"]
-    pad = [0.0] * (8 - len(order))
-    white = [(1.0, 1.0, 1.0)] * (8 - len(order))
+    pad = [0.0] * (limit - len(order))
+    white = [(1.0, 1.0, 1.0)] * (limit - len(order))
 
     def col(name, key):
         return tuple(mats[name].get(key, (1.0, 1.0, 1.0))) if name else (1.0, 1.0, 1.0)
@@ -338,6 +387,9 @@ def after_ground(group):
         if capture_request:
             capture_result = (before, backend.read_screen(capture_request), (group.offset.x, group.offset.y))
             capture_request = None
+    if debug_layer is not None:                      # a test scene's picture over the ground (world px)
+        surface, (wx, wy) = debug_layer
+        backend.blit(surface, (wx - group.offset.x, wy - group.offset.y), cache_key=("footprints_debug", id(surface)))
     if contact.target is None or not debug_contact:
         return
     ox, oy = contact.origin
@@ -363,9 +415,10 @@ def read_model(ring=False):
 
 def reset():
     """Off, no surfaces, nothing drawn; the model is cleared on its next use."""
-    global enabled, debug_contact, capture_request, capture_result
+    global enabled, debug_contact, debug_layer, capture_request, capture_result
     enabled = False
     debug_contact = False
+    debug_layer = None
     clear_surfaces()
     contact.target = None
     contact.bodies = []
