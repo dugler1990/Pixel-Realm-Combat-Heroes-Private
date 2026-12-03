@@ -9,6 +9,7 @@ import pygame
 from abilities.base import PlayerAbility
 from abilities.dash import entity_speed
 from abilities.protocol import PlayerAbilityContext
+import footprints
 import hit_core
 from damage_data import attack_of
 from Interaction import InteractionContext
@@ -313,6 +314,7 @@ class ChargedLeapSlamAbility(PlayerAbility):
         own_foot = hit_core.foot_shape(entity)
         ground = own_foot.rect.center if own_foot is not None else (center_x, center_y)
         blast = hit_core.ground_disc(ground, radius, VIEW_ELEVATION_DEG)
+        footprints.impact(ground, radius, charge_ratio)              # the crater in sand / snow
         nearby = hit_core.find_hits(blast, attackable, exclude=(entity,), body=hit_core.foot_shape)
 
         resolver = level.interaction_resolver

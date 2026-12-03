@@ -294,8 +294,11 @@ stride) → step 3 → landing (crater, ring, puff, `prints_land`) → steps 4�
 | `sprite.side_offset` | 0.15 × hitbox width | left/right foot apart |
 | `sprite.min_speed_px_s` | 20 | slower leaves no new step |
 | `sprite.depth` | 1.0 | stamp closeness |
-| `crater.depth` | material thickness | crater centre depth |
-| `crater.profile` | cosine, 1 at centre → 0 at blast radius | crater shape |
+| `crater.depth` | material thickness × strength (leap: charge; meteor: 1) | crater centre depth |
+| `crater.profile` | cosine, 1 at centre → 0 at the crater radius | crater shape |
+| `crater.radius_frac` | 0.4 (2026-12-03, his OK) | crater radius = blast radius × this |
+| `crater.ring_height_frac` | 0.3 (2026-12-03, his OK) | raised ring height = thickness × this |
+| `crater.ring_width_frac` | 0.5 (2026-12-03, his OK) | ring from the crater rim out to radius × (1 + this) |
 | `mask_px`, `mask_tol` | 8, 24 (RGB distance) | surface mask resolution and colour match |
 | `cut_rect` | arena size, ≤ 4 Mpx, centred in `chunk_00_01` | test ground cut-out |
 | `tests.walk_px` | 600, starting 300 px left of centre, walking right | |

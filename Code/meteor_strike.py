@@ -7,6 +7,7 @@ import random
 import pygame
 
 from Interaction import InteractionContext
+import footprints
 import hit_core
 from Settings import VIEW_ELEVATION_DEG
 
@@ -528,6 +529,7 @@ class MeteorStrike(pygame.sprite.Sprite):
                     self._clear_ground_marker()
                     self._apply_burst()
                     self._burst_done = True
+                    footprints.impact(self.ground_pos, self.impact_radius, 1.0)   # the crater in sand / snow
                     fluid = getattr(self.level, "fluid_smoke", None)
                     if fluid is not None:
                         # Softer impact bloom — builds instead of popping solid.

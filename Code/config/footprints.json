@@ -49,7 +49,7 @@
     "min_speed_px_s": 20,
     "depth": 1.0
   },
-  "crater": {"depth": "thickness", "profile": "cosine"},
+  "crater": {"depth": "thickness", "profile": "cosine", "radius_frac": 0.4, "ring_height_frac": 0.3, "ring_width_frac": 0.5},
   "mask_px": 8,
   "mask_tol": 24,
   "test_ground": {

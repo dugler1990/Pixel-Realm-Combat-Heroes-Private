@@ -493,6 +493,34 @@ void main()
 }
 """
 
+# Impact crater (plan addendum): a ground disc of radius R (ellipse on screen). R channel: depth
+# thickness * strength * cosine bowl; G channel: a raised ring past the rim, thickness * ring_h, ring_w * R
+# wide. Centre in model texels (one wrap copy per draw), sizes in world px. Blend MAX.
+_PRINT_CRATER_FRAGMENT_SHADER = """
+#version 330 core
+uniform vec2  u_centre;        // model texels, this copy
+uniform vec2  u_centre_world;  // world px
+uniform float u_texel;
+uniform float u_sin_elev;
+uniform float u_radius;        // ground px
+uniform float u_strength;
+uniform float u_ring_h;
+uniform float u_ring_w;
+""" + _PRINT_MATERIAL_GLSL + """
+out vec4 frag_color;
+void main()
+{
+    vec2 d = (gl_FragCoord.xy - u_centre) * u_texel;           // world px from the centre
+    float th = u_thick[material_at(u_centre_world + d)];
+    if (th <= 0.0) discard;
+    float r = length(vec2(d.x, d.y / u_sin_elev)) / u_radius;
+    float depth = r < 1.0 ? th * u_strength * 0.5 * (1.0 + cos(3.14159265 * r)) : 0.0;
+    float ring = (r >= 1.0 && r < 1.0 + u_ring_w) ? th * u_ring_h * sin(3.14159265 * (r - 1.0) / u_ring_w) : 0.0;
+    if (depth <= 0.0 && ring <= 0.0) discard;
+    frag_color = vec4(depth, ring, 0.0, 1.0);
+}
+"""
+
 # Method A write: model = max(model, contact * thickness). Drawn as the contact rect placed in the model
 # map (several copies at -N offsets so the wrap is handled by clipping). Blend MAX.
 _PRINT_MODEL_A_FRAGMENT_SHADER = """
@@ -536,8 +564,10 @@ uniform float u_rim[8];
 out vec4 frag_color;
 float depth_at(ivec2 w)
 {
+    // R: dent depth; G: raised ring (impacts), counted only where nothing is dented: depth < 0 = above.
     ivec2 m = ivec2(((w.x % u_N) + u_N) % u_N, ((w.y % u_N) + u_N) % u_N);
-    return texelFetch(u_model, m, 0).r;
+    vec2 rg = texelFetch(u_model, m, 0).rg;
+    return rg.r > 0.0 ? rg.r : -rg.g;
 }
 void main()
 {
@@ -554,14 +584,14 @@ void main()
         ring += depth_at(w + ivec2(round(vec2(cos(a), sin(a)) * u_rim_r)));
     }
     ring /= 8.0;
-    if (d <= 0.0 && ring <= 0.0) discard;
+    if (d == 0.0 && ring == 0.0) discard;
     float gx = (depth_at(w + ivec2(1, 0)) - depth_at(w - ivec2(1, 0))) / (2.0 * u_texel);
     float gy = (depth_at(w + ivec2(0, 1)) - depth_at(w - ivec2(0, 1))) / (2.0 * u_texel) * u_sin_elev;
     vec3 n = normalize(vec3(gx, gy, 1.0));
     float lit = mix(1.0, max(dot(n, u_light), 0.0) / u_light.z, u_relief);
     vec3 f = vec3(lit);
     f *= mix(vec3(1.0), u_shadow[mat], clamp(d / th, 0.0, 1.0));
-    f *= mix(vec3(1.0), u_rimtint[mat], clamp(u_rim[mat] * max(ring - d, 0.0) / th, 0.0, 1.0));
+    f *= mix(vec3(1.0), u_rimtint[mat], clamp(u_rim[mat] * (max(ring - d, 0.0) + max(-d, 0.0)) / th, 0.0, 1.0));
     frag_color = vec4(clamp(f * 0.5, 0.0, 1.0), 1.0);
 }
 """
@@ -1534,12 +1564,13 @@ class GPUBackend(RenderBackend):
         glViewport(0, 0, self._width, self._height)
         self._printing = None
 
-    def read_print_target(self, target):
-        """The texture as a (h, w) float32 array, row = world y (no flip)."""
+    def read_print_target(self, target, channel=0):
+        """One channel (0 red, 1 green) of the texture as a (h, w) float32 array, row = world y (no flip)."""
+        channel = (GL_RED, GL_GREEN)[channel]
         out = np.empty((target["h"], target["w"]), dtype=np.float32)
         glBindFramebuffer(GL_FRAMEBUFFER, target["fbo"])
         glPixelStorei(GL_PACK_ALIGNMENT, 1)
-        glReadPixels(0, 0, target["w"], target["h"], GL_RED, GL_FLOAT, out)
+        glReadPixels(0, 0, target["w"], target["h"], channel, GL_FLOAT, out)
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
         return out
 
@@ -1551,8 +1582,9 @@ class GPUBackend(RenderBackend):
         self._flush_batch()
         glBlendFunc(*_DEFAULT_BLEND_FUNC)
 
-    def print_float_target(self, name, n, internal=None):
-        """An n x n float target (R32F by default) with framebuffer; cleared to 0 when made."""
+    def print_float_target(self, name, n, channels=1):
+        """An n x n float target (R32F, or RG32F with 2 channels) with framebuffer; cleared to 0 when made."""
+        internal = GL_RG32F if channels == 2 else GL_R32F
         t = self._print_targets.get(name)
         if t is not None and t["w"] == n:
             return t
@@ -1561,7 +1593,7 @@ class GPUBackend(RenderBackend):
             glDeleteTextures([t["tex"]])
         tex = glGenTextures(1)
         glBindTexture(GL_TEXTURE_2D, tex)
-        glTexImage2D(GL_TEXTURE_2D, 0, internal or GL_R32F, n, n, 0, GL_RED, GL_FLOAT, None)
+        glTexImage2D(GL_TEXTURE_2D, 0, internal, n, n, 0, GL_RG if channels == 2 else GL_RED, GL_FLOAT, None)
         for p, v in ((GL_TEXTURE_MIN_FILTER, GL_NEAREST), (GL_TEXTURE_MAG_FILTER, GL_NEAREST),
                      (GL_TEXTURE_WRAP_S, GL_REPEAT), (GL_TEXTURE_WRAP_T, GL_REPEAT)):
             glTexParameteri(GL_TEXTURE_2D, p, v)
@@ -1682,6 +1714,51 @@ class GPUBackend(RenderBackend):
         glBindTexture(GL_TEXTURE_2D, 0)
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, 0)
+        glBlendEquation(GL_FUNC_ADD)
+        glBlendFunc(*_DEFAULT_BLEND_FUNC)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        glViewport(0, 0, self._width, self._height)
+
+    def print_craters(self, model, craters, texel, sin_elev, ring_h, ring_w, mat):
+        """Impacts into `model` (blend MAX): each (centre world px, radius ground px, strength), drawn at
+        its four wrap copies."""
+        if not craters:
+            return
+        prog = self._print_quad_program("crater", _PRINT_CRATER_FRAGMENT_SHADER)
+        self._flush_batch()
+        n = model["w"]
+        glBindFramebuffer(GL_FRAMEBUFFER, model["fbo"])
+        glViewport(0, 0, n, model["h"])
+        glDisable(GL_DEPTH_TEST)
+        glBlendEquation(GL_MAX)
+        glBlendFunc(GL_ONE, GL_ONE)
+        glUseProgram(prog)
+        u = lambda name: glGetUniformLocation(prog, name)  # noqa: E731
+        glUniform2f(u("u_target_size"), float(n), float(model["h"]))
+        glUniform1f(u("u_texel"), float(texel))
+        glUniform1f(u("u_sin_elev"), float(sin_elev))
+        glUniform1f(u("u_ring_h"), float(ring_h))
+        glUniform1f(u("u_ring_w"), float(ring_w))
+        self._print_material_uniforms(prog, mat)
+        glActiveTexture(GL_TEXTURE0)
+        glBindVertexArray(self._print_quad_vao)
+        for (wx, wy), radius, strength in craters:
+            reach = radius * (1.0 + ring_w) / texel + 1.0           # model texels, ground; y squashed
+            cx, cy = (wx / texel) % n, (wy / texel) % n
+            glUniform2f(u("u_centre_world"), float(wx), float(wy))
+            glUniform1f(u("u_radius"), float(radius))
+            glUniform1f(u("u_strength"), float(strength))
+            for ox in (-n, 0, n):                                    # a crater over the wrap edge
+                for oy in (-n, 0, n):
+                    glUniform2f(u("u_centre"), float(cx + ox), float(cy + oy))
+                    glUniform4f(u("u_rect"), float(cx + ox - reach), float(cy + oy - reach * sin_elev),
+                                float(2 * reach), float(2 * reach * sin_elev))
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        glBindVertexArray(0)
+        glUseProgram(0)
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glActiveTexture(GL_TEXTURE0)
         glBlendEquation(GL_FUNC_ADD)
         glBlendFunc(*_DEFAULT_BLEND_FUNC)
         glBindFramebuffer(GL_FRAMEBUFFER, 0)

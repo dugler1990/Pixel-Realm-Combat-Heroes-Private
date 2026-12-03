@@ -169,9 +169,9 @@ def before_ground(group, focus):
                 continue
             feet = mesh_feet_world(sprite) if skin is not None else sprite.hitbox.midbottom
             prev = last.get(id(sprite))
-            contact.last_feet[id(sprite)] = feet
             if getattr(sprite, "airborne", False):
-                continue
+                continue                    # not kept: landing starts fresh (no groove from the air down)
+            contact.last_feet[id(sprite)] = feet
             if not reach.collidepoint(feet) or not takes_prints(material_at(*feet)):
                 continue
             if fogged and group._in_fog(sprite, focus, fogged):
@@ -264,9 +264,22 @@ def _scroll_clears(old, new, size):
     return rects
 
 
+# --- impacts (plan: addendum 2026-12-03) ------------------------------------------------------------
+_impacts = []               # (world pos, crater radius px, strength 0..1) for the next model step
+
+
+def impact(pos, blast_radius, strength):
+    """A landing or blast at world `pos` (leap slam, meteor): a crater of blast_radius x crater.radius_frac,
+    depth thickness x strength, with a raised ring. Stamped on the next frame, where the ground takes prints."""
+    if not enabled:
+        return
+    radius = float(blast_radius) * config()["crater"]["radius_frac"]
+    _impacts.append(((float(pos[0]), float(pos[1])), radius, max(0.0, min(1.0, float(strength)))))
+
+
 def _model_step(group, backend, cfg, target, origin, texel):
     n = int(cfg["map_texels"])
-    mt = backend.print_float_target("model_a", n)
+    mt = backend.print_float_target("model_a", n, channels=2)       # R dent, G raised ring
     if mt is None:
         model.target = None
         return
@@ -282,6 +295,11 @@ def _model_step(group, backend, cfg, target, origin, texel):
     bx, by = (ox // texel) % n, (oy // texel) % n
     copies = [(bx, by), (bx - n, by), (bx, by - n), (bx - n, by - n)]
     backend.print_model_write_a(mt, target, copies, origin, texel, model.mat)
+    if _impacts:
+        crater = cfg["crater"]
+        backend.print_craters(mt, list(_impacts), texel, _sin_elev(), crater["ring_height_frac"],
+                              crater["ring_width_frac"], model.mat)
+        _impacts.clear()
 
 
 # --- draw (plan: 3. Draw) -----------------------------------------------------------------------------
@@ -335,11 +353,12 @@ def read_contact():
     return contact.backend.read_print_target(contact.target), contact.origin, contact.texel
 
 
-def read_model():
-    """(array (N, N), texel px): world texel (x, y) is at [y mod N, x mod N]. Tests only: a GPU stall."""
+def read_model(ring=False):
+    """(array (N, N), texel px): world texel (x, y) is at [y mod N, x mod N]; dent depth, or with `ring` the
+    raised ring height. Tests only: a GPU stall."""
     if model.target is None:
         return None
-    return contact.backend.read_print_target(model.target), contact.texel
+    return contact.backend.read_print_target(model.target, channel=1 if ring else 0), contact.texel
 
 
 def reset():
@@ -351,5 +370,6 @@ def reset():
     contact.target = None
     contact.bodies = []
     contact.last_feet, contact.walked, contact.ticks = {}, {}, None
+    _impacts.clear()
     model.window = None
     capture_request = capture_result = None

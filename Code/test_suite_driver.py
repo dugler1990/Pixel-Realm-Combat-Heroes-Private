@@ -1573,8 +1573,152 @@ class PrintsMoves(Scene):
         clear_test_ground(level)
 
 
+class PrintsLand(Scene):
+    """Footprints addendum: a leap slam's landing leaves a crater with a raised ring of sand; none on stone.
+    Two leaps from the hero's start anchor: a full-charge one onto sand (over the stone strip), a short one
+    onto the stone strip."""
+
+    NAME = "prints_land"
+    WATCH = "top: a full leap lands on sand (a crater, a lit ring of sand around it); bottom: a leap onto stone (nothing)"
+    SECONDS = 12.0
+    FAST_SECONDS = 12.0
+    GRASS = False
+    LEAPS = (("sand", -560, -150, 1.0), ("stone", -100, 150, 0.3))   # name, dx, row, charge
+
+    def setup(self, level):
+        import footprints
+
+        self.error, self.notes, self.res = "", [], {}
+        self.cfg = footprints.config()
+        self.tests = self.cfg["tests"]
+        try:
+            lay_test_ground(level)
+        except FileNotFoundError as missing:
+            self.error = f"art missing: {missing}"
+            return
+        self.ax, self.ay = level.player.hitbox.midbottom
+        self.i, self.step, self.t0 = 0, "place", self.t
+        footprints.enabled = True
+
+    def _put(self, level, dx, dy):
+        hero = level.player
+        hero.hitbox.midbottom = (int(self.ax + dx), int(self.ay + dy))
+        hero.plant_sprite_on_hitbox()
+        hero.velocity.update(0, 0)
+
+    def tick(self, level, dt):
+        import footprints
+        from Support import mesh_feet_world
+
+        if self.error or self.i >= len(self.LEAPS):
+            self.lines = [self.error] if self.error else self.notes
+            return
+        hero = level.player
+        name, dx, row, charge = self.LEAPS[self.i]
+        since = self.t - self.t0
+        leap = hero.action_controller.evasion_abilities.get("leap_slam")
+        if leap is None:
+            self.error = "the hero has no leap_slam"
+            return
+        if self.step == "place":
+            self._put(level, dx, row)
+            self.step, self.t0 = "stand", self.t
+        elif self.step == "stand" and since >= 0.5:
+            self.take_off = mesh_feet_world(hero)
+            leap._launch(hero, hero.action_controller._context(), "right", charge)
+            self.step, self.t0 = "air", self.t
+        elif self.step == "air" and getattr(hero, "_leap_runtime", None) is None:
+            self.land = mesh_feet_world(hero)
+            self.step, self.t0 = "settle", self.t
+        elif self.step == "settle" and since >= 0.5:
+            c = leap.config
+            blast = c["min_impact_radius"] + (c["max_impact_radius"] - c["min_impact_radius"]) * charge
+            self.radius = blast * self.cfg["crater"]["radius_frac"]
+            reach = self.radius * (1 + self.cfg["crater"]["ring_width_frac"]) + 3 * self.cfg["rim_blur_px"]
+            group = level.layout_manager.visible_sprites
+            x0, y0 = self.land[0] - reach - group.offset.x, self.land[1] - reach - group.offset.y
+            win_w, win_h = group.backend.get_size()
+            self.capture_rect = pygame.Rect(int(x0), int(y0), int(2 * reach), int(2 * reach)).clip((0, 0, win_w, win_h))
+            footprints.capture_request = tuple(self.capture_rect)
+            self.step = "capture"
+        elif self.step == "capture" and footprints.capture_result is not None:
+            self._measure(name, charge, footprints.capture_result)
+            footprints.capture_result = None
+            self.i += 1
+            self.step, self.t0 = "place", self.t
+        self.lines = [f"leap {self.i + 1}/{len(self.LEAPS)} {name}: {self.step}"] + self.notes
+
+    def _measure(self, name, charge, capture):
+        import numpy as np
+
+        import footprints
+
+        dent, texel = footprints.read_model()
+        ring, _ = footprints.read_model(ring=True)
+        n = dent.shape[0]
+        before, after, (offx, offy) = capture
+        r = self.capture_rect
+        sx, sy = np.arange(r.width) + r.x, np.arange(r.height) + r.y
+        wx, wy = sx + offx, sy + offy
+        d = dent[np.ix_((wy // texel).astype(int) % n, (wx // texel).astype(int) % n)]
+        g = ring[np.ix_((wy // texel).astype(int) % n, (wx // texel).astype(int) % n)]
+        # ground distance of each pixel from the landing, in crater radii
+        sin_elev = footprints._sin_elev()
+        gr = np.hypot((wx - self.land[0])[None, :], ((wy - self.land[1]) / sin_elev)[:, None]) / self.radius
+        lum_b = before[..., :3].astype(np.int32).sum(axis=2)
+        lum_a = after[..., :3].astype(np.int32).sum(axis=2)
+        diff = np.abs(after[..., :3].astype(np.int32) - before[..., :3].astype(np.int32)).max(axis=2)
+        w = self.cfg["crater"]["ring_width_frac"]
+        # past the ring plus the overlay's rim reach (screen px, so / sin elev in ground y)
+        far = gr > 1 + w + (self.cfg["rim_blur_px"] + 2 * texel) / sin_elev / self.radius
+        res = {"crater max": float(d[gr < 1].max()) if (gr < 1).any() else 0.0,
+               "ring max": float(g.max()), "far diff": int(diff[far].max()) if far.any() else -1}
+        # along the arc: the row between take-off (plus his standing reach, a crater radius) and the crater ring
+        tol = self.tests["follow_tol_px"]
+        ys = np.arange(int((self.land[1] - tol) // texel), int((self.land[1] + tol) // texel)) % n
+        xs = np.arange(int((self.take_off[0] + 30) // texel),
+                       int((self.land[0] - self.radius * (1 + w) - 30) // texel)) % n
+        arc = dent[np.ix_(ys, xs)]
+        res["arc max"] = float(arc.max()) if arc.size else -1.0
+        if name == "stone":
+            ok = res["crater max"] == 0.0 and res["ring max"] == 0.0 and res["far diff"] == 0
+        else:
+            th = self.cfg["materials"]["sand"]["thickness_px"]
+            deep = d > 0.5 * res["crater max"]
+            up = (g > 0.5 * res["ring max"]) & (d == 0)
+            res["crater lum"] = (float(lum_b[deep].mean()), float(lum_a[deep].mean())) if deep.any() else (0, 0)
+            # a bump: its side toward the light gets brighter, the far side darker
+            res["ring lit px"] = int((lum_a[up] > lum_b[up]).sum())
+            res["ring shaded px"] = int((lum_a[up] < lum_b[up]).sum())
+            ok = (res["crater max"] >= 0.9 * th * charge
+                  and res["ring max"] > 0 and res["crater lum"][1] < res["crater lum"][0]
+                  and res["ring lit px"] > 0 and res["ring shaded px"] > 0 and res["far diff"] == 0
+                  and res["arc max"] <= self.tests["none_below"] * th)
+        self.res[name] = ok
+        self.notes.append(f"{name}: " + ", ".join(
+            f"{k} {v:.2f}" if isinstance(v, float) else
+            (f"{k} {v[0]:.0f}->{v[1]:.0f}" if isinstance(v, tuple) else f"{k} {v}") for k, v in res.items()))
+        dump = os.environ.get("PRCH_PRINTS_DUMP")
+        if dump:
+            os.makedirs(dump, exist_ok=True)
+            pair = np.concatenate([before[..., :3], after[..., :3]], axis=1)
+            pygame.image.save(pygame.surfarray.make_surface(np.repeat(np.repeat(pair, 3, 0), 3, 1).swapaxes(0, 1)),
+                              os.path.join(dump, f"land_{name}.png"))
+
+    def decide(self, level):
+        if self.error:
+            return "fail", self.error
+        if len(self.res) < len(self.LEAPS):
+            return "fail", f"only {len(self.res)} leaps measured; " + "; ".join(self.notes)
+        bad = [k for k, v in self.res.items() if not v]
+        return ("fail" if bad else "pass"), ("failed: " + ", ".join(bad) + "; " if bad else "") + "; ".join(self.notes)
+
+    def teardown(self, level):
+        clear_test_ground(level)
+
+
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
-                   PrintsMoves)
+                   PrintsMoves, PrintsLand)
 
 
 # --- conditions ------------------------------------------------------------------------------------
