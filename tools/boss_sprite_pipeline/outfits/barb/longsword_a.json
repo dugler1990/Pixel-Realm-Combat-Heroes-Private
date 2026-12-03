@@ -1,0 +1,18 @@
+{
+ "_about": "Weapons batch 2 (2026-12-03): a longsword, drawn alone, TRELLIS front + back.",
+ "character": "barb",
+ "kind": "weapon",
+ "pack": "barb_weapons",
+ "weapon": "longsword_a",
+ "weapon_type": "sword",
+ "concept_prompt": "A longsword prop for a hand-painted fantasy video game, an inventory item icon, not a real weapon: a long straight double-edged steel blade, a wide iron crossguard, a long leather-wrapped grip and a disc pommel. Clean shapes, readable at small size.",
+ "view_prompts": "tools/boss_sprite_pipeline/view_prompts/weapon.json",
+ "concept_config": "tools/painted_map_pipeline/openai.gpt-image-2.json",
+ "concept_count": 1,
+ "weapon_length": 0.55,
+ "trellis_models": [
+  "front_back"
+ ],
+ "view_config": "tools/painted_map_pipeline/openai.gpt-image-2.json",
+ "side_config": "tools/painted_map_pipeline/openai.gpt-image-2.json"
+}

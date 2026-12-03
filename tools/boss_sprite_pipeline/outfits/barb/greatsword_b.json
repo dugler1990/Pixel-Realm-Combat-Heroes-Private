@@ -1,0 +1,18 @@
+{
+ "_about": "Weapons batch 2 (2026-12-03): a two-handed claymore, drawn alone, TRELLIS front + back.",
+ "character": "barb",
+ "kind": "weapon",
+ "pack": "barb_weapons",
+ "weapon": "greatsword_b",
+ "weapon_type": "greatsword",
+ "concept_prompt": "A two-handed claymore prop for a hand-painted fantasy video game, an inventory item icon, not a real weapon: a very long steel blade, a crossguard with angled arms, a long cord-wrapped grip and a wheel pommel. Clean shapes, readable at small size.",
+ "view_prompts": "tools/boss_sprite_pipeline/view_prompts/weapon.json",
+ "concept_config": "tools/painted_map_pipeline/openai.gpt-image-2.json",
+ "concept_count": 1,
+ "weapon_length": 0.7,
+ "trellis_models": [
+  "front_back"
+ ],
+ "view_config": "tools/painted_map_pipeline/openai.gpt-image-2.json",
+ "side_config": "tools/painted_map_pipeline/openai.gpt-image-2.json"
+}

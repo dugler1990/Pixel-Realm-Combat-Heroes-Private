@@ -118,6 +118,16 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   7 backs PASS (sword backs mirrored right), all accepted; all 8 ready for trellis. Batch sheet:
   `<data>/generated/bosses/barb/outfits/WEAPONS_BATCH_1.png`. Tests: outfit + new character + equipment 49 passed,
   4 known failures.
+- 2026-12-03: batch 2: longsword_a/b (sword, 0.55), greatsword_a/b (greatsword, 0.7), warclub_a (warclub, 0.65),
+  spear_a/b (spear, 1.0, grip_offset 0.35). 5 concepts + 5 backs done (longsword_a back FAIL IoU 0.936, thin blade, fine
+  by eye: accepted). spear_a back, spear_b concept: OpenAI 429 "credit_balance_exhausted". greatsword / warclub / spear
+  have no PIECES / weapon_data rows yet (install will stop there).
+- 2026-12-03: hand gap (one-off scratch: base.glb + view/v1 clip glbs; palms 40 % along the hand bones; gap / height).
+  _checks/hand_gap.py gives 0.543 with spread 0 for every clip: it sets the action without its slot (Blender 4.4+), so
+  it measures the rest pose. With the slot: block_2h x3 median 0.48-0.50 (min 0.37); greatsword_overhead_v1_02 0.52
+  (min 0.24); greatsword_sweep_v1_02 0.52 (min 0.42); spear_thrust x3 0.49-0.56 (min 0.41); spear_sweep x3 0.49
+  (min 0.13-0.44); w_spear_throw_00 0.55 (17/60 frames under 0.15); sword_slash_v1_00 (one-handed) 0.52. No two-handed
+  or spear clip brings the hands together on the barb: the off hand needs IK in every one.
 
 ## Tried and dropped
 
