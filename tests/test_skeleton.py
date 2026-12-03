@@ -15,7 +15,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CODE_DIR = REPO_ROOT / "Code"
 TOOLS = REPO_ROOT / "tools" / "boss_sprite_pipeline"
-for p in (CODE_DIR, TOOLS):
+for p in (CODE_DIR, TOOLS, REPO_ROOT):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 os.chdir(CODE_DIR)
@@ -96,3 +96,27 @@ def test_a_skeleton_file_for_other_bones_is_refused(barb, tmp_path):
     (tmp_path / "skeleton.json").write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError, match="not this pack's bones"):
         mesh_boss.MeshBossPack._load_skeleton(barb, str(tmp_path))
+
+
+def test_every_barb_piece_and_weapon_carries_the_bodys_stamp(barb):
+    """stamp_packs.py marks a pack only after its stored motion is proven the body's."""
+    import json
+    stamp = barb.skeleton.stamp
+    meshes = REPO_ROOT / "Graphics" / "Meshes"
+    worn = [p for d in ("barb_fullplate", "barb_weapons") for p in sorted((meshes / d).glob("*/pack.json"))]
+    worn += [meshes / "barb_loincloth" / "pack.json", meshes / "barb_armour" / "pack.json"]
+    worn = [p for p in worn if p.is_file()]
+    assert worn
+    assert [p.parent.name for p in worn if json.loads(p.read_text(encoding="utf-8")).get("skeleton") != stamp] == []
+
+
+def test_a_pack_on_other_bones_or_other_motion_is_not_stamped(barb):
+    from tools.boss_sprite_pipeline.stamp_packs import same_skeleton
+    body = {"bone_names": np.array(barb.bone_names), "skin_mats": np.asarray(barb.skin_mats), "ranges": "{}"}
+    assert same_skeleton(body, dict(body)) == (True, "")
+    other = dict(body, bone_names=np.array(barb.bone_names[::-1]))
+    assert same_skeleton(body, other)[1] == "other bones"
+    moved = dict(body, skin_mats=np.asarray(barb.skin_mats) + np.float32(1e-3))
+    assert same_skeleton(body, moved)[0] is False
+    shorter = dict(body, skin_mats=np.asarray(barb.skin_mats)[:-1])
+    assert same_skeleton(body, shorter)[0] is False

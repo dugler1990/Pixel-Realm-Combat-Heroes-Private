@@ -31,12 +31,12 @@ Not in this step: roles file and wounds (step 3), weapons as attachments (4), IK
 - `feat/footprints` has unmerged commits in `player_mesh.py` (+26), `render_backend.py` (+198),
   `mesh_points.py` (+14).
 
-## Decisions (proposed: the user answers)
+## Decisions (user 2026-12-03: yes to all four)
 
 | # | Question | Proposed |
 |---|---|---|
 | P1 | Branch | stay on `feat/weapons` (same worktree: level 15 links and venv are there) |
-| P2 | Footprints | merge `feat/footprints` to main, then main into `feat/weapons`, before 2.3 (your go for each merge) |
+| P2 | Footprints | the footprints chat finishes, takes main into its branch (3 files conflict: `player_mesh.py`, `render_backend.py`, `test_suite_driver.py`) and merges to main; then main into `feat/weapons`; then 2.3. Dry run 2026-12-03: its folder also had uncommitted work |
 | P3 | How a piece proves it is on the body's skeleton | `"skeleton": "<stamp>"` in the piece's `pack.json`, written by a one-off script only after its stored motion equals the body's (diff 0.0); the loader refuses a worn piece whose stamp differs; `export_outfit.py` writes it for new pieces. 25 small text files change, no `skin.npz` |
 | P4 | The origin rule (2.5) shifts him 16 % of his height on screen | built last, behind the number checks; one look from you in the test suite before it is committed |
 
@@ -71,7 +71,8 @@ Each sub-step is one commit and leaves the game working.
 - `PlayerMesh.draw`: body and every piece drawn with his pose. `_print_mesh` takes it too.
 - `set_pieces`: no `gripped()` copies. `piece_frames` removed. `gripped()` stays in `mesh_boss.py` until 2.4's
   checks pass, then goes with its tests.
-- P3: stamps written; a piece without the body's stamp is not worn (one warning).
+- P3: a piece without the body's stamp is not worn (one warning). The stamps are written (2026-12-03:
+  `stamp_packs.py barb`, 26 packs; `export_outfit.py` stamps new ones).
 - Check: bone textures made for a dressed, armed barb = 1 pose row + the packs' own (counted in a test with the
   GL calls stubbed); test suite `sword_swing` and a dressed scene, headless; your look not needed (numbers).
 

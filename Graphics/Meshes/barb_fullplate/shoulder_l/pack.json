@@ -54,5 +54,6 @@
  "max_skin_err": 0.0015270411968231201,
  "mesh_matrix_changed": false,
  "deform_problems": [],
- "post_armature_delta": null
+ "post_armature_delta": null,
+ "skeleton": "d2281fd9771e"
 }

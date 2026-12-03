@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 from tools.boss_sprite_pipeline import outfit as of
+from tools.boss_sprite_pipeline import stamp_packs
 
 REPO = Path(__file__).resolve().parents[2]
 TRIS, TEX, TRIS_MIN = 40000, 1024, 3000
@@ -56,6 +57,12 @@ def clips_json(dst: Path, made_by: str, clips_from: str) -> None:
     (dst / "clips.json").write_text(json.dumps(c, indent=2), encoding="utf-8")
 
 
+def stamp(dst: Path, clips_from: str) -> None:
+    """Mark a new pack as made on the skeleton of the pack its clips came from (stamp_packs.py: checked, then
+    written to pack.json). Nothing when that pack has no skeleton.json yet."""
+    stamp_packs.stamp_new(dst, REPO / "Graphics" / "Meshes" / clips_from)
+
+
 def hero_entry(o: dict, ctx: of.Ctx) -> dict:
     """The body's PlayerSelectionDict.json entry, from the character file's "roster" (+ the outfit's display_name)."""
     r = o["roster"]
@@ -79,6 +86,7 @@ def export_body(o: dict, ctx: of.Ctx) -> dict:
                clip_names(o["clips_from"])])
     run([sys.executable, "-m", "tools.boss_sprite_pipeline.bake_body_capsules", o["pack"]], ok="baked")
     clips_json(pack, f"export_outfit.py {ctx.character}/{ctx.outfit}: {painted} in {o['clips_blend']}", o["clips_from"])
+    stamp(pack, o["clips_from"])
     entry = hero_entry(o, ctx)
     if o.get("start_equipment"):          # what the hero starts wearing / carrying (equipment.start_equipment)
         entry["start_equipment"] = o["start_equipment"]
@@ -108,6 +116,7 @@ def export_slots(o: dict, ctx: of.Ctx, trial_bend: float | None = None) -> dict:
         run([sys.executable, "-m", "tools.boss_sprite_pipeline.bake_body_capsules", slot, "--mesh-root", packs],
             ok="baked")
         clips_json(dst, f"export_outfit.py {ctx.character}/{ctx.outfit} slot {slot}", o["clips_from"])
+        stamp(dst, o["clips_from"])
         result[slot] = {"pack": str(dst), "tris": tris, "load": load_check(str(dst))}
     return {"packs": result}
 
@@ -122,6 +131,7 @@ def export_weapon(o: dict, ctx: of.Ctx) -> dict:
                "--only", clip_names(o["clips_from"])])
     run([sys.executable, "-m", "tools.boss_sprite_pipeline.bake_body_capsules", slot, "--mesh-root", packs], ok="baked")
     clips_json(dst, f"export_outfit.py {ctx.character}/{ctx.outfit} weapon {slot}", o["clips_from"])
+    stamp(dst, o["clips_from"])
     shutil.copy(grip / "hand_grip.json", dst / "grip.json")
     shutil.copy(grip / "weapon.blend", packs / f"{slot}.blend")
     tris = json.loads((dst / "pack.json").read_text(encoding="utf-8"))["tris"]

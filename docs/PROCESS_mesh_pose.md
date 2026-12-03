@@ -13,6 +13,10 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Current plan: `PLAN_mesh_pose_step2.md`. Bra
   & $bpy tools/boss_sprite_pipeline/export_skeleton.py Graphics/Meshes/barb --character barb
   ```
   Check: `pytest tests/test_skeleton.py tests/test_mesh_pose.py` (the stamp test needs `OUTFIT_DATA_ROOT`).
+- Mark the packs on a body's skeleton (after a new skeleton file, or to check):
+  `Code/sprite_venv/Scripts/python.exe -m tools.boss_sprite_pipeline.stamp_packs barb [--dry-run]`. A pack is
+  stamped only when its bones and stored motion equal the body's; the rest are listed. New pieces and weapons
+  are stamped by `export_outfit.py`.
 - Posed bone in the world = skin matrix x bind matrix, bind = armature world x `matrix_local` x its inverse.
   Local = inverse(parent's posed) x own posed. Skin = posed x inverse(bind).
 - Blend poses relative to the parent (rotation slerp per bone, root position lerp), then rebuild.
@@ -51,6 +55,11 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Current plan: `PLAN_mesh_pose_step2.md`. Bra
   bones-only bake of the live clips blend reproduces the pack's `skin_mats` exactly, difference 0.0) and
   swapping the motion into every barb pack at load. Kinref clips lack the source's first frame: cut frames one
   earlier.
+- 2026-12-03 stamps (P3): `stamp_packs.py barb`: 26 stamped (barb, barb_armour, fullplate x 10, loincloth,
+  weapons x 13; motion equal to the body's, difference 0.0), 2 left alone (demon, demon_backup: other bones).
+  `pack.json` only: +2 / -1 lines each.
+- 2026-12-03 footprints merge, dry run (`git merge-tree`): main <- feat/footprints conflicts in `player_mesh.py`,
+  `render_backend.py`, `test_suite_driver.py`; the footprints folder had uncommitted work. Not merged; 2.3 waits.
 
 ## Tried and dropped
 
