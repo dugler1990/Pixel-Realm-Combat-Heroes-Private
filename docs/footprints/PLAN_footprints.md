@@ -267,7 +267,8 @@ stride) → step 3 → landing (crater, ring, puff, `prints_land`) → steps 4�
 | `press_height_frac` | 0.05 | how close to the ground counts as touching, × body height |
 | `press_curve` | 2 | falloff above the ground; higher = cleaner soles, less swing smear |
 | `substep_above_px` | 12 | feet move per frame above this gets sub-steps (walking ~5) |
-| `max_substeps` | 6 | cap per body per frame |
+| `max_substeps` | 16 (was 6; 2026-12-03, his OK) | cap per body per frame |
+| `substep_spacing_px` | 4 (2026-12-03, his OK) | one sub-step every this many px: under a sole's width (~6 px), so a slide is one groove |
 | `teleport_px` | 200 | feet move per frame above this = jump cut, no sub-steps |
 | `height_px_per_step` | 0.5 | world px per height-map step (0..255); not defined anywhere today |
 | `terrain_shade_step_px` | 12 | slope sample distance for shading |

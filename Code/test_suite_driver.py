@@ -1516,8 +1516,10 @@ class PrintsMoves(Scene):
         thr = self.tests["none_below"] * self.cfg["materials"]["sand"]["thickness_px"]
         foot = self.cfg["sprite"]["foot_len"] * level.player.mesh_skin.height_px
         c = self.checks
-        # slide: from the start to the end, no run of empty columns over groove_gap_texels
-        cols = self._band(arr, texel, self.ROWS["slide"], c["slide_from"], c["slide_to"]).max(axis=0) > thr
+        # slide: from the start to where his final stance begins (the gap between two standing feet is
+        # not a gap in the groove), no run of empty columns over groove_gap_texels
+        cols = self._band(arr, texel, self.ROWS["slide"], c["slide_from"],
+                          c["slide_to"] + c["reach"][0]).max(axis=0) > thr
         gap, run = 0, 0
         for on in cols:
             run = 0 if on else run + 1

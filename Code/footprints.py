@@ -85,7 +85,7 @@ def _substeps(prev, feet, cfg):
     dist = math.hypot(feet[0] - prev[0], feet[1] - prev[1])
     if dist <= cfg["substep_above_px"] or dist > cfg["teleport_px"]:
         return [feet]
-    n = min(int(cfg["max_substeps"]), math.ceil(dist / cfg["substep_above_px"]))
+    n = min(int(cfg["max_substeps"]), math.ceil(dist / cfg["substep_spacing_px"]))
     return [(prev[0] + (feet[0] - prev[0]) * i / n, prev[1] + (feet[1] - prev[1]) * i / n)
             for i in range(1, n + 1)]
 
