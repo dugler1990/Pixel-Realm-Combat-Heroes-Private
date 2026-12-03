@@ -150,6 +150,80 @@ def parse_ssh_line(line: str) -> SshTarget:
     return SshTarget(user, host, port_n, Path(os.path.expanduser(key)))
 
 
+PROXY_HOST = "ssh.runpod.io"
+# The key the pod scripts use (gpu_box/pod.py MAIN_KEY); POD_KEY overrides.
+PROJECT_KEY = Path(os.environ.get("POD_KEY", r"C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Private\ppp"))
+
+
+def _key_or_project(key: str | None) -> Path:
+    path = Path(os.path.expanduser(key.strip('"'))) if key else None
+    return path if path is not None and path.is_file() else PROJECT_KEY
+
+
+def target_from_line(line: str, ask_proxy=None) -> SshTarget:
+    """Either Connect line RunPod shows: the direct one (``ssh root@IP -p PORT -i key``) or the proxy
+    one (``ssh <id>@ssh.runpod.io -i key``), whose direct address is asked from the proxy (it needs a
+    TTY and takes the command on stdin, as gpu_box/pod.py address does). The direct line is read as
+    before (its key must exist); the proxy line's key, if this machine does not have it, is replaced
+    by the project's key, which the direct address then uses too."""
+    text = (line or "").strip()
+    words = text.replace('"', " ").split()
+    proxy = next((w for w in words if w.endswith("@" + PROXY_HOST)), None)
+    if proxy is None:
+        return parse_ssh_line(text)
+    key_at = words.index("-i") + 1 if "-i" in words and words.index("-i") + 1 < len(words) else None
+    key = _key_or_project(words[key_at] if key_at else None)
+    host, port = (ask_proxy or _ask_proxy)(proxy, key)
+    return SshTarget("root", host, int(port), key)
+
+
+def target_for(line: str) -> SshTarget:
+    """The pod of a pasted Connect line, either kind; refused when the key file is not on this machine."""
+    target = target_from_line(line) if "ssh.runpod.io" in (line or "") else parse_ssh_line(line)
+    if not target.key.is_file():
+        raise ValueError(f"SSH key not found: {target.key}")
+    return target
+
+
+def host_of(target: SshTarget) -> str:
+    return f"{target.user}@{target.host}:{target.port}"
+
+
+def connect_session(session, target: SshTarget, factory, install=None) -> str:
+    """The one way a page connects its pod session (``review_web._PodSession``): open the remote,
+    probe it (or run ``install(remote)``, which returns the detail line), then mark it ready.
+    A failure leaves the session idle and the pod as it was."""
+    try:
+        remote = factory(target)
+        if install is not None:
+            detail = install(remote)
+        else:
+            if "CONNECTED" not in remote.run(PROBE_SH, timeout=40):
+                raise PodError("the pod did not answer")
+            detail = "Connected."
+    except Exception:
+        session.mark("idle", "Connect failed. The pod was left as it was.")
+        raise
+    session.ready(host_of(target), remote, detail)
+    return detail
+
+
+def _ask_proxy(user_at_proxy: str, key: Path) -> tuple[str, str]:
+    cmd = 'echo "POD_ADDR=$RUNPOD_PUBLIC_IP:$RUNPOD_TCP_PORT_22"; exit\n'
+    try:
+        done = subprocess.run([_ssh_bin(), "-tt", "-i", str(key), "-o", "StrictHostKeyChecking=accept-new",
+                               "-o", "ConnectTimeout=25", user_at_proxy], input=cmd.encode(),
+                              capture_output=True, timeout=90, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise PodError("the RunPod proxy did not answer in time") from exc
+    out = done.stdout.decode("utf-8", "replace").replace("\r", "\n")
+    hits = [h for h in out.split() if h.startswith("POD_ADDR=") and "$" not in h and h != "POD_ADDR=:"]
+    if not hits:
+        raise PodError("the pod gave no public IP / TCP 22 port (deploy it with Public IP and TCP port 22)")
+    host, port = hits[-1].split("=", 1)[1].split(":")
+    return host, port
+
+
 def ssh_argv(target: SshTarget) -> list[str]:
     return [
         _ssh_bin(),
@@ -195,10 +269,10 @@ class Remote:
     def run(self, script: str, timeout: float | None = None) -> str:
         raise NotImplementedError
 
-    def put(self, local: Path, remote: str) -> None:
+    def put(self, local: Path, remote: str, timeout: float = 300) -> None:
         raise NotImplementedError
 
-    def get(self, remote: str, local: Path) -> None:
+    def get(self, remote: str, local: Path, timeout: float = 300) -> None:
         raise NotImplementedError
 
 
@@ -224,12 +298,12 @@ class SystemRemote(Remote):
             raise PodError(detail or f"ssh exited {done.returncode}")
         return done.stdout.decode("utf-8", "replace")
 
-    def put(self, local: Path, remote: str) -> None:
-        self._copy(str(local), f"{self.target.user}@{self.target.host}:{remote}", timeout=300)
+    def put(self, local: Path, remote: str, timeout: float = 300) -> None:
+        self._copy(str(local), f"{self.target.user}@{self.target.host}:{remote}", timeout=timeout)
 
-    def get(self, remote: str, local: Path) -> None:
+    def get(self, remote: str, local: Path, timeout: float = 300) -> None:
         local.parent.mkdir(parents=True, exist_ok=True)
-        self._copy(f"{self.target.user}@{self.target.host}:{remote}", str(local), timeout=300)
+        self._copy(f"{self.target.user}@{self.target.host}:{remote}", str(local), timeout=timeout)
 
     def _copy(self, source: str, dest: str, timeout: float) -> None:
         try:
@@ -255,17 +329,9 @@ def prepare_pod(remote: Remote, label=None) -> str:
     probe = remote.run(PROBE_SH, timeout=40)
     if "CONNECTED" not in probe:
         raise PodError(_tail(probe) or "the pod did not answer")
-    if label:
-        label("Checking HYPIR on the pod")
-    state = remote.run(CHECK_SH, timeout=40)
-    if "READY" in state.split():
-        return "HYPIR is already on the pod."
-    if label:
-        label("Installing HYPIR on the pod")
-    installed = remote.run(INSTALL_SH, timeout=3600)
-    if "READY" not in installed.split():
-        raise PodError(_tail(installed) or "HYPIR install did not finish")
-    return "HYPIR is installed on the pod."
+    from .pod_tool import PodTool  # here: pod_tool builds on this module
+
+    return PodTool("HYPIR", CHECK_SH, INSTALL_SH).prepare(remote, label)
 
 
 def run_hypir(remote: Remote, source: Path, dest_dir: Path, label=None) -> tuple[Path, Path]:

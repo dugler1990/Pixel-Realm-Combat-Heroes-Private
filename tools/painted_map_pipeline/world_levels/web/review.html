@@ -41,6 +41,12 @@
   #side.upscale-on > :not(#upscalebox):not(#msg) { display: none; }
   #side.upscale-on #upscalebox { display: block; }
   #upstatus { white-space: pre-wrap; color: #ccc; margin-top: 8px; }
+  #blendbox { display: none; }
+  #side.blend-on > :not(#blendbox):not(#msg) { display: none; }
+  #side.blend-on #blendbox { display: block; }
+  #blendbox button.on { background: #8a6a1a; border-color: #ffd36b; }
+  #blpod { white-space: pre-wrap; color: #ccc; margin-top: 8px; }
+  #blstop { color: #ff6b6b; font-weight: 600; display: none; }
   input[type=number] { width: 64px; }
   input[type=text] { width: 100%; box-sizing: border-box; }
   select { background: #1e1e1e; color: #eee; border: 1px solid #555; padding: 2px 4px; }
@@ -53,6 +59,22 @@
             padding: 6px; margin-top: 8px; display: none; }
   .err { color: #ff7b7b; }
   .help { margin-top: 20px; color: #888; font-size: 12px; line-height: 1.5; }
+.srcrow { display: flex; gap: 6px; align-items: center; width: 100%; text-align: left; margin: 2px 0; }
+.swatch { width: 14px; height: 14px; border: 1px solid #000; display: inline-block; flex: none; }
+.swrow { display: flex; gap: 4px; align-items: center; margin: 2px 0; color: #aaa; font-size: 12px; }
+.swrow span.sw { width: 46px; height: 18px; border: 1px solid #000; flex: none; text-align: center; color: #777; }
+.warn { color: #ffb347; }
+#safebox { border-left: 2px solid #2d4a6a; padding-left: 8px; margin-top: 6px; }
+#coldetails summary { cursor: pointer; color: #aaa; margin-top: 8px; }
+#map.drawing, #map.picking { cursor: crosshair; }
+.fixstep { margin: 10px 0 4px; color: #ffd36b; }
+#fixbox { border-left: 2px solid #c9a227; padding-left: 8px; margin-top: 6px; }
+#fixbox button.on, #showorig.on { background: #8a6a1a; border-color: #ffd36b; }
+.fixrow { display: flex; gap: 6px; align-items: center; padding: 2px 4px; border: 1px solid #444; margin: 3px 0; cursor: pointer; }
+.fixrow.cur { border-color: #ffd36b; }
+.big { width: 40px; height: 22px; border: 1px solid #000; display: inline-block; flex: none; background: #222; color: #777; font-size: 11px; text-align: center; line-height: 22px; }
+.sugg { display: flex; gap: 6px; align-items: center; width: 100%; margin: 2px 0; }
+.later { background: #5a4a1a; color: #fc6; padding: 0 4px; border-radius: 3px; }
 </style>
 </head>
 <body>
@@ -61,12 +83,14 @@
     <button id="prev" title="Previous level">&#9664;</button>
     <span id="levelname"></span>
     <button id="next" title="Next level (skip)">&#9654;</button>
-    <span>attempt</span><select id="attempt"></select>
+    <span>attempt</span><select id="attempt"></select><span id="attemptcost" style="color:#888"></span>
+    <span id="runs" style="color:#888"></span>
     <span class="row" id="tabs">
       <button class="tab" data-view="align" title="Raw generation with the padding over it">Align</button>
       <button class="tab" data-view="result" title="The placed image">Result</button>
       <button class="tab" data-view="checks" title="The shape-error overlay from the tests">Tests</button>
       <button class="tab" data-view="upscale" title="Send this level to HYPIR on a pod you already started">Upscale</button>
+      <button class="tab" data-view="blend" title="Blend the cell into its padding: colour step here, seam pass on a pod">Blend</button>
     </span>
     <span id="placement" style="color:#888"></span>
   </div>
@@ -79,6 +103,66 @@
     <div id="working"><div id="worktext"></div></div>
   </div>
   <div id="side">
+    <h3 title="How far this cell's colours are from its piece of the composed map, and from what the accepted cells turned the same colours into.">Colours</h3>
+    <div id="colverdict" style="margin:4px 0">-</div>
+    <label class="row" title="Tint the places whose colour is off: yellow a little, red a lot. Against the map where accepted cells know the colour, else against the original."><input id="showheat" type="checkbox"> show where colours are off</label>
+    <button id="fixopen" title="Opens the live picture: click a colour, or draw a lasso, then choose what happens to it.">Fix a colour</button>
+    <div id="fixbox" style="display:none">
+      <div id="fixhint" class="warn" style="margin:6px 0"></div>
+      <div class="fixstep" title="This cell's main colours as the model drew them, and what the accepted cells made of the same colours">Suggestions: click one to change this cell's colour to the normal</div>
+      <div id="fixsuggest" style="color:#aaa"></div>
+      <div class="fixstep">From: the colour to change</div>
+      <div class="row"><span id="fixfrom" class="big"></span>
+        <button id="fixcolour" title="Click a colour on the picture: everything the model drew in a colour like it is selected.">Click it</button>
+        <button id="fixlasso" title="Click points around an area, Enter closes it, Backspace removes the last point, Esc cancels. With a clicked colour: only that colour inside the area.">Lasso</button>
+        <button id="fixwhole" title="Match the whole cell to another accepted cell, or to all of them, colour by colour. Colours they do not have are left as they are.">Whole cell</button>
+        <button id="fixnolasso" title="Remove the lasso: the colour is selected everywhere">No lasso</button>
+      </div>
+      <div id="fixalikerow"><label title="How like the From colour the others must be. Less = only close shades, more = wider.">How alike: <b id="fixalikev"></b></label>
+        <input id="fixalike" type="range" min="0" max="50" step="1"></div>
+      <div id="fixshare" style="color:#aaa"></div>
+      <div class="fixstep">To: the colour to change it to</div>
+      <div class="row" id="fixwholerow">match it to <select id="fixwith" title="Whose colours the whole cell takes"></select></div>
+      <div class="row" id="fixdorow"><span id="fixto" class="big"></span>
+        <button id="fixmatch" title="Then click the right colour: on this picture, its padding, or the cell chosen beside">Click it</button>
+        in <select id="fixcell" title="Where to click the right colour"></select>
+        <button id="fixleave" title="Instead of a To colour: these pixels stay as the model drew them, whatever Align does to the rest">Leave alone</button>
+      </div>
+      <div class="row" style="margin-top:8px" title="A magenta line round every place in the From colour (where the change lands), or in the To colour (padding included)">Outline:
+        <button id="showfrom">From</button><button id="showto">To</button><button id="shownone">Off</button></div>
+      <div class="row" title="The picture without and with the fixes">Picture:
+        <button id="viewbefore">Before</button><button id="viewafter">After</button> <span style="color:#888">or hold B</span></div>
+      <label>Strength: <b id="fixstrv"></b></label>
+      <input id="fixstr" type="range" min="0" max="100" step="5">
+      <div class="row">
+        <button id="fixapply" title="Re-place the cell with these fixes (and the settings below)">Apply</button>
+        <button id="fixundo" title="Drop the last fix">Undo</button>
+        <button id="fixmore" title="Start another fix on top of these">Another</button>
+        <button id="fixclose" title="Back to the placed picture. The fixes stay in the list.">Close</button>
+      </div>
+      <div id="fixlist"></div>
+      <div style="color:#888; font-size:12px">Drag to move, wheel to zoom.</div>
+    </div>
+    <details id="coldetails"><summary title="The numbers behind the line above, and the other ways to align">Details</summary>
+    <div id="colnums" style="color:#ccc">-</div>
+    <label class="row" id="teachrow" style="display:none" title="On: this accepted cell teaches the others what the map's colours are. Untick a cell whose colours you regret."><input id="teaches" type="checkbox"> use this cell as a colour reference</label>
+    <label class="row">align method
+      <select id="colourmethod" title="match = colour swap + brightness mix + join fix, learned from the padding, over the whole cell. safe = only what there is a reference for, with the controls below. swap = the earlier colour swap only.">
+        <option value="match">match</option><option value="safe">safe</option><option value="swap">swap (old)</option></select></label>
+    <div id="safebox">
+      <label class="row" title="padding: the neighbours' finished strips. padding, then map: the padding near it, further in what the accepted cells say. map: the accepted cells only; works with no padding.">learn from
+        <select id="colourlearn"><option value="padding">padding</option><option value="both">padding, then map</option><option value="map">map (accepted cells)</option></select></label>
+      <label title="0 = colours as the model drew them, 100 = fully aligned.">Strength: <b id="strv"></b></label>
+      <input id="colourstrength" type="range" min="0" max="100" step="5">
+      <label title="How different from a padding colour one may be and still be aligned to it. Low: only near-identical colours. Padding only.">Reach: <b id="reachv"></b></label>
+      <input id="colourreach" type="range" min="13" max="80" step="1">
+      <label class="row" title="Tint the picture: blue = aligned to the padding, green = to the map or another cell, orange = left as drawn."><input id="showpreview" type="checkbox"> show what gets aligned</label>
+      <div id="shares" style="color:#aaa"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="alignsafe" title="Align colours on (safe method), with the controls above and this offset">Align safe</button></div>
+    </div>
+    </details>
+
     <h3>Padding offset</h3>
     <div class="row">dx <input id="dx" type="number" step="1"> dy <input id="dy" type="number" step="1">
       <button id="reset" title="Back to 0, 0">Reset</button></div>
@@ -95,15 +179,26 @@
       <span>Holes after a cut: <b id="holes">-</b></span>
       <button id="fitbest" title="Move to the offset that leaves the fewest holes (shape only, within 40 px)">Fit shape</button>
     </div>
+    <div class="row" style="margin-top:8px">
+      <label class="row" style="margin:0" title="Thin cyan lines traced from the original (its piece of the composed map): cliffs, rivers, roads, edges. They move with the padding. If they sit on the same features in the generation, it shows what it should."><input id="showlines" type="checkbox"> original's lines</label>
+      <button id="showorig" title="Hold (or hold O): the original in place of the generation, where the padding is. Let go to flick back.">Original (hold O)</button>
+    </div>
     <div id="offnote" class="err" style="display:none; margin-top:6px"></div>
+
+    <h3 title="Padding = the finished edges of accepted neighbour cells pasted into this cell before it is generated. Colour align learns its correction from it, so more padding (more sides, more kinds of ground) helps.">Padding sources</h3>
+    <label class="row" title="Colour each neighbour's strip on the picture: the part of this cell its finished pixels fill. Each neighbour has its own colour within this cell; the key below says which."><input id="showsrc" type="checkbox"> show where the padding comes from</label>
+    <div id="srcsum" style="color:#aaa"></div>
+    <div id="srckey"></div>
+    <div class="row" style="margin-top:8px">
+      <button id="postpone" title="Mark this cell &quot;later&quot; (do it when more neighbours are accepted, so it gets more padding) and open the next cell that is not accepted or postponed. Press again to remove the mark. Nothing else changes.">Postpone</button>
+      <button id="bestnext" title="Open the cell not accepted yet with the most accepted neighbours: the one that would get the most padding now.">Best next</button>
+    </div>
 
     <h3>Placement (no API call)</h3>
     <div class="row">feather <input id="feather" type="number" min="0" step="1"> px</div>
     <label class="row"><input id="warp" type="checkbox"> warp onto the mask</label>
     <label class="row"><input id="cut" type="checkbox"> cut to the polygon</label>
-    <label class="row"><input id="alignon" type="checkbox"> align colours:
-      <select id="colourmethod" title="match = colour swap + brightness mix + join fix; swap = the earlier colour swap only">
-        <option value="match">match</option><option value="swap">swap (old)</option></select></label>
+    <label class="row"><input id="alignon" type="checkbox"> align colours <span id="methodname" style="color:#888"></span></label>
     <label class="row"><input id="padding" type="checkbox"> paste the padding</label>
     <div class="row" style="margin-top:10px">
       <button id="replace">Re-place</button>
@@ -130,6 +225,7 @@
     <div id="report"></div>
 
     <h3>New generation (API call)</h3>
+    <div id="promptnote" style="color:#888; display:none">Prompt not used (Leonardo upscaler): Retry is a new roll; the reason is only written to rejection.txt.</div>
     <label>Why it was wrong (sent with a retry)</label>
     <input id="reason" type="text">
     <label>Attach image (path)</label>
@@ -145,18 +241,70 @@
     <div id="msg"></div>
     <div id="upscalebox">
       <h3>Upscale</h3>
+      <div class="podform">
       <label>RunPod Connect SSH line</label>
       <textarea id="upssh" rows="3" spellcheck="false" placeholder="ssh root@HOST -p PORT -i ~/.ssh/id_ed25519"></textarea>
       <div class="row" style="margin-top:10px">
         <button id="upconnect" type="button">Connect</button>
         <button id="updisconnect" type="button" title="Drops this page's connection. Does not stop the pod.">Disconnect</button>
       </div>
+      </div>
+      <div class="studionote help" style="display:none">The pod: connect it in the studio's top bar (one connection for every tab).</div>
       <div id="upstatus"></div>
       <div class="row" style="margin-top:10px">
         <button id="upsend" type="button" disabled title="Sends the accepted image, or the latest generation if this level is not accepted.">Send this level</button>
         <button id="uptoggle" type="button" title="The 2x file, or the same-size copy">Show 2×</button>
       </div>
       <p class="help">Start the pod in RunPod, paste its Connect line, then Connect. The page installs HYPIR-SD2 on that machine. Send runs one 2× pass on the level on screen. Stop the pod in RunPod when you are done.</p>
+    </div>
+    <div id="blendbox">
+      <h3>Blend with padding</h3>
+      <div class="help" style="margin-top:4px">Starts from what Re-place gives with the settings on Align / Result and the saved colour fixes. Colour step on this computer, then the seam pass on a pod. PLAN_seam_blend.md.</div>
+      <div class="podform">
+      <label>RunPod Connect SSH line (one connection with Upscale)</label>
+      <textarea id="blssh" rows="3" spellcheck="false" placeholder="ssh root@HOST -p PORT -i ~/.ssh/id_ed25519   or   ssh ID@ssh.runpod.io -i ~/.ssh/id_ed25519"></textarea>
+      <div class="row" style="margin-top:6px">
+        <button id="blconnect" type="button">Connect</button>
+        <button id="bldisconnect" type="button" title="Drops this page's connection. Does not stop the pod.">Disconnect</button>
+      </div>
+      </div>
+      <div class="studionote help" style="display:none">The pod: connect it in the studio's top bar (one connection for every tab).</div>
+      <div id="blpod"></div>
+      <div id="blstop">Stop the pod in RunPod when you are done: it bills until then.</div>
+      <h3>Colour step</h3>
+      <label title="How much of the lightness difference to the padding is taken">Lightness: <b id="bllightv"></b></label>
+      <input id="bllight" type="range" min="0" max="100" step="5">
+      <label title="How much of the colour (hue, saturation) difference to the padding is taken">Colour: <b id="blcolv"></b></label>
+      <input id="blcol" type="range" min="0" max="100" step="5">
+      <label class="row" title="On: the whole cell follows the padding. Off: the cell's edges with no padding keep the drawn colours"><input id="blfree" type="checkbox"> whole cell follows the padding</label>
+      <label class="row" title="The padding-to-cell difference is averaged over this many px first, so a rock drawn a few px off does not leak in">Smoothing <input id="blsmooth" type="number" min="4" max="64"> px</label>
+      <h3>Seam pass (pod)</h3>
+      <label class="row" title="How far into the cell is redrawn: full for the first half, then fading">Band <input id="blband" type="number" min="32" max="320" step="8"> px</label>
+      <label class="row" title="Each piece is enlarged this many times to the model's 1024 px, redrawn, shrunk back">Size <select id="blsize"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select></label>
+      <label title="How much the band is redrawn: low keeps the drawing, high invents">Strength: <b id="blstrv"></b></label>
+      <input id="blstr" type="range" min="10" max="80" step="5">
+      <label class="row">Steps <input id="blsteps" type="number" min="10" max="50"> &nbsp; Text strength <input id="blguide" type="number" min="1" max="10" step="0.5"></label>
+      <label>Prompt</label><textarea id="blprompt" rows="3" spellcheck="false"></textarea>
+      <label>Avoid</label><textarea id="blavoid" rows="3" spellcheck="false"></textarea>
+      <label class="row" title="Each redrawn piece shifted back to the average colour it went in with"><input id="bllock" type="checkbox"> colour lock</label>
+      <label class="row">Seed <input id="blseed" type="number" min="0"></label>
+      <div class="row" style="margin-top:8px">
+        <button id="bldefaults" type="button" title="The winner of 2026-11-29">Defaults</button>
+        <button id="blsave" type="button" title="Kept for this run: blend_settings.json">Save settings</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="blcolour" type="button" title="Only the colour step, on this computer. No pod.">Colour step only</button>
+        <button id="blrun" type="button" title="Colour step here, then the seam pass on the pod">Blend</button>
+      </div>
+      <div class="row" style="margin-top:8px">Picture:
+        <button data-bl="placed" type="button">Placed</button><button data-bl="colour" type="button">Colour step</button><button data-bl="blended" type="button">Blended</button>
+      </div>
+      <div style="color:#888; font-size:12px">Hold B = the placed picture.</div>
+      <div class="row" style="margin-top:8px">
+        <button id="bluse" type="button" title="The picture shown becomes this attempt's placement (blend_NNN.png)">Use it</button>
+        <button id="bldiscard" type="button" title="Delete the colour step and blended pictures">Discard</button>
+      </div>
+      <div id="blinfo" style="color:#aaa; margin-top:6px"></div>
     </div>
     <div class="help">
       Align view: drag to move the padding onto the generation, or (Drag: picture, key P) the
@@ -178,13 +326,19 @@
 <script src="/leaflet/leaflet.js"></script>
 <script>
 const $ = id => document.getElementById(id);
+function newFixState() {
+  return { open: false, list: [], cur: null, pick: null, down: null, busy: false, again: false, picture: null, before: null,
+           outlines: {}, show: 'from', suggest: null, key: '', share: null, showingBefore: false, cellShown: null };
+}
 // Picture pixels as coordinates, y down: a point is [y, x].
 const CRS = L.extend({}, L.CRS.Simple, { transformation: new L.Transformation(1, 0, 1, 0) });
 const map = L.map('map', { crs: CRS, minZoom: -6, maxZoom: 4, zoomSnap: 0.25, attributionControl: false,
                           dragging: false, boxZoom: false, keyboard: false });
 const S = { levels: [], index: 0, info: null, view: 'align', top: 'padding', busy: false,
             layers: {}, offset: [0, 0], drag: null, dragWhat: 'padding', fitTimer: null, fitToken: 0,
-            upPhase: 'idle', upFiles: null, up2x: false };
+            draw: null, fix: newFixState(), colToken: 0, shareToken: 0, shareTimer: null,
+            upPhase: 'idle', upFiles: null, up2x: false,
+            blendShow: 'placed', blendHeld: false, blendLoaded: false, blendDefaults: null, blendPod: null };
 
 async function api(path, body) {
   const options = body === undefined ? {} : {
@@ -246,7 +400,8 @@ function paddingBounds() {
 
 function placeLayers() {
   if (S.layers.raw) S.layers.raw.setBounds(rawBounds());
-  for (const name of ['padding', 'outline', 'holes']) if (S.layers[name]) S.layers[name].setBounds(paddingBounds());
+  for (const name of ['padding', 'outline', 'holes', 'original', 'lines']) if (S.layers[name] && (S.view === 'align' || !['original', 'lines'].includes(name))) S.layers[name].setBounds(paddingBounds());
+  if (S.view === 'align') for (const name of ['sources', 'preview', 'heat']) if (S.layers[name]) S.layers[name].setBounds(paddingBounds());
 }
 
 function clearLayers() {
@@ -268,16 +423,30 @@ function drawLayers(fit) {
       S.layers.outline = L.imageOverlay(imageUrl('outline'), paddingBounds()).addTo(map);
       S.layers.holes = L.imageOverlay(holesUrl(), paddingBounds()).addTo(map);
     }
+    if ($('showsrc').checked) S.layers.sources = L.imageOverlay(sourcesUrl(), paddingBounds()).addTo(map);
+    addOriginalLayers(paddingBounds());
+    addColourLayers(paddingBounds());
     stackLayers();
     scheduleFit(0);
+  } else if (S.view === 'result' && S.fix.open) {
+    drawFix(full);
   } else if (S.view === 'result') {
     if (i.images.result) S.layers.result = L.imageOverlay(imageUrl('result'), full).addTo(map);
+    else say('No placed image for this attempt yet.');
+    if ($('showsrc').checked) S.layers.sources = L.imageOverlay(sourcesUrl(), full).addTo(map);
+    addOriginalLayers(full);
+    addColourLayers(full);
+  } else if (S.view === 'blend') {
+    renderBlend();
+    const url = blendUrl(S.blendHeld ? 'placed' : S.blendShow);
+    if (url) S.layers.blend = L.imageOverlay(url, full).addTo(map);
     else say('No placed image for this attempt yet.');
   } else if (S.view === 'checks') {
     if (i.images.overlay) S.layers.overlay = L.imageOverlay(imageUrl('overlay'), full).addTo(map);
     else say('No shape overlay yet: press Run tests.');
   }
   showPair();
+  $('side').classList.toggle('blend-on', S.view === 'blend');
   if (fit && S.view !== 'upscale') map.fitBounds(full);
   $('map').classList.toggle('dragpad', S.view === 'align' && canMove());
 }
@@ -291,7 +460,7 @@ function stackLayers() {
   const [over, under] = S.top === 'padding' ? [padding, raw] : [raw, padding];
   under.setOpacity(1); under.bringToBack();
   over.setOpacity(opacity); over.bringToFront();
-  for (const name of ['outline', 'holes']) if (S.layers[name]) S.layers[name].bringToFront();
+  for (const name of ['original', 'outline', 'holes', 'lines', 'sources', 'preview', 'heat']) if (S.layers[name]) S.layers[name].bringToFront();
 }
 
 // Settings on the page that the placed image (and so the tests) does not have yet.
@@ -306,6 +475,7 @@ function setOffset(dx, dy) {
   $('dx').value = S.offset[0]; $('dy').value = S.offset[1];
   placeLayers();
   scheduleFit(250);
+  scheduleShares(600);
   const applied = info() && info().settings && info().settings.offset;
   if (applied && warpJob() && (applied[0] !== S.offset[0] || applied[1] !== S.offset[1])) markPending();
 }
@@ -353,7 +523,9 @@ map.on('mousedown', e => {
   if (S.busy || !info() || info().attempt === null) return;
   const ev = e.originalEvent;
   if (ev.button !== 0) return;
-  if (ev.ctrlKey || S.view !== 'align' || !canMove()) {
+  if (S.draw) S.draw.down = e.containerPoint;
+  else if (S.fix.pick) S.fix.down = e.containerPoint;
+  if (S.draw || ev.ctrlKey || S.view !== 'align' || !canMove()) {
     S.drag = { pan: true, last: e.containerPoint };
     $('map').classList.add('panning');
   } else {
@@ -371,6 +543,19 @@ map.on('mousemove', e => {
   const sign = S.dragWhat === 'picture' ? -1 : 1;
   setOffset(S.drag.offset[0] + sign * (e.latlng.lng - S.drag.start.lng),
             S.drag.offset[1] + sign * (e.latlng.lat - S.drag.start.lat));
+});
+map.on('mouseup', e => {
+  if (S.fix.down) {
+    const still = S.fix.down.distanceTo(e.containerPoint) < 4;
+    S.fix.down = null;
+    if (still && S.fix.pick) pickColour([e.latlng.lng, e.latlng.lat]);
+    return;
+  }
+  const d = S.draw;
+  if (!d || !d.down) return;
+  const moved = d.down.distanceTo(e.containerPoint);
+  d.down = null;
+  if (moved < 4) { d.points.push([e.latlng.lng, e.latlng.lat]); showDraw(); }
 });
 const endDrag = () => { S.drag = null; $('map').classList.remove('panning'); };
 map.on('mouseup', endDrag);
@@ -398,6 +583,7 @@ function renderLevelName() {
   const lv = level(), i = info();
   const state = (i && i.state) || lv.state;
   $('levelname').innerHTML = `level <b>${lv.id}</b> <span class="state ${state}">${state}</span>` +
+    (lv.later ? ' <span class="later" title="Postponed">later</span>' : '') +
     ` <span style="color:#888">(${S.index + 1} of ${S.levels.length})</span>`;
   $('attempt').innerHTML = '';
   for (const n of (i ? i.attempts : [])) {
@@ -414,16 +600,25 @@ function fillControls() {
   $('feather').value = s.feather;
   $('warp').checked = s.warp; $('cut').checked = s.cut; $('alignon').checked = s.align; $('padding').checked = s.padding;
   $('colourmethod').value = s.colour_method || 'match';
+  $('colourlearn').value = s.colour_learn || (info().has_padding ? 'padding' : 'map');
+  $('colourstrength').value = Math.round((s.colour_strength == null ? 1 : s.colour_strength) * 100);
+  $('colourreach').value = s.colour_reach || 32;
+  showSafe();
   setOffset(s.offset[0], s.offset[1]);
   const report = info().report;
   $('report').textContent = report || '';
+  $('attemptcost').textContent = info().cost_usd != null ? ' $' + Number(info().cost_usd).toFixed(2) : '';
   $('report').style.display = report ? 'block' : 'none';
   $('replace').classList.remove('pending');
+  S.fix.list = JSON.parse(JSON.stringify(info().fixes || []));
+  renderFix();
+  if (fixesDiffer()) { markPending(); say('Colour fixes not applied yet: press Re-place to apply.'); }
 }
 
 function applyEnabled() {
   const i = info(), has = i && i.attempt !== null;
   for (const id of ['attempt', 'feather', 'warp', 'cut', 'alignon', 'colourmethod', 'padding', 'replace', 'align', 'checks', 'accept',
+                    'fixopen', 'colourlearn', 'colourstrength', 'colourreach', 'showpreview', 'showheat', 'alignsafe',
                     'dx', 'dy', 'reset', 'swap', 'opacity', 'retry', 'r1'])
     $(id).disabled = !has;
   $('upsend').disabled = S.upPhase !== 'ready';
@@ -431,10 +626,12 @@ function applyEnabled() {
   for (const id of ['dx', 'dy', 'reset', 'dragmode', 'showfit', 'fitbest']) $(id).disabled = !offsetOk;
   $('offnote').style.display = has && !warpJob() ? 'block' : 'none';
   $('offnote').textContent = has && !warpJob() ? `This attempt used the ${i.renderer} renderer: it undoes its own drift, so no offset.` : '';
-  if (has && !i.has_padding) say('No padding on this attempt (no accepted neighbour yet).');
+  if (has && !i.has_padding) say('No padding on this attempt (no accepted neighbour yet): use Fix a colour, Whole cell.');
 }
 
 async function openLevel(index, attempt, fit) {
+  stopDraw();
+  closeFix();
   S.index = (index + S.levels.length) % S.levels.length;
   const lv = level();
   const before = S.info && { id: S.info.id, attempt: S.info.attempt, offset: S.offset.slice() };
@@ -445,13 +642,477 @@ async function openLevel(index, attempt, fit) {
   });
   if (!S.info || S.info.id !== lv.id) return;
   renderLevelName();
-  if (S.info.attempt === null) { clearLayers(); say(`Level ${lv.id} has no generation yet: Generate.`); applyEnabled(); return; }
+  if (S.info.attempt === null) { clearLayers(); say(`Level ${lv.id} has no generation yet: Generate.`); applyEnabled(); loadSources(); loadColours(); return; }
   fillControls();
   // Same attempt reloaded (after checks, or a refused re-place): keep the padding where it was
   // dragged to. The toggles still show what is actually applied.
   if (before && before.id === S.info.id && before.attempt === S.info.attempt) setOffset(...before.offset);
   applyEnabled();
   drawLayers(fit !== false);
+  loadSources();
+  loadColours();
+  scheduleShares(0);
+}
+
+// -- colours: drift, safe align, lasso areas (PLAN_colour_control.md) --------------------------
+
+const pictureShown = () => (S.view === 'align' ? 'raw' : 'result');
+function previewQuery() {
+  return `attempt=${info().attempt}&offset=${S.offset.join(',')}&reach=${$('colourreach').value}&learn=${$('colourlearn').value}`;
+}
+function previewUrl() {
+  return `/api/level/${info().id}/image/colour_preview?${previewQuery()}`;
+}
+function heatUrl() {
+  const i = info(), which = pictureShown();
+  return `/api/level/${i.id}/image/colour_heat?attempt=${i.attempt}&which=${which}&offset=${S.offset.join(',')}&v=${i.images[which] || 0}`;
+}
+function addColourLayers(bounds) {
+  if ($('showpreview').checked && $('colourmethod').value === 'safe') S.layers.preview = L.imageOverlay(previewUrl(), bounds).addTo(map);
+  if ($('showheat').checked) S.layers.heat = L.imageOverlay(heatUrl(), bounds).addTo(map);
+}
+
+async function loadColours() {
+  const i = info(), token = ++S.colToken;
+  $('teachrow').style.display = 'none';
+  $('colverdict').textContent = 'Colours: -';
+  if (!i || i.attempt === null) { $('colnums').textContent = 'No picture yet.'; return; }
+  const which = pictureShown();
+  if (!i.images[which]) { $('colnums').textContent = 'No picture yet.'; return; }
+  $('colnums').textContent = 'working out the colours... (the first time reads every accepted cell)';
+  let d;
+  try { d = await api(`level/${i.id}/colours?attempt=${i.attempt}&which=${which}&offset=${S.offset.join(',')}`); }
+  catch (err) { if (token === S.colToken) $('colnums').textContent = err.message; return; }
+  if (token !== S.colToken) return;
+  const what = which === 'raw' ? 'As generated' : 'As placed';
+  $('colverdict').innerHTML = d.from_map === null ? 'Colours: too few accepted cells to say'
+    : d.unusual ? `Colours: <b class="warn">off, ${d.from_map_words}</b>` : 'Colours: <b>normal</b>';
+  const lines = [`${what}, from its original: <b>${d.from_original}</b> (${d.from_original_words})`];
+  if (d.from_map === null) lines.push(`From the map: not enough accepted cells know these colours (${d.cells} used, 3 needed).`);
+  else lines.push(`From the map: <b class="${d.unusual ? 'warn' : ''}">${d.from_map}</b> (${d.from_map_words})` +
+    (d.limit === null ? '' : `; accepted cells are usually under ${d.limit}`) + (d.unusual ? ' <b class="warn">unusual</b>' : '') +
+    `. Colours the map knows: ${Math.round(d.known_share * 100)}%.`);
+  $('colnums').innerHTML = lines.join('<br>');
+  $('teachrow').style.display = d.is_accepted ? '' : 'none';
+  $('teaches').checked = d.teaches;
+}
+
+function showSafe() {
+  $('methodname').textContent = `(${$('colourmethod').value})`;
+  $('safebox').style.display = $('colourmethod').value === 'safe' ? '' : 'none';
+  $('strv').textContent = $('colourstrength').value + '%';
+  $('reachv').textContent = $('colourreach').value;
+}
+
+function scheduleShares(delay) {
+  clearTimeout(S.shareTimer);
+  $('shares').textContent = '';
+  if ($('colourmethod').value !== 'safe' || !$('showpreview').checked || !info() || info().attempt === null) return;
+  $('shares').textContent = 'working out what gets aligned...';
+  S.shareTimer = setTimeout(refreshShares, delay);
+}
+async function refreshShares() {
+  const i = info(), token = ++S.shareToken;
+  if (S.layers.preview) S.layers.preview.setUrl(previewUrl());
+  try {
+    const s = await api(`level/${i.id}/colour_shares?${previewQuery()}`);
+    if (token !== S.shareToken) return;
+    const pc = v => Math.round(v * 100) + '%';
+    $('shares').textContent = `To the padding ${pc(s.padding_share)}, to the map ${pc(s.map_share)}, left as drawn ${pc(s.left_share)}.`;
+  } catch (err) { if (token === S.shareToken) $('shares').textContent = err.message; }
+}
+function safeChanged(redraw) {
+  showSafe();
+  if (redraw) drawLayers(false);
+  scheduleShares(400);
+}
+
+// Drawing an area: clicks add points, Enter closes, Backspace takes one back, Esc cancels.
+function startDraw(hint, done) {
+  stopDraw();
+  S.draw = { points: [], down: null, shape: null, done };
+  $('map').classList.add('drawing');
+  $('fixhint').textContent = hint;
+  if (document.activeElement) document.activeElement.blur();
+}
+function showDraw() {
+  const d = S.draw;
+  if (d.shape) d.shape.remove();
+  d.shape = L.polygon(d.points.map(([x, y]) => [y, x]), { color: '#ffd36b', weight: 2, fillOpacity: 0.15, interactive: false }).addTo(map);
+}
+function stopDraw() {
+  if (S.draw && S.draw.shape) S.draw.shape.remove();
+  S.draw = null;
+  $('map').classList.remove('drawing');
+  if (S.fix.open) fixHint();
+}
+document.addEventListener('keydown', e => {
+  if (!S.draw) return;
+  const d = S.draw;
+  if (e.key === 'Enter') {
+    if (d.points.length < 3) { say('An area needs at least 3 points.', true); }
+    else { const points = d.points.map(([x, y]) => [Math.round(x), Math.round(y)]); stopDraw(); d.done(points); }
+  } else if (e.key === 'Escape') { stopDraw(); if (d.cancel) d.cancel(); drawLayers(false); }
+  else if (e.key === 'Backspace') { d.points.pop(); showDraw(); }
+  else return;
+  e.preventDefault(); e.stopPropagation();
+}, true);
+
+$('showheat').onchange = () => drawLayers(false);
+$('showpreview').onchange = () => safeChanged(true);
+$('colourmethod').addEventListener('change', () => safeChanged(true));
+$('colourlearn').addEventListener('change', () => safeChanged(false));
+$('colourstrength').addEventListener('input', showSafe);
+$('colourreach').addEventListener('input', () => safeChanged(false));
+$('teaches').onchange = async () => {
+  try { await api(`level/${level().id}/reference`, { use: $('teaches').checked }); } catch (err) { say(err.message, true); }
+  loadColours();
+};
+
+// -- fix a colour by hand (PLAN_colour_control.md, stage 3; colour_edits.py) -------------------
+
+const fixCur = () => (S.fix.cur === null ? null : S.fix.list[S.fix.cur]);
+const fixDone = list => (list || []).filter(f => f.do);
+// What a fix does, without the colours the server adds for the page.
+const fixText = list => JSON.stringify(fixDone(list).map(f =>
+  [!!f.whole, f.polygon || null, f.colour || null, f.alike, f.do, f.target || null, f.do === 'cell' ? f.from : '', f.strength, f.on]));
+const fixesDiffer = () => !!info() && info().attempt !== null && fixText(S.fix.list) !== fixText(info().fixes_placed);
+
+function closeFix() {
+  if (!S.fix.open) return;
+  S.fix = Object.assign(newFixState(), { list: fixDone(S.fix.list) });
+  $('map').classList.remove('picking');
+  renderFix();
+}
+function fixSay(text) { $('fixhint').textContent = text; }
+function fixHint() {
+  const f = fixCur(), cell = $('fixcell').value;
+  fixSay(S.fix.pick === 'select' ? 'Click the colour to change on the picture, or pick a suggestion.'
+    : S.fix.pick === 'target' ? (cell ? `Cell ${cell}: click the right colour (Esc goes back).` : 'Click the right colour on the picture.')
+    : f && !f.do ? (f.whole ? 'Now choose what to match it to.' : 'Now the To colour: Click it, or Leave alone.')
+    : f && f.do === 'leave' && S.fix.cur === 0 && !$('alignon').checked ? 'Align is off, so leaving it alone changes nothing.' : '');
+}
+function setPick(what) {
+  S.fix.pick = what;
+  $('map').classList.toggle('picking', !!what);
+  $('fixcolour').classList.toggle('on', what === 'select');
+  $('fixmatch').classList.toggle('on', what === 'target');
+  fixHint();
+}
+
+function renderFix() {
+  const F = S.fix, f = fixCur();
+  $('fixbox').style.display = F.open ? '' : 'none';
+  const n = fixDone(F.list).length;
+  $('fixopen').textContent = n ? `Fix a colour (${n})` : 'Fix a colour';
+  if (!F.open) return;
+  $('fixalikerow').style.display = f && f.colour ? '' : 'none';
+  if (f) { $('fixalike').value = f.alike; $('fixstr').value = Math.round(f.strength * 100); }
+  $('fixalikev').textContent = f ? f.alike : '';
+  $('fixstrv').textContent = f ? Math.round(f.strength * 100) + '%' : '';
+  $('fixnolasso').style.display = f && f.polygon && f.colour ? '' : 'none';
+  for (const id of ['fixleave', 'fixmatch', 'fixstr', 'fixundo']) $(id).disabled = !f && !(id === 'fixundo' && F.list.length);
+  const whole = !!f && f.whole;
+  $('fixwhole').classList.toggle('on', whole);
+  $('fixwholerow').style.display = whole ? '' : 'none';
+  $('fixdorow').style.display = whole ? 'none' : '';
+  if (whole) $('fixwith').value = f.do ? f.from : '?';
+  $('fixleave').classList.toggle('on', !!f && f.do === 'leave');
+  const big = (el, colour, empty) => { el.style.background = colour || '#222'; el.textContent = colour ? '' : empty; };
+  big($('fixfrom'), f && !f.whole && f.hex, f && f.polygon ? 'lasso' : 'none');
+  big($('fixto'), f && f.target_hex, f && f.do === 'leave' ? 'as is' : 'none');
+  $('fixto').title = f && f.from && f.do === 'match' ? `clicked in cell ${f.from}` : '';
+  for (const [id, what] of [['showfrom', 'from'], ['showto', 'to'], ['shownone', null]]) $(id).classList.toggle('on', F.show === what);
+  $('showfrom').disabled = !F.outlines.from; $('showto').disabled = !F.outlines.to;
+  $('viewbefore').classList.toggle('on', F.showingBefore); $('viewafter').classList.toggle('on', !F.showingBefore);
+  renderSuggestions();
+  $('fixshare').textContent = f && F.share !== null ? `Selected: ${(F.share * 100).toFixed(1)}% of the cell` : '';
+  $('fixlist').innerHTML = '';
+  F.list.forEach((x, k) => {
+    const row = document.createElement('div');
+    row.className = 'fixrow' + (k === F.cur ? ' cur' : '');
+    const what = x.whole ? 'whole cell' : x.hex ? `<span class="swatch" style="background:${x.hex}"></span>${x.polygon ? ' in lasso' : ''}` : 'lasso';
+    const does = x.do === 'cell' ? `&rarr; ${x.from ? 'cell ' + x.from : 'all accepted cells'}` : x.do === 'leave' ? 'left alone' : x.do === 'match' ? `&rarr; <span class="swatch" style="background:${x.target_hex}"></span>` : '(choose)';
+    row.innerHTML = `<input type="checkbox" title="On / off" ${x.on ? 'checked' : ''}> ${k + 1}. ${what} ${does} <button style="margin-left:auto" title="Delete">x</button>`;
+    row.querySelector('input').onclick = e => { e.stopPropagation(); x.on = e.target.checked; fixChanged(true); };
+    row.querySelector('button').onclick = e => { e.stopPropagation(); dropFix(k); };
+    row.onclick = () => { F.cur = k; F.share = null; F.outlines = {}; setPick(null); renderFix(); fixChanged(false); };
+    $('fixlist').appendChild(row);
+  });
+  fixHint();
+}
+
+// This cell's main colours as drawn, each with the normal the accepted cells give it (colour_reference.score).
+function renderSuggestions() {
+  const F = S.fix, box = $('fixsuggest');
+  if (F.suggest === null) { box.textContent = 'working out...'; return; }
+  if (typeof F.suggest === 'string') { box.textContent = F.suggest; return; }
+  box.innerHTML = '';
+  F.suggest.forEach(r => {
+    const b = document.createElement('button');
+    b.className = 'sugg';
+    b.disabled = !r.usual;
+    b.title = r.usual ? 'From = this cell\'s colour, To = the normal' : 'No accepted cell has this colour yet';
+    b.innerHTML = `<span class="big" style="background:${r.here}"></span>&rarr;` +
+      (r.usual ? `<span class="big" style="background:${r.usual}"></span>` : '<span class="big">none</span>') +
+      ` ${Math.round(r.share * 100)}% of the cell${r.usual ? '' : ', no suggestion'}`;
+    b.onclick = () => useSuggestion(r);
+    box.appendChild(b);
+  });
+}
+function useSuggestion(r) {
+  const F = S.fix;
+  showCell(null); setPick(null); stopDraw();
+  const f = fixCur();
+  if (!f || f.whole || f.do) { F.list.push(blankFix()); F.cur = F.list.length - 1; }
+  Object.assign(fixCur(), { colour: r.here_lab, hex: r.here, do: 'match', target: r.usual_lab, target_hex: r.usual, from: '' });
+  F.show = 'from'; F.outlines = {};
+  fixChanged(true);
+}
+async function loadSuggestions() {
+  const F = S.fix, i = info();
+  try {
+    const d = await api(`level/${i.id}/colours?attempt=${i.attempt}&which=raw&offset=${S.offset.join(',')}`);
+    if (S.fix === F) F.suggest = d.swatches;
+  } catch (err) { if (S.fix === F) F.suggest = err.message; }
+  if (S.fix === F) renderFix();
+}
+function setShow(what) {
+  S.fix.show = what;
+  renderFix();
+  drawLayers(false);
+}
+const setBefore = on => showBefore(on);
+
+function drawFix(full) {
+  const F = S.fix;
+  if (F.cellShown) {
+    S.layers.picked = L.imageOverlay(F.cellShown.url, [[0, 0], [F.cellShown.height, F.cellShown.width]]).addTo(map);
+    return;
+  }
+  const url = F.showingBefore && F.before ? F.before : F.picture;
+  if (url) S.layers.fixed = L.imageOverlay(url, full).addTo(map);
+  if (F.show && F.outlines[F.show]) S.layers.outline = L.imageOverlay(F.outlines[F.show], full).addTo(map);
+  F.list.forEach((x, k) => {
+    if (x.polygon && k === F.cur) S.layers['fixarea' + k] = L.polygon(x.polygon.map(([a, b]) => [b, a]),
+      { color: '#ffd36b', weight: 1, fill: false, interactive: false }).addTo(map);
+  });
+}
+
+// Save what is finished, and work the picture out again. Only one is worked out at a time.
+async function fixChanged(save) {
+  renderFix();
+  if (save) {
+    const i = info();
+    try { i.fixes = (await api(`level/${i.id}/colour_fixes`, { attempt: i.attempt, fixes: S.fix.list })).fixes; }
+    catch (err) { say(err.message, true); }
+    if (fixesDiffer()) markPending();
+  }
+  refreshFix();
+}
+async function refreshFix() {
+  const F = S.fix;
+  if (!F.open) return;
+  if (F.busy) { F.again = true; return; }
+  F.busy = true;
+  const body = placeBody({ fixes: F.list, show: F.cur });
+  const key = JSON.stringify(placeBody());
+  body.before = key !== F.key || !F.before;
+  if (body.before) { F.showWait = true; cover('working out the picture (an align takes up to half a minute the first time)...'); }
+  try {
+    const d = await api(`level/${info().id}/fix_preview`, body);
+    if (S.fix !== F) return;
+    F.picture = d.picture;
+    if (d.before) { F.before = d.before; F.key = key; }
+    F.outlines = { from: d.outline_from || null, to: d.outline_to || null };
+    F.share = d.share === undefined ? null : d.share;
+    renderFix();
+    if (S.view === 'result') drawLayers(false);
+  } catch (err) { if (S.fix === F) fixSay(err.message); say(err.message, true); }
+  finally {
+    if (F.showWait) { F.showWait = false; cover(''); }
+    F.busy = false;
+    if (F.again) { F.again = false; if (S.fix === F) refreshFix(); }
+  }
+}
+
+function openFix() {
+  if (!info() || info().attempt === null) return;
+  stopDraw();
+  const i = info();
+  S.fix = Object.assign(newFixState(), { open: true, list: JSON.parse(JSON.stringify(i.fixes || [])) });
+  $('fixcell').innerHTML = '<option value="">this picture</option>' +
+    S.levels.filter(l => l.state === 'accepted' && l.id !== i.id).map(l => `<option value="${l.id}">cell ${l.id}</option>`).join('');
+  $('fixwith').innerHTML = '<option value="?">choose...</option><option value="">all accepted cells</option>' +
+    S.levels.filter(l => l.state === 'accepted' && l.id !== i.id).map(l => `<option value="${l.id}">cell ${l.id}</option>`).join('');
+  S.view = 'result';
+  renderLevelName();
+  renderFix();
+  drawLayers(false);
+  setPick('select');
+  refreshFix();
+  loadSuggestions();
+}
+function anotherFix() { S.fix.cur = null; S.fix.share = null; S.fix.outlines = {}; S.fix.show = 'from'; $('fixcell').value = ''; renderFix(); drawLayers(false); setPick('select'); }
+function dropFix(k) {
+  S.fix.list.splice(k, 1);
+  S.fix.cur = null; S.fix.share = null; S.fix.outlines = {};
+  setPick(S.fix.list.length ? null : 'select');
+  fixChanged(true);
+}
+const blankFix = () => ({ whole: false, polygon: null, colour: null, alike: 15, do: null, target: null, from: '', strength: 1, on: true });
+
+async function pickColour(point) {
+  const F = S.fix, i = info(), what = F.pick;
+  if (what === 'target' && !fixCur()) { setPick('select'); return; }
+  const cell = what === 'target' ? $('fixcell').value : '';
+  // The right colour is read from the picture before this fix, so clicking again does not chase it.
+  const fixes = what === 'target' ? F.list.filter((_, k) => k < F.cur) : [];
+  let d;
+  try {
+    d = await api(`level/${i.id}/fix_pick`, placeBody({ source: what === 'select' ? 'drawn' : cell || 'shown', point, fixes }));
+  } catch (err) { fixSay(err.message); return; }
+  if (S.fix !== F || F.pick !== what) return;
+  if (what === 'select') {
+    if (!fixCur()) { F.list.push(blankFix()); F.cur = F.list.length - 1; }
+    Object.assign(fixCur(), { colour: d.colour, hex: d.hex });
+    F.show = 'from';
+    fixChanged(!!fixCur().do);
+  } else {
+    Object.assign(fixCur(), { do: 'match', target: d.colour, target_hex: d.hex, from: cell });
+    F.show = 'to';
+    showCell(null);
+    setPick(null);
+    fixChanged(true);
+  }
+}
+
+// The accepted cell to click the right colour in, at its own size; null = back to this one.
+function showCell(id) {
+  const F = S.fix;
+  if (!id) {
+    if (F.cellShown) { F.cellShown = null; drawLayers(true); }
+    return;
+  }
+  const url = `/api/level/${id}/image/accepted`, picture = new Image();
+  picture.onload = () => {
+    if (S.fix !== F || F.pick !== 'target' || $('fixcell').value !== id) return;
+    F.cellShown = { url, width: picture.naturalWidth, height: picture.naturalHeight };
+    drawLayers(false);
+    map.fitBounds([[0, 0], [picture.naturalHeight, picture.naturalWidth]]);
+  };
+  picture.onerror = () => fixSay(`Cell ${id} has no accepted picture.`);
+  picture.src = url;
+}
+
+$('fixopen').onclick = () => (S.fix.open ? null : openFix());
+$('fixcolour').onclick = () => { showCell(null); if (fixCur() && fixCur().whole) S.fix.cur = null; setPick(S.fix.pick === 'select' ? null : 'select'); };
+$('fixlasso').onclick = () => {
+  showCell(null); setPick(null);
+  if (fixCur() && fixCur().whole) S.fix.cur = null;
+  startDraw('Click points around the area, Enter closes, Esc cancels.', points => {
+    const F = S.fix;
+    if (!fixCur()) { F.list.push(blankFix()); F.cur = F.list.length - 1; }
+    fixCur().polygon = points;
+    F.show = 'from';
+    fixChanged(!!fixCur().do);
+  });
+};
+// A whole-cell fix is its own row; picking a colour or a lasso afterwards starts another.
+$('fixwhole').onclick = () => {
+  showCell(null); setPick(null);
+  S.fix.list.push(Object.assign(blankFix(), { whole: true }));
+  S.fix.cur = S.fix.list.length - 1;
+  fixChanged(false);
+};
+$('fixwith').onchange = () => {
+  if (!fixCur() || $('fixwith').value === '?') return;
+  Object.assign(fixCur(), { do: 'cell', from: $('fixwith').value });
+  fixChanged(true);
+};
+$('fixnolasso').onclick = () => { fixCur().polygon = null; fixChanged(true); };
+$('fixalike').oninput = () => { fixCur().alike = Number($('fixalike').value); S.fix.show = 'from'; fixChanged(false); };
+$('fixalike').onchange = () => fixChanged(!!fixCur().do);
+$('fixstr').oninput = () => { if (!fixCur()) return; fixCur().strength = Number($('fixstr').value) / 100; fixChanged(false); };
+$('fixstr').onchange = () => { if (fixCur()) fixChanged(!!fixCur().do); };
+$('showfrom').onclick = () => setShow('from');
+$('showto').onclick = () => setShow('to');
+$('shownone').onclick = () => setShow(null);
+$('viewbefore').onclick = () => setBefore(true);
+$('viewafter').onclick = () => setBefore(false);
+$('fixleave').onclick = () => {
+  if (!fixCur()) return;
+  Object.assign(fixCur(), { do: 'leave', target: null, target_hex: null, from: '' });
+  S.fix.show = 'from'; showCell(null); setPick(null); fixChanged(true);
+};
+$('fixmatch').onclick = () => { if (!fixCur()) return; setPick('target'); drawLayers(false); showCell($('fixcell').value); };
+$('fixcell').onchange = () => { if (!fixCur()) return; setPick('target'); if ($('fixcell').value) showCell($('fixcell').value); else showCell(null); };
+$('fixundo').onclick = () => { if (S.fix.list.length) { showCell(null); dropFix(S.fix.list.length - 1); } };
+$('fixmore').onclick = () => { showCell(null); anotherFix(); };
+$('fixclose').onclick = () => { closeFix(); drawLayers(false); loadColours(); };
+$('fixapply').onclick = async () => {
+  if (info().state === 'accepted' && !confirm(`Cell ${info().id} is accepted: applying re-places it, so it has to be accepted again. Apply?`)) return;
+  await saveFixes();
+  place();
+};
+async function saveFixes() {
+  const i = info();
+  i.fixes = (await api(`level/${i.id}/colour_fixes`, { attempt: i.attempt, fixes: S.fix.list })).fixes;
+}
+// Hold B: the picture without any fix.
+function showBefore(on) {
+  if (!S.fix.open || S.fix.cellShown || S.fix.showingBefore === on) return;
+  S.fix.showingBefore = on;
+  if (S.layers.fixed && S.fix.before && S.fix.picture) S.layers.fixed.setUrl(on ? S.fix.before : S.fix.picture);
+  $('viewbefore').classList.toggle('on', on); $('viewafter').classList.toggle('on', !on);
+}
+const typing = () => { const el = document.activeElement; return el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && ['text', 'number'].includes(el.type)); };
+document.addEventListener('keydown', e => {
+  if (!S.fix.open || S.draw || typing()) return;
+  if (e.key === 'b' || e.key === 'B') { showBefore(true); e.preventDefault(); }
+  else if (e.key === 'Escape' && S.fix.pick) { showCell(null); setPick(null); }
+});
+document.addEventListener('keyup', e => { if (e.key === 'b' || e.key === 'B') showBefore(false); });
+window.addEventListener('blur', () => showBefore(false));
+
+// -- padding sources and postpone (PLAN_review_padding.md) -------------------------------------
+
+function sourcesUrl() { return `/api/level/${info().id}/image/padding_map`; }
+
+async function loadSources() {
+  const lv = level();
+  if (!lv) return;
+  const i = info();
+  const q = i && i.id === lv.id && i.attempt !== null ? `?attempt=${i.attempt}` : '';
+  let d;
+  try { d = await api(`level/${lv.id}/padding_sources${q}`); }
+  catch (err) { $('srcsum').textContent = err.message; return; }
+  if (!level() || level().id !== d.level) return;
+  lv.later = d.later;
+  renderLevelName();
+  $('postpone').textContent = d.later ? 'Un-postpone' : 'Postpone';
+  const n = d.sources.length;
+  $('srcsum').textContent = !n ? 'No other cell overlaps this one: it never gets padding.'
+    : `${n} neighbours. In this attempt's padding: ${d.used}. Accepted now: ${d.accepted}.`;
+  const words = { used: "in this attempt's padding", ready: 'accepted since: the next generate uses it',
+                  'not done': 'not accepted yet' };
+  $('srckey').innerHTML = '';
+  for (const s of d.sources) {
+    const b = document.createElement('button');
+    b.className = 'srcrow';
+    b.title = `Open cell ${s.id}`;
+    b.innerHTML = `<span class="swatch" style="background:${s.colour}"></span><b>${s.id}</b> - ${words[s.status]} - ${s.pixels.toLocaleString()} px`;
+    b.onclick = () => { const k = S.levels.findIndex(l => l.id === s.id); if (k >= 0) openLevel(k); };
+    $('srckey').appendChild(b);
+  }
+}
+
+function nextOpen(from) {
+  for (let d = 1; d < S.levels.length; d++) {
+    const k = (from + d) % S.levels.length, l = S.levels[k];
+    if (l.state !== 'accepted' && !l.later) return k;
+  }
+  return null;
 }
 
 function placeBody(overrides) {
@@ -459,7 +1120,8 @@ function placeBody(overrides) {
     attempt: info().attempt,
     feather: Number($('feather').value) || 0,
     warp: $('warp').checked, cut: $('cut').checked, align: $('alignon').checked, padding: $('padding').checked,
-    colour_method: $('colourmethod').value,
+    colour_method: $('colourmethod').value, colour_learn: $('colourlearn').value,
+    colour_strength: Number($('colourstrength').value) / 100, colour_reach: Number($('colourreach').value),
     offset: warpJob() ? S.offset.slice() : [0, 0],
   }, overrides || {});
 }
@@ -536,8 +1198,12 @@ async function refreshUpscale() {
 }
 
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  stopDraw();
+  closeFix();
   S.view = b.dataset.view; say(''); renderLevelName(); drawLayers(false);
+  if (S.view === 'align' || S.view === 'result') loadColours();
   if (S.view === 'upscale') refreshUpscale().catch(err => say(err.message, true));
+  if (S.view === 'blend') loadBlend().catch(err => say(err.message, true));
 });
 $('dx').onchange = $('dy').onchange = () => setOffset(Number($('dx').value) || 0, Number($('dy').value) || 0);
 $('reset').onclick = () => setOffset(0, 0);
@@ -545,6 +1211,47 @@ $('swap').onclick = swapTop;
 $('opacity').oninput = stackLayers;
 $('dragmode').onclick = () => setDragWhat(S.dragWhat === 'padding' ? 'picture' : 'padding');
 $('showfit').onchange = () => drawLayers(false);
+// The original (the cell's piece of the composed map) sits in the canvas frame, as the padding.
+function originalUrl(kind) { return `/api/level/${info().id}/image/${kind}`; }
+function addOriginalLayers(bounds) {
+  S.layers.original = L.imageOverlay(originalUrl('original'), bounds, { opacity: S.showingOriginal ? 1 : 0 }).addTo(map);
+  if ($('showlines').checked) S.layers.lines = L.imageOverlay(originalUrl('original_lines'), bounds).addTo(map);
+  if (S.layers.original) S.layers.original.bringToFront();
+  if (S.layers.lines) S.layers.lines.bringToFront();
+}
+function showOriginal(on) {
+  S.showingOriginal = on;
+  $('showorig').classList.toggle('on', on);
+  if (S.layers.original) { S.layers.original.setOpacity(on ? 1 : 0); if (on) S.layers.original.bringToFront(); }
+  if (S.layers.lines) S.layers.lines.bringToFront();
+}
+$('showlines').onchange = () => drawLayers(false);
+$('showorig').onmousedown = () => showOriginal(true);
+for (const ev of ['mouseup', 'mouseleave']) $('showorig').addEventListener(ev, () => showOriginal(false));
+document.addEventListener('keydown', e => {
+  if ((e.key === 'o' || e.key === 'O') && !e.repeat && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)
+      && info() && info().attempt !== null && !S.draw) showOriginal(true);
+});
+document.addEventListener('keyup', e => { if (e.key === 'o' || e.key === 'O') showOriginal(false); });
+window.addEventListener('blur', () => showOriginal(false));
+$('showsrc').onchange = () => drawLayers(false);
+$('postpone').onclick = async () => {
+  const lv = level(), on = !lv.later;
+  try { await api(`level/${lv.id}/postpone`, { later: on }); } catch (err) { say(err.message, true); return; }
+  lv.later = on;
+  const k = on ? nextOpen(S.index) : null;
+  if (k !== null) { await openLevel(k); say(`Cell ${lv.id} postponed.`); return; }
+  renderLevelName();
+  await loadSources();
+};
+$('bestnext').onclick = async () => {
+  try {
+    const b = await api('best_next');
+    if (!b.id) { say('Every cell is accepted.'); return; }
+    await openLevel(S.levels.findIndex(l => l.id === b.id));
+    say(`Best next: cell ${b.id}, ${b.accepted_neighbours} accepted neighbours.`);
+  } catch (err) { say(err.message, true); }
+};
 $('fitbest').onclick = () => run('finding the offset with the fewest holes...', async () => {
   const i = info();
   const f = await api(`level/${i.id}/fit?attempt=${i.attempt}&offset=${S.offset.join(',')}&best=1`);
@@ -558,11 +1265,13 @@ $('fitbest').onclick = () => run('finding the offset with the fewest holes...', 
 });
 setDragWhat('padding');
 // Feather and the toggles only take effect on a re-place, and only show in the Result view.
-for (const id of ['feather', 'warp', 'cut', 'alignon', 'colourmethod', 'padding'])
+for (const id of ['feather', 'warp', 'cut', 'alignon', 'colourmethod', 'padding', 'colourlearn', 'colourstrength', 'colourreach']) {
   $(id).addEventListener('input', markPending);
+  $(id).addEventListener('change', () => refreshFix());
+}
 async function place(overrides) {
   const p = await command(`level/${level().id}/place`, placeBody(overrides));
-  if (p && !p.error && info() && info().images.result) { S.view = 'result'; renderLevelName(); drawLayers(false); }
+  if (p && !p.error && info() && info().images.result) { S.view = 'result'; renderLevelName(); drawLayers(false); loadColours(); }
 }
 $('replace').onclick = () => place();
 // The button is always the current method; the old swap is picked in the dropdown + Re-place.
@@ -570,6 +1279,12 @@ $('align').onclick = () => {
   $('alignon').checked = true;
   $('colourmethod').value = 'match';
   place({ align: true, colour_method: 'match' });
+};
+$('alignsafe').onclick = () => {
+  $('alignon').checked = true;
+  $('colourmethod').value = 'safe';
+  showSafe();
+  place({ align: true, colour_method: 'safe' });
 };
 $('checks').onclick = async () => {
   if ($('replace').classList.contains('pending') &&
@@ -579,6 +1294,7 @@ $('checks').onclick = async () => {
   if (info() && info().images.overlay) { S.view = 'checks'; renderLevelName(); drawLayers(false); }
 };
 $('accept').onclick = () => {
+  if (fixesDiffer() && !confirm('The colour fixes on the page are not applied: accept takes the picture without them. Accept anyway?')) return;
   if (!confirm(`Accept level ${level().id} attempt ${info().attempt}? Its pixels become its neighbours' padding.`)) return;
   command(`level/${level().id}/accept`, { attempt: info().attempt });
 };
@@ -638,6 +1354,106 @@ $('upconnect').onclick = () => command('upscale/connect', { ssh: $('upssh').valu
 $('updisconnect').onclick = () => api('upscale/disconnect', {}).then(refreshUpscale).catch(err => say(err.message, true));
 $('upsend').onclick = () => command('upscale/run', { level: level().id }).then(refreshUpscale);
 $('uptoggle').onclick = () => { S.up2x = !S.up2x; showPair(); };
+
+// -- the blend: colour step here, seam pass on the pod (PLAN_seam_blend.md) -----------------------
+
+function blendUrl(which) {
+  const i = info();
+  if (!i || i.attempt === null) return null;
+  if (which === 'placed') return i.images.result ? imageUrl('result') : null;
+  const v = i.blend && i.blend[which];
+  return v ? `/api/level/${i.id}/image/blend_${which}?attempt=${i.attempt}&v=${v}` : null;
+}
+function fillBlend(c, s) {
+  $('bllight').value = Math.round(c.lightness * 100); $('blcol').value = Math.round(c.colour * 100);
+  $('blfree').checked = c.free_edges; $('blsmooth').value = c.smooth;
+  $('blband').value = s.band; $('blsize').value = String(s.size); $('blstr').value = Math.round(s.strength * 100);
+  $('blsteps').value = s.steps; $('blguide').value = s.guidance; $('blprompt').value = s.prompt; $('blavoid').value = s.avoid;
+  $('bllock').checked = s.colour_lock; $('blseed').value = s.seed;
+  blendLabels();
+}
+function blendLabels() {
+  $('bllightv').textContent = $('bllight').value + '%'; $('blcolv').textContent = $('blcol').value + '%';
+  $('blstrv').textContent = (Number($('blstr').value) / 100).toFixed(2);
+}
+function blendSettings() {
+  return {
+    colour: { lightness: Number($('bllight').value) / 100, colour: Number($('blcol').value) / 100,
+              free_edges: $('blfree').checked, smooth: Number($('blsmooth').value) },
+    seam: { band: Number($('blband').value), size: Number($('blsize').value), strength: Number($('blstr').value) / 100,
+            steps: Number($('blsteps').value), guidance: Number($('blguide').value), prompt: $('blprompt').value,
+            avoid: $('blavoid').value, colour_lock: $('bllock').checked, seed: Number($('blseed').value) },
+  };
+}
+function renderBlend() {
+  const i = info(), b = (i && i.blend) || {};
+  if (S.blendShow !== 'placed' && !b[S.blendShow]) S.blendShow = b.blended ? 'blended' : b.colour ? 'colour' : 'placed';
+  document.querySelectorAll('[data-bl]').forEach(el => {
+    el.classList.toggle('on', el.dataset.bl === S.blendShow);
+    if (!S.busy) el.disabled = !blendUrl(el.dataset.bl);
+  });
+  if (!S.busy) {
+    $('bluse').disabled = S.blendShow === 'placed';
+    $('bldiscard').disabled = !b.colour && !b.blended;
+    $('blrun').disabled = !(S.blendPod && S.blendPod.connected);
+  }
+  const lines = [];
+  if (b.made) {
+    const m = b.made, ch = m.colour_info && m.colour_info.mean_change;
+    lines.push(`Colour step: lightness ${Math.round(m.colour.lightness * 100)}%, colour ${Math.round(m.colour.colour * 100)}%` + (ch ? `; mean change RGB ${ch.join(' / ')}` : ''));
+    if (m.seam) lines.push(`Seam pass: ${m.seam.size}x, band ${m.seam.band} px, strength ${m.seam.strength}`);
+  }
+  if (b.placed) lines.push(`Placed now: a blend (${b.placed.seam ? 'colour step + seam pass' : 'colour step only'}).`);
+  $('blinfo').innerHTML = lines.join('<br>');
+}
+async function refreshBlendPod() {
+  const s = await api('upscale/status');
+  S.blendPod = s;
+  const host = s.host ? `${s.host} — ` : '';
+  $('blpod').textContent = s.running && s.label ? s.label : (host + (s.detail || s.phase));
+  $('blstop').style.display = s.connected && !s.running ? 'block' : 'none';
+}
+async function loadBlend() {
+  if (!S.blendLoaded) {
+    const d = await api('blend/settings');
+    S.blendDefaults = d.defaults;
+    fillBlend(d.settings.colour, d.settings.seam);
+    S.blendLoaded = true;
+  }
+  await refreshBlendPod();
+  renderBlend();
+  drawLayers(false);
+}
+async function blendCommand(path, body) {
+  await command(path, body);
+  await refreshBlendPod().catch(() => {});
+  renderBlend();
+  if (S.view === 'blend') drawLayers(false);
+}
+for (const id of ['bllight', 'blcol', 'blstr']) $(id).addEventListener('input', blendLabels);
+$('bldefaults').onclick = () => fillBlend(S.blendDefaults.colour, S.blendDefaults.seam);
+$('blsave').onclick = () => api('blend/settings', blendSettings()).then(d => { fillBlend(d.settings.colour, d.settings.seam); say('blend settings saved for this run.'); }).catch(err => say(err.message, true));
+$('blconnect').onclick = () => blendCommand('pod/connect', { ssh: $('blssh').value });
+$('bldisconnect').onclick = () => api('upscale/disconnect', {}).then(refreshBlendPod).then(renderBlend).catch(err => say(err.message, true));
+$('blcolour').onclick = () => { S.blendShow = 'colour'; blendCommand(`level/${info().id}/blend_colour`, placeBody(blendSettings())); };
+$('blrun').onclick = () => { S.blendShow = 'blended'; blendCommand(`level/${info().id}/blend`, placeBody(blendSettings())); };
+$('bluse').onclick = () => {
+  const i = info(), which = S.blendShow;
+  if (i.state === 'accepted' && !confirm(`Cell ${i.id} is accepted: using the blend re-places it, so it has to be accepted again. Use it?`)) return;
+  S.blendShow = 'placed';
+  blendCommand(`level/${i.id}/blend_use`, { attempt: i.attempt, which });
+};
+$('bldiscard').onclick = () => { S.blendShow = 'placed'; blendCommand(`level/${info().id}/blend_discard`, { attempt: info().attempt }); };
+document.querySelectorAll('[data-bl]').forEach(el => el.onclick = () => { S.blendShow = el.dataset.bl; renderBlend(); drawLayers(false); });
+// Hold B in the Blend view: the placed picture.
+document.addEventListener('keydown', e => {
+  if (S.view !== 'blend' || typing() || !(e.key === 'b' || e.key === 'B') || S.blendHeld) return;
+  S.blendHeld = true; drawLayers(false); e.preventDefault();
+});
+document.addEventListener('keyup', e => {
+  if (!(e.key === 'b' || e.key === 'B') || !S.blendHeld) return;
+  S.blendHeld = false; drawLayers(false);
+});
 $('generate').onclick = () => {
   if (!confirm(`Generate level ${level().id} again? This is an API call.`)) return;
   command(`level/${level().id}/generate`, { retry: false }, null);
@@ -649,9 +1465,14 @@ $('retry').onclick = () => {
   }, null);
 };
 
+// Long runs followed by the studio (shown when the page is served by it; empty alone).
+setInterval(async () => { try { const p = await api('progress'); $('runs').textContent = (p.runs || []).join(' | '); } catch (e) { /* page busy */ } }, 10000);
+
 (async () => {
   try {
-    S.levels = (await api('levels')).levels;
+    const listed = await api('levels');
+    S.levels = listed.levels;
+    $('promptnote').style.display = listed.cell_model === 'aurora-upscaler-creative' ? 'block' : 'none';
     await loadMenu();
     await refreshUpscale();
     await watchExisting();

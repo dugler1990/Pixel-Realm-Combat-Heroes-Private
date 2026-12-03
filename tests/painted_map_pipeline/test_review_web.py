@@ -375,3 +375,386 @@ def test_the_fit_is_refused_on_a_frame_attempt(tmp_path):
     job_path.write_text(json.dumps(job), encoding="utf-8")
     with pytest.raises(ValueError, match="warp renderer"):
         page.fit("02", 2, "0,0", False)
+
+
+# -- padding sources and postpone (PLAN_review_padding.md) ------------------------------------
+
+def _padded_run(tmp_path):
+    """01 accepted; 02 refreshed after that, so its attempt's padding comes from 01."""
+    config = load_config(_write_fixture(tmp_path))
+    prepare_run(config)
+    root = config.output_root
+    refresh_level(root, "01")
+    first = create_job(root, "01")
+    ingest_result(root, "01", first.input_path, attempt=first.attempt, auto_accept=True)
+    refresh_level(root, "02")
+    job = create_job(root, "02")
+    shutil.copy2(job.input_path, job.directory / "generated.png")
+    return root, job.attempt
+
+
+def test_padding_sources_say_who_gives_padding_and_where(tmp_path):
+    root, attempt = _padded_run(tmp_path)
+    page = ReviewPage(root, ["01", "02"], call=FakeCall())
+    two = dispatch(page, "GET", ["level", "02", "padding_sources"], {"attempt": [str(attempt)]}, {})
+    assert [(s["id"], s["status"]) for s in two["sources"]] == [("01", "used")]
+    assert two["used"] == 1 and two["accepted"] == 1 and two["later"] is False
+    assert two["sources"][0]["pixels"] > 0 and two["sources"][0]["colour"].startswith("#")
+    one = dispatch(page, "GET", ["level", "01", "padding_sources"], {}, {})
+    assert [(s["id"], s["status"]) for s in one["sources"]] == [("02", "not done")]
+    # the two cells see each other from opposite sides
+    opposite = {"E": "W", "W": "E", "N": "S", "S": "N", "NE": "SW", "SW": "NE", "NW": "SE", "SE": "NW"}
+    assert opposite[one["sources"][0]["side"]] == two["sources"][0]["side"]
+
+    png = dispatch(page, "GET", ["level", "02", "image", "padding_map"], {}, {})
+    picture = np.asarray(Image.open(io.BytesIO(png)))
+    job = read_json(root / "levels" / "02" / "jobs" / f"attempt_{attempt:03d}" / "job.json")
+    assert picture.shape[:2] == (job["canvas_size"][1], job["canvas_size"][0])
+    # coloured exactly where 01's padding was pasted into 02
+    locked = np.asarray(Image.open(canvas_asset(root / "levels" / "02" / "jobs" / f"attempt_{attempt:03d}",
+                                                "locked_mask")).convert("L")) > 0
+    assert (picture[..., 3] > 0)[locked].all()
+
+
+def test_postpone_and_best_next(tmp_path):
+    root, _ = _padded_run(tmp_path)
+    page = ReviewPage(root, ["01", "02"], call=FakeCall())
+    assert dispatch(page, "GET", ["best_next"], {}, {}) == {"id": "02", "accepted_neighbours": 1}
+    assert dispatch(page, "POST", ["level", "02", "postpone"], {}, {"later": True})["later"] == ["02"]
+    assert [lv["later"] for lv in page.level_list()["levels"]] == [False, True]
+    assert read_json(root / "review_marks.json") == {"later": ["02"]}
+    assert dispatch(page, "POST", ["level", "02", "postpone"], {}, {"later": False})["later"] == []
+    assert not any(lv["later"] for lv in page.level_list()["levels"])
+
+
+def test_padding_routes_answer_on_the_studio_too(tmp_path):
+    from tools.painted_map_pipeline.world_levels.studio import Studio, make_handler as studio_handler
+
+    root, attempt = _padded_run(tmp_path)
+    studio = Studio(tmp_path)
+    studio.review = ReviewPage(root, ["01", "02"], call=FakeCall())
+    httpd = _OwnPortServer(("127.0.0.1", 0), studio_handler(studio))
+    threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        for path in (f"/api/level/02/padding_sources?attempt={attempt}", "/api/level/02/image/padding_map",
+                     "/api/best_next", "/api/upscale/status?level=02"):
+            status, _, _ = _get(base + path)
+            assert status == 200, path
+        status, _, _ = _get(base + "/api/level/02/postpone", {"later": True})
+        assert status == 200
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+# -- colours: drift, safe align, lasso areas (PLAN_colour_control.md) ----------------------------
+
+
+
+@pytest.fixture
+def small_padding(monkeypatch):
+    """The fixture's cells are tiny: let their few padding pixels be enough to learn from."""
+    from tools.painted_map_pipeline.world_levels import colour_align, colour_reference
+
+    monkeypatch.setattr(colour_reference, "MIN_BIN", 1)
+    monkeypatch.setattr(colour_align, "MIN_PAIRS", 1)
+    monkeypatch.setattr(colour_align, "MIN_BIN_SAMPLES", 1)
+
+
+AREA = [[2, 2], [30, 2], [30, 30], [2, 30]]
+
+
+def test_place_passes_the_safe_settings_and_the_lasso_areas(tmp_path):
+    page = _page(tmp_path, call := FakeCall())
+    body = {"attempt": 1, "align": True, "colour_method": "safe", "colour_strength": 0.5,
+            "colour_reach": 20, "colour_learn": "map"}
+    page.place("02", body)
+    _wait(page)
+    args = call.calls[-1]
+    text = " ".join(str(a) for a in args[0])
+    assert "--colour-method safe --colour-strength 0.5 --colour-reach 20.0 --colour-learn map" in text
+    assert "--colour-regions" not in text
+    saved = page.save_regions("02", {"attempt": 1, "regions": [{"polygon": AREA, "mode": "leave"}]})
+    assert saved["regions"][0]["strength"] == 1.0
+    assert page.level_info("02", 1)["regions"] == saved["regions"]
+    page.place("02", body)
+    _wait(page)
+    assert "--colour-regions" in " ".join(str(a) for a in call.calls[-1][0])
+    assert page.level_info("02", 1)["settings"]["colour_learn"] == "map"
+
+
+def test_a_bad_area_or_setting_is_refused(tmp_path):
+    page = _page(tmp_path)
+    for region in ({"polygon": AREA[:2], "mode": "leave"}, {"polygon": AREA, "mode": "paint"},
+                   {"polygon": AREA, "mode": "cell", "cell": "01"}):
+        with pytest.raises(ValueError):
+            page.save_regions("02", {"attempt": 1, "regions": [region]})
+    with pytest.raises(ValueError, match="learn from"):
+        page.place("02", {"attempt": 1, "align": True, "colour_method": "safe", "colour_learn": "moon"})
+
+
+def test_safe_places_for_real_with_padding_map_and_areas(tmp_path, small_padding):
+    root, attempt = _padded_run(tmp_path)
+    page = ReviewPage(root, ["01", "02"])
+    page.save_regions("02", {"attempt": attempt, "regions": [
+        {"polygon": AREA, "mode": "leave"},
+        {"polygon": AREA, "mode": "cell", "cell": "01",
+         "cell_polygon": [[0, 0], [10000, 0], [10000, 10000], [0, 10000]]}]})
+    generated = root / "levels" / "02" / "jobs" / f"attempt_{attempt:03d}" / "generated.png"
+    regions = root / "levels" / "02" / "attempts" / f"attempt_{attempt:03d}" / "colour_regions.json"
+    for learn in ("padding", "both", "map"):
+        ingest_result(root, "02", generated, attempt=attempt, align_colours=True, colour_method="safe",
+                      colour_learn=learn, colour_regions=regions)
+        job = read_json(root / "levels" / "02" / "jobs" / f"attempt_{attempt:03d}" / "job.json")
+        done = job["placement_colour_alignment"]
+        assert done["method"] == "safe" and done["learn"] == learn and len(done["regions"]) == 2
+    assert page.level_info("02", attempt)["settings"]["colour_learn"] == "map"
+
+
+def test_colour_routes_answer_on_both_servers(tmp_path, small_padding):
+    from tools.painted_map_pipeline.world_levels.review_web import make_handler
+    from tools.painted_map_pipeline.world_levels.studio import Studio, make_handler as studio_handler
+
+    root, attempt = _padded_run(tmp_path)
+    ingest_result(root, "02", root / "levels" / "02" / "jobs" / f"attempt_{attempt:03d}" / "generated.png",
+                  attempt=attempt)
+    page = ReviewPage(root, ["01", "02"], call=FakeCall())
+    studio = Studio(tmp_path)
+    studio.review = page
+    for handler in (make_handler(page), studio_handler(studio)):
+        httpd = _OwnPortServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        base = f"http://127.0.0.1:{httpd.server_address[1]}/api/level/02"
+        ask = f"attempt={attempt}&offset=0,0"
+        try:
+            for path in (f"/colours?{ask}&which=raw", f"/colours?{ask}&which=result",
+                         f"/image/colour_heat?{ask}&which=result",
+                         f"/colour_shares?{ask}&reach=32&learn=padding",
+                         f"/image/colour_preview?{ask}&reach=32&learn=both"):
+                status, _, _ = _get(base + path)
+                assert status == 200, path
+            status, _, _ = _get(base.replace("/02", "/01") + "/image/accepted")
+            assert status == 200
+            for action, body in (("reference", {"use": False}), ("reference", {"use": True}),
+                                 ("colour_regions", {"attempt": attempt, "regions": []})):
+                status, _, _ = _get(f"{base}/{action}", body)
+                assert status == 200, action
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+
+def test_drift_is_small_for_the_original_and_an_unticked_cell_does_not_teach(tmp_path):
+    from tools.painted_map_pipeline.world_levels.colour_reference import ColourReference
+
+    root, _ = _padded_run(tmp_path)
+    reference = ColourReference(root)
+    assert reference.teachers() == ["01"] and reference.teachers(but="01") == []
+    original = Image.open(root / "levels" / "02" / "dense_template.png").convert("RGBA")
+    score = reference.score("02", original)
+    assert score["from_original"] == 0.0 and score["from_original_words"] == "no overall shift"
+    assert score["from_map"] is None and score["cells"] == 1   # 3 accepted cells needed
+    lighter = original.point(lambda v: min(255, int(v * 1.0) + 25))
+    assert "lighter" in reference.score("02", lighter)["from_original_words"]
+    reference.set_excluded("01", True)
+    assert reference.teachers() == [] and reference.table().empty
+    reference.set_excluded("01", False)
+    assert reference.teachers() == ["01"]
+
+
+# -- colours fixed by hand (colour_edits.py) ------------------------------------------------------
+
+
+def _fix_run(tmp_path):
+    """02 generated as its input made 30 lighter: land that is clearly off, padding from 01."""
+    root, attempt = _padded_run(tmp_path)
+    generated = root / "levels" / "02" / "jobs" / f"attempt_{attempt:03d}" / "generated.png"
+    with Image.open(generated) as opened:
+        picture = np.asarray(opened.convert("RGBA")).copy()
+    land = picture[..., :3].sum(axis=2) > 0
+    picture[..., :3][land] = np.clip(picture[..., :3][land].astype(int) + 30, 0, 255).astype(np.uint8)
+    Image.fromarray(picture).save(generated)
+    return root, attempt, generated
+
+
+def _placed(root, attempt, generated, **kwargs):
+    return np.asarray(Image.open(
+        ingest_result(root, "02", generated, attempt=attempt, **kwargs)["placement_path"]).convert("RGB")).astype(int)
+
+
+def _land(page, attempt):
+    """A spot of the new cell the model drew on."""
+    fixer = page._fixer("02", {"attempt": attempt})[0]
+    ys, xs = np.where(fixer._new > 0.9)
+    k = len(ys) // 2
+    return [float(xs[k] * 4 + 2), float(ys[k] * 4 + 2)]
+
+
+def test_a_fix_places_what_the_live_picture_shows_and_is_kept(tmp_path):
+    root, attempt, generated = _fix_run(tmp_path)
+    page = ReviewPage(root, ["01", "02"], call=(call := FakeCall()))
+    ask = {"attempt": attempt, "feather": 4}
+    point = _land(page, attempt)
+    picked = page.fix_pick("02", {**ask, "source": "drawn", "point": point})
+    fix = {"colour": picked["colour"], "alike": 20, "do": "match", "target": [60, 150, 100]}
+    saved = page.save_fixes("02", {"attempt": attempt, "fixes": [fix, {"colour": picked["colour"]}]})["fixes"]
+    assert len(saved) == 1 and saved[0]["strength"] == 1.0   # one still being made is not saved
+    info = page.level_info("02", attempt)
+    assert len(info["fixes"]) == 1 and info["fixes_placed"] == []
+    page.place("02", ask)
+    _wait(page)
+    assert "--colour-edits" in [str(a) for a in call.calls[-1][0]]
+
+    before = _placed(root, attempt, generated, feather=4)
+    edits = page._fixes_path("02", attempt)
+    after = _placed(root, attempt, generated, feather=4, colour_edits=edits)
+    assert (before != after).any()
+    assert len(page.level_info("02", attempt)["fixes_placed"]) == 1
+    from tools.painted_map_pipeline.world_levels.colour_edits import check_fixes
+
+    shown = page._fixed("02", ask, check_fixes([fix]))[1].astype(int)
+    assert np.abs(shown - after).max() <= 1
+    live = page.fix_preview("02", {**ask, "fixes": [fix], "show": 0})
+    assert live["outline_from"].startswith("data:image/png") and live["outline_to"].startswith("data:image/png")
+    assert (_placed(root, attempt, generated, feather=4, colour_edits=edits) == after).all()
+    locked = np.asarray(Image.open(canvas_asset(generated.parent, "locked_mask")).convert("L")) > 0
+    plain = _placed(root, attempt, generated, colour_edits=edits)
+    padding = np.asarray(Image.open(canvas_asset(generated.parent, "locked_pixels")).convert("RGB"))
+    assert (plain[locked] == padding[locked]).all()
+
+
+def test_a_fix_works_with_no_padding(tmp_path):
+    config = load_config(_write_fixture(tmp_path))
+    prepare_run(config)
+    root = config.output_root
+    refresh_level(root, "02")
+    job = create_job(root, "02")
+    generated = job.directory / "generated.png"
+    shutil.copy2(job.input_path, generated)
+    page = ReviewPage(root, ["01", "02"], call=FakeCall())
+    picked = page.fix_pick("02", {"attempt": job.attempt, "point": _land(page, job.attempt)})
+    page.save_fixes("02", {"attempt": job.attempt, "fixes": [
+        {"colour": picked["colour"], "do": "match", "target": [60, 150, 100]}]})
+    before = _placed(root, job.attempt, generated)
+    assert (before != _placed(root, job.attempt, generated,
+                              colour_edits=page._fixes_path("02", job.attempt))).any()
+
+
+def test_fix_routes_answer_on_both_servers(tmp_path):
+    from tools.painted_map_pipeline.world_levels.studio import Studio, make_handler as studio_handler
+
+    root, attempt, _ = _fix_run(tmp_path)
+    page = ReviewPage(root, ["01", "02"], call=FakeCall())
+    point = _land(page, attempt)
+    studio = Studio(tmp_path)
+    studio.review = page
+    for handler in (make_handler(page), studio_handler(studio)):
+        httpd = _OwnPortServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        base = f"http://127.0.0.1:{httpd.server_address[1]}/api/level/02"
+        fix = {"polygon": AREA, "do": "leave"}
+        try:
+            for action, body in (("fix_pick", {"point": point}), ("fix_pick", {"point": point, "source": "shown"}),
+                                 ("fix_preview", {"fixes": [fix], "show": 0, "before": True}),
+                                 ("colour_fixes", {"fixes": [fix]})):
+                status, _, _ = _get(f"{base}/{action}", {"attempt": attempt, **body})
+                assert status == 200, action
+            for body in ({"point": [-5, 0]}, {"point": point, "source": "02"}):
+                status, _, _ = _get(f"{base}/fix_pick", {"attempt": attempt, **body})
+                assert status in (400, 404)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+
+def test_a_bad_fix_is_refused(tmp_path):
+    page = _page(tmp_path)
+    for fix in ({"do": "leave"}, {"colour": [1, 2, 3], "do": "match"}, {"colour": [1, 2], "do": "leave"},
+                {"polygon": AREA[:2], "do": "leave"}, {"colour": [1, 2, 3], "do": "paint"}):
+        with pytest.raises(ValueError):
+            page.save_fixes("02", {"attempt": 1, "fixes": [fix]})
+
+
+class _SeamPod:
+    """A fake pod for the blend: answers the probe, the install check and the run; the result is
+    the picture it was sent, 9 lighter in the band (so the test sees what changed)."""
+
+    def __init__(self):
+        self.files: dict[str, bytes] = {}
+        self.scripts: list[str] = []
+
+    def run(self, script, timeout=None):
+        self.scripts.append(script)
+        if "nvidia-smi" in script:
+            return "CONNECTED\n"
+        if "SETUP_OK ]; then echo READY; else" in script:
+            return "READY\n"
+        if "seam_pod.py" in script and "venv/bin/python" in script:
+            return "PIECE 1/1\nSEAM_OK\n"
+        return ""
+
+    def put(self, local, remote):
+        self.files[remote] = Path(local).read_bytes()
+
+    def get(self, remote, local):
+        job = remote.rsplit("/", 1)[0]
+        picture = np.asarray(Image.open(io.BytesIO(self.files[f"{job}/picture.png"])).convert("RGB")).astype(int)
+        weight = np.asarray(Image.open(io.BytesIO(self.files[f"{job}/weight.png"])).convert("L")) > 0
+        picture[weight] += 9
+        Path(local).parent.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(np.clip(picture, 0, 255).astype(np.uint8)).save(local)
+
+
+def test_blend_colour_step_seam_pass_and_use(tmp_path):
+    import json as _json
+
+    root, attempt, generated = _fix_run(tmp_path)
+    pod = _SeamPod()
+    page = ReviewPage(root, ["01", "02"], call=FakeCall(), remote_factory=lambda target: pod)
+    ask = {"attempt": attempt, "feather": 0, "padding": True}
+    with pytest.raises(ValueError, match="Connect to the pod"):
+        page.blend_run("02", ask)
+    key = tmp_path / "id_ed25519"
+    key.write_text("not a key", encoding="utf-8")
+    page.connect_pod({"ssh": f"ssh root@203.0.113.5 -p 22 -i {key}", "install": False})
+    _wait(page)
+    assert page.pod.snapshot()["connected"] and not any("git clone" in s for s in pod.scripts)
+
+    page.blend_run("02", ask)
+    done = _wait(page)
+    assert not done.get("error"), done
+    files = page.level_info("02", attempt)["blend"]
+    assert files["colour"] and files["blended"] and files["made"]["seam"]["size"] == 2
+    folder = page._blend_dir("02", attempt)
+    colour = np.asarray(Image.open(folder / "colour.png").convert("RGB")).astype(int)
+    blended = np.asarray(Image.open(folder / "blended.png").convert("RGB")).astype(int)
+    locked = np.asarray(Image.open(canvas_asset(generated.parent, "locked_mask")).convert("L")) > 0
+    padding = np.asarray(Image.open(canvas_asset(generated.parent, "locked_pixels")).convert("RGB")).astype(int)
+    assert (colour[locked] == padding[locked]).all()               # the padding exactly as it was
+    before = _placed(root, attempt, generated)
+    cell = ~locked & (before.sum(axis=2) > 0)
+    # 02 was drawn 30 lighter than its padding's neighbour: the colour step takes it back toward it.
+    assert colour[cell].mean() < before[cell].mean()
+    assert _json.loads(pod.files["/workspace/seam_blend/job/settings.json"])["strength"] == 0.4
+
+    page.blend_use("02", {"attempt": attempt, "which": "blended"})
+    job = _json.loads((generated.parent / "job.json").read_text())
+    assert Path(job["placement_path"]).name == "blend_001.png" and job["placement_blend"]["seam"]["band"] == 160
+    current = np.asarray(Image.open(Path(job["current_path"])).convert("RGB")).astype(int)
+    assert (current == blended).all()
+    assert not folder.exists()
+    _placed(root, attempt, generated)                                 # a Re-place starts again
+    assert _json.loads((generated.parent / "job.json").read_text())["placement_blend"] is None
+
+
+def test_blend_colour_step_alone_needs_no_pod_and_padding(tmp_path):
+    root, attempt, _ = _fix_run(tmp_path)
+    page = ReviewPage(root, ["01", "02"], call=FakeCall())
+    page.blend_colour("02", {"attempt": attempt, "padding": True})
+    assert not _wait(page).get("error")
+    assert page.level_info("02", attempt)["blend"]["colour"]
+    page.blend_colour("02", {"attempt": attempt, "padding": False})
+    assert "no padding" in _wait(page)["error"]
+    page.blend_discard("02", {"attempt": attempt})
+    assert page.level_info("02", attempt)["blend"]["colour"] is None

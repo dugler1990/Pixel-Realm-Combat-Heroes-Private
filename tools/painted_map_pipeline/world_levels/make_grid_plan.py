@@ -53,6 +53,12 @@ DEFAULT_CROP_MARGIN = 4
 DEFAULT_MIN_AREA_FRAC = 0.01
 
 
+def round_up(value: int, multiple: int = EDGE_MULTIPLE) -> int:
+    """A canvas edge rounded up to the model's multiple (16 for gpt-image-2; 16 x factor x
+    detail divisor for the Leonardo upscaler, so the size sent is whole multiples of 16)."""
+    return -(-int(value) // int(multiple)) * int(multiple)
+
+
 def clip_to_rect(polygon, left, top, right, bottom, include=None):
     """The part of a polygon inside an axis-aligned rectangle, as a list of vertices.
 
@@ -178,6 +184,7 @@ def build_plan(
     min_area_frac: float = DEFAULT_MIN_AREA_FRAC,
     region: str = "",
     name_prefix: str = "Level",
+    edge_multiple: int = EDGE_MULTIPLE,
 ) -> tuple[list[dict], tuple[int, int]]:
     """Arithmetic on one polygon. The image is opened only to learn its size.
 
@@ -273,11 +280,8 @@ def build_plan(
         "connections": ";".join(s["connections"]),
     } for s in specs]
 
-    def up16(value: int) -> int:
-        return -(-value // EDGE_MULTIPLE) * EDGE_MULTIPLE
-
-    canvas = (up16(max(s["crop"][2] for s in specs)),
-              up16(max(s["crop"][3] for s in specs)))
+    canvas = (round_up(max(s["crop"][2] for s in specs), edge_multiple),
+              round_up(max(s["crop"][3] for s in specs), edge_multiple))
     return rows_out, canvas
 
 
@@ -301,6 +305,7 @@ def write_plan(
     overlap_buffer: int = DEFAULT_OVERLAP_BUFFER,
     crop_margin: int = DEFAULT_CROP_MARGIN,
     min_area_frac: float = DEFAULT_MIN_AREA_FRAC,
+    edge_multiple: int = EDGE_MULTIPLE,
 ) -> dict:
     """Write ``plan.csv`` and, when asked, the labelled overlay. Returns the canvas size."""
     rows_out, canvas = build_plan(
@@ -313,6 +318,7 @@ def write_plan(
         min_area_frac=min_area_frac,
         region=region,
         name_prefix=name_prefix,
+        edge_multiple=edge_multiple,
     )
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)

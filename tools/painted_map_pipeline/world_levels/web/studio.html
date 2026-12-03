@@ -8,31 +8,41 @@
   header { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 8px 14px;
            background: #2a2a2a; border-bottom: 1px solid #444; }
   header a { color: #c9a227; }
+  #trail { padding: 6px 14px; background: #242424; border-bottom: 1px solid #444; color: #aaa; }
+  #trail a { color: #c9a227; cursor: pointer; }
   button { background: #3a3a3a; color: #eee; border: 1px solid #555; border-radius: 4px; padding: 4px 10px; cursor: pointer; }
   button.on { background: #555; border-color: #ddd; }
   button:disabled { opacity: .5; cursor: default; }
-  #go { background: #5a3a2d; }
-  #accept, #open { background: #2d5a2d; }
-  main { display: grid; grid-template-columns: 280px 1fr; height: calc(100% - 46px); }
+  #go, #splitbtn { background: #5a3a2d; }
+  #accept, #open, #openbuild { background: #2d5a2d; }
+  main { display: grid; grid-template-columns: 280px 1fr; height: calc(100% - 80px); }
   #list { overflow: auto; border-right: 1px solid #444; padding: 8px; }
   #work { overflow: auto; padding: 14px 18px 40px; }
-  .run, .level { display: block; width: 100%; text-align: left; margin: 2px 0; }
-  .level small { color: #aaa; }
+  .item { display: block; width: 100%; text-align: left; margin: 2px 0; }
+  .item small { color: #aaa; }
   h2 { margin: 0 0 8px; font-size: 16px; }
   h3 { margin: 16px 0 6px; font-size: 13px; color: #c9a227; }
   label { display: block; margin-top: 10px; color: #aaa; }
   textarea, input, select { background: #1e1e1e; color: #eee; border: 1px solid #555; padding: 4px; }
   textarea { width: 100%; max-width: 720px; box-sizing: border-box; height: 140px; }
+  textarea[readonly], input[readonly] { color: #999; }
   input[type=number] { width: 72px; }
-  input[type=text] { width: 220px; }
+  input[type=text] { width: 260px; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
   .pair { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
   figure { margin: 0; }
-  figure img { max-width: 420px; max-height: 320px; background: #111; image-rendering: pixelated; }
+  .info { color: #8ab; cursor: help; }
+  figure img { max-width: 520px; max-height: 380px; background: #111; image-rendering: pixelated; }
   figcaption { color: #888; font-size: 12px; }
   #log { white-space: pre-wrap; font: 12px ui-monospace, monospace; color: #bbb; background: #161616;
          padding: 8px; max-height: 160px; overflow: auto; }
   .err { color: #ff7b7b; }
+  #bar { display: none; width: 120px; height: 6px; background: #333; border-radius: 3px; overflow: hidden; }
+  #bar.on { display: inline-block; }
+  #bar span { display: block; width: 40%; height: 100%; background: #c9a227; animation: slide 1.2s linear infinite; }
+  @keyframes slide { from { margin-left: -40%; } to { margin-left: 100%; } }
+  #failed { display: none; background: #4a1f1f; color: #ffd0d0; padding: 6px 14px; border-bottom: 1px solid #844; }
+  #failed.on { display: block; }
   .muted { color: #888; }
   .panel { display: none; }
   .panel.on { display: block; }
@@ -41,83 +51,207 @@
 <body>
 <header>
   <b>Level studio</b>
-  <button class="on" data-step="source">1 Source</button>
-  <button data-step="compose">2 Compose</button>
-  <button data-step="grid">3 Scale and grid</button>
-  <button data-step="review">4 Cell review</button>
+  <button class="on" data-step="world" title="Pick a world run and one of its world-map areas (chunks); split a chunk into levels.">1 World</button>
+  <button data-step="compose" title="Pick one level of the split and repaint it in its style (one image-model call per attempt); accept the attempt you want.">2 Compose</button>
+  <button data-step="size" title="Set the level's final size (Scale) and trace its land's shape (Snap).">3 Size</button>
+  <button data-step="upscale" title="Redraw the level at its final size: Cells (gpt-image-2 / Leonardo, one cell at a time) or Flux (whole map on the pod).">4 Upscale</button>
+  <button data-step="build" title="The finished map: Build map (cells), then Add to menu.">5 Build</button>
   <span id="key" class="muted"></span>
+  <button id="keybtn" title="Copy your OpenAI key (sk-...), then press: the server uses it until it stops. The key is never shown.">key from clipboard</button>
+  <span id="leokey" class="muted"></span>
+  <button id="leokeybtn" title="Copy your Leonardo API key, then press: it is checked with Leonardo (a free call) and used until the server stops. The key is never shown.">Leonardo key from clipboard</button>
+  <span id="hfkey" class="muted"></span>
+  <button id="hfkeybtn" title="Copy your Hugging Face token (hf_..., FLUX.1-dev licence accepted), then press. Kept in memory until the server stops, never shown; needed only for the first Flux install on a pod.">HF token from clipboard</button>
   <span id="busy" class="muted"></span>
+  <span id="runs" class="muted" title="Long runs followed by this server (Flux on the pod)."></span>
+  <span id="podstate" class="muted"></span>
+  <button id="podbtn" title="The one pod connection: Flux, and the review page's Upscale and Blend.">Pod</button>
+  <span id="bar"><span></span></span>
   <span style="margin-left:auto">
     <a href="http://127.0.0.1:8765/">SAM</a>
     <a href="http://127.0.0.1:8767/">Outfits</a>
   </span>
 </header>
+<div id="podbar" style="display:none; padding:6px 14px; background:#2a2a2a; border-bottom:1px solid #444">
+  <input id="podssh" type="text" placeholder="RunPod Connect SSH line (a pod with public IP and TCP port 22)" style="width:520px" spellcheck="false">
+  <button id="podconnect">Connect</button>
+  <button id="poddisconnect" title="Drops the connection. Does not stop the pod: stop it in RunPod.">Disconnect</button>
+</div>
+<div id="failed"></div>
+<div id="trail"></div>
 <main>
   <div id="list"></div>
   <div id="work">
-    <section id="source" class="panel on">
-      <h2>Source</h2>
-      <p class="muted">A run is a folder under generated/world_levels. The image that gets recomposed is that level's accepted art, not the 1536 world map. The world map is only the locator.</p>
-      <label>World map</label>
-      <select id="world"></select>
-      <div class="pair"><figure><img id="worldimg" alt=""><figcaption id="worldcap"></figcaption></figure></div>
-      <p id="picked" class="muted">No level selected.</p>
+    <section id="world" class="panel on">
+      <h2>1 World: pick a chunk, split it into levels</h2>
+      <p class="muted">The world run is the world map cut into its chunks (the 25-area plan). Pick a chunk on the left. A chunk needs accepted art before it can be split. Split cuts that art into levels and prepares them as their own run.</p>
+      <label title="The run made from the world map and its 25-area plan; its chunks are listed on the left.">World run <select id="worldsel"></select></label>
+      <div class="pair">
+        <figure><img id="worldimg" alt=""><figcaption>World map with its chunks</figcaption></figure>
+        <figure><img id="chunkimg" alt=""><figcaption id="chunkcap">Chunk art</figcaption></figure>
+      </div>
+      <div class="row">
+        <label title="Image model: the AI proposes where to divide the chunk into levels (the proven way, one call). Grid: a plain offline split.">Split with <select id="provider"><option value="openai">image model (openai)</option><option value="grid">grid (offline)</option></select></label>
+        <button id="splitbtn" title="Divide the picked chunk into levels. Needs the chunk's accepted art; refused if it is already split.">Split chunk</button>
+        <span id="splitmsg" class="muted"></span>
+      </div>
     </section>
     <section id="compose" class="panel">
-      <h2>Compose</h2>
-      <p class="muted">One pass over the whole region, at its current size. The prompt is what keeps the outline and what may be invented. Plain ASCII. gpt-image-2.</p>
-      <label>Prompt</label>
+      <h2>2 Compose: add style to one level of the split</h2>
+      <p class="muted">Pick a level of this chunk's split on the left. Compose works on its accepted art: a level without it is generated first on the review page (Generate level). One gpt-image-2 pass over the whole level, same size. The prompt keeps the outline and says what may be added. Plain ASCII.</p>
+      <div class="row"><button id="genlevel" title="This level has no art yet: opens the level review page on the split to generate it.">Generate level (review page on the split)</button></div>
+      <label>Style prompt</label>
       <textarea id="prompt" spellcheck="false"></textarea>
       <div class="row">
-        <label>Quality <select id="quality"><option>low</option><option selected>medium</option><option>high</option></select></label>
-        <label>Model <select id="model"><option>gpt-image-2</option></select></label>
-        <label>Player px <input id="player" type="number" min="1" max="64" value="8"></label>
+        <label title="Image-model quality for this call: low is cheap for trying prompts, high for the one you keep.">Quality <select id="quality"><option>low</option><option selected>medium</option><option>high</option></select></label>
+        <label title="The image model used. Only gpt-image-2 is supported.">Model <select id="model"><option>gpt-image-2</option></select></label>
+        <label title="Draws small magenta player figures this many pixels tall on the image sent, so the model sizes things to the player. 0 = none.">Player px <input id="player" type="number" min="0" max="64" value="8"></label>
       </div>
       <div class="row">
-        <button id="go">Generate</button>
-        <label>Attempt <select id="attempt"></select></label>
-        <button id="accept">Accept</button>
+        <button id="go" title="One image-model call: repaint the level with the prompt above. Makes a new attempt; nothing is overwritten.">Compose</button>
+        <label title="Which attempt the pictures below show, with its shape score (IoU).">Attempt <select id="attempt"></select></label>
+        <button id="accept" title="Use the shown attempt for this level: copies it to composed.png and moves on to tab 3 Size.">Accept</button>
+      </div>
+      <div id="shapecheck" class="muted"></div>
+      <h3>Retry this attempt (API call)</h3>
+      <label>Why it was wrong (sent with the retry)</label>
+      <input id="reason" type="text">
+      <label>Attach image (path)</label>
+      <input id="rimage" type="text" placeholder="C:\...\something.png">
+      <label>What the image shows</label>
+      <input id="rnote" type="text">
+      <div class="row">
+        <label title="Also send the picture of where the last attempt's shape was wrong (magenta = missing, cyan = outside)."><input id="r1" type="checkbox" checked> attach this attempt's shape overlay (r1)</label>
+        <button id="retry" title="One image-model call: redo starting from the newest attempt, sending the reason, the shape picture (r1) and any attached image.">Retry</button>
       </div>
       <div class="pair">
-        <figure><img id="before" alt=""><figcaption>Before, the accepted region</figcaption></figure>
-        <figure><img id="after" alt=""><figcaption>After, this attempt</figcaption></figure>
+        <figure><img id="before" alt=""><figcaption>The level's accepted art</figcaption></figure>
+        <figure><img id="after" alt=""><figcaption>This attempt</figcaption></figure>
+        <figure><img id="shapeimg" alt=""><figcaption>Shape error: magenta = should be painted, cyan = should be black</figcaption></figure>
         <figure><img id="playerimg" alt=""><figcaption>With the player, for scale</figcaption></figure>
       </div>
     </section>
-    <section id="grid" class="panel">
-      <h2>Scale and grid</h2>
-      <p class="muted">Uses the accepted composition when there is one, otherwise the accepted region. Snap is the slow step, a few minutes on a full-size map. Prepare is the button that creates the run the review page opens. Nothing is prepared until then.</p>
-      <label>Folder name <input id="name" type="text" placeholder="bitter_floe_grid"></label>
+    <section id="size" class="panel">
+      <h2>3 Size: the level's final size and its land's shape</h2>
+      <p class="muted">Takes this level's accepted compose. Scale sets the final map size once; Snap traces the land's shape (a few minutes on a full-size map). Both methods in tab 4 start from here.</p>
+      <label title="Where this level's enlarged map, grid and cells are written. Default world_chunk_level; add a suffix (e.g. _leo) for a second run of the same level next to the first. Scale and Snap again into a new folder.">Cell folder <input id="name" type="text" spellcheck="false"></label>
       <h3>Scale</h3>
       <div class="row">
-        <label>Tiles wide <input id="tw" type="number" value="33"></label>
-        <label>Tiles high <input id="th" type="number" value="18"></label>
-        <label>Tile px <input id="ts" type="number" value="681"></label>
-        <button id="scale">Scale</button>
+        <label title="How many game pixels one pixel of the world map becomes. The same number for every level keeps the world's proportions: a level twice as big on the world map is twice as big in game. 82.6 is Sunspine's: its 272 world-map px wide area became 22473 px. Bigger = more detail and a bigger map, so more cells.">World scale <span class="info">(?)</span> <input id="wscale" type="number" min="1" max="500" step="0.1" value="82.6"></label>
+        <label title="The level's width in 150 px game tiles. Typing it sets the world scale; the height follows the level's shape. The final level size is fixed at Scale: nothing after it changes it.">Level width (tiles) <input id="wtiles" type="number" min="1" step="1"></label>
+        <button id="scale" title="Enlarge the accepted compose to the map size shown below (world scale x its size on the world map). A few seconds to a minute; no picture shown.">Scale</button>
       </div>
-      <p class="muted">33 by 18 at 681 is 22473 by 12258, the size of the two full levels.</p>
+      <p id="scaleplan" class="muted"></p>
       <h3>Snap</h3>
-      <button id="snap">Snap landmass</button>
+      <button id="snap" title="Trace the outline of the land on the enlarged map (a polygon the grid is cut from). A few minutes; no picture shown.">Snap landmass</button>
+      <p id="sizestatus" class="muted"></p>
+    </section>
+    <section id="upscale" class="panel">
+      <h2>4 Upscale: redraw the level at its final size</h2>
+      <p id="upscalenote" class="muted"></p>
+      <h3>Method</h3>
+      <div class="row">
+        <label title="Cells: the map cut into cells, each redrawn by gpt-image-2 or Leonardo, accepted one by one. Flux upscale: the whole map stretched to its final size and redrawn by Flux.1-dev + jasperai on the pod, tile by tile; then cut to the land's shape.">Method <select id="method"><option value="cells">Cells (gpt-image-2 / Leonardo)</option><option value="flux">Flux upscale (pod, whole map)</option></select></label>
+        <span id="methodnote" class="muted"></span>
+      </div>
+      <div id="fluxmethod" style="display:none">
+        <h3>Flux upscale</h3>
+        <p class="muted">One process: the input image is stretched to the level's map size, then Flux redraws it tile by tile. The input image is the only thing that changes; its size sets the stretch.</p>
+        <div class="row">
+          <label title="The picture the pod stretches to the map size. Any picture of this level: its size decides how much it is stretched.">Input image <select id="fxinput"></select></label>
+          <input id="fxpath" type="text" placeholder="or another picture: full path" style="width:340px" spellcheck="false">
+          <button id="fxusepath">Use this picture</button>
+        </div>
+        <p id="fxplan" class="muted"></p>
+        <details><summary>Make a Leonardo whole-level upscale (optional, paid)</summary>
+          <p class="muted">One Leonardo call on the whole composed picture, as big as one call allows (105 MP). It makes one more picture to pick as the input image; it is not part of the Flux step.</p>
+          <div class="row">
+            <label title="How much Leonardo may redraw. Tested: low.">Creativity <select id="fxcreat"><option>low</option><option>mid</option><option>high</option></select></label>
+            <button id="fxleo">Make Leonardo upscale</button>
+            <span id="fxleoinfo" class="muted"></span>
+          </div>
+        </details>
+        <details id="fxadv"><summary>Advanced (tested values are the defaults)</summary>
+          <div class="row">
+            <label>Strength <input id="fxstrength" type="number" step="0.05" min="0.1" max="1"></label>
+            <label>Steps <input id="fxsteps" type="number" step="1" min="8" max="60"></label>
+            <label>Overlap <select id="fxoverlap"><option>256</option><option>512</option></select></label>
+            <label>Seed <input id="fxseed" type="number" step="1"></label>
+            <label title="Off: every tile the same seed (tested). On: seed + tile number.">Seed per tile <input id="fxseedtile" type="checkbox"></label>
+            <button id="fxreset">Tested values</button>
+          </div>
+          <p id="fxuntested" class="err"></p>
+        </details>
+        <h3>Pod</h3>
+        <div class="row">
+          <span id="fxpod" class="muted"></span>
+        </div>
+        <h3>Test tile</h3>
+        <p class="muted">Click a spot on the picture, then Run test: the tile there (or 2 x 2 tiles, with their joins), about a minute a tile. Approve the settings you like; a full run with other settings asks first.</p>
+        <div class="row">
+          <label>Size <select id="fxtestsize"><option value="1">1 tile</option><option value="2">2 x 2 tiles</option></select></label>
+          <button id="fxtest">Run test</button>
+          <span id="fxspot" class="muted">no spot picked</span>
+        </div>
+        <div style="position:relative; display:inline-block; max-width:100%">
+          <img id="fxpick" alt="" style="max-width:100%; cursor:crosshair; display:block">
+          <div id="fxmark" style="position:absolute; border:2px solid #f0f; pointer-events:none; display:none"></div>
+        </div>
+        <div id="fxtests"></div>
+        <h3>Full run</h3>
+        <div class="row">
+          <button id="fxrun">Run full map</button>
+          <button id="fxstop">Stop</button>
+          <button id="fxfollow" title="Follow a run started before the server restarted.">Follow</button>
+        </div>
+        <p id="fxstatus" class="muted"></p>
+        <figure><img id="fxpreview" alt="" style="max-width:100%"><figcaption>Tiles back so far (1/8 size)</figcaption></figure>
+      </div>
+      <div id="cellsmethod">
       <h3>Grid</h3>
       <div class="row">
-        <label>Cols <input id="cols" type="number" value="7"></label>
-        <label>Rows <input id="rows" type="number" value="6"></label>
-        <label>Region <input id="region" type="text"></label>
-        <label>Name prefix <input id="prefix" type="text" value="Level"></label>
-        <button id="gridbtn">Lay grid</button>
+        <label title="What redraws each cell. gpt-image-2: the cell at map size, masked. Leonardo upscaler (Pro Upscaler Creative): the cell shrunk by the factor, upscaled back, no prompt. Chosen before Lay grid: the grid depends on it.">Cell model <select id="cellmodel"><option value="gpt-image-2">gpt-image-2</option><option value="leonardo">Leonardo upscaler</option></select></label>
+        <span id="leoopts">
+          <label title="Leonardo's upscale factor. Default: the largest not above map px / composed px, so what is sent is about the composed picture's own resolution.">Factor <select id="factor"><option>2</option><option>3</option><option>4</option><option>6</option><option>8</option></select></label>
+          <label title="Leonardo returns the cell at this fraction of its map size; it is then enlarged plainly to the map size. Less = fewer, bigger cells, softer result.">Detail <select id="detail"><option value="1">1 (full)</option><option value="2">1/2</option><option value="3">1/3</option><option value="4">1/4</option></select></label>
+          <label title="How much Leonardo may redraw. All tests used low.">Creativity <select id="creativity"><option>low</option><option>mid</option><option>high</option></select></label>
+          <label title="How far each cell reaches into its neighbours, in px of the picture Leonardo is sent (x factor x detail in map px). 256 = the pad test.">Padding (px sent) <input id="padding" type="number" min="0" step="1" value="256"></label>
+        </span>
+      </div>
+      <p id="celluntested" class="err"></p>
+      <p id="cellsizes" class="muted"></p>
+      <div class="row">
+        <label title="Filled in from the world scale and the cell model: the fewest cells where each cell plus its overlap fits one model call (gpt-image-2: at most 3840 px a side, 8.3 million px; Leonardo: at most 105 million px returned). Change them if you want; Lay grid refuses a grid whose cells do not fit.">Cols <span class="info">(?)</span> <input id="cols" type="number" value="7"></label>
+        <label title="Filled in with Cols from the world scale (see Cols).">Rows <input id="rows" type="number" value="6"></label>
+        <label title="Optional name written into each cell's record (plan.csv region column), e.g. Bitter Floe.">Region <input id="region" type="text"></label>
+        <label title="Cells are named prefix + number, e.g. Cell 01.">Name prefix <input id="prefix" type="text" value="Cell"></label>
+        <button id="gridbtn" title="Cut the traced map into Cols x Rows cells with their overlap and draw the grid picture. Under a second plus about a minute for the picture. Refused if a cell would not fit one model call.">Lay grid</button>
       </div>
       <p id="canvas" class="muted"></p>
       <figure><img id="overlay" alt=""><figcaption>Grid overlay</figcaption></figure>
       <h3>Prepare</h3>
-      <label>Style prompt for the cell pass. This pass sharpens; it does not invent.</label>
-      <textarea id="style" spellcheck="false"></textarea>
-      <div class="row"><button id="prepare">Prepare run</button></div>
-    </section>
-    <section id="review" class="panel">
-      <h2>Cell review</h2>
-      <p class="muted">Opens the existing review page on the run this studio just prepared. Use that page or the console review, not both, on the same run.</p>
-      <button id="open">Open cell review</button>
+      <label>Cell pass: sharpen, don't invent. This is not the style prompt (that is tab 2).</label>
+      <textarea id="style" spellcheck="false" readonly></textarea>
+      <div class="row"><button id="editstyle" title="Edit unlocks the style text; Lock makes it read-only again. Nothing is saved until Prepare cells.">Edit</button><button id="prepare" title="Write the cell run (settings + this style text) and cut each cell's picture and masks, ready to generate. No model call.">Prepare cells</button></div>
+      <h3>Cells</h3>
+      <p class="muted">The review page on this folder's cells: Generate, Re-place, Accept, Next, one cell at a time. Use the page or the console review, not both, on the same run.</p>
+      <button id="open" title="Open the review page on this folder's cells: Generate, look, Accept, Next, one cell at a time.">Open cell review</button>
       <p id="reviewmsg" class="muted"></p>
+      </div>
+    </section>
+    <section id="build" class="panel">
+      <h2>5 Build: the finished map into the game</h2>
+      <p id="buildwhat" class="muted"></p>
+      <div class="row"><button id="buildmap" title="Stitch every accepted cell into assembled_world.png (exactly the level's size). No API call.">Build map</button></div>
+      <figure><img id="buildimg" alt="" style="max-width:100%"><figcaption>The finished map (1/8)</figcaption></figure>
+      <h3>Add to menu</h3>
+      <div class="row">
+        <label title="The playable level's folder name in the game.">Folder name <input id="menuslug" type="text" spellcheck="false"></label>
+        <label title="The name on the level card.">Card name <input id="menucard" type="text"></label>
+        <label title="Where the card goes on the 3 x 4 level menu.">Slot <select id="menuslot"></select></label>
+        <button id="menuadd" title="Build the playable map from the finished map and put it on the menu.">Add to menu</button>
+      </div>
+      <p id="menunote" class="muted"></p>
     </section>
     <h3>Log</h3>
     <div id="msg"></div>
@@ -125,16 +259,10 @@
   </div>
 </main>
 <script>
-const state = { run: "", level: "", levelName: "" };
+const state = { world: "", chunk: "", level: "", step: "world" };
+let chunks = [];
 const $ = (id) => document.getElementById(id);
-
-function step(name) {
-  document.querySelectorAll("header button").forEach((b) => b.classList.toggle("on", b.dataset.step === name));
-  document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("on", p.id === name));
-  if (name === "compose") loadCompose();
-  if (name === "grid") loadJob();
-}
-document.querySelectorAll("header button").forEach((b) => b.onclick = () => step(b.dataset.step));
+const q = encodeURIComponent;
 
 async function api(path, body) {
   const response = await fetch(path, body === undefined ? {} : {
@@ -144,153 +272,566 @@ async function api(path, body) {
   if (!response.ok) throw new Error(data.error || response.statusText);
   return data;
 }
+function img(url) { return url + (url.includes("?") ? "&" : "?") + "v=" + Date.now(); }
+function fail(error, where = "msg") { $(where).textContent = error.message; $(where).className = "err"; }
+function save() { api("/api/studio/state", state).catch(() => {}); }
 
-function img(url) {
-  return url + (url.includes("?") ? "&" : "?") + "v=" + Date.now();
+const chunk = () => chunks.find((c) => c.id === state.chunk);
+const level = () => (chunk() ? chunk().levels.find((l) => l.id === state.level) : null);
+const splitRun = () => (chunk() ? chunk().split_run : "");
+
+function trail() {
+  const parts = [];
+  if (state.world) parts.push(`<a data-go="world">World ${state.world}</a>`);
+  if (chunk()) parts.push(`<a data-go="world">Chunk ${chunk().id} ${chunk().name}</a>`);
+  if (level()) parts.push(`<a data-go="compose">Level ${level().id} ${level().name}</a>`);
+  if (level() && $("name").value) parts.push(`<a data-go="size">Folder ${$("name").value}</a>`);
+  $("trail").innerHTML = parts.join(" &rsaquo; ") || "Pick a world run.";
+  $("trail").querySelectorAll("a").forEach((a) => a.onclick = () => step(a.dataset.go));
+}
+
+function step(name) {
+  state.step = name;
+  document.querySelectorAll("header button").forEach((b) => b.classList.toggle("on", b.dataset.step === name));
+  document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("on", p.id === name));
+  renderList();
+  if (name === "compose") loadCompose();
+  if (name === "size" || name === "upscale") loadJob();
+  if (name === "build") loadBuild();
+  save();
+}
+document.querySelectorAll("header button").forEach((b) => b.onclick = () => step(b.dataset.step));
+
+function button(text, on, click) {
+  const b = document.createElement("button");
+  b.className = "item" + (on ? " on" : "");
+  b.innerHTML = text;
+  b.onclick = click;
+  return b;
+}
+
+function renderList() {
+  const list = $("list");
+  list.innerHTML = "";
+  if (state.step === "world") {
+    chunks.forEach((c) => {
+      const tags = [c.accepted ? "art" : "no art", c.split ? `split: ${c.levels.length}` : ""].filter(Boolean).join(", ");
+      list.appendChild(button(`${c.id} ${c.name} <small>${tags}</small>`, c.id === state.chunk, () => pickChunk(c.id)));
+    });
+    return;
+  }
+  if (!chunk()) { list.textContent = "Pick a chunk in tab 1."; return; }
+  if (!chunk().split) { list.textContent = `Chunk ${chunk().id} is not split yet (tab 1).`; return; }
+  const title = document.createElement("div");
+  title.className = "muted";
+  title.textContent = `Levels of chunk ${chunk().id} ${chunk().name}`;
+  list.appendChild(title);
+  chunk().levels.forEach((l) => {
+    const tags = [l.accepted ? "art" : "no art", l.composed ? "composed" : "", l.cells.length ? "cells" : ""].filter(Boolean).join(", ");
+    list.appendChild(button(`${l.id} ${l.name} <small>${tags}</small>`, l.id === state.level, () => pickLevel(l.id)));
+  });
+}
+
+async function loadChunks() {
+  if (!state.world) { chunks = []; renderList(); trail(); return; }
+  const data = await api("/api/studio/chunks?world=" + q(state.world));
+  chunks = data.chunks;
+  if (state.chunk && !chunk()) state.chunk = "";
+  if (state.level && !level()) state.level = "";
+  $("worldimg").src = img(`/api/studio/img?path=${q("generated/world_levels/" + state.world + "/plan_validation_overlay.png")}`);
+  showChunk();
+  renderList();
+  await setCellName();
+}
+
+function showChunk() {
+  const c = chunk();
+  if (!c) { $("chunkimg").src = ""; $("chunkcap").textContent = "Pick a chunk on the left."; $("splitbtn").disabled = true; return; }
+  if (c.split && c.division_overlay) {
+    $("chunkimg").src = img(`/api/studio/img?path=${q("generated/world_levels/" + c.split_run + "/division_overlay.png")}`);
+  } else if (c.accepted) {
+    $("chunkimg").src = img(`/api/studio/img?run=${q(state.world)}&level=${c.id}&kind=accepted`);
+  } else {
+    $("chunkimg").src = "";
+  }
+  $("chunkcap").textContent = c.split
+    ? `Chunk ${c.id} ${c.name}: split into ${c.levels.length} levels. Go to Compose.`
+    : c.accepted ? `Chunk ${c.id} ${c.name}: accepted art, not split yet.` : `Chunk ${c.id} ${c.name}: no accepted art yet.`;
+  $("splitbtn").disabled = !c.accepted || c.split;
+}
+
+function pickChunk(id) {
+  if (state.chunk !== id) state.level = "";
+  state.chunk = id;
+  showChunk();
+  renderList();
+  setCellName();
+  save();
+}
+async function pickLevel(id) {
+  state.level = id;
+  renderList();
+  await setCellName();
+  $("region").value = level() ? level().name : "";
+  save();
+  if (state.step === "compose") loadCompose();
+}
+
+async function setCellName() {
+  $("name").value = "";
+  if ($("fxpick")) { $("fxpick").removeAttribute("src"); $("fxmark").style.display = "none"; fxSpot = null; }
+  if (level()) {
+    const data = await api(`/api/studio/cellname?run=${q(splitRun())}&level=${state.level}`);
+    // A folder typed in for this level (default name + suffix) is kept; another level's is not.
+    $("name").value = state.cell && state.cell.startsWith(data.name) ? state.cell : data.name;
+  }
+  trail();
 }
 
 function showPair() {
-  if (!state.run || !state.level) return;
-  $("before").src = img(`/api/studio/img?run=${state.run}&level=${state.level}&kind=accepted`);
+  if (!level()) { $("before").src = $("after").src = $("shapeimg").src = $("playerimg").src = ""; $("shapecheck").textContent = ""; return; }
+  const base = `/api/studio/img?run=${q(splitRun())}&level=${state.level}`;
+  $("before").src = level().accepted ? img(base + "&kind=accepted") : "";
   const attempt = $("attempt").value;
-  $("after").src = attempt ? img(`/api/studio/img?run=${state.run}&level=${state.level}&kind=composed&attempt=${attempt}`) : "";
-  $("playerimg").src = attempt ? img(`/api/studio/img?run=${state.run}&level=${state.level}&kind=player&attempt=${attempt}`) : "";
+  $("after").src = attempt ? img(base + `&kind=composed&attempt=${attempt}`) : "";
+  $("shapeimg").src = attempt ? img(base + `&kind=shape&attempt=${attempt}`) : "";
+  $("playerimg").src = attempt ? img(base + `&kind=player&attempt=${attempt}`) : "";
+  const item = composeAttempts.find((a) => String(a.attempt) === String(attempt));
+  const c = item && item.check;
+  $("shapecheck").textContent = !c ? "" : c.error ? `Shape check failed: ${c.error}`
+    : `Shape IoU ${c.iou} (min ${c.minimum}) ${c.passed ? "pass" : "FAIL"}, missing ${c.missing_px} px, spilled ${c.spilled_px} px`
+      + (c.raw_iou !== undefined ? `; before the cut ${c.raw_iou}` : "; made before the mask and cut");
+  $("shapecheck").className = c && !c.error && c.passed ? "muted" : "err";
+  $("retry").disabled = !attempt;
 }
+let composeAttempts = [];
 
 async function loadCompose() {
-  if (!state.run || !state.level) return;
-  const data = await api(`/api/studio/compose?run=${state.run}&level=${state.level}`);
+  $("attempt").innerHTML = "";
+  if (!level()) { showPair(); return; }
+  const ready = level().accepted;
+  $("genlevel").style.display = ready ? "none" : "";
+  $("go").disabled = $("accept").disabled = !ready;
+  if (!ready) { $("msg").textContent = `Level ${state.level} has no accepted art yet: Generate level first.`; $("msg").className = "muted"; showPair(); return; }
+  const data = await api(`/api/studio/compose?run=${q(splitRun())}&level=${state.level}`);
   if (data.prompt && !$("prompt").value) $("prompt").value = data.prompt;
-  const select = $("attempt");
-  select.innerHTML = "";
+  composeAttempts = data.attempts;
   data.attempts.forEach((item) => {
     const option = document.createElement("option");
     option.value = item.attempt;
-    option.textContent = item.attempt + (item.attempt === data.accepted_attempt ? " accepted" : "");
-    select.appendChild(option);
+    const iou = item.check && item.check.iou !== undefined ? ` IoU ${item.check.iou}` : "";
+    option.textContent = item.attempt + iou + (item.attempt === data.accepted_attempt ? " accepted" : "");
+    $("attempt").appendChild(option);
   });
-  if (data.attempts.length) select.value = data.attempts[data.attempts.length - 1].attempt;
+  if (data.attempts.length) $("attempt").value = data.attempts[data.attempts.length - 1].attempt;
   showPair();
 }
 
 async function loadJob() {
-  const name = $("name").value.trim();
-  if (!name) return;
+  $("canvas").textContent = "";
+  $("overlay").src = "";
+  const ready = level() && level().composed;
+  ["scale", "snap", "gridbtn", "prepare", "open"].forEach((id) => { $(id).disabled = !ready; });
+  if (!level()) { $("canvas").textContent = "Pick a level in tab 2."; return; }
+  if (!ready) { $("canvas").textContent = `Level ${state.level} has no accepted compose yet (tab 2).`; return; }
+  await loadScalePlan();
+  const name = $("name").value;
+  folderMethod = ""; folderSuggest = {};
   try {
-    const job = await api("/api/studio/job?name=" + encodeURIComponent(name));
-    if (job.grid) {
-      $("canvas").textContent = `${job.grid.levels} levels, canvas ${job.grid.canvas[0]} x ${job.grid.canvas[1]}`;
-      $("overlay").src = img(`/api/studio/img?job=${encodeURIComponent(name)}&kind=plan_overlay.png`);
+    const job = await api("/api/studio/job?name=" + q(name));
+    const done = ["scaled", "snapped", "planned", "prepared"].filter((k) => job[k]).join(", ");
+    $("canvas").textContent = done ? `${name}: ${done}` : `${name}: not scaled yet`;
+    $("sizestatus").textContent = `${name}: ` + (job.snapped ? "scaled and snapped: ready for tab 4 Upscale." : job.scaled ? "scaled; Snap next." : "not scaled yet.");
+    $("upscalenote").textContent = job.snapped ? "" : `${name} is not scaled and snapped yet: tab 3 Size first.`;
+    $("upscalenote").className = job.snapped ? "muted" : "err";
+    folderMethod = job.method || "";
+    folderSuggest = job.suggest || {};
+    if (folderMethod) { state.method = folderMethod; $("method").value = folderMethod; }
+    $("methodnote").textContent = folderMethod ? `This folder is a ${folderMethod === "cells" ? "Cells" : "Flux"} folder.` : "No method chosen for this folder yet.";
+    fxLoad();
+    const saved = job.cells_settings || {};
+    if (saved.model && (saved.model !== $("cellmodel").value || (saved.factor && Number(saved.factor) !== Number($("factor").value)))) {
+      // The settings picked for this folder (saved on change), before or after Lay grid.
+      $("cellmodel").value = saved.model;
+      if (saved.factor) { $("factor").value = String(saved.factor); factorTouched = true; }
+      if (saved.detail) $("detail").value = String(saved.detail);
+      if (saved.creativity) $("creativity").value = saved.creativity;
+      if (saved.padding !== undefined) $("padding").value = saved.padding;
+      await loadScalePlan();
     }
-  } catch (error) { /* a new folder has no job yet */ }
+    if (job.grid) {
+      const g = job.grid;
+      $("canvas").textContent += `. ${g.levels} cells (${g.cell_model || "gpt-image-2"}), canvas ${g.canvas[0]} x ${g.canvas[1]}`
+        + (g.send_size ? `, sent ${g.send_size[0]} x ${g.send_size[1]}, returned ${g.return_size[0]} x ${g.return_size[1]}` : "");
+      $("overlay").src = img(`/api/studio/img?job=${q(name)}&kind=plan_overlay.png`);
+      if (!saved.model && g.cell_model && g.cell_model !== $("cellmodel").value) {
+        // Show the settings the laid grid was made with.
+        $("cellmodel").value = g.cell_model;
+        if (g.cell_model === "leonardo") {
+          $("factor").value = String(g.upscale_factor); factorTouched = true;
+          $("detail").value = String(g.detail_divisor); $("creativity").value = g.creativity;
+          $("padding").value = g.padding_sent_px;
+        }
+        const shown = $("canvas").textContent;
+        await loadScalePlan();
+        $("canvas").textContent = shown;
+      }
+      if (g.cols) { $("cols").value = g.cols; $("rows").value = g.rows; }
+    }
+  } catch (error) { /* not scaled yet */ }
 }
 
 async function load() {
-  const [runs, worlds, status] = await Promise.all([
-    api("/api/studio/runs"), api("/api/studio/worlds"), api("/api/studio/status"),
+  const [worlds, status, saved] = await Promise.all([
+    api("/api/studio/worlds"), api("/api/studio/status"), api("/api/studio/state"),
   ]);
-  $("key").textContent = status.openai_key ? "OpenAI key is set" : "OpenAI key is not set";
-  const world = $("world");
-  const keep = world.value;
-  world.innerHTML = "";
-  worlds.worlds.forEach((item) => {
+  const select = $("worldsel");
+  select.innerHTML = "";
+  worlds.worlds.forEach((w) => {
     const option = document.createElement("option");
-    option.value = item.path;
-    option.textContent = item.name;
-    world.appendChild(option);
+    option.value = w.name;
+    option.textContent = `${w.name}  (${w.world_map}, ${w.plan})` + (w.found ? "" : " - files not on this machine");
+    select.appendChild(option);
   });
-  if (keep) world.value = keep;
-  showWorld();
-  const list = $("list");
-  list.innerHTML = "";
-  runs.runs.forEach((run) => {
-    const title = document.createElement("div");
-    title.className = "muted";
-    title.style.marginTop = "10px";
-    title.textContent = run.name;
-    list.appendChild(title);
-    run.levels.forEach((level) => {
-      const button = document.createElement("button");
-      button.className = "level" + (state.run === run.name && state.level === level.id ? " on" : "");
-      button.innerHTML = `${level.id} ${level.name}` + (level.composed ? " <small>composed</small>" : "");
-      button.onclick = () => {
-        state.run = run.name;
-        state.level = level.id;
-        state.levelName = level.name;
-        $("picked").textContent = `${run.name} / ${level.id} ${level.name}` + (level.locator ? "" : " (no locator)");
-        $("region").value = $("region").value || level.name;
-        if (!$("name").value) $("name").value = (level.name || level.id).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") + "_grid";
-        load();
-        if ($("compose").classList.contains("on")) loadCompose();
-      };
-      list.appendChild(button);
-    });
-  });
+  Object.assign(state, saved || {});
+  state.step = ({ grid: "size", cells: "upscale" })[state.step] || state.step;  // tabs before 2026-12-01
+  if (!worlds.worlds.some((w) => w.name === state.world)) state.world = worlds.worlds.length ? worlds.worlds[0].name : "";
+  select.value = state.world;
+  await loadChunks();
+  step(state.step || "world");
 }
-
-function showWorld() {
-  const path = $("world").value;
-  $("worldimg").src = path ? img("/api/studio/img?path=" + encodeURIComponent(path)) : "";
-  $("worldcap").textContent = path ? path.split(/[/\\]/).pop() : "";
-}
-$("world").onchange = showWorld;
-
-$("go").onclick = async () => {
-  $("msg").textContent = "";
-  try {
-    await api("/api/studio/compose", {
-      run: state.run, level: state.level, prompt: $("prompt").value,
-      quality: $("quality").value, model: $("model").value, player_px: Number($("player").value),
-    });
-  } catch (error) { $("msg").textContent = error.message; $("msg").className = "err"; }
-};
-$("accept").onclick = async () => {
-  try {
-    await api("/api/studio/accept", { run: state.run, level: state.level, attempt: Number($("attempt").value) });
-    loadCompose();
-    load();
-  } catch (error) { $("msg").textContent = error.message; $("msg").className = "err"; }
-};
-$("attempt").onchange = showPair;
+$("worldsel").onchange = async () => { state.world = $("worldsel").value; state.chunk = state.level = ""; await loadChunks(); save(); };
 
 function post(path, body) {
   $("msg").textContent = "";
   $("msg").className = "";
-  return api(path, body).catch((error) => { $("msg").textContent = error.message; $("msg").className = "err"; });
+  return api(path, body).catch((error) => fail(error));
+}
+$("keybtn").onclick = () => post("/api/studio/key", { which: "openai" });
+$("hfkeybtn").onclick = () => post("/api/studio/key", { which: "hf" });
+$("podbtn").onclick = () => { const bar = $("podbar"); bar.style.display = bar.style.display === "none" ? "" : "none"; };
+$("podconnect").onclick = () => post("/api/studio/pod/connect", { ssh: $("podssh").value }).then(() => { $("podbar").style.display = "none"; });
+$("poddisconnect").onclick = () => post("/api/studio/pod/disconnect", {});
+$("leokeybtn").onclick = () => post("/api/studio/key", { which: "leonardo" });
+$("splitbtn").onclick =() => post("/api/studio/split", { world: state.world, chunk: state.chunk, provider: $("provider").value });
+async function openReview(run, where) {
+  try { location.href = (await api("/api/studio/review", { name: run })).url; } catch (error) { fail(error, where); }
+}
+$("genlevel").onclick = () => (chunk() && chunk().split ? openReview(splitRun(), "msg") : fail(new Error("split the chunk first")));
+$("go").onclick = () => post("/api/studio/compose", {
+  run: splitRun(), level: state.level, prompt: $("prompt").value,
+  quality: $("quality").value, model: $("model").value, player_px: Number($("player").value),
+});
+$("retry").onclick = () => {
+  const latest = composeAttempts.length ? composeAttempts[composeAttempts.length - 1].attempt : null;
+  if (String($("attempt").value) !== String(latest)) { fail(new Error(`a retry builds on the newest attempt (${latest}); pick it first`)); return; }
+  if (!confirm(`Retry level ${state.level} from attempt ${latest}? This is an API call.`)) return;
+  post("/api/studio/compose", {
+    run: splitRun(), level: state.level, prompt: $("prompt").value,
+    quality: $("quality").value, model: $("model").value, player_px: Number($("player").value),
+    retry: true, r1: $("r1").checked, reason: $("reason").value, image: $("rimage").value, note: $("rnote").value,
+  });
+};
+$("accept").onclick = async () => {
+  try {
+    const attempt = Number($("attempt").value);
+    if (!attempt) throw new Error("no attempt to accept");
+    await api("/api/studio/accept", { run: splitRun(), level: state.level, attempt });
+    await loadChunks();
+    step("size");
+    $("msg").textContent = `Attempt ${attempt} accepted. Now tab 3 Size: Scale, Snap; then tab 4 Upscale.`;
+    $("msg").className = "";
+  } catch (error) { fail(error); }
+};
+$("attempt").onchange = showPair;
+// The level size is set by whichever box was typed in last: world scale or width in tiles.
+let sizeBy = "scale";
+let factorTouched = false;
+const leonardo = () => $("cellmodel").value === "leonardo";
+function cellFields() {
+  if (!leonardo()) return { model: "gpt-image-2" };
+  return { model: "leonardo", factor: factorTouched ? Number($("factor").value) : null,
+           detail: Number($("detail").value), creativity: $("creativity").value, padding: Number($("padding").value) };
 }
 $("scale").onclick = () => post("/api/studio/scale", {
-  run: state.run, level: state.level, name: $("name").value.trim(),
-  width_tiles: Number($("tw").value), height_tiles: Number($("th").value), tile_size: Number($("ts").value),
+  run: splitRun(), level: state.level, name: $("name").value, world_scale: Number($("wscale").value),
+  width_tiles: sizeBy === "tiles" ? Number($("wtiles").value) : null,
 });
-$("snap").onclick = () => post("/api/studio/snap", { name: $("name").value.trim() });
+async function loadScalePlan() {
+  $("scaleplan").textContent = "";
+  $("cellsizes").textContent = "";
+  $("leoopts").style.display = leonardo() ? "" : "none";
+  if (!level() || !level().composed) return;
+  try {
+    const cell = cellFields();
+    const extra = Object.entries(cell).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => `&${k}=${q(String(v))}`).join("");
+    const size = sizeBy === "tiles" ? `&width_tiles=${Number($("wtiles").value)}` : "";
+    const p = await api(`/api/studio/scaleplan?run=${q(splitRun())}&level=${state.level}&world_scale=${Number($("wscale").value)}${size}${extra}`);
+    const g = p.grid;
+    if (sizeBy === "tiles") $("wscale").value = Number(p.world_scale).toFixed(2); else $("wtiles").value = p.tiles[0];
+    if (leonardo() && !factorTouched) $("factor").value = String(p.cell.factor);
+    $("celluntested").textContent = p.untested && p.untested.length ? "Untested (the pad test used factor 3, detail 1, padding 256, low): " + p.untested.join(", ") : "";
+    $("scaleplan").textContent = `This level is ${p.world_px[0]} x ${p.world_px[1]} px on the world map`
+      + ` -> map ${p.map_px[0]} x ${p.map_px[1]} px (${p.tiles[0]} x ${p.tiles[1]} game tiles), world scale ${Number(p.world_scale).toFixed(2)}.`;
+    $("scaleplan").className = "muted";
+    $("cellsizes").textContent = `Final size ${p.map_px[0]} x ${p.map_px[1]} px. Grid ${g.cols} x ${g.rows} (up to ${g.cols * g.rows} calls):`
+      + ` cell canvas about ${g.canvas[0]} x ${g.canvas[1]}, sent ${g.send_size[0]} x ${g.send_size[1]}, returned ${g.return_size[0]} x ${g.return_size[1]}`
+      + (leonardo() ? ` (${(g.return_size[0] * g.return_size[1] / 1e6).toFixed(1)} MP of 105), padding ${p.cell.overlap} map px.` : ".");
+    $("cellsizes").className = "muted";
+    $("cols").value = g.cols;
+    $("rows").value = g.rows;
+  } catch (error) { $("scaleplan").textContent = error.message; $("scaleplan").className = "err"; }
+}
+$("wscale").oninput = () => { sizeBy = "scale"; loadScalePlan(); };
+$("wtiles").oninput = () => { sizeBy = "tiles"; loadScalePlan(); };
+async function saveCells() {
+  // Saved on change into the folder (cells_settings.json); Lay grid uses them.
+  try { await api("/api/studio/cells/settings", { name: $("name").value, ...cellFields() }); } catch (error) { fail(error); }
+  loadScalePlan();
+}
+$("factor").onchange = () => { factorTouched = true; saveCells(); };
+["cellmodel", "detail", "creativity", "padding"].forEach((id) => { $(id).onchange = saveCells; });
+$("name").onchange = () => {
+  $("name").value = $("name").value.trim();
+  state.cell = $("name").value;
+  save();
+  trail();
+  loadJob();
+};
+// -- Flux upscale (whole map, pod) ---------------------------------------------------------
+let flux = null;
+let fxSpot = null;
+const fxName = () => $("name").value;
+function fxSettings() {
+  return { strength: Number($("fxstrength").value), steps: Number($("fxsteps").value),
+           overlap: Number($("fxoverlap").value), seed: Number($("fxseed").value),
+           seed_per_tile: $("fxseedtile").checked };
+}
+function fxFill(s) {
+  $("fxstrength").value = s.strength; $("fxsteps").value = s.steps; $("fxoverlap").value = String(s.overlap);
+  $("fxseed").value = s.seed; $("fxseedtile").checked = !!s.seed_per_tile;
+}
+function hms(seconds) { const h = Math.floor(seconds / 3600), m = Math.round((seconds % 3600) / 60); return h ? `${h} h ${m} min` : `${m} min`; }
+async function fxSave(input) {
+  const chosen = input !== undefined ? input : (flux ? flux.input : "");
+  try { await api("/api/studio/flux/settings", { name: fxName(), input: chosen, settings: fxSettings() }); }
+  catch (error) { fail(error); }
+  await fxLoad();
+}
+async function fxLoad() {
+  if (state.method && $("method").value !== state.method) $("method").value = state.method;
+  const isFlux = $("method").value === "flux";
+  $("fluxmethod").style.display = isFlux ? "" : "none";
+  $("cellsmethod").style.display = isFlux ? "none" : "";
+  if (!isFlux || !fxName()) return;
+  if (!level() || !level().composed) { $("fxplan").textContent = "Pick a level with an accepted compose (tab 2)."; return; }
+  try { flux = await api(`/api/studio/flux?name=${q(fxName())}`); } catch (error) { $("fxplan").textContent = error.message; return; }
+  const pick = $("fxinput");
+  pick.innerHTML = "";
+  (flux.inputs || []).forEach((i) => {
+    const o = document.createElement("option");
+    o.value = i.path;
+    o.textContent = `${i.label}: ${i.input_px[0]} x ${i.input_px[1]}, stretch x${i.stretch}, ${i.tiles} tiles, ~${hms(i.seconds)}`;
+    o.selected = i.chosen;
+    pick.appendChild(o);
+  });
+  if (flux.leonardo) $("fxleoinfo").textContent = `Made: ${flux.leonardo.returned[0]} x ${flux.leonardo.returned[1]}, $${flux.leonardo.cost_usd}, creativity ${flux.leonardo.creativity}.`;
+  else if (flux.leonardo_plan) $("fxleoinfo").textContent = `Will send ${flux.leonardo_plan.input[0]} x ${flux.leonardo_plan.input[1]} x${flux.leonardo_plan.factor} -> ${flux.leonardo_plan.returned[0]} x ${flux.leonardo_plan.returned[1]}.`;
+  if (document.activeElement === null || !$("fxadv").contains(document.activeElement)) fxFill(flux.settings);
+  const p = flux.plan;
+  $("fxplan").textContent = flux.error ? flux.error : (p ? `${flux.input_path}: ${p.input_px[0]} x ${p.input_px[1]} -> map ${p.map_px[0]} x ${p.map_px[1]} (stretch x${p.stretch}). `
+    + `${p.cols} x ${p.rows} = ${p.tiles} tiles, about ${hms(p.seconds)} on an A40.` : "");
+  $("fxplan").className = flux.error ? "err" : "muted";
+  $("fxuntested").textContent = p && p.untested.length ? "Untested: " + p.untested.join(", ") : "";
+  $("fxpod").textContent = (flux.pod.connected ? `Pod: ${flux.pod.host}` : "Pod: not connected (top bar: Pod)")
+    + (flux.token ? ", HF token set" : ", HF token not set (top bar; needed only for the first install on a pod)");
+  if (!$("fxpick").src && level()) $("fxpick").src = img(`/api/studio/img?run=${q(splitRun())}&level=${state.level}&kind=locked`);
+  fxTests();
+  fxRunState();
+}
+function fxTests() {
+  const box = $("fxtests");
+  box.innerHTML = "";
+  (flux.tests || []).slice().reverse().forEach((t) => {
+    const div = document.createElement("div");
+    const approved = flux.approved && flux.approved.test === t.test;
+    const s = t.settings;
+    div.innerHTML = `<h4>Test ${t.test}: ${t.state}${approved ? " (approved)" : ""}, ${t.tiles.length} tile(s) at ${t.spot[0]}, ${t.spot[1]}; `
+      + `strength ${s.strength}, steps ${s.steps}, overlap ${s.overlap}, seed ${s.seed}${s.seed_per_tile ? " per tile" : ""}${t.input ? ", input " + String(t.input).split(/[\\/]/).pop() : ""}`
+      + `${t.error ? " - " + t.error : ""}</h4>`;
+    if (t.state === "done") {
+      const file = `tests/test_${String(t.test).padStart(3, "0")}`;
+      const v = q(t.ended || "");  // fixed per test: the pictures do not reload every few seconds
+      div.innerHTML += `<div class="row"><figure><img style="max-width:48%" src="/api/studio/fluximg?name=${q(fxName())}&file=${file}_stretch.png&v=${v}"><figcaption>Plain stretch</figcaption></figure>`
+        + `<figure><img style="max-width:48%" src="/api/studio/fluximg?name=${q(fxName())}&file=${file}.png&v=${v}"><figcaption>Flux</figcaption></figure></div>`;
+      if (!approved) {
+        const b = document.createElement("button");
+        b.textContent = `Approve test ${t.test}'s settings`;
+        b.onclick = async () => { try { await api("/api/studio/flux/approve", { name: fxName(), test: t.test }); } catch (e) { fail(e); } fxLoad(); };
+        div.appendChild(b);
+      }
+    }
+    box.appendChild(div);
+  });
+}
+function fxRunState() {
+  const r = flux.run, live = flux.live;
+  let text = r ? `Full run: ${r.state}, ${r.tiles} tiles, started ${r.started}` + (r.ended ? `, ended ${r.ended}` : "") : "No full run yet.";
+  if (live && r && r.state === "running") text += `. ${live.done_tiles}/${live.total || r.tiles} tiles` + (live.error ? `; ${live.error}` : "");
+  if (r && r.state === "running" && !flux.following) text += ". Not followed by this server: press Follow (pod connected).";
+  if (r && r.error) text += `. ${r.error}`;
+  if (flux.result) text += ". Result cut to the land's shape: tab 5 Build, Add to menu.";
+  $("fxstatus").textContent = text;
+  if (r) {
+    // Reloaded only when another tile has come back or the run has ended.
+    const v = `${live ? live.done_tiles : ""}_${r.ended || ""}`;
+    const src = `/api/studio/fluximg?name=${q(fxName())}&file=` + (flux.result ? "flux_map_small.png" : "preview.png") + `&v=${q(v)}`;
+    if (!$("fxpreview").src.endsWith(src)) $("fxpreview").src = src;
+  }
+}
+let folderMethod = "", folderSuggest = {};
+$("method").onchange = () => {
+  const wanted = $("method").value;
+  if (folderMethod && wanted !== folderMethod) {
+    // A folder is one method: the other one goes into its own folder.
+    const other = folderSuggest[wanted];
+    $("method").value = folderMethod;
+    if (other && confirm(`This folder is a ${folderMethod === "cells" ? "Cells" : "Flux"} folder. Use a new folder for ${wanted === "cells" ? "Cells" : "Flux"}: ${other}?`)) {
+      $("name").value = other;
+      state.cell = other; state.method = wanted;
+      save(); trail(); step("size");
+      $("msg").textContent = `New folder ${other}: Scale and Snap it here, then tab 4 Upscale.`;
+      $("msg").className = "";
+    }
+    return;
+  }
+  state.method = wanted; save(); fxLoad();
+};
+$("fxinput").onchange = () => fxSave($("fxinput").value);
+$("fxusepath").onclick = () => fxSave($("fxpath").value.trim().replace(/^"|"$/g, ""));
+["fxstrength", "fxsteps", "fxoverlap", "fxseed", "fxseedtile"].forEach((id) => { $(id).onchange = () => fxSave(); });
+$("fxreset").onclick = () => { fxFill(flux.tested); fxSave(); };
+$("fxleo").onclick = () => {
+  if (confirm("One Leonardo call on the whole level (about $3). It makes one more picture to pick as the input image. Go?"))
+    post("/api/studio/flux/leonardo", { name: fxName(), creativity: $("fxcreat").value });
+};
+$("fxpick").onclick = (event) => {
+  if (!flux || !flux.map_px) return;
+  const r = $("fxpick").getBoundingClientRect();
+  const fx = (event.clientX - r.left) / r.width, fy = (event.clientY - r.top) / r.height;
+  fxSpot = [Math.round(fx * flux.map_px[0]), Math.round(fy * flux.map_px[1])];
+  const n = Number($("fxtestsize").value), side = 1408 * n - (n - 1) * Number($("fxoverlap").value);
+  const m = $("fxmark");
+  m.style.display = "block";
+  m.style.width = `${side / flux.map_px[0] * r.width}px`; m.style.height = `${side / flux.map_px[1] * r.height}px`;
+  m.style.left = `${(fx * r.width) - side / flux.map_px[0] * r.width / 2}px`; m.style.top = `${(fy * r.height) - side / flux.map_px[1] * r.height / 2}px`;
+  $("fxspot").textContent = `spot ${fxSpot[0]}, ${fxSpot[1]} (map px)`;
+};
+$("fxtest").onclick = () => {
+  if (!fxSpot) { fail(new Error("click a spot on the picture first")); return; }
+  post("/api/studio/flux/test", { name: fxName(), x: fxSpot[0], y: fxSpot[1], size: Number($("fxtestsize").value) });
+};
+$("fxrun").onclick = async () => {
+  const p = flux && flux.plan;
+  if (!p || !confirm(`Run the whole map: ${p.tiles} tiles, about ${hms(p.seconds)} of pod time. Go?`)) return;
+  try { await api("/api/studio/flux/run", { name: fxName() }); }
+  catch (error) {
+    if (!error.message.startsWith("CONFIRM: ")) { fail(error); return; }
+    if (!confirm(`These settings were not approved on a test tile:\n${error.message.slice(9)}\nRun anyway?`)) return;
+    post("/api/studio/flux/run", { name: fxName(), confirm: true });
+  }
+};
+$("fxstop").onclick = () => { if (confirm("Stop the run on the pod?")) post("/api/studio/flux/stop", { name: fxName() }); };
+$("fxfollow").onclick = () => post("/api/studio/flux/follow", { name: fxName() }).then(fxLoad);
+setInterval(() => { if (state.step === "upscale" && $("method").value === "flux") fxLoad(); }, 5000);
+
+$("snap").onclick = () => post("/api/studio/snap", { name: $("name").value });
 $("gridbtn").onclick = () => post("/api/studio/grid", {
-  name: $("name").value.trim(), cols: Number($("cols").value), rows: Number($("rows").value),
+  name: $("name").value, cols: Number($("cols").value), rows: Number($("rows").value),
   region: $("region").value, name_prefix: $("prefix").value,
+  ...cellFields(), factor: leonardo() ? Number($("factor").value) : null,
 });
 $("style").value = "Richly detailed top-down / slightly 2.5D painted pixel-art RPG ground, finished game-art quality. Preserve the layout exactly; do not invent or remove structures. Even lighting, no cast shadows, no text or labels.";
+$("editstyle").onclick = () => { $("style").readOnly = !$("style").readOnly; $("editstyle").textContent = $("style").readOnly ? "Edit" : "Lock"; };
 $("prepare").onclick = () => post("/api/studio/prepare", {
-  name: $("name").value.trim(), quality: $("quality").value, model: $("model").value, style_prompt: $("style").value,
+  name: $("name").value, quality: $("quality").value, model: $("model").value, style_prompt: $("style").value,
 });
-$("open").onclick = async () => {
-  try {
-    const data = await api("/api/studio/review", { name: $("name").value.trim() });
-    location.href = data.url;
-  } catch (error) { $("reviewmsg").textContent = error.message; $("reviewmsg").className = "err"; }
+$("open").onclick = () => openReview($("name").value, "reviewmsg");
+
+// -- 5 Build: the finished map into the game (both methods) --------------------------------------------
+async function loadBuild() {
+  const name = $("name").value;
+  $("buildwhat").textContent = ""; $("menunote").textContent = "";
+  if (!name) { $("buildwhat").textContent = "Pick a level and a folder first."; return; }
+  let b;
+  try { b = await api(`/api/studio/menu?name=${q(name)}&slug=${q($("menuslug").value)}`); }
+  catch (error) { $("buildwhat").textContent = error.message; $("buildwhat").className = "err"; return; }
+  $("buildwhat").className = "muted";
+  let what = `${name}: `;
+  if (b.method === "cells") what += `Cells, ${b.cells.accepted} of ${b.cells.total} accepted.`;
+  else if (b.method === "flux") what += b.flux_run ? `Flux, run ${b.flux_run.state}${b.flux_run.ended ? " " + b.flux_run.ended : ""}, ${b.flux_run.tiles} tiles.` : "Flux, no full run yet.";
+  else what += "no method yet (tab 4 Upscale).";
+  what += b.assembled ? ` Finished map ${b.assembled.size[0]} x ${b.assembled.size[1]}.` : " No finished map yet.";
+  $("buildwhat").textContent = what;
+  $("buildmap").style.display = b.method === "cells" ? "" : "none";
+  if (b.assembled && b.assembled.small) {
+    const src = `/api/studio/img?job=${q(name)}&kind=assembled_small.png&v=${q(b.assembled.size.join("x"))}`;
+    if (!$("buildimg").src.endsWith(src)) $("buildimg").src = img(`/api/studio/img?job=${q(name)}&kind=assembled_small.png`);
+  } else $("buildimg").removeAttribute("src");
+  if (!$("menuslug").value || $("menuslug").dataset.folder !== name) { $("menuslug").value = b.slug; $("menuslug").dataset.folder = name; $("menucard").value = b.name; }
+  const slot = $("menuslot");
+  slot.innerHTML = "";
+  if (b.current) {
+    const o = document.createElement("option");
+    o.textContent = `level ${b.current.number}, row ${b.current.slot[0] + 1}, column ${b.current.slot[1] + 1} (already on the menu: updated)`;
+    slot.appendChild(o); slot.disabled = true;
+  } else {
+    slot.disabled = false;
+    b.open.forEach(([r, c]) => { const o = document.createElement("option"); o.value = `${r},${c}`; o.textContent = `row ${r + 1}, column ${c + 1}`; slot.appendChild(o); });
+  }
+  $("menuadd").disabled = !b.assembled && b.method !== "cells";
+  $("menunote").textContent = `Writes the playable level into ${b.repo}.` + (b.assembled ? "" : (b.method === "cells" ? " No finished map yet: Add to menu stitches it first." : ""));
+}
+$("buildmap").onclick = () => post("/api/studio/menu/build", { name: $("name").value });
+$("menuadd").onclick = () => {
+  const slot = $("menuslot").disabled ? null : $("menuslot").value.split(",").map(Number);
+  post("/api/studio/menu/add", { name: $("name").value, slug: $("menuslug").value, card: $("menucard").value, slot });
 };
 
 let seen = "";
 async function poll() {
   try {
     const status = await api("/api/studio/status");
-    $("busy").textContent = status.running ? (status.label || "working") : (status.error || "");
-    $("busy").className = status.error ? "err" : "muted";
-    $("log").textContent = (status.log || []).join("\n");
-    document.querySelectorAll("#work button").forEach((button) => { button.disabled = !!status.running; });
-    const message = status.running ? "" : (status.message || "");
-    if (message && message !== seen) {
+    const secs = status.elapsed || 0;
+    $("busy").textContent = status.running
+      ? `${status.label || "working"}  ${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, "0")}s`
+      : (status.message ? "last: " + status.message : "");
+    $("busy").className = "muted";
+    $("bar").classList.toggle("on", !!status.running);
+    $("runs").textContent = (status.runs || []).join(" | ");
+    const pod = status.pod || {};
+    $("podstate").textContent = pod.connected ? `Pod: ${pod.host}` : (pod.phase && pod.phase !== "idle" ? `Pod: ${pod.detail}` : "Pod: not connected");
+    $("podstate").className = pod.connected ? "muted" : "err";
+    $("failed").classList.toggle("on", !status.running && !!status.error);
+    $("failed").textContent = status.error ? `Failed: ${status.label}: ${status.error}  (full trace in the Log below)` : "";
+    $("key").textContent = status.openai_key ? "OpenAI key set" : "OpenAI key not set";
+    $("key").className = status.openai_key ? "muted" : "err";
+    $("leokey").textContent = status.leonardo_key ? "Leonardo key set" : "Leonardo key not set";
+    $("leokey").className = status.leonardo_key ? "muted" : "err";
+    $("hfkey").textContent = status.hf_key ? "HF token set" : "HF token not set";
+    const log = $("log");
+    const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+    log.textContent = (status.log || []).join("\n");
+    if (atEnd) log.scrollTop = log.scrollHeight;
+    if (status.running) document.querySelectorAll("#work button").forEach((b) => { b.disabled = true; });
+    const message = status.running ? "" : (status.message || status.error || "");
+    if (message !== seen) {
       seen = message;
-      if (message.startsWith("attempt")) loadCompose();
-      if ($("grid").classList.contains("on")) loadJob();
+      document.querySelectorAll("#work button").forEach((b) => { b.disabled = false; });
+      await loadChunks();
+      if (state.step === "compose") loadCompose();
+      if (state.step === "size" || state.step === "upscale") loadJob();
+      if (state.step === "build") loadBuild();
     }
   } catch (error) { /* the page is still opening */ }
   setTimeout(poll, 800);

@@ -122,6 +122,11 @@ def reingest_args(
     padding: bool = True,
     offset: tuple[int, int] = (0, 0),
     colour_method: str = "match",
+    colour_strength: float = 1.0,
+    colour_reach: float = 32.0,
+    colour_learn: str = "padding",
+    colour_regions: str | Path | None = None,
+    colour_edits: str | Path | None = None,
 ) -> list[str]:
     """The ingest command that re-places one attempt's generation. Costs no API call.
 
@@ -139,6 +144,13 @@ def reingest_args(
         args.append("--align-colours")
         if colour_method != "match":
             args += ["--colour-method", colour_method]
+        if colour_method == "safe":
+            args += ["--colour-strength", str(float(colour_strength)),
+                     "--colour-reach", str(float(colour_reach)), "--colour-learn", colour_learn]
+            if colour_regions:
+                args += ["--colour-regions", str(colour_regions)]
+    if colour_edits:
+        args += ["--colour-edits", str(colour_edits)]
     if not padding:
         args += ["--padding", "none"]
     dx, dy = (int(value) for value in offset)
