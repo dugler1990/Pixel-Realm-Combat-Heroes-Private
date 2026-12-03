@@ -682,7 +682,6 @@ class BasePlayer(Entity):
 
     def update(self, QuadTree,entity_quad_tree, dt=None,layout_switch= False):#
         if self.is_dead:
-            sinking.clear(self)
             return
 
         self.input()
@@ -697,7 +696,6 @@ class BasePlayer(Entity):
             self.move(speed, QuadTree, entity_quad_tree)
         if self.mesh_skin is not None:
             self.mesh_skin.update(self, dt)
-        sinking.update(self, dt)
         self.energy_recovery()
         self.stamina_recovery()
         self.health_recovery()
@@ -778,6 +776,8 @@ class BasePlayer(Entity):
         
 
 class SpecificPlayer(BasePlayer):
+    sinks = True        # the local hero stands in the ground (sinking.py); remote puppets don't
+
     def __init__(self,
                  selected_player_info_dir,
                  pos,

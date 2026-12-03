@@ -97,6 +97,7 @@ class Entity(pygame.sprite.Sprite):
     takes_impulse = True  # False: shoves (knockback) do not move this body (can_receive_interaction)
     is_dead = False  # set once by die()
     ground_state = None         # sinking.GroundState once the ground acts on it: sink, slow, climb (sinking.py)
+    sinks = False               # the ground acts on it (sinking.update, from the camera group's update): the local hero
     _carry_x = _carry_y = 0.0   # the part of a px its last steps did not take (SUBPIXEL_CARRY)
     # Who hit this body last, until when (ms): one fact, written by the resolver. Read by
     # FactionPolicy.should_aggro (may a passive faction fight back) and CombatUnit (whom to prefer).

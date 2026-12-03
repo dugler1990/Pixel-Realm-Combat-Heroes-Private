@@ -950,6 +950,8 @@ class YSortCameraGroup(pygame.sprite.Group):
                 QuadTree=obstacle_quad_tree,
                 entity_quad_tree=entity_quad_tree,
             )
+            if sprite.sinks:        # the ground under it, after its own update: sink, slow, climb; dead: cleared
+                sinking.update(sprite, dt)
         else:
             sprite.update(dt=dt)
 
