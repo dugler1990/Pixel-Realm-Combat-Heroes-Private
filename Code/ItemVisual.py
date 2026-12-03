@@ -8,6 +8,12 @@ class ItemVisual(pygame.sprite.Sprite):
         self.item = item  # Reference to the logical item
         image_raw = ImageCache.load_image(item.image_path)
         self.image = scale_image_to_tile( image_raw, TILESIZE/2 )
+        # An inventory icon made at 256 px (outfit pieces, tools/boss_sprite_pipeline/piece_icons.py) lies on the
+        # ground at half a tile; the hand-made item pictures (all under a tile) stay as drawn.
+        if max(self.image.get_size()) > TILESIZE:
+            w, h = self.image.get_size()
+            k = (TILESIZE / 2) / max(w, h)
+            self.image = pygame.transform.smoothscale(self.image, (max(1, int(w * k)), max(1, int(h * k))))
         self.rect = self.image.get_rect(topleft=item.pos)
         self.float_offset = item.float_offset
         self.float_direction = item.float_direction

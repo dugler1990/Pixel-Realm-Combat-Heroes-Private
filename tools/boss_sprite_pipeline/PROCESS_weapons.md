@@ -148,10 +148,14 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   packs 18,629-47,376 tris (not 3,500, decimation open), 39 MB in Graphics/Meshes/barb_weapons; items barb_weapons_<weapon>.
   weapon_data club (sword attack, cooldown 350, D10), greatsword / warclub (sword's numbers, user: for testing); PIECES
   greatsword / warclub (right hand until the two-handed plan). Floor items: Graphics/Standard_Items/floor_items.json
-  (level number -> item ids; Level4._lay_floor_items: 6 a row, one tile apart, from two tiles below the spawn); level 15
+  (level number -> item ids; Level4._lay_floor_items: 6 a row, 90 px apart, 100 px right of the spawn, rows centred on it;
+  first try, two tiles below, was off screen: user saw nothing); level 15
   lists the 11 armour pieces and 13 weapons. Level 15's files are git-ignored: hard-linked from Pixel-Realm-leo-level
   (docs/WORKTREES.md). Check: all 24 ids resolve (scratch, fake level); test suite headless on level 15 (sword_swing
   PASS, no floor-item warning). Tests: 87 passed, 8 failed = 4 known + 4 a01_plate outfit files from main (no concept).
+- 2026-12-03: ground items: ItemVisual draws pictures at their own size; the 256 px outfit icons lay 256 px wide (screenshot).
+  Now a picture over a tile shrinks to half a tile (75 px); the hand-made item pictures (all under 150 px) unchanged.
+  Screenshot, test suite window on level 15: 24 items right of the hero, armour rows then weapons.
 
 ## Tried and dropped
 
