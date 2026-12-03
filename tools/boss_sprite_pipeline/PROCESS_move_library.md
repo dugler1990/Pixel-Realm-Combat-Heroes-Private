@@ -119,6 +119,8 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   `kinref_moves`, `kinref_geo_moves` on barb, heads vs FK 0.0 mm. Output 1 frame shorter (first frame dropped).
   Kicking leg at its highest frame, stick / kinref / kinref_geo / live: knee bend 11-26 / 13-27 / 10-23 / 72-93 deg;
   foot to shin 36-55 / 37-56 / 47-60 / 84-108. Kinref keeps the stick's leg and foot.
+  Videos (same 12 clips as the live ones; stick / kinref barb / kinref_geo barb, columns aligned):
+  `snap_tests/20261203_b/videos/<group>_kinref.mp4`, `all_four_kinref.mp4`.
 
 ## Tried and dropped
 | Tried | Result | Why dropped |
