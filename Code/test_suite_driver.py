@@ -740,6 +740,19 @@ def lay_test_ground(level):
     return rect
 
 
+_seen_presses = {}
+
+
+def pressed_once(level, key):
+    """`key` went down this frame, true once per frame: the level can tick a scene several times in one
+    frame with the same input, and a toggle on is_key_just_pressed would flip back."""
+    im = level.input_manager
+    if not im.is_key_just_pressed(key) or _seen_presses.get(key) is im.events:
+        return False
+    _seen_presses[key] = im.events
+    return True
+
+
 def lay_snow_ground(level):
     """The deep-snow test ground (PLAN_deep_snow.md 1): the pre-cut snow level piece under the hero, its
     ground classes as a footprints mask. Returns (world rect, classes array, cell px)."""
@@ -859,7 +872,7 @@ class PrintsContact(Scene):
         if not getattr(level.layout_manager.visible_sprites.backend, "supports_prints", False):
             self.error = "no GPU print support (CPU backend: run windowed)"
             return
-        if level.input_manager.is_key_just_pressed(pygame.K_c):
+        if pressed_once(level, pygame.K_c):
             footprints.debug_contact = not footprints.debug_contact
         if self.standing is None and self.t >= self.tests["stand_read_s"]:
             got = self._read()
@@ -1013,7 +1026,7 @@ class PrintsWalk(Scene):
         if not getattr(group.backend, "supports_prints", False):
             self.error = "no GPU print support (CPU backend: run windowed)"
             return
-        if level.input_manager.is_key_just_pressed(pygame.K_c):
+        if pressed_once(level, pygame.K_c):
             footprints.debug_contact = not footprints.debug_contact
         dx = level.player.hitbox.midbottom[0] - self.ax
         end = self.tests["walk_start_dx"] + self.tests["walk_px"]
@@ -1816,7 +1829,7 @@ class SnowClasses(Scene):
     def on_hold(self, level, dt):
         import footprints
 
-        if not self.error and level.input_manager.is_key_just_pressed(pygame.K_t):
+        if not self.error and pressed_once(level, pygame.K_t):
             footprints.debug_layer = None if footprints.debug_layer else self.tint
 
     def decide(self, level):
