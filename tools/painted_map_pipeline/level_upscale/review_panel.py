@@ -38,7 +38,7 @@ def save_settings(changes):
             for f, v in fields.items():
                 if f in ("ask", "gate") and v:
                     raw["objects"][k][f] = v
-                elif f in ("min_box", "view") and v not in ("", None):
+                elif f in ("min_box", "view", "pad") and v not in ("", None):
                     raw["objects"][k][f] = int(v)
                 elif f == "max_box":
                     raw["objects"][k][f] = None if v in ("", None) else int(v)
@@ -88,7 +88,7 @@ def rerun(kw, changes):
         for i, o in enumerate(outs):
             loc.append(os.path.join(WORK, "rerun", f"{tag}_{i}.json")); pod.get(o, loc[-1])
         n, objs = finds(lv, [json.load(open(f)) for f in loc])
-        new = [review_item(o, REVIEW_SCALE, lv["map_px"]) for o in objs]
+        new = [review_item(o, REVIEW_SCALE, lv["map_px"], setting(lv, o["label"], "pad")) for o in objs]
         gone = replace_on_page(kw, new)
         with open(os.path.join(REV, "reruns.jsonl"), "a", encoding="utf-8") as f:
             f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "keyword": kw, "settings": lv["objects"][kw],
@@ -106,9 +106,10 @@ input[type=number]{width:80px}#log{white-space:pre;background:#eee;padding:8px;m
 <h3>Qwen detection settings per keyword</h3>
 <p>Sizes in map px. Max empty = no limit. View = how much map Qwen sees at once (bigger sees big objects whole).
 Join = boxes of that keyword that touch or overlap become one find (a big object seen in pieces).
-Defaults: min %(MIN)s, max %(MAX)s, view %(VIEW)s, join off. "Rerun Qwen" saves, reruns that keyword on the pod (~1-5 min), and
+Pad = %% of the box's size added on each side of the outline (when Qwen's box cuts off part of the object).
+Defaults: min %(MIN)s, max %(MAX)s, view %(VIEW)s, join off, pad 0. "Rerun Qwen" saves, reruns that keyword on the pod (~1-5 min), and
 replaces its finds on the review page (hand-drawn kept). Then reload the review page.</p>
-<table id=t><tr><th>keyword</th><th>asked to find / gate question</th><th>min</th><th>max</th><th>view</th><th>join</th><th></th></tr></table>
+<table id=t><tr><th>keyword</th><th>asked to find / gate question</th><th>min</th><th>max</th><th>view</th><th>join</th><th>pad %%</th><th></th></tr></table>
 <div id=log></div>
 <script>
 let lv;
@@ -117,10 +118,10 @@ async function load(){lv=await (await fetch('/api/level')).json();const t=docume
  for(const [k,o] of rows){const r=t.insertRow();const id=k.replace(/\\W/g,'_');
   r.innerHTML=`<td><b>${k=='*'?'all keywords':k}</b></td><td>${k=='*'?'(sizes and view only)':`<input type=text id=a_${id} value="${o.ask}"><br><input type=text id=g_${id} value="${o.gate}">`}</td>
   <td><input type=number id=n_${id} value="${o.min_box??''}"></td><td><input type=number id=x_${id} value="${o.max_box??''}"></td>
-  <td><input type=number id=v_${id} value="${o.view??''}"></td><td>${k=='*'?'':`<input type=checkbox id=j_${id} ${o.join?'checked':''}>`}</td><td>${k=='*'?`<button onclick="go('*')">Save for all</button>`:`<button onclick="go('${k}')">Rerun Qwen</button>`}</td>`;}}
+  <td><input type=number id=v_${id} value="${o.view??''}"></td><td>${k=='*'?'':`<input type=checkbox id=j_${id} ${o.join?'checked':''}>`}</td><td><input type=number id=p_${id} value="${o.pad??''}"></td><td>${k=='*'?`<button onclick="go('*')">Save for all</button>`:`<button onclick="go('${k}')">Rerun Qwen</button>`}</td>`;}}
 async function go(k){const id=k.replace(/\\W/g,'_');const v=s=>document.getElementById(s+id)?.value;
- const ch={};ch[k]={min_box:v('n_'),max_box:v('x_'),view:v('v_')};if(k!='*'){ch[k].ask=v('a_');ch[k].gate=v('g_');ch[k].join=document.getElementById('j_'+id).checked;}
- if(k=='*'){for(const f of ['min_box','view'])if(ch[k][f]==='')delete ch[k][f];if(document.getElementById('x_'+id).value==='')delete ch[k].max_box;}
+ const ch={};ch[k]={min_box:v('n_'),max_box:v('x_'),view:v('v_'),pad:v('p_')};if(k!='*'){ch[k].ask=v('a_');ch[k].gate=v('g_');ch[k].join=document.getElementById('j_'+id).checked;}
+ if(k=='*'){for(const f of ['min_box','view','pad'])if(ch[k][f]==='')delete ch[k][f];if(document.getElementById('x_'+id).value==='')delete ch[k].max_box;}
  const r=await (await fetch('/api/'+(k=='*'?'save':'rerun'),{method:'POST',body:JSON.stringify({keyword:k,changes:ch})})).json();
  if(r.error)alert(r.error);if(k=='*')location.reload();}
 setInterval(async()=>{const s=await (await fetch('/api/status')).json();document.getElementById('log').textContent=(s.busy?'RUNNING...\\n':'')+s.log.slice(-15).join('\\n')},2000);
@@ -140,7 +141,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/api/level":
             lv = load_level()
-            return self.send({k: {"ask": o["ask"], "gate": o["gate"], **{f: setting(lv, k, f) for f in ("min_box", "max_box", "view", "join")}}
+            return self.send({k: {"ask": o["ask"], "gate": o["gate"], **{f: setting(lv, k, f) for f in ("min_box", "max_box", "view", "join", "pad")}}
                               for k, o in lv["objects"].items()})
         if self.path == "/api/status":
             return self.send(status)

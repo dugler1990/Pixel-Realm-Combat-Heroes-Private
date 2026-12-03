@@ -73,8 +73,8 @@ def build_prompt(lv, yes):
 
 
 def setting(lv, label, key):
-    """A keyword's own setting, else the default above (min_box, max_box, view, join)."""
-    return lv["objects"][label].get(key, {"min_box": MIN_BOX, "max_box": MAX_BOX, "view": VIEW, "join": False}[key])
+    """A keyword's own setting, else the default above (min_box, max_box, view, join, pad)."""
+    return lv["objects"][label].get(key, {"min_box": MIN_BOX, "max_box": MAX_BOX, "view": VIEW, "join": False, "pad": 0}[key])
 
 
 def view_grid(w, h, view):
