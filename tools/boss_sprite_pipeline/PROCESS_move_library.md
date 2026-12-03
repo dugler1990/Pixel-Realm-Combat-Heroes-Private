@@ -20,7 +20,7 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
 | results overwrite each other | `--output` is a stem: text after a dot is dropped | no dots in output names (NOTES_kimodo_api.md) |
 | export dies: einsum size 77 vs 30 | `model.skeleton` is somaskel30; export needs somaskel77 | `skeleton.somaskel77` (NOTES_kimodo_api.md) |
 | pins land on the wrong frames | `frame_indices` are absolute | build constraints for the clip's own frame count |
-| hand pins change nothing (16 Nov) | noted: "stored as rotations, not positions"; suspect: pin files built on the 77-joint skeleton while `driver.py` loads them with the 30-joint one | R0, R1 |
+| pins change nothing (16 Nov; R1 first try) | the saved constraint keeps joint rotations + root only; a joint's position is recomputed from them, so moving one joint's position is lost | pin a whole real pose (all rotations + root of one frame): `build_pins.py` |
 | anchored clips go limp | FullBody pins all joints | R2 |
 
 ## Log
@@ -53,6 +53,17 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   6-10 (1,611): kinref 7.4 / 9.1, live 9.1 / 14.9. Kinref passes the stick's difference through and adds none;
   live adds up to ~1.6x in its worst 10 %. Caveat: kinref compares 21 joints, live 27 bones.
   So with kinref, a snapped stick guard gives the same barb guard; R4 (`reference_pose`) only matters if live mapping stays.
+
+- 2026-12-03 pod session A (A40 46 GB, no volume: Kimodo installed fresh, install + 13 cells 6 min; RP-v1).
+  Outputs: `Boss/generated/pod_sync/20261203_move_session_a/runs/` (45 takes, BVH + npz, logs, pin reports).
+  R1 first try (`r_session_a.sh`): pins on the 30- and 77-joint skeletons, clean-up on / off: all four land as far
+  from the target as the unpinned control (hand 0.66-0.70 m, foot 1.85-1.98 m; control 0.41-0.80 / 1.93-2.08).
+  Cause, read on the pod: Kimodo's saved constraint keeps `local_joints_rot` (77) + `root_positions` only; positions
+  are recomputed from the rotations on load. Moving one joint's position (ours, and 16 Nov's two-hand script) is
+  dropped on save. The 30 / 77 choice changes nothing (both save 77 rotations).
+  R1 second try (`build_pins.py` rewritten: the joint pinned at F with the control's whole pose of frame G):
+  hand 0.022 / 0.064 / 0.044 m from target (control 0.41-0.80); foot 0.060 / 0.027 / 0.416 m (control 1.93-2.08).
+  Pins work when the pin is a whole real pose. Not yet seen by eye.
 
 ## Tried and dropped
 | Tried | Result | Why dropped |
