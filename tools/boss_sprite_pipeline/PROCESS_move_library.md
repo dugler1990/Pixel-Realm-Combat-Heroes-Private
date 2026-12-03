@@ -71,6 +71,18 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   His pick: #5 = take 0 frame 40 ("hands a little weird on the barb": live mapping). Saved
   `anim_library/poses/muaythai/guard.json` (npz fields at that frame + the BVH frame line).
 
+- 2026-12-03 `kimodo/pose_snap.py` (BVH in, BVH out; every joint slerped by local rotation, Hips keeps the clip's
+  heading, Hips height eases to the pose's, x / z kept; settings `kimodo/move_settings.json`: `snap_frames` unset,
+  trial [6, 12], `snap_ease` smoothstep). Round trip with no pose: 0.0 deg; its forward kinematics against Kimodo's
+  `posed_joints`: 0.1 mm worst. Run on session A's 18 unpinned R2 takes, guard at both ends, N 6 and 12:
+  `Boss/generated/bosses/anim_library/snap_tests/20261203/` (`n6/`, `n12/`, `snap_check.txt`). Correction at the
+  ends 17-62 deg (roll ends up to 103 deg, RightShin: the roll ends kneeling); feet dragged 2-31 cm (roll end to
+  50 cm) by the snap. The prompts' "guard stance" is not this guard: the baseline R2's pins must beat.
+- 2026-12-03 session B written: `build_guard_pins.py` (guard placed at the unpinned take's own spot and heading on
+  frames 0 and T-1; `fullbody` or `endeff` = hands + feet + Root2D), `cells_session_b.json` (12 R2 pinned: cross /
+  roundhouse / roll_side x fullbody / endeff x own / 4 s; 3 R3a: roundhouse "at thigh / chest / head height"),
+  `jobs_session_b.txt`, `r_session_b.sh`. R3b (foot pinned at the contact frame) waits for his contact-frame pick.
+
 ## Tried and dropped
 | Tried | Result | Why dropped |
 |---|---|---|
