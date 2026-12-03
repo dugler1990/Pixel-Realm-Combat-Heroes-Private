@@ -1,0 +1,29 @@
+{
+ "_about": "Items laid beside the player spawn per level number (Level4._lay_floor_items), to pick up and try.",
+ "15": [
+  "barb_fullplate_belt",
+  "barb_fullplate_boot_l",
+  "barb_fullplate_boot_r",
+  "barb_fullplate_chest",
+  "barb_fullplate_gauntlet_l",
+  "barb_fullplate_gauntlet_r",
+  "barb_fullplate_pants_l",
+  "barb_fullplate_pants_r",
+  "barb_fullplate_shoulder_l",
+  "barb_fullplate_shoulder_r",
+  "barb_loincloth_loincloth",
+  "barb_weapons_sword",
+  "barb_weapons_club",
+  "barb_weapons_club_b",
+  "barb_weapons_club_c",
+  "barb_weapons_club_d",
+  "barb_weapons_falchion",
+  "barb_weapons_gladius",
+  "barb_weapons_scimitar",
+  "barb_weapons_cleaver",
+  "barb_weapons_longsword_a",
+  "barb_weapons_longsword_b",
+  "barb_weapons_greatsword_a",
+  "barb_weapons_warclub_a"
+ ]
+}

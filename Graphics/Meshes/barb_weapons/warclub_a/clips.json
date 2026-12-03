@@ -1,0 +1,113 @@
+{
+  "idle": {
+    "source_action": "idle_v1_00",
+    "source_frames": [
+      1,
+      120
+    ],
+    "frames": [
+      1,
+      120
+    ]
+  },
+  "move": {
+    "source_action": "walk_v1_02",
+    "source_frames": [
+      27,
+      58
+    ],
+    "loop_err": 0.021,
+    "travel_per_frame": 0.03652,
+    "root_horizontal_left": 0.0399,
+    "note": "one stride, root travel removed; the player phases it on distance covered",
+    "frames": [
+      1,
+      32
+    ]
+  },
+  "run": {
+    "source_action": "run_v1_02",
+    "source_frames": [
+      22,
+      38
+    ],
+    "loop_err": 0.04315,
+    "travel_per_frame": 0.12897,
+    "root_horizontal_left": 0.0368,
+    "note": "one stride, root travel removed; the player phases it on distance covered",
+    "frames": [
+      1,
+      17
+    ]
+  },
+  "attack": {
+    "source_action": "sword_slash_v1_00",
+    "source_frames": [
+      [
+        5,
+        36
+      ]
+    ],
+    "note": "window spliced; played once over the attack's duration",
+    "frames": [
+      1,
+      32
+    ]
+  },
+  "cast": {
+    "source_action": "cast_overhead_v1_00",
+    "source_frames": [
+      [
+        44,
+        67
+      ]
+    ],
+    "note": "window spliced; played once over the attack's duration",
+    "frames": [
+      1,
+      24
+    ]
+  },
+  "jump": {
+    "source_action": "jump_up_00",
+    "source_frames": [
+      1,
+      60
+    ],
+    "timing": {
+      "crouch": {
+        "frames": [
+          1,
+          19
+        ],
+        "curve": "ease_out",
+        "power": 3
+      },
+      "spring": {
+        "frames": [
+          20,
+          26
+        ],
+        "ms": [
+          230,
+          115
+        ]
+      },
+      "air": {
+        "hold": 26
+      },
+      "land": {
+        "frames": [
+          43,
+          60
+        ]
+      }
+    },
+    "frames": [
+      1,
+      60
+    ]
+  },
+  "fps": 30,
+  "made_by": "export_outfit.py barb/warclub_a weapon warclub_a"
+}

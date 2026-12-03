@@ -143,6 +143,15 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   sword grip.json rewrapped, same numbers; sword_swing PASS), _checks/grip_sheet.py, hand_gap.py slot fix. sword_a
   (scratch, same model / settings): curl 58 deg each, gaps 17 +2.1r, 18 +0.6r, 19 +0.1r, palm -1.0r (r 0.0067);
   close-ups: fingers wrap the hilt, tips over it (old: fixed fist 120/0/120). 115 s per grip with the sheet.
+- 2026-12-03: 12 grips run (new curl 50-59 deg, tip on the handle each; 22-28 s each); sheet
+  `<data>/generated/bosses/barb/outfits/WEAPONS_GRIPS_2.png`; user: install them. Accepted, export + install 26-71 s each:
+  packs 18,629-47,376 tris (not 3,500, decimation open), 39 MB in Graphics/Meshes/barb_weapons; items barb_weapons_<weapon>.
+  weapon_data club (sword attack, cooldown 350, D10), greatsword / warclub (sword's numbers, user: for testing); PIECES
+  greatsword / warclub (right hand until the two-handed plan). Floor items: Graphics/Standard_Items/floor_items.json
+  (level number -> item ids; Level4._lay_floor_items: 6 a row, one tile apart, from two tiles below the spawn); level 15
+  lists the 11 armour pieces and 13 weapons. Level 15's files are git-ignored: hard-linked from Pixel-Realm-leo-level
+  (docs/WORKTREES.md). Check: all 24 ids resolve (scratch, fake level); test suite headless on level 15 (sword_swing
+  PASS, no floor-item warning). Tests: 87 passed, 8 failed = 4 known + 4 a01_plate outfit files from main (no concept).
 
 ## Tried and dropped
 
