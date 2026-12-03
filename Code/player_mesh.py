@@ -104,6 +104,8 @@ class PlayerMesh:
         self._piece_cache = {}           # every piece loaded so far (None: failed to load)
         self._hides = {}                 # piece pack name -> body triangles it hides (body_hides.py)
         self.body_hide = None            # (worn set, the body's triangles left to draw), None: draw the whole body
+        self._pose = None                # his pose now (mesh_pose.Pose) and what it was made for
+        self._pose_for = None
 
     def update(self, player, dt=None):
         if dt is None or dt <= 0:
@@ -177,6 +179,18 @@ class PlayerMesh:
 
     def yaw_deg(self):
         return yaw_for_heading(self.facing_deg, self.forward_deg)
+
+    def pose(self):
+        """His pose now (mesh_pose.Pose): the body's frame, the fingers closed on a held weapon. One per tick: kept
+        until his frame or the weapon he holds changes (docs/ARCHITECTURE_mesh_pose.md R4)."""
+        from mesh_pose import hero_pose
+        body = self.skin.pack.base or self.skin.pack       # a gripped copy's own pack
+        grip = next((p.pack.grip for p in self.pieces.values() if p.pack.grip), None)
+        made_for = (body.name, self.skin.frame_index, grip["id"] if grip else None)
+        if made_for != self._pose_for:
+            self._pose = hero_pose(body, self.skin.frame_index, grip)
+            self._pose_for = made_for
+        return self._pose
 
     # --- worn pieces -------------------------------------------------------------------------
     # A piece (armour slot, loincloth: Graphics/Meshes/<outfit>/<slot>) is a skinned pack on the same skeleton
