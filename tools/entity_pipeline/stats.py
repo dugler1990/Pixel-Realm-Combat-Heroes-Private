@@ -23,7 +23,17 @@ class StatsClientError(RuntimeError):
 
 
 def sheet_cells(work):
-    path = work / "layout.json"
+    """The cut cells still in cells/. A removed cell (set aside) is left out."""
+    cells = _layout_cells(work)
+    folder = Path(work) / "cells"
+    if folder.is_dir():
+        kept = {path.stem for path in folder.glob("*.png")}
+        cells = [cell for cell in cells if cell[0] in kept]
+    return cells
+
+
+def _layout_cells(work):
+    path = Path(work) / "layout.json"
     if not path.exists():
         raise SystemExit(f"no {path}; run cut first")
     layout = json.loads(path.read_text(encoding="utf-8"))
@@ -223,22 +233,21 @@ def adopt_names(work, cells, scores, monsters=None):
     for tmp, dest in parked:
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp.rename(dest)
-    _write_layout_names(work, [name for name, _box in new_cells])
+    _write_layout_names(work, dict(renamed))
     return new_cells, new_scores, renamed
 
 
-def _write_layout_names(work, names):
+def _write_layout_names(work, renamed):
+    """Rename cells in layout.json by name. A removed cell keeps its line, so the cut stays as it was."""
     path = Path(work) / "layout.json"
     if not path.exists():
         return
+    names = [renamed.get(name, name) for name, _box in _layout_cells(work)]
     layout = json.loads(path.read_text(encoding="utf-8"))
     if "named_boxes" in layout:
-        boxes = layout["named_boxes"]
-        if len(boxes) != len(names):
-            raise StatsClientError("layout.json cell count does not match the scores")
-        layout["named_boxes"] = [[names[i], boxes[i][1]] for i in range(len(names))]
+        layout["named_boxes"] = [[name, box] for name, (_old, box) in zip(names, layout["named_boxes"])]
     else:
-        layout["names"] = list(names)
+        layout["names"] = names
     path.write_text(json.dumps(layout, indent=2) + "\n", encoding="utf-8")
 
 
@@ -275,6 +284,52 @@ def load_scores(work):
         print(f"stats: {path} is for a different sheet or cut; run stats --force")
         return {}
     return data["scores"]
+
+
+def check_field(field, value):
+    """One score value, by the same rules the reply is held to. Returns it typed."""
+    if field in ("speed", "damage", "bulk"):
+        if not str(value).strip().isdigit() or not 1 <= int(value) <= 10:
+            raise ValueError(f"{field} must be a whole number 1-10, got {value!r}")
+        return int(value)
+    if field == "size":
+        try:
+            size = round(float(value), 1)
+        except (TypeError, ValueError):
+            raise ValueError(f"size must be a number from 0.5 to 2.5, got {value!r}") from None
+        if not 0.5 <= size <= 2.5:
+            raise ValueError(f"size must be from 0.5 to 2.5, got {value!r}")
+        return size
+    if field == "reach":
+        if value not in ("melee", "ranged"):
+            raise ValueError(f'reach must be "melee" or "ranged", got {value!r}')
+        return value
+    if field == "label":
+        label = str(value).strip()
+        if not label or len(label) > 60:
+            raise ValueError("label is 1 to 60 characters")
+        return label
+    raise ValueError(f"not an editable score: {field}")
+
+
+EDITABLE = ("label", "reach", "size", "speed", "damage", "bulk")
+
+
+def edit_score(work, name, changes):
+    """Change some of one warrior's scores in stats.json by hand. Returns {field: (old, new)}."""
+    path = work / "stats.json"
+    if not path.exists():
+        raise ValueError("no stats yet; run Score first")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    row = data.get("scores", {}).get(name)
+    if row is None:
+        raise ValueError(f"{name} has no scores")
+    typed = {field: check_field(field, value) for field, value in changes.items()}
+    done = {field: (row.get(field), value) for field, value in typed.items() if row.get(field) != value}
+    if done:
+        row.update(typed)
+        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return done
 
 
 def print_scores(scores):

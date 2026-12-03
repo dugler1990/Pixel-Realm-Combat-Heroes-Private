@@ -8,8 +8,11 @@ Listens on 127.0.0.1 only (8765 SAM, 8766 levels, 8767 outfits, 8768 anim, 8769 
 from __future__ import annotations
 
 import argparse
+import base64
+import io
 import json
 import os
+import re
 import sys
 import webbrowser
 from http.server import ThreadingHTTPServer
@@ -20,8 +23,10 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from tools.entity_pipeline.cli import SCENE_PROMPT, SHEET_PROMPT  # noqa: E402
 from tools.entity_pipeline.frames import ACTIONS  # noqa: E402
-from tools.entity_pipeline.session import WORK_ROOT  # noqa: E402
+from tools.entity_pipeline.stats import check_field  # noqa: E402
+from tools.entity_pipeline.session import STARTS, WORK_ROOT  # noqa: E402
 from tools.entity_pipeline.wire import roster_counts  # noqa: E402
 from tools.review_web import (  # noqa: E402
     NAME,
@@ -141,8 +146,114 @@ def _clip_cost(data: dict) -> float | None:
     return None
 
 
+def _start(data: dict) -> dict:
+    start = data.get("start")
+    return start if isinstance(start, dict) else {}
+
+
+def _start_file(w: Path) -> Path:
+    found = sorted(w.glob("start.*"))
+    return found[0] if found else w / "start.png"
+
+
+def starts_dir() -> Path:
+    return WORK / STARTS
+
+
+def list_starts() -> list[dict]:
+    """The start images, newest first."""
+    folder = starts_dir()
+    if not folder.is_dir():
+        return []
+    found = [p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in _IMAGE]
+    found.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return [{"name": p.name, "path": str(p)} for p in found]
+
+
+def save_start(name: str, data_url: str) -> Path:
+    """Copy a chosen file into _starts. Keeps its name; a clash gets _2, _3."""
+    from PIL import Image
+
+    stem, dot, ext = (name or "").rpartition(".")
+    ext = ext.lower()
+    if not dot or ext not in ("png", "jpg", "jpeg"):
+        raise ValueError("png or jpg only")
+    stem = re.sub(r"[^A-Za-z0-9_\-]", "_", stem).strip("_") or "start"
+    raw = base64.b64decode(str(data_url).split(",", 1)[-1])
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            image.verify()
+    except Exception as exc:
+        raise ValueError(f"not an image: {exc}")
+    folder = starts_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    dst, n = folder / f"{stem}.{ext}", 2
+    while dst.exists():
+        dst, n = folder / f"{stem}_{n}.{ext}", n + 1
+    dst.write_bytes(raw)
+    return dst
+
+
+BUILT_IN = "built-in"
+PROMPT_STEPS = {"scene": SCENE_PROMPT, "sheet": SHEET_PROMPT}
+
+
+def _prompts_file() -> Path:
+    return WORK / "_prompts" / "presets.json"
+
+
+def load_prompts() -> dict:
+    """Per step: the presets (built-in first, never changed) and which one is the default."""
+    data, out = _read_json(_prompts_file()), {}
+    for step, text in PROMPT_STEPS.items():
+        mine = data.get(step) if isinstance(data.get(step), dict) else {}
+        saved = mine.get("presets") if isinstance(mine.get("presets"), dict) else {}
+        presets = {BUILT_IN: text, **{k: v for k, v in saved.items() if isinstance(v, str) and k != BUILT_IN}}
+        out[step] = {"default": mine.get("default") if mine.get("default") in presets else BUILT_IN,
+                     "presets": presets}
+    return out
+
+
+def _prompt_text(raw) -> str:
+    text = str(raw or "").strip()
+    if not text or len(text) > 4000:
+        raise ValueError("a prompt is 1 to 4000 characters")
+    return text
+
+
+def save_prompt(body: dict) -> None:
+    """Save `text` as preset `name`, and/or make `name` the default."""
+    step, name = body.get("step"), str(body.get("name") or "").strip()
+    if step not in PROMPT_STEPS or not name or len(name) > 60:
+        raise ValueError("a preset needs a step (scene or sheet) and a name")
+    data = _read_json(_prompts_file())
+    mine = data.setdefault(step, {})
+    presets = mine.setdefault("presets", {})
+    if "text" in body:
+        if name == BUILT_IN:
+            raise ValueError("built-in stays as it is; save under another name")
+        presets[name] = _prompt_text(body["text"])
+    if body.get("default"):
+        if name != BUILT_IN and name not in presets:
+            raise ValueError(f"no preset {name!r}")
+        mine["default"] = name
+    _prompts_file().parent.mkdir(parents=True, exist_ok=True)
+    _prompts_file().write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def _prompt_arg(session: str, step: str, body: dict) -> list[str]:
+    """A prompt from the page goes to the CLI as a file under _prompts/pending/."""
+    if body.get("prompt") is None:
+        return []
+    path = WORK / "_prompts" / "pending" / f"{session}_{step}.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_prompt_text(body["prompt"]), encoding="utf-8")
+    return ["--prompt-file", str(path)]
+
+
 def step_status(w: Path) -> dict:
     data = _read_json(w / "session.json")
+    from_sheet = _start(data).get("kind") == "sheet"
     names = _cells(w)
     anim, frames = [], []
     for name in names:
@@ -151,10 +262,10 @@ def step_status(w: Path) -> dict:
             anim.append(status(w / "anim" / name / f"{action}.mp4", [cell]))
         frames.append(status(MONSTERS / name / "_contact.png", _frame_inputs(w, name)))
     return {
-        "scene": status(w / "scene.png", [_map_input(data)]),
-        "sheet": status(w / "sheet.png", [w / "scene.png"]),
+        "scene": "skipped" if from_sheet else status(w / "scene.png", [_map_input(data)]),
+        "sheet": status(w / "sheet.png", [_start_file(w) if from_sheet else w / "scene.png"]),
         "cut": status(w / "layout.json", [w / "sheet.png"]),
-        "stats": status(w / "stats.json", [w / "layout.json"]),
+        "stats": status(w / "stats.json", [w / "layout.json", w / "cells"]),
         "anim": _fold(anim),
         "frames": _fold(frames),
         "brawl": status(w / "brawl.json", _brawl_inputs(w, names)),
@@ -165,7 +276,8 @@ def sessions() -> list[dict]:
     if not WORK.is_dir():
         return []
     found = []
-    for folder in sorted(path for path in WORK.iterdir() if path.is_dir()):
+    for folder in sorted(path for path in WORK.iterdir() if path.is_dir() and not path.name.startswith("_")
+                         and path.name != "old"):
         data = _read_json(folder / "session.json")
         cost, unknown = _costs(data)
         found.append({
@@ -185,6 +297,7 @@ def session_detail(name: str) -> dict:
     clean = {key: row for key, row in scores.items() if isinstance(row, dict)}
     counts = roster_counts(clean) if clean else {}
     warriors = []
+    flags = _read_json(w / "layout.json").get("flags") or {}
     for n in _cells(w):
         cell = w / "cells" / f"{n}.png"
         anim = {}
@@ -205,11 +318,13 @@ def session_detail(name: str) -> dict:
             },
             "score": clean.get(n),
             "copies": counts.get(n),
+            "flags": flags.get(n) or [],
         })
     return {
         "name": name,
         "map_image": data.get("map_image"),
-        "band": data.get("band") or "near",
+        "start": _start(data),
+        "prompts": data.get("prompts") if isinstance(data.get("prompts"), dict) else {},
         "clip_cost": _clip_cost(data),
         "steps": step_status(w),
         "scene": _existing(w / "scene.png"),
@@ -278,22 +393,58 @@ def _number(body: dict, key: str, default, kind: str):
 def build_argv(body: dict) -> tuple[str, list[str], set[str]]:
     """The CLI args for one button. Flags are added only when the body has them."""
     step = body.get("step")
+    if step == "remove" and body.get("what") == "start":
+        start = starts_dir() / str(body.get("name") or "")
+        if not body.get("name") or not start.is_file() or start.parent.resolve() != starts_dir().resolve():
+            raise ValueError("no such start image")
+        return "starts", ["remove", "--what", "start", "--name", start.name], {"starts"}
     session = body.get("session") or ""
-    if not isinstance(session, str) or not NAME.match(session):
+    if not isinstance(session, str) or not NAME.match(session) or session.startswith("_"):
         raise ValueError("bad session")
     folder = WORK / session
     locks = {f"session:{session}"}
     force = bool(body.get("force"))
     why = _why(body) if step in ("scene", "sheet", "anim") else None
 
-    if step == "scene":
+    if step == "remove":
+        what = body.get("what")
+        if what not in ("cell", "clip", "frames", "session"):
+            raise ValueError("bad remove")
+        if not folder.is_dir():
+            raise ValueError("no such session")
+        args = ["remove", "--what", what, "--session", session]
+        if what != "session":
+            args += ["--name", _cell(folder, body.get("name"))]
+        if what == "clip":
+            if body.get("action") not in ACTIONS:
+                raise ValueError("bad action")
+            args += ["--action", body["action"]]
+    elif step == "new":
+        kind = body.get("kind")
+        if kind not in ("map", "sheet"):
+            raise ValueError("kind must be map or sheet")
+        start = starts_dir() / str(body.get("start") or "")
+        if not body.get("start") or not start.is_file() or start.parent.resolve() != starts_dir().resolve():
+            raise ValueError("pick a start image")
+        if folder.is_dir() and any(folder.iterdir()):
+            raise ValueError(f"{session} already exists; pick another name")
+        args = ["new", "--session", session, "--image", str(start.resolve()), "--kind", kind, "--yes"]
+        if kind == "map":
+            args += _prompt_arg(session, "scene", body)
+    elif step == "scene":
         args = ["scene", "--session", session, "--image", str(_map_file(session, body)), "--yes"]
+        args += _prompt_arg(session, "scene", body)
     elif step == "sheet":
-        args = ["sheet", "--session", session, "--yes"]
+        args = ["sheet", "--session", session, "--yes", *_prompt_arg(session, "sheet", body)]
     elif step == "cut":
         args = ["cut", "--session", session, "--yes"]
     elif step == "stats":
         args = ["stats", "--session", session]
+    elif step == "stats-edit":
+        args = ["stats-edit", "--session", session, "--name", _cell(folder, body.get("name"))]
+        for field, value in (body.get("scores") or {}).items():
+            check_field(field, value)
+            args += [f"--{field}", str(value)]
     elif step == "anim":
         name = _cell(folder, body.get("name"))
         action = body.get("action")
@@ -306,14 +457,17 @@ def build_argv(body: dict) -> tuple[str, list[str], set[str]]:
             args += ["--action", action]
     elif step == "anim-all":
         args = ["anim-all", "--session", session, "--yes"]
+        clips = body.get("clips")
+        if clips is not None:
+            if not isinstance(clips, list) or not clips:
+                raise ValueError("tick at least one clip")
+            for pair in clips:
+                if not isinstance(pair, list) or len(pair) != 2 or pair[1] not in ACTIONS:
+                    raise ValueError("bad clip")
+                args += ["--only", f"{_cell(folder, pair[0])}:{pair[1]}"]
     elif step == "frames":
         name = _cell(folder, body.get("name"))
-        band = body.get("band")
-        if band and band not in ("near", "center"):
-            raise ValueError("bad band")
         args = ["frames", "--session", session, "--name", name, "--yes"]
-        if band:
-            args += ["--band", band]
     elif step == "brawl":
         each = _number(body, "each", 1, "each")
         hold = _number(body, "hold", 60, "hold")
@@ -322,7 +476,7 @@ def build_argv(body: dict) -> tuple[str, list[str], set[str]]:
     else:
         raise ValueError(f"unknown step {step!r}")
 
-    if force and step in ("scene", "sheet", "stats", "anim"):
+    if force and step in ("scene", "sheet", "stats", "anim", "anim-all"):
         args.append("--force")
     if why:
         args += ["--why", why]
@@ -345,7 +499,8 @@ def make_handler(jobs: Jobs):
                     return self.send(200, WEB.read_bytes(), "text/html; charset=utf-8")
                 if u.path == "/api/state":
                     keys = {k: bool(os.environ.get(env)) for k, (env, _prefix) in KEYS.items()}
-                    return self.json({"sessions": sessions(), "jobs": jobs.snapshot(), "keys": keys})
+                    return self.json({"sessions": sessions(), "jobs": jobs.snapshot(), "keys": keys,
+                                      "starts": list_starts(), "prompts": load_prompts()})
                 if u.path == "/api/session":
                     name = q.get("name", "")
                     if not NAME.match(name) or not (WORK / name).is_dir():
@@ -378,6 +533,12 @@ def make_handler(jobs: Jobs):
                     check_key(name, value, KEYS)
                     os.environ[KEYS[name][0]] = value
                     return self.json({"set": True})
+                if u.path == "/api/prompt":
+                    save_prompt(b)
+                    return self.json({"saved": True})
+                if u.path == "/api/start":
+                    path = save_start(str(b.get("name") or ""), b["data"])
+                    return self.json({"name": path.name, "path": str(path)})
                 if u.path == "/api/upload":
                     session = b.get("session") or ""
                     if not isinstance(session, str) or not NAME.match(session) or not (WORK / session).is_dir():

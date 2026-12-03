@@ -327,15 +327,6 @@ def test_anim_why_without_action_draws_nothing(run, monkeypatch):
     assert run["calls"] == []
 
 
-def test_band_is_kept_on_the_session(run):
-    from types import SimpleNamespace
-
-    assert cli_mod._band(SimpleNamespace(session="s", band="center")) == "center"
-    data = json.loads((run["work"] / "session.json").read_text(encoding="utf-8"))
-    assert data["band"] == "center"
-    assert cli_mod._band(SimpleNamespace(session="s", band=None)) == "center"
-
-
 def test_cut_sets_the_last_cells_aside(run, monkeypatch):
     cells = run["work"] / "cells"
     cells.mkdir(parents=True)

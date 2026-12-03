@@ -86,6 +86,60 @@ def _session(work, maps):
     return folder, image, attach
 
 
+def test_redraw_all_forces_one_warrior_or_every_warrior(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    (work / "s" / "cells").mkdir(parents=True)
+    (work / "s" / "cells" / "s_a.png").write_bytes(b"")
+    _key, args, _locks = web.build_argv({"step": "anim", "session": "s", "name": "s_a", "force": True})
+    parsed = cli.build_parser().parse_args(args)
+    assert parsed.force and parsed.action is None and parsed.func is cli.cmd_anim
+    _key, args, _locks = web.build_argv({"step": "anim-all", "session": "s", "force": True})
+    parsed = cli.build_parser().parse_args(args)
+    assert parsed.force and parsed.func is cli.cmd_anim_all
+
+
+def test_stats_are_edited_by_hand_with_the_reply_rules(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    w = work / "s"
+    (w / "cells").mkdir(parents=True)
+    (w / "cells" / "s_a.png").write_bytes(b"")
+    row = {"label": "archer", "name": "a", "speed": 5, "damage": 5, "bulk": 5, "reach": "ranged", "size": 1.0}
+    (w / "stats.json").write_text(json.dumps({"scores": {"s_a": row}}), encoding="utf-8")
+    _key, args, locks = web.build_argv({"step": "stats-edit", "session": "s", "name": "s_a",
+                                        "scores": {"size": "1.8", "reach": "melee", "speed": "7"}})
+    assert locks == {"session:s"}
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "session_dir", lambda name: work / name)
+    assert cli.main(args) == 0
+    saved = json.loads((w / "stats.json").read_text(encoding="utf-8"))["scores"]["s_a"]
+    assert (saved["size"], saved["reach"], saved["speed"], saved["label"]) == (1.8, "melee", 7, "archer")
+    for bad in ({"size": "3"}, {"speed": "7.5"}, {"reach": "far"}, {"name": "x"}, {"label": ""}):
+        with pytest.raises(ValueError):
+            web.build_argv({"step": "stats-edit", "session": "s", "name": "s_a", "scores": bad})
+
+
+def test_batch_redraw_draws_only_the_ticked_clips(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    (work / "s" / "cells").mkdir(parents=True)
+    for n in ("s_a", "s_b", "s_c"):
+        (work / "s" / "cells" / f"{n}.png").write_bytes(b"")
+    _key, args, _locks = web.build_argv({"step": "anim-all", "session": "s",
+                                         "clips": [["s_a", "idle"], ["s_c", "attack"], ["s_a", "move"]]})
+    assert args[-6:] == ["--only", "s_a:idle", "--only", "s_c:attack", "--only", "s_a:move"]
+    for bad in ([], [["s_zz", "idle"]], [["s_a", "dance"]], "s_a"):
+        with pytest.raises(ValueError):
+            web.build_argv({"step": "anim-all", "session": "s", "clips": bad})
+    drawn, packed = [], []
+    monkeypatch.setattr(cli, "session_dir", lambda name: work / name)
+    monkeypatch.setattr(cli, "committed_monster", lambda name: False)
+    monkeypatch.setattr(cli, "cmd_anim", lambda a: drawn.append((a.name, a.action, a.force)) or 0)
+    monkeypatch.setattr(cli, "cmd_frames", lambda a: packed.append(a.name) or 0)
+    assert cli.main(args) == 0
+    assert drawn == [("s_a", "idle", True), ("s_a", "move", True), ("s_c", "attack", True)]
+    assert packed == ["s_a", "s_c"]
+    assert cli.main(["anim-all", "--session", "s", "--yes", "--only", "s_b:dance"]) == 1
+
+
 def test_every_command_parses(tmp_path, monkeypatch):
     work, _monsters, maps = patch_roots(monkeypatch, tmp_path)
     _folder, image, attach = _session(work, maps)
@@ -113,7 +167,7 @@ def test_every_command_parses(tmp_path, monkeypatch):
         if step == "anim":
             assert parsed.action == "move" and parsed.why == "slow" and parsed.force
         if step == "frames":
-            assert parsed.band == "center" and parsed.name == "s_a"
+            assert parsed.name == "s_a"
         if step == "scene":
             assert parsed.why == "too dark" and parsed.force and Path(parsed.attach).name == "ref.png"
 
@@ -302,3 +356,204 @@ def test_detail_carries_the_last_clip_cost(tmp_path, monkeypatch):
     assert web.session_detail("s")["clip_cost"] == 0.1794
     (work / "s" / "session.json").write_text("{}", encoding="utf-8")
     assert web.session_detail("s")["clip_cost"] is None
+
+
+# ---- start images and new sessions ----
+
+def _png_data_url(color=(200, 30, 30)) -> str:
+    import base64
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), color).save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def test_a_chosen_file_lands_in_starts_and_a_clash_gets_a_number(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    first = web.save_start("pyramid interior.png", _png_data_url())
+    second = web.save_start("pyramid interior.png", _png_data_url())
+    assert first == work / "_starts" / "pyramid_interior.png"
+    assert second == work / "_starts" / "pyramid_interior_2.png"
+    assert {x["name"] for x in web.list_starts()} == {"pyramid_interior.png", "pyramid_interior_2.png"}
+    with pytest.raises(ValueError):
+        web.save_start("notes.txt", _png_data_url())
+    with pytest.raises(ValueError):
+        web.save_start("fake.png", "data:image/png;base64,aGVsbG8=")
+
+
+def test_starts_is_never_a_session(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    web.save_start("a.png", _png_data_url())
+    (work / "real_v1").mkdir()
+    assert [x["name"] for x in web.sessions()] == ["real_v1"]
+    with pytest.raises(ValueError):
+        web.build_argv({"step": "new", "session": "_starts", "start": "a.png", "kind": "map"})
+
+
+def test_new_needs_a_start_image_a_kind_and_a_free_name(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    path = web.save_start("a.png", _png_data_url())
+    key, args, _locks = web.build_argv({"step": "new", "session": "a_v1", "start": "a.png", "kind": "sheet"})
+    assert key == "a_v1"
+    assert args == ["new", "--session", "a_v1", "--image", str(path.resolve()), "--kind", "sheet", "--yes"]
+    for bad in ({"start": "missing.png", "kind": "map"}, {"start": "a.png", "kind": "video"},
+                {"start": "../a.png", "kind": "map"}):
+        with pytest.raises(ValueError):
+            web.build_argv({"step": "new", "session": "a_v1", **bad})
+    (work / "a_v1").mkdir()
+    (work / "a_v1" / "session.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError):
+        web.build_argv({"step": "new", "session": "a_v1", "start": "a.png", "kind": "map"})
+
+
+def _start_image(tmp_path) -> Path:
+    from PIL import Image
+    path = tmp_path / "elsewhere" / "pyr.jpg"
+    path.parent.mkdir()
+    Image.new("RGB", (16, 16), (10, 10, 10)).save(path)
+    return path
+
+
+def test_new_map_copies_the_image_in_then_draws_the_scene(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    src = _start_image(tmp_path)
+    seen = []
+    monkeypatch.setattr(cli, "cmd_scene", lambda a: seen.append(a.image) or 0)
+    assert cli.main(["new", "--session", "pyr_v1", "--image", str(src), "--kind", "map", "--yes"]) == 0
+    work = tmp_path / "generated" / "entity_pipeline" / "pyr_v1"
+    assert (work / "start.jpg").is_file()
+    data = json.loads((work / "session.json").read_text(encoding="utf-8"))
+    assert data["start"] == {"image": "pyr.jpg", "kind": "map"}
+    assert Path(seen[0]) == Path("generated/entity_pipeline/pyr_v1/start.jpg")
+    assert cli.main(["new", "--session", "pyr_v1", "--image", str(src), "--kind", "map", "--yes"]) == 1
+
+
+def test_new_sheet_starts_at_cut_and_skips_the_scene(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    src = _start_image(tmp_path)
+    cut = []
+    monkeypatch.setattr(cli, "cmd_cut", lambda a: cut.append(a.session) or 0)
+    monkeypatch.setattr(cli, "cmd_scene", lambda a: pytest.fail("scene must not run for a sheet"))
+    assert cli.main(["new", "--session", "pyr_v1", "--image", str(src), "--kind", "sheet", "--yes"]) == 0
+    work = tmp_path / "generated" / "entity_pipeline" / "pyr_v1"
+    assert (work / "sheet.png").is_file() and cut == ["pyr_v1"]
+    steps = web.step_status(work)
+    assert steps["scene"] == "skipped" and steps["sheet"] == "done"
+
+
+# ---- remove: set aside, never delete ----
+
+def _cut_session(tmp_path, names=("s_a", "s_b", "s_c")) -> Path:
+    from PIL import Image
+    w = tmp_path / "generated" / "entity_pipeline" / "s"
+    (w / "cells").mkdir(parents=True)
+    for i, name in enumerate(names):
+        Image.new("RGBA", (4, 4)).save(w / "cells" / f"{name}.png")
+        (w / "anim" / name).mkdir(parents=True)
+        (w / "anim" / name / "idle.mp4").write_bytes(b"x")
+    boxes = [[name, [i * 10, 0, i * 10 + 5, 5]] for i, name in enumerate(names)]
+    (w / "layout.json").write_text(json.dumps({"named_boxes": boxes}), encoding="utf-8")
+    return w
+
+
+def test_a_removed_cell_leaves_the_cut_and_its_clips_go_with_it(tmp_path, monkeypatch):
+    from tools.entity_pipeline.stats import adopt_names, sheet_cells
+    monkeypatch.chdir(tmp_path)
+    w = _cut_session(tmp_path)
+    assert cli.main(["remove", "--what", "cell", "--session", "s", "--name", "s_b"]) == 0
+    assert [n for n, _box in sheet_cells(w)] == ["s_a", "s_c"]
+    assert not (w / "anim" / "s_b").exists()
+    assert list((w / "cells" / "old").glob("*/s_b.png")) and list((w / "cells" / "old").glob("*/s_b/idle.mp4"))
+    scores = {"s_a": {"name": "s_spear"}, "s_c": {"name": "s_c"}}
+    adopt_names(w, sheet_cells(w), scores, monsters=tmp_path / "monsters")
+    layout = json.loads((w / "layout.json").read_text(encoding="utf-8"))
+    assert [n for n, _box in layout["named_boxes"]] == ["s_spear", "s_b", "s_c"]
+    assert [n for n, _box in sheet_cells(w)] == ["s_spear", "s_c"]
+
+
+def test_remove_a_clip_a_start_and_a_session(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    w = _cut_session(tmp_path)
+    assert cli.main(["remove", "--what", "clip", "--session", "s", "--name", "s_a", "--action", "idle"]) == 0
+    assert not (w / "anim" / "s_a" / "idle.mp4").exists()
+    starts = w.parent / "_starts"
+    starts.mkdir()
+    (starts / "map.png").write_bytes(b"x")
+    assert cli.main(["remove", "--what", "start", "--name", "map.png"]) == 0
+    assert not (starts / "map.png").exists() and list((starts / "old").glob("*/map.png"))
+    assert cli.main(["remove", "--what", "session", "--session", "s"]) == 0
+    assert not w.exists() and list((w.parent / "_old").glob("*/s/layout.json"))
+    assert cli.main(["remove", "--what", "session", "--session", "s"]) == 1
+
+
+def test_remove_frames_never_touches_a_committed_warrior(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    _cut_session(tmp_path)
+    monkeypatch.setattr(cli, "committed_monster", lambda name: True)
+    assert cli.main(["remove", "--what", "frames", "--session", "s", "--name", "s_a"]) == 1
+    assert "committed" in capsys.readouterr().err
+
+
+def test_the_page_can_only_remove_what_the_session_has(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    (work / "s" / "cells").mkdir(parents=True)
+    (work / "s" / "cells" / "s_a.png").write_bytes(b"")
+    _key, args, locks = web.build_argv({"step": "remove", "what": "clip", "session": "s", "name": "s_a", "action": "move"})
+    assert args == ["remove", "--what", "clip", "--session", "s", "--name", "s_a", "--action", "move"]
+    assert locks == {"session:s"}
+    _key, args, _locks = web.build_argv({"step": "remove", "what": "session", "session": "s"})
+    assert args == ["remove", "--what", "session", "--session", "s"]
+    for bad in ({"what": "cell", "name": "s_zz"}, {"what": "clip", "name": "s_a", "action": "dance"},
+                {"what": "everything", "name": "s_a"}):
+        with pytest.raises(ValueError):
+            web.build_argv({"step": "remove", "session": "s", **bad})
+    with pytest.raises(ValueError):
+        web.build_argv({"step": "remove", "what": "start", "name": "../s/cells/s_a.png"})
+    web.save_start("m.png", _png_data_url())
+    key, args, locks = web.build_argv({"step": "remove", "what": "start", "name": "m.png"})
+    assert (key, args, locks) == ("starts", ["remove", "--what", "start", "--name", "m.png"], {"starts"})
+    (work / "old").mkdir()
+    assert [x["name"] for x in web.sessions()] == ["s"]
+
+
+# ---- editable prompts, presets, default ----
+
+def test_presets_start_with_built_in_and_keep_a_default(tmp_path, monkeypatch):
+    patch_roots(monkeypatch, tmp_path)
+    p = web.load_prompts()
+    assert p["scene"] == {"default": "built-in", "presets": {"built-in": cli.SCENE_PROMPT}}
+    web.save_prompt({"step": "scene", "name": "tomb", "text": " A crypt fight. ", "default": True})
+    web.save_prompt({"step": "sheet", "name": "eight", "text": "Eight warriors."})
+    p = web.load_prompts()
+    assert p["scene"]["default"] == "tomb" and p["scene"]["presets"]["tomb"] == "A crypt fight."
+    assert p["sheet"]["default"] == "built-in" and p["sheet"]["presets"]["eight"] == "Eight warriors."
+    web.save_prompt({"step": "scene", "name": "built-in", "default": True})
+    assert web.load_prompts()["scene"]["default"] == "built-in"
+    for bad in ({"step": "scene", "name": "built-in", "text": "x"}, {"step": "anim", "name": "a", "text": "x"},
+                {"step": "scene", "name": "", "text": "x"}, {"step": "scene", "name": "a", "text": "  "},
+                {"step": "scene", "name": "nope", "default": True}):
+        with pytest.raises(ValueError):
+            web.save_prompt(bad)
+
+
+def test_a_prompt_from_the_page_reaches_the_cli_as_a_file(tmp_path, monkeypatch):
+    work, _monsters, _maps = patch_roots(monkeypatch, tmp_path)
+    (work / "s").mkdir()
+    _key, args, _locks = web.build_argv({"step": "sheet", "session": "s", "prompt": "Six warriors, black gaps."})
+    assert args[:4] == ["sheet", "--session", "s", "--yes"] and args[4] == "--prompt-file"
+    assert Path(args[5]).read_text(encoding="utf-8") == "Six warriors, black gaps."
+    _key, args, _locks = web.build_argv({"step": "sheet", "session": "s"})
+    assert "--prompt-file" not in args
+
+
+def test_a_given_prompt_stays_with_the_session(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "map.png").write_bytes(b"x")
+    (tmp_path / "p.txt").write_text("A crypt fight.\n", encoding="utf-8")
+    sent = []
+    monkeypatch.setattr(cli, "_gate", lambda args, step, dest, base, *rest, **kw: sent.append(base) or True)
+    assert cli.main(["scene", "--session", "s", "--image", "map.png", "--yes", "--prompt-file", "p.txt"]) == 0
+    assert cli.main(["scene", "--session", "s", "--image", "map.png", "--yes", "--force"]) == 0
+    assert cli.main(["scene", "--session", "t", "--image", "map.png", "--yes"]) == 0
+    assert sent == ["A crypt fight.", "A crypt fight.", cli.SCENE_PROMPT]

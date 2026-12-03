@@ -60,7 +60,21 @@
   .prog { flex-basis:100%; height:6px; background:#0f1115; border-radius:3px; overflow:hidden; }
   .prog div { height:100%; background:var(--run); transition:width .5s; }
   #newsess { margin-top:12px; padding-top:10px; border-top:1px solid var(--line); }
-  #newsess input { width:100%; margin:4px 0; }
+  #newsess input[type=text] { width:100%; margin:4px 0; }
+  .starts { display:grid; grid-template-columns:repeat(3, 1fr); gap:5px; margin:6px 0; max-height:260px; overflow:auto; }
+  .start { cursor:pointer; border:2px solid transparent; border-radius:5px; padding:2px; font-size:10px;
+           color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .start img { width:100%; height:56px; object-fit:cover; display:block; border-radius:3px; background:#000; }
+  .start.sel { border-color:var(--run); color:var(--text); }
+  button.x { padding:0 6px; font-size:11px; color:var(--dim); background:transparent; border-color:transparent; }
+  button.x:hover { color:var(--bad); border-color:var(--bad); }
+  .start { position:relative; } .start button.x { position:absolute; top:2px; right:2px; background:#000a; }
+  textarea.prompt { width:100%; min-height:70px; font:12px/1.35 Consolas, monospace; }
+  #newsess textarea.prompt { min-height:130px; }
+  .flag { color:#e0a040; font-size:12px; }
+  .batch { border:1px solid #444; padding:6px; margin:6px 0; display:inline-block; }
+  .batch td, .batch th { padding:2px 10px; text-align:center; }
+  .chip.skipped { background:#2a2e36; color:#6b717c; text-decoration:line-through; }
 </style>
 </head>
 <body>
@@ -72,9 +86,15 @@
   <nav>
     <div id="sessions"></div>
     <div id="newsess">
-      <div class="dim">New session</div>
-      <input id="newname" type="text" placeholder="name">
-      <input id="newmap" type="text" placeholder="map path">
+      <div class="dim">New session: pick a start image</div>
+      <div class="starts" id="starts"></div>
+      <label><button onclick="document.getElementById('pickfile').click()">Choose file…</button>
+        <input id="pickfile" type="file" accept="image/png,image/jpeg" style="display:none" onchange="chooseFile(this)"></label>
+      <div class="row">It is a
+        <label><input type="radio" name="kind" value="map" checked onchange="drawNewPrompt()"> map</label>
+        <label><input type="radio" name="kind" value="sheet" onchange="drawNewPrompt()"> sprite sheet</label></div>
+      <div id="newprompt"></div>
+      <input id="newname" type="text" placeholder="session name" oninput="S.nameTyped = true">
       <button class="main" onclick="startSession()">Start</button>
     </div>
   </nav>
@@ -83,7 +103,7 @@
 <div class="lightbox" id="lb" onclick="this.style.display='none'"><img id="lbimg"></div>
 <div id="toast" onclick="this.style.display='none'"></div>
 <script>
-const S = { state:null, sel:null, detail:null, warrior:null, sig:null, seenRun:undefined, seenDone:undefined, log:null };
+const S = { state:null, sel:null, detail:null, warrior:null, sig:null, seenRun:undefined, seenDone:undefined, log:null, preset:{}, batch:new Set(), batchOpen:false };
 const STEPS = ["scene", "sheet", "cut", "stats", "anim", "frames", "brawl"];
 
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
@@ -121,7 +141,7 @@ function costText(s) {
 
 async function refresh() {
   try { S.state = await api("/api/state"); } catch (e) { return; }
-  drawHeader(); drawNav();
+  drawHeader(); drawNav(); drawStarts(); drawNewPrompt("once");
   if (!S.sel) return;
   const job = running(), done = newestDone();
   const runId = job ? job.id : null, doneId = done ? done.id : null;
@@ -148,7 +168,7 @@ function drawNav() {
       return `<span class="chip ${on ? "running" : s.steps[step]}" onclick="event.stopPropagation(); jump('${s.name}','${step}')">${step}</span>`;
     }).join("");
     return `<div class="outfit ${s.name === S.sel ? "sel" : ""}" onclick="select('${s.name}')">
-      <div class="name">${esc(s.name)}${failed}</div><div class="kind">${costText(s)}</div>
+      <div class="name">${esc(s.name)}${failed} <button class="x" title="remove session" onclick="event.stopPropagation(); removeIt('session', null, null, '${s.name}')">✕</button></div><div class="kind">${costText(s)}</div>
       <div class="chips">${chips}</div></div>`;
   }).join("") || `<p class="dim">No sessions yet.</p>`;
 }
@@ -156,6 +176,7 @@ async function select(name) {
   if (S.sel === name && S.detail) { drawNav(); return; }
   S.sel = name; S.warrior = null; S.detail = null; S.sig = null;
   S.seenRun = undefined; S.seenDone = undefined;
+  document.getElementById("main").innerHTML = "";        // edited prompts belong to the last session
   await loadDetail(); drawLog();
 }
 async function jump(name, step) {
@@ -181,12 +202,91 @@ async function loadDetail() {
   drawMain();
 }
 async function setKey(n) { try { await api("/api/key", { name:n }); } catch (e) { toast(e.message); } refresh(); }
+const SAY = {
+  cell: n => `Remove ${n}? Its cell and clips go to old/. It is not scored, animated or packed.`,
+  clip: (n, a) => `Remove the ${a} clip of ${n}? It goes to old/ and shows as missing.`,
+  frames: n => `Remove ${n} from Graphics/Monsters? The folder goes to the session's old/.`,
+  session: n => `Remove session ${n}? It goes to generated/entity_pipeline/_old/.`,
+  start: n => `Remove start image ${n}? It goes to _starts/old/.`,
+};
+function removeIt(what, name, action, session) {
+  session = session || S.sel;
+  if (!confirm(SAY[what](what === "session" ? session : name, action))) return;
+  if (what === "start" && S.start === name) S.start = null;
+  if (what === "session" && S.sel === session) {
+    S.sel = null; S.detail = null; S.log = null;
+    document.getElementById("main").innerHTML = `<p class="dim">Pick a session on the left.</p>`;
+  }
+  go({ step:"remove", what, session, name, action });
+}
+function promptBox(step, id, text) {
+  const p = S.state.prompts[step];
+  return `<div class="row"><select onchange="if (this.value) { document.getElementById('${id}').value = S.state.prompts['${step}'].presets[this.value]; S.preset['${id}'] = this.value; } this.value = ''">
+      <option value="">${step} prompt presets…</option>${Object.keys(p.presets).map(n => `<option value="${esc(n)}">${esc(n)}${n === p.default ? " ★ default" : ""}</option>`).join("")}</select>
+    <button onclick="savePreset('${step}', '${id}', false)">Save as…</button>
+    <button onclick="savePreset('${step}', '${id}', true)">★ Save as default</button></div>
+    <textarea class="prompt" id="${id}">${esc(field(id, text))}</textarea>`;
+}
+function defaultPrompt(step) { const p = S.state.prompts[step]; return p.presets[p.default]; }
+async function savePreset(step, id, asDefault) {
+  const text = document.getElementById(id).value.trim();
+  const p = S.state.prompts[step];
+  const same = Object.keys(p.presets).find(n => p.presets[n].trim() === text);
+  const name = window.prompt(asDefault ? "Default preset name" : "Preset name", same || S.preset[id] || "");
+  if (!name) return;
+  const body = { step, name:name.trim(), default:asDefault };
+  if (!(name.trim() === same)) body.text = text;
+  try { await api("/api/prompt", body); S.preset[id] = name.trim(); await refresh(); S.sig = null; drawMain(); drawNewPrompt(true); }
+  catch (e) { toast(e.message); }
+}
+function drawNewPrompt(keep) {
+  const el = document.getElementById("newprompt");
+  const kind = document.querySelector("input[name=kind]:checked").value;
+  if (kind !== "map") { el.innerHTML = ""; return; }
+  if (keep === "once" && el.innerHTML) return;
+  const now = document.getElementById("newscene");
+  el.innerHTML = promptBox("scene", "newscene", now ? now.value : defaultPrompt("scene"));
+}
+function nextName(file) {
+  const stem = file.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]/g, "_").replace(/^_+/, "") || "start";
+  const taken = new Set((S.state ? S.state.sessions : []).map(x => x.name));
+  let n = 1; while (taken.has(`${stem}_v${n}`)) n++;
+  return `${stem}_v${n}`;
+}
+function pickStart(name) {
+  S.start = name;
+  if (!S.nameTyped) document.getElementById("newname").value = nextName(name);
+  S.startsSig = null; drawStarts();
+}
+function drawStarts() {
+  const list = S.state ? S.state.starts || [] : [];
+  const sig = JSON.stringify([list, S.start]);
+  if (sig === S.startsSig) return;
+  S.startsSig = sig;
+  document.getElementById("starts").innerHTML = list.map((x, i) =>
+    `<div class="start ${x.name === S.start ? "sel" : ""}" title="${esc(x.name)}" onclick="pickStart(S.state.starts[${i}].name)">
+      <img src="/media?path=${encodeURIComponent(x.path)}" loading="lazy">${esc(x.name)}
+      <button class="x" title="remove" onclick="event.stopPropagation(); removeIt('start', S.state.starts[${i}].name)">✕</button></div>`).join("")
+    || `<p class="dim">No start images yet. Choose file adds one.</p>`;
+}
+async function chooseFile(input) {
+  const file = input.files[0]; input.value = ""; if (!file) return;
+  try {
+    const data = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(file); });
+    const r = await api("/api/start", { name:file.name, data });
+    await refresh(); pickStart(r.name);
+  } catch (e) { toast(e.message); }
+}
 async function startSession() {
   const name = document.getElementById("newname").value.trim();
-  const map = document.getElementById("newmap").value.trim();
-  if (!name || !map) return toast("need a name and a map path");
-  S.sel = name; S.detail = null; S.sig = null;
-  await go({ step:"scene", session:name, map });
+  const kind = document.querySelector("input[name=kind]:checked").value;
+  if (!S.start) return toast("pick a start image");
+  if (!name) return toast("need a session name");
+  S.sel = name; S.detail = null; S.sig = null; S.nameTyped = false;
+  const body = { step:"new", session:name, start:S.start, kind };
+  if (kind === "map") body.prompt = document.getElementById("newscene").value;
+  await go(body);
+  if (S.start) document.getElementById("newname").value = nextName(S.start);
 }
 async function go(body) {
   try { await api("/api/do", body); }
@@ -204,7 +304,7 @@ async function critic(step) {
       attach = (await api("/api/upload", { session:S.sel, name:file.name, data })).path;
     }
     if (!why && !attach) return toast("say what was wrong, or attach an image");
-    const body = { step, session:S.sel };
+    const body = { step, session:S.sel, prompt:field("prompt-" + step, "") };
     if (why) body.why = why;
     if (attach) body.attach = attach;
     await go(body);
@@ -240,7 +340,68 @@ function animateEvery() {
   if (n && !confirm(`Animate every warrior in ${S.sel}: ${n} missing clip(s) across ${todo} of ${ws.length} warriors, then pack their frames.\nPays for ${n} clip(s), ${costGuess(n)}. Clips already drawn are kept.${notNamed()}`)) return;
   go({ step:"anim-all", session:S.sel });
 }
-function pack(name) { go({ step:"frames", session:S.sel, name, band:field("band", S.detail.band || "near") }); }
+function redrawOne() {
+  const w = S.detail.warriors.find(x => x.name === S.warrior); if (!w) return toast("no warrior");
+  if (!confirm(`Redraw all 3 clips of ${w.name} (idle, move, attack).
+Pays for 3 clips, ${costGuess(3)}. The old clips go to anim/${w.name}/old/.`)) return;
+  go({ step:"anim", session:S.sel, name:w.name, force:true });
+}
+function redrawEvery() {
+  const ws = S.detail.warriors, n = 3 * ws.length;
+  if (!confirm(`Redraw every clip of every warrior in ${S.sel}: ${ws.length} warriors, then pack their frames.
+Pays for ${n} clips, ${costGuess(n)}. The old clips go to old/ folders.${notNamed()}`)) return;
+  go({ step:"anim-all", session:S.sel, force:true });
+}
+const SCORE_FIELDS = { label:"text", reach:"reach", size:"0.1", speed:"1", damage:"1", bulk:"1" };
+// The saved value is in the id: a new score (Ask again, or a Save) starts the box fresh.
+function scoreId(w, f) { return `st-${w.name}-${f}-${w.score[f]}`; }
+function scoreRow(w) {
+  const s = w.score;
+  if (!s) return `<tr><td>${esc(w.name)}</td><td colspan="8" class="dim">not scored</td></tr>`;
+  const id = f => esc(scoreId(w, f));
+  const cell = f => {
+    const v = field(scoreId(w, f), String(s[f] ?? ""));
+    if (f === "label") return `<td><input id="${id(f)}" type="text" size="16" value="${esc(v)}"></td>`;
+    if (f === "reach") return `<td><select id="${id(f)}">${["melee", "ranged"].map(r => `<option ${r === v ? "selected" : ""}>${r}</option>`).join("")}</select></td>`;
+    const [lo, hi] = f === "size" ? [0.5, 2.5] : [1, 10];
+    return `<td><input id="${id(f)}" type="number" min="${lo}" max="${hi}" step="${SCORE_FIELDS[f]}" style="width:4.5em" value="${esc(v)}"></td>`;
+  };
+  return `<tr><td>${esc(w.name)}</td>${Object.keys(SCORE_FIELDS).map(cell).join("")}<td>${w.copies ?? "–"}</td>
+    <td><button ${dis()} onclick="saveScores('${w.name}')">Save</button></td></tr>`;
+}
+function saveScores(name) {
+  const w = S.detail.warriors.find(x => x.name === name), scores = {};
+  for (const f of Object.keys(SCORE_FIELDS)) {
+    const v = document.getElementById(scoreId(w, f)).value.trim();
+    if (v !== String(w.score[f] ?? "")) scores[f] = v;
+  }
+  if (!Object.keys(scores).length) return toast(`${name}: nothing changed`);
+  go({ step:"stats-edit", session:S.sel, name, scores });
+}
+function batchBox(ws) {
+  if (!S.batchOpen) return "";
+  const acts = ["idle", "move", "attack"], names = ws.map(w => w.name);
+  const box = (n, a) => `<input type="checkbox" ${S.batch.has(n + ":" + a) ? "checked" : ""} onchange="tick(['${n}'], ['${a}'], this.checked)">`;
+  const all = (ns, as) => ns.every(n => as.every(a => S.batch.has(n + ":" + a)));
+  const many = (ns, as, label) => `<label><input type="checkbox" ${all(ns, as) ? "checked" : ""} onchange='tick(${JSON.stringify(ns)}, ${JSON.stringify(as)}, this.checked)'> ${label}</label>`;
+  return `<div class="batch"><table><tr><th>${many(names, acts, "all")}</th>${acts.map(a => `<th>${many(names, [a], a)}</th>`).join("")}</tr>
+    ${names.map(n => `<tr><td style="text-align:left">${many([n], acts, esc(n))}</td>${acts.map(a => `<td>${box(n, a)}</td>`).join("")}</tr>`).join("")}</table>
+    <div class="row"><button class="main" ${dis()} onclick="redrawTicked()">Redraw ticked (${S.batch.size} clips)</button>
+    <button onclick="S.batch.clear(); S.sig=null; drawMain()">Clear</button></div></div>`;
+}
+function tick(names, actions, on) {
+  for (const n of names) for (const a of actions) { const k = n + ":" + a; on ? S.batch.add(k) : S.batch.delete(k); }
+  S.sig = null; drawMain();
+}
+function redrawTicked() {
+  const names = new Set(S.detail.warriors.map(w => w.name));
+  const clips = [...S.batch].map(k => k.split(":")).filter(([n]) => names.has(n));
+  if (!clips.length) return toast("tick at least one clip");
+  const who = new Set(clips.map(([n]) => n)).size;
+  if (!confirm(`Redraw ${clips.length} ticked clip(s) across ${who} warrior(s), then pack their frames.\nPays for ${clips.length} clip(s), ${costGuess(clips.length)}. The old clips go to old/ folders.`)) return;
+  go({ step:"anim-all", session:S.sel, clips });
+}
+function pack(name) { go({ step:"frames", session:S.sel, name }); }
 function fight() {
   const each = Number(field("each", "1")), hold = Number(field("hold", "60"));
   go({ step:"brawl", session:S.sel, each, hold });
@@ -248,10 +409,15 @@ function fight() {
 
 function pictureStep(step, path, prompt) {
   const st = S.detail.steps[step];
+  if (st === "skipped") return `<div class="attempt" id="panel-${step}"><h3>${chip(step, st)}</h3>
+    <p class="dim">Skipped: this session started from a sprite sheet.</p></div>`;
+  if (step === "sheet" && S.detail.steps.scene === "skipped") return `<div class="attempt" id="panel-sheet"><h3>${chip(step, st)}</h3>
+    ${path ? img(path) : `<p class="dim">No sheet.</p>`}<p class="dim">The start image, as it was given.</p></div>`;
   return `<div class="attempt" id="panel-${step}"><h3>${chip(step, st)} ${stale(st)}</h3>
     ${path ? img(path) : `<p class="dim">No picture yet.</p>`}
-    <pre>${esc(prompt || "")}</pre>
-    <div class="row"><button ${dis()} onclick="go({step:'${step}', session:S.sel, force:true})">Redraw</button></div>
+    ${prompt ? `<details><summary class="dim">last prompt sent</summary><pre>${esc(prompt)}</pre></details>` : ""}
+    ${promptBox(step, "prompt-" + step, (S.detail.prompts || {})[step] || defaultPrompt(step))}
+    <div class="row"><button ${dis()} onclick="go({step:'${step}', session:S.sel, force:true, prompt:field('prompt-${step}', '')})">${path ? "Redraw" : "Draw"}</button></div>
     <div class="row"><input type="text" id="why-${step}" size="48" placeholder="what was wrong" value="${esc(field("why-" + step, ""))}">
       <input type="file" id="file-${step}" accept="image/png,image/jpeg">
       <button ${dis()} onclick="critic('${step}')">Redraw with this</button></div></div>`;
@@ -259,37 +425,42 @@ function pictureStep(step, path, prompt) {
 function drawMain() {
   const d = S.detail; if (!d) return;
   const b = busy();
-  const band = field("band", d.band || "near");
   const each = field("each", "1"), hold = field("hold", "60");
   let h = `<h2>${esc(d.name)}</h2>`;
+  if (d.start && d.start.image) h += `<p class="dim">From ${esc(d.start.image)} (${d.start.kind === "sheet" ? "sprite sheet" : "map"})</p>`;
   h += pictureStep("scene", d.scene, d.scene_prompt);
   h += pictureStep("sheet", d.sheet, d.sheet_prompt);
   const cut = d.steps.cut, sheet = d.steps.sheet;
   h += `<div class="attempt" id="panel-cut"><h3>${chip("cut", cut)} ${stale(cut)}</h3>
     <div class="row"><button class="main" ${b || (sheet !== "done" && sheet !== "stale") ? "disabled" : ""} onclick="go({step:'cut', session:S.sel})">Cut</button></div>
     ${d.contact ? img(d.contact) : `<p class="dim">No contact sheet yet.</p>`}
-    <div class="grid">${d.warriors.map(w => `<div>${img(w.cell)}<div class="dim">${esc(w.name)}</div></div>`).join("")}</div></div>`;
+    <div class="grid">${d.warriors.map(w => `<div>${img(w.cell)}<div class="dim">${esc(w.name)}
+      <button class="x" ${dis()} title="remove" onclick="removeIt('cell', '${w.name}')">✕</button></div>${w.flags.map(f => `<div class="flag">check: ${esc(f)}</div>`).join("")}</div>`).join("")}</div></div>`;
   const stats = d.steps.stats;
   const scoreLabel = stats === "missing" ? "Score" : "Ask again";
   h += `<div class="attempt" id="panel-stats"><h3>${chip("stats", stats)} ${stale(stats)}</h3>
     <div class="row"><button class="main" ${dis()} onclick="go({step:'stats', session:S.sel${stats === "missing" ? "" : ", force:true"}})">${scoreLabel}</button></div>
-    <table><tr><th>name</th><th>label</th><th>reach</th><th>size</th><th>speed</th><th>damage</th><th>bulk</th><th>copies</th></tr>
-    ${d.warriors.map(w => { const s = w.score || {}; return `<tr><td>${esc(w.name)}</td><td>${esc(s.label ?? "")}</td><td>${esc(s.reach ?? "")}</td><td>${esc(s.size ?? "")}</td><td>${esc(s.speed ?? "")}</td><td>${esc(s.damage ?? "")}</td><td>${esc(s.bulk ?? "")}</td><td>${w.copies ?? "–"}</td></tr>`; }).join("")}
-    </table></div>`;
+    <table><tr><th>name</th><th>label</th><th>reach</th><th>size</th><th>speed</th><th>damage</th><th>bulk</th><th>copies</th><th></th></tr>
+    ${d.warriors.map(w => scoreRow(w)).join("")}
+    </table><p class="dim">Edit a row and Save (no paid call). A new size needs Pack again.</p></div>`;
   const w = d.warriors.find(x => x.name === S.warrior);
   h += `<div class="attempt" id="panel-anim"><h3>${chip("anim", d.steps.anim)} ${stale(d.steps.anim)}</h3>
     ${d.warriors.length ? `<div class="row"><select id="warrior" onchange="S.warrior=this.value; S.sig=null; drawMain()">${d.warriors.map(x => `<option ${x.name === S.warrior ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
       <button ${dis()} onclick="animateOne()">Animate ${esc(S.warrior)} (idle, move, attack)</button>
-      <button class="main" ${dis()} onclick="animateEvery()">Animate every warrior (${missingClips(d.warriors)} missing clips)</button></div>` : `<p class="dim">No warriors yet.</p>`}
+      <button class="main" ${dis()} onclick="animateEvery()">Animate every warrior (${missingClips(d.warriors)} missing clips)</button></div>
+      <div class="row"><button ${dis()} onclick="redrawOne()">Redraw all 3 of ${esc(S.warrior)}</button>
+      <button ${dis()} onclick="redrawEvery()">Redraw every warrior (${3 * d.warriors.length} clips)</button>
+      <button onclick="S.batchOpen = !S.batchOpen; S.sig=null; drawMain()">Batch redraw…</button></div>${batchBox(d.warriors)}` : `<p class="dim">No warriors yet.</p>`}
     ${w ? ["idle", "move", "attack"].map(a => `<h3>${a} <span class="chip ${w.anim[a].status}">${w.anim[a].status}</span> ${stale(w.anim[a].status)}</h3>
       ${w.anim[a].path ? `<video class="clip" controls loop src="/media?path=${encodeURIComponent(w.anim[a].path)}&t=${S.detailAt}"></video>` : `<p class="dim">No clip yet.</p>`}
       <div class="row"><button ${dis()} onclick="go({step:'anim', session:S.sel, name:S.warrior, action:'${a}', force:true})">Redraw</button>
+        ${w.anim[a].path ? `<button class="x" ${dis()} onclick="removeIt('clip', S.warrior, '${a}')">✕ remove clip</button>` : ""}
         <input type="text" id="why-${a}" size="40" placeholder="what was wrong" value="${esc(field("why-" + a, ""))}">
         <button ${dis()} onclick="criticClip('${a}')">Redraw with this</button></div>`).join("") : ""}</div>`;
   h += `<div class="attempt" id="panel-frames"><h3>${chip("frames", d.steps.frames)} ${stale(d.steps.frames)}</h3>
-    <div class="row"><label>band <select id="band"><option value="near" ${band === "near" ? "selected" : ""}>near</option><option value="center" ${band === "center" ? "selected" : ""}>center</option></select></label></div>
     ${d.warriors.map(x => `<div class="row"><b>${esc(x.name)}</b> ${chip(x.frames.status, x.frames.status)} ${stale(x.frames.status)}
-      <button ${dis()} onclick="pack('${x.name}')">Pack</button></div>
+      <button ${dis()} onclick="pack('${x.name}')">Pack</button>
+      ${x.frames.contact ? `<button class="x" ${dis()} onclick="removeIt('frames', '${x.name}')">✕ remove from game</button>` : ""}</div>
       ${x.frames.contact ? img(x.frames.contact) : ""}`).join("")}</div>`;
   h += `<div class="attempt" id="panel-brawl"><h3>${chip("brawl", d.steps.brawl)} ${stale(d.steps.brawl)}</h3>
     <div class="row"><label>copies <input id="each" type="number" min="1" value="${esc(each)}"></label>
