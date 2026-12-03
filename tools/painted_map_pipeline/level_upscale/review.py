@@ -27,7 +27,7 @@ assert Image.open(img).size == (W // REVIEW_SCALE, H // REVIEW_SCALE), f"{img} i
 helper = os.path.join(rev, "_reload.png")
 if not os.path.exists(helper):
     Image.new("RGB", (64, 64), "black").save(helper)
-items = [review_item(o, REVIEW_SCALE) for o in json.load(open(os.path.join(work, "finds.json")))["objects"]]
+items = [review_item(o, REVIEW_SCALE, (W, H)) for o in json.load(open(os.path.join(work, "finds.json")))["objects"]]
 json.dump({"chunks": [{"chunk_id": "whole_map", "image": img}, {"chunk_id": "_reload", "image": helper}]},
           open(os.path.join(rev, "manifest.json"), "w"), indent=1)
 json.dump({"prompts": LV["review_keywords"]}, open(os.path.join(rev, "prompts.json"), "w"), indent=1)

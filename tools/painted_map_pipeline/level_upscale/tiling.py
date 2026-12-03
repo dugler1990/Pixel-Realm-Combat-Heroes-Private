@@ -85,14 +85,17 @@ def shrink_size(w, h):
     return max(16, round(w * s / 16) * 16), max(16, round(h * s / 16) * 16)
 
 
-def review_item(obj, scale):
-    """A find as the review page's "main" object: an ellipse (40 points) in the box + MASK_MARGIN, which is exactly the
-    area the paste replaces, in the review image's px (map px / scale)."""
+def review_item(obj, scale, map_wh=None):
+    """A find as the review page's "main" object: an ellipse (40 points) through the corners of the box + MASK_MARGIN,
+    so the whole box is inside it (the area the paste replaces), in the review image's px (map px / scale); kept inside
+    the map if map_wh is given."""
     import math
     x1, y1, x2, y2 = obj["box"]
-    cx, cy, rx, ry = (x1 + x2) / 2, (y1 + y2) / 2, (x2 - x1) / 2 + MASK_MARGIN, (y2 - y1) / 2 + MASK_MARGIN
-    pts = [[round((cx + rx * math.cos(2 * math.pi * k / 40)) / scale, 1),
-            round((cy + ry * math.sin(2 * math.pi * k / 40)) / scale, 1)] for k in range(40)]
+    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    rx, ry = math.sqrt(2) * ((x2 - x1) / 2 + MASK_MARGIN), math.sqrt(2) * ((y2 - y1) / 2 + MASK_MARGIN)
+    W, H = map_wh or (float("inf"), float("inf"))
+    pts = [[round(min(max(cx + rx * math.cos(2 * math.pi * k / 40), 0), W) / scale, 1),
+            round(min(max(cy + ry * math.sin(2 * math.pi * k / 40), 0), H) / scale, 1)] for k in range(40)]
     return {"class": obj["label"], "prompt": obj["label"], "collision": "solid", "confidence": 1.0, "points": pts}
 
 

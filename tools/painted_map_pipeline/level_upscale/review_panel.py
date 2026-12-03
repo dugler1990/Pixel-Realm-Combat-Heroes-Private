@@ -88,7 +88,7 @@ def rerun(kw, changes):
         for i, o in enumerate(outs):
             loc.append(os.path.join(WORK, "rerun", f"{tag}_{i}.json")); pod.get(o, loc[-1])
         n, objs = finds(lv, [json.load(open(f)) for f in loc])
-        new = [review_item(o, REVIEW_SCALE) for o in objs]
+        new = [review_item(o, REVIEW_SCALE, lv["map_px"]) for o in objs]
         gone = replace_on_page(kw, new)
         with open(os.path.join(REV, "reruns.jsonl"), "a", encoding="utf-8") as f:
             f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "keyword": kw, "settings": lv["objects"][kw],
