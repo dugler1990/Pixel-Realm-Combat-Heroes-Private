@@ -121,6 +121,12 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   foot to shin 36-55 / 37-56 / 47-60 / 84-108. Kinref keeps the stick's leg and foot.
   Videos (same 12 clips as the live ones; stick / kinref barb / kinref_geo barb, columns aligned):
   `snap_tests/20261203_b/videos/<group>_kinref.mp4`, `all_four_kinref.mp4`.
+- 2026-12-03 his eye: barb's kick lower and stiffer than the stick's. Measured, right leg, 6 roundhouse clips, at the
+  stick's highest-foot frame (scratch `rb/lift_bpy.py`, `lift_cmp.py`), stick / kinref / kinref_geo:
+  thigh lift above level 15-18 / 13-16 / 7-9 deg (clip max 21-26 / 18-22 / 11-15); ankle above hip, leg lengths
+  0.16-0.25 / 0.12-0.20 / 0.07-0.15; trunk lean back 44-52 / 40-48 / 38-47 deg. Knee bend matches (above).
+  So kinref lowers the thigh ~3-5 deg and the lean ~4 deg; geo lowers the thigh ~8 deg more (its mesh stage keeps
+  the leg off his body: suspected his thick thighs / belly, not proven).
 
 ## Tried and dropped
 | Tried | Result | Why dropped |
