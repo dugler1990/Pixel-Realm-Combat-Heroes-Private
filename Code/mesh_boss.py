@@ -287,6 +287,7 @@ class MeshBossPack:
         self.capsules = []
         self.capsule_radii = np.zeros(0, dtype=np.float64)
         self._posed_ends_cache: dict = {}
+        self.skeleton = None                             # skeleton.py: parents and rest pose, when the pack has the file
         if self.skinned:
             skin_path = os.path.join(root, "skin.npz")
             data = np.load(skin_path)
@@ -298,6 +299,7 @@ class MeshBossPack:
             self.weights = data["weights"]
             self.skin_mats = data["skin_mats"]          # [frames, bones, 4, 4]
             self.bone_names = [str(n) for n in data["bone_names"]] if "bone_names" in data.files else None
+            self.skeleton = self._load_skeleton(root)
             self.ranges = json.loads(str(data["ranges"]))
             self.fps = float(data["fps"])
             self.pivot = np.array(data["pivot"], dtype=np.float32)
@@ -359,6 +361,17 @@ class MeshBossPack:
         made._posed_ends_cache = {}
         MeshBossPack._cache[key] = made
         return made
+
+    def _load_skeleton(self, root):
+        """The pack's skeleton.json (skeleton.py), or None without the file. Its bones must be the pack's, in order."""
+        from skeleton import Skeleton
+        found = Skeleton.beside(root)
+        if found is not None and not found.matches(self.bone_names or []):
+            raise ValueError(
+                f"skeleton.json for {self.name!r} is not this pack's bones; "
+                f"re-run tools/boss_sprite_pipeline/export_skeleton.py"
+            )
+        return found
 
     def _load_body(self, root, skin_path):
         body_path = os.path.join(root, "body.json")
