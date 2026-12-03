@@ -494,6 +494,12 @@ class BasePlayer(Entity):
             self.direction.x = 0
 
     def input(self):
+        # The test-suite wave menu uses the arrows. While it is open, walking stays still.
+        if getattr(getattr(self, "level", None), "wave_menu_open", False):
+            self.attacking = False
+            self.direction.x = 0
+            self.direction.y = 0
+            return
         dialogue = getattr(getattr(self, "level", None), "dialogue", None)
         if dialogue is not None and dialogue.blocks_gameplay():
             dialogue.handle_input(self.input_manager)
