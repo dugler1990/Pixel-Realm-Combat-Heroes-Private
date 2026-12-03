@@ -100,6 +100,13 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   twice each). Waits on him: pin way, and contact frames for R3b.
   Stick versions of the same BVHs (front + side, left blue / right red) plus the raw unpinned take:
   `<group>_stick.mp4`; stick over barb, columns aligned: `all_four_stick_and_barb.mp4`.
+- 2026-12-03 his eye: stick kicks extend the leg, barb's do not. Measured, kicking leg at its highest frame (stick from
+  the BVH, barb from the baked blend, roles `barb/gear_test/barb_roles.json`; scratch `rb/knee_bpy.py`, `knee_cmp.py`):
+  knee bend stick 11-26 deg, barb 72-93; ankle-to-hip over leg length stick 0.97-0.995, barb 0.69-0.81; foot to shin
+  stick 36-55 deg (pointed), barb 84-108 (flexed). Barb's straightest knee in any frame 23-26 deg.
+  So the live mapping (`human` template) puts the foot target at ~70-80 % of his leg: `reach_soft` (caps ~98 %) is not
+  the main cause; the foot place (`proportion` from the root's first place, then `anchor`) is. Matches the open fault
+  "Knees never straight" (anim-suite `PLAN_rigging_unfinished.md` §2).
 
 ## Tried and dropped
 | Tried | Result | Why dropped |
