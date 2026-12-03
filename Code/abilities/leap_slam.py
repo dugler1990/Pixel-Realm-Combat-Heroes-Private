@@ -315,7 +315,7 @@ class ChargedLeapSlamAbility(PlayerAbility):
         ground = own_foot.rect.center if own_foot is not None else (center_x, center_y)
         blast = hit_core.ground_disc(ground, radius, VIEW_ELEVATION_DEG)
         footprints.impact(ground, radius, charge_ratio)              # the crater in sand / snow
-        footprints.land(entity, charge_ratio)                        # buried in deep snow, climbs out
+        footprints.land(entity, radius, charge_ratio)                # buried in deep snow, climbs out, spray
         nearby = hit_core.find_hits(blast, attackable, exclude=(entity,), body=hit_core.foot_shape)
 
         resolver = level.interaction_resolver

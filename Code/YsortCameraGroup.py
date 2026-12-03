@@ -756,6 +756,10 @@ class YSortCameraGroup(pygame.sprite.Group):
         A mesh player (`mesh_skin`, player_mesh.py) is draw-only: the mesh replaces the sprite blit
         when it draws, the sprite stays the gameplay body. Its weapon's slash picture is not drawn
         while the mesh draws (the weapon sprite itself, and its hit mask, are untouched)."""
+        draw_self = getattr(sprite, "draw_sorted", None)
+        if draw_self is not None:                   # sorted by its ground point, drawn above it (spray.py)
+            draw_self(self.backend, self.offset)
+            return
         skin = getattr(sprite, "mesh_skin", None)
         if skin is not None:
             drew = skin.draw(self.backend, self._mesh_feet_screen(sprite), wearer=sprite)

@@ -127,6 +127,10 @@ water: none (slipping, blocking: later, not here).
   material `spray` (*proposed* snow (0.95, 0.97, 1.0), sand (0.85, 0.75, 0.55)).
 - CPU list on the body's level (24 particles is nothing); drawn as small soft quads **in the y-sort**
   (each with its ground y), so the ones in front of him cover him and the ones behind don't.
+- Built (`spray.py`): each grain a sprite in the camera group, sorted by its ground point and drawn at its
+  height by its own `draw_sorted` (one hook in `_draw_sorted_sprite`); updated by the group's
+  `update(dt=)`. Launch angles spread evenly between `spray_angle_deg` (*proposed* 45-80°, new), dots
+  `spray_size_px` (*proposed* 4, new), 16 fade steps.
 - Replaces PLAN_footprints addendum's smoke-sim puff (the smoke display has a fixed fire palette,
   `gpu_fluid_smoke.py:292-341`); that plan's `prints_land` puff check is retired.
 
@@ -163,7 +167,8 @@ water: none (slipping, blocking: later, not here).
    walks like normal ground; with it 2.5 (25 % faster than the game now).
 3. Burial in `leap_slam`, hole, climb out, crater depth from the centre; scene `snow_land` (no spray).
    **Built 2026-12-03, PASS.**
-4. Spray in the y-sort; `snow_land` with spray; `snow_look`.
+4. Spray in the y-sort; `snow_land` with spray; `snow_look`. **Built 2026-12-03, PASS** (`snow_look`: the
+   `snow_land` window held open is the look; screenshot with `PRCH_PRINTS_DUMP`).
 5. Sprite monsters: sink (image cut) and speed; a raccoon in `snow_walk`.
 
 ## Settings (all in `footprints.json`, *proposed*)
@@ -190,6 +195,7 @@ water: none (slipping, blocking: later, not here).
 | `climb_out_s` / `climb_speed_mul` | 1.2 × charge / 0.4 | |
 | `spray_count` / `spray_speed_px_s` / `spray_gravity` / `spray_life_s` | 24 / 260 / 400 / 0.6 | |
 | `materials.*.spray` | snow (0.95, 0.97, 1.0), sand (0.85, 0.75, 0.55) | |
+| `spray_angle_deg` / `spray_size_px` | 45-80 / 4 | new in step 4, not in rev 2 |
 | `tests.water_regions_max` | dropped: the cut has 32 water regions after cleaning (channels between floes); the scene reports the count | |
 | `MAX_MATERIALS` (code constant) | 16 | |
 

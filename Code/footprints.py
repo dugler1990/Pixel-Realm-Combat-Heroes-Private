@@ -94,6 +94,7 @@ class _Contact:
     texel = 2
     bodies = []             # (sprite, feet world) drawn this frame
     backend = None
+    group = None            # the camera's y-sort group, from the last before_ground
     last_feet = {}          # id(sprite) -> feet world last frame (sub-steps, sprite strides)
     ticks = None            # pygame ticks of the last pass
     walked = {}             # id(sprite body) -> [px walked since its last foot, side +1 / -1]
@@ -249,6 +250,7 @@ def before_ground(group, focus):
     """The contact pass: every mesh body near the ground, seen from below, into a camera-local texture.
     Runs once per frame before the ground draw (YsortCameraGroup.custom_draw)."""
     backend = group.backend
+    contact.group = group                       # the y-sort group (spray goes in it)
     contact.target = None
     contact.bodies = []
     if not enabled or not getattr(backend, "supports_prints", False):
@@ -407,10 +409,11 @@ def impact(pos, blast_radius, strength):
     _impacts.append(((float(pos[0]), float(pos[1])), radius, max(0.0, min(1.0, float(strength))), 0.0))
 
 
-def land(body, charge):
+def land(body, blast_radius, charge):
     """A leap slam lands (PLAN_deep_snow.md 4): where the ground under his feet has a landing_sink_frac he
     is buried to max(walking sink, landing_sink_frac x height x charge), a hole that deep is stamped at his
-    feet, and he climbs back to the walking sink over climb_out_s x charge (update_sink)."""
+    feet, and he climbs back to the walking sink over climb_out_s x charge (update_sink). The material's
+    spray flies up from the crater rim (5., spray.py)."""
     from Support import mesh_ground_feet
 
     skin = getattr(body, "mesh_skin", None)
@@ -428,6 +431,12 @@ def land(body, charge):
     body.sink_px, body._sink_goal, body._sink_feet = sink, walking, feet
     body._climb = {"from": sink, "t": 0.0, "dur": cfg["climb_out_s"] * charge, "fresh": True}
     _impacts.append(((float(feet[0]), float(feet[1])), cfg["hole_radius_frac"] * h, 1.0, sink))
+    colour = cfg["materials"][name].get("spray")
+    if colour is not None and contact.group is not None:
+        import spray
+
+        spray.burst(contact.group, feet, float(blast_radius) * cfg["crater"]["radius_frac"], charge, colour, cfg,
+                    _sin_elev())
 
 
 def _model_step(group, backend, cfg, target, origin, texel):

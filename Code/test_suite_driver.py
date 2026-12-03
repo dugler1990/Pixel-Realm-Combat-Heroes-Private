@@ -2221,13 +2221,16 @@ class SnowWalk(Scene):
 
 
 class SnowLand(Scene):
-    """Deep snow step 3: landing burial. A full leap slam onto the middle of a deep-snow floe, a short one
-    onto water. Floe: on the landing frame his sink = max(walking, landing_sink_frac x height x charge); a hole
-    that deep in the crater; he climbs back to the walking sink in climb_out_s x charge (summed frame dt,
-    within 2 frames) at climb_speed_mul of his ground speed. Water: no burial, no crater."""
+    """Deep snow steps 3-4: landing burial and spray. A full leap slam onto the middle of a deep-snow floe, a
+    short one onto water. Floe: on the landing frame his sink = max(walking, landing_sink_frac x height x
+    charge); a hole that deep in the crater; he climbs back to the walking sink in climb_out_s x charge
+    (summed frame dt, within 2 frames) at climb_speed_mul of his ground speed; spray_count x charge grains
+    alive from the landing frame, all gone after spray_life_s (within 2 frames), drawn (a bodies capture a few
+    frames in: pixels outside his hit shape). Water: no burial, no crater, no spray."""
 
     NAME = "snow_land"
-    WATCH = "a full leap onto deep snow: buried to the waist, then climbs out; a short leap onto water: nothing"
+    WATCH = ("a full leap onto deep snow: snow sprays up, he is buried to the waist, then climbs out; a short "
+             "leap onto water: nothing")
     SECONDS = 16.0
     FAST_SECONDS = 16.0
     GRASS = False
@@ -2270,6 +2273,8 @@ class SnowLand(Scene):
             return
         name, _, charge = self.LEAPS[self.i]
         since = self.t - self.t0
+        if self.step not in ("place", "stand", "air"):
+            self._track_spray(level, dt)
         if self.step == "place":                    # take off so his ground feet land on the target
             gx, gy = mesh_ground_feet(hero)
             off = (gx - hero.hitbox.midbottom[0], gy - hero.hitbox.midbottom[1])
@@ -2281,19 +2286,20 @@ class SnowLand(Scene):
             self.step, self.t0 = "stand", self.t
         elif self.step == "stand" and since >= 0.5:
             leap._launch(hero, hero.action_controller._context(), "right", charge)
-            self.r = {"charge": charge, "climb_dt": 0.0, "climb_frames": 0, "mul_climb": None}
+            self.r = {"charge": charge, "climb_dt": 0.0, "climb_frames": 0, "mul_climb": None,
+                      "spray_n": 0, "spray_dt": 0.0, "spray_frames": 0, "spray_px": 0, "since_land": 0}
             self.step = "air"
         elif self.step == "air" and (hero._climb is not None or hero._leap_runtime is None):
             # this tick shows the landing frame's update: the climb starts on it (deep snow), or the leap
             # has ended (no burial)
             self.r.update(land_sink=hero.sink_px, walk=getattr(hero, "_sink_goal", 0.0),
                           climbing=hero._climb is not None, feet=mesh_ground_feet(hero),
-                          height=hero.mesh_skin.height_px)
+                          height=hero.mesh_skin.height_px, spray_n=len(self._grains(level)))
             self.step, self.t0 = ("climb" if hero._climb is not None else "settle"), self.t
             if hero._climb is not None:
                 self.r["mul_climb"] = hero.ground_speed_mul
         elif self.step == "climb":
-            if hero._climb is not None:
+            if hero._climb is not None or self._grains(level):
                 self.r["climb_dt"] += dt
                 self.r["climb_frames"] += 1
             else:
@@ -2319,13 +2325,68 @@ class SnowLand(Scene):
         self.lines = [f"leap {self.i + 1}/{len(self.LEAPS)} {name}: {self.step}  sink {hero.sink_px:.1f}  "
                       f"speed x{hero.ground_speed_mul:.2f}", self.text]
 
+    @staticmethod
+    def _grains(level):
+        import spray
+
+        return [s for s in level.layout_manager.visible_sprites if isinstance(s, spray.SprayParticle)]
+
+    def _track_spray(self, level, dt):
+        """After the landing: how long the grains live; a bodies capture 3 frames in (they are drawn)."""
+        import footprints
+
+        r, hero = self.r, level.player
+        r["since_land"] += 1
+        if self._grains(level):
+            r["spray_dt"] += dt
+            r["spray_frames"] += 1
+            r["spray_max_dt"] = max(r.get("spray_max_dt", 0.0), dt)
+        if r["since_land"] == 3 and r["spray_n"]:
+            group = level.layout_manager.visible_sprites
+            reach = int(self.cfg["crater"]["radius_frac"] * 120 * 2 + r["height"])
+            fx, fy = r["feet"]
+            win_w, win_h = group.backend.get_size()
+            rect = pygame.Rect(int(fx - reach - group.offset.x), int(fy - 2 * reach - group.offset.y),
+                               2 * reach, 3 * reach).clip((0, 0, win_w, win_h))
+            self.spray_rect, self.spray_shape = rect, hero.swing_shape()
+            footprints.capture_bodies_request = tuple(rect)
+        if footprints.capture_bodies_result is not None and getattr(self, "spray_rect", None) is not None:
+            import numpy as np
+
+            before, after, (ox, oy) = footprints.capture_bodies_result
+            footprints.capture_bodies_result = None
+            b, a = before[..., :3].astype(int), after[..., :3].astype(int)
+            # spray whitens: drawn pixels no channel of which got darker (the magenta walls darken green)
+            white = np.any(a != b, axis=2) & np.all(a >= b, axis=2)
+            shape = self.spray_shape
+            him = np.zeros_like(white)
+            if shape is not None:                 # his hit shape, 2 px wider, on the capture's pixels
+                hit = pygame.surfarray.array_alpha(shape.mask.to_surface(setcolor=(255, 255, 255, 255),
+                                                                         unsetcolor=(0, 0, 0, 0))).T > 0
+                from scipy import ndimage as nd
+
+                hit = nd.binary_dilation(hit, iterations=2)
+                ys = np.arange(white.shape[0])[:, None] + int(self.spray_rect.y + oy) - shape.rect.y
+                xs = np.arange(white.shape[1])[None, :] + int(self.spray_rect.x + ox) - shape.rect.x
+                ok = (ys >= 0) & (ys < hit.shape[0]) & (xs >= 0) & (xs < hit.shape[1])
+                him = ok & hit[np.clip(ys, 0, hit.shape[0] - 1), np.clip(xs, 0, hit.shape[1] - 1)]
+            r["spray_px"] = int((white & ~him).sum())
+            dump = os.environ.get("PRCH_PRINTS_DUMP")
+            if dump:
+                os.makedirs(dump, exist_ok=True)
+                pygame.image.save(pygame.surfarray.make_surface(np.ascontiguousarray(a.swapaxes(0, 1)).astype(np.uint8)),
+                                  os.path.join(dump, "snow_land_spray.png"))
+            self.spray_rect = None
+
     def _summary(self):
         parts = []
         for name, r in self.res.items():
             parts.append(f"{name} (charge {r['charge']}): landing sink {r['land_sink']:.1f} (walking {r['walk']:.1f}), "
                          f"climb {r['climb_frames']} frames {r['climb_dt']:.2f} s, speed x{r['mul_climb'] or 0:.2f} "
                          f"climbing / x{r['mul_after']:.2f} after, sink after {r['sink_after']:.1f}, "
-                         f"hole depth {r.get('hole_depth', 0):.1f}")
+                         f"hole depth {r.get('hole_depth', 0):.1f}; spray {r['spray_n']} grains, gone after "
+                         f"{r['spray_frames']} frames {r['spray_dt']:.2f} s (longest frame {r.get('spray_max_dt', 0):.3f} s), "
+                         f"drawn {r['spray_px']} px off him")
         return "; ".join(parts)
 
     def decide(self, level):
@@ -2349,9 +2410,17 @@ class SnowLand(Scene):
             bad.append(f"sink after the climb {d['sink_after']:.2f} != walking {d['goal_after']:.2f}")
         if d.get("hole_depth", 0) < 0.9 * want:
             bad.append(f"hole depth {d.get('hole_depth', 0):.1f} < 0.9 x {want:.1f}")
+        want_n = int(round(c["spray_count"] * d["charge"]))
+        if d["spray_n"] != want_n:
+            bad.append(f"spray {d['spray_n']} grains, want {want_n}")
+        if abs(d["spray_dt"] - c["spray_life_s"]) > 2 * frame:
+            bad.append(f"spray gone after {d['spray_dt']:.2f} s, want {c['spray_life_s']}")
+        if d["spray_px"] <= 0:
+            bad.append("spray not drawn")
         w = self.res["water"]
-        if w["climbing"] or w["land_sink"] != 0 or w.get("hole_depth", 0) != 0:
-            bad.append(f"water: sink {w['land_sink']:.1f}, climbing {w['climbing']}, depth {w.get('hole_depth', 0):.1f}")
+        if w["climbing"] or w["land_sink"] != 0 or w.get("hole_depth", 0) != 0 or w["spray_n"]:
+            bad.append(f"water: sink {w['land_sink']:.1f}, climbing {w['climbing']}, depth {w.get('hole_depth', 0):.1f}, "
+                       f"spray {w['spray_n']}")
         return ("fail" if bad else "pass"), self._summary() + (" | " + "; ".join(bad) if bad else "")
 
     def teardown(self, level):
