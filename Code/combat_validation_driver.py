@@ -545,6 +545,7 @@ class WaterHole(Scene):
         from water_hole import FloorHole
 
         hole = FloorHole()
+        hole.style = "shaft"
         hero = level.player.hitbox.center
         hole.place(hero[0], hero[1] + 180)
         level.layout_manager.visible_sprites.water_hole = hole

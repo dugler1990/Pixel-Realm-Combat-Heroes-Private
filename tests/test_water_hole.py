@@ -117,19 +117,32 @@ def test_cube_is_an_isometric_box_with_the_pool_on_the_floor():
 def test_shaft_walls_drop_straight_down():
     shaft = layout_for("shaft", 320, 200)
     cube = layout_for("cube", 320, 200)
-    drop = shaft.cube.floor[0][1] - shaft.cube.rim[0][1]
-    for rim_pt, floor_pt in zip(shaft.cube.rim, shaft.cube.floor):
+    cut = shaft.cube
+    assert cut.rim == cube.cube.rim
+    drop = cut.floor[0][1] - cut.rim[0][1]
+    half = cut.rim[2][1] - cut.cy
+    assert abs(drop - half * 0.70) < 1e-6
+    for rim_pt, floor_pt in zip(cut.rim, cut.floor):
         assert abs(floor_pt[0] - rim_pt[0]) < 1e-6
         assert abs((floor_pt[1] - rim_pt[1]) - drop) < 1e-6
-    assert drop > 10
     assert cube.cube.floor[1][0] < cube.cube.rim[1][0] - 10
     ground, water, wall = compose(shaft, 320, 200)
-    edge_x = int(shaft.cube.rim[1][0]) - 3
-    edge_y = int((shaft.cube.rim[1][1] + shaft.cube.floor[1][1]) / 2)
-    assert wall[edge_y, edge_x, 3] == 255
-    pool_y = int(shaft.cube.cy + drop)
-    assert water[pool_y, int(shaft.cube.cx), 3] == 255
-    assert ground[int(shaft.cube.rim[0][1]) - 3, int(shaft.cube.cx), 3] == 255
+    cx = int(cut.cx)
+    seam_y = int((cut.rim[0][1] + cut.floor[0][1]) / 2)
+    assert wall[seam_y, cx, 3] == 255
+    assert water[seam_y, cx, 3] == 0
+    pool_y = int((cut.floor[0][1] + cut.rim[2][1]) / 2)
+    assert water[pool_y, cx, 3] == 255
+    assert wall[pool_y, cx, 3] == 0
+    # The step under the right corner stays covered.
+    kink_x = int(cut.rim[1][0]) - 2
+    kink_y = int(cut.rim[1][1] + drop * 0.5)
+    assert ground[kink_y, kink_x, 3] == 255
+    assert wall[kink_y, kink_x, 3] == 0
+    assert water[kink_y, kink_x, 3] == 0
+    below = int(cut.rim[2][1]) + 8
+    assert ground[below, cx, 3] == 255
+    assert water[below, cx, 3] == 0
 
 
 def test_water_pixels_stay_inside_the_opening():
