@@ -7,7 +7,7 @@ part). <rig.glb>: the game rig (character file "rig_game"), for the bone tree.
 
 At rest, in the packs' shared model space. A body triangle is hidden when explode_common.covered_faces says the piece
 covers it (6 % / 3 % of the body's rest height) and one of its vertices' main bone is a bone the piece covers: the
-skin_bones of its part, the bones the piece rides, and for gauntlets and boots every bone below those (fingers).
+skin_bones of its part, the bones its slot rides (explode_common.slot_bones, also when the plate bends), and for gauntlets and boots every bone below those (fingers).
 Prints per piece: triangles tested and hidden. Ends with PIECE_HIDES_OK.
 """
 import json
@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "explode"))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "Code"))
 from body_hides import FILE, mesh_sha1  # noqa: E402
-from explode_common import covered_faces, skin_bones  # noqa: E402
+from explode_common import covered_faces, skin_bones, slot_bones  # noqa: E402
 
 PART = {"chest": "torso", "shoulder": "pauldron", "pants": "leg", "gauntlet": "gauntlet", "boot": "boot",
         "belt": "belt", "loincloth": "loincloth"}       # slot -> explode part (skin_bones)
@@ -82,8 +82,8 @@ def main():
         piece = load(root, pack)
         if [str(x) for x in piece["bone_names"]] != names:
             sys.exit(f"{pack}: bones differ from {body_name}'s")
-        rides = {names[j] for j in np.unique(piece["joints"][piece["weights"].astype(np.float32) > 0])}
-        bones = set(skin_bones(PART[base] + side, roles)) | rides
+        rides = slot_bones(slot, roles)                 # the slot's rigid bones, whatever its plate_bend
+        bones = set(skin_bones(PART[base] + side, roles)) | (set(rides) if isinstance(rides, list) else set())
         if base in WHOLE_BELOW:
             bones = below(bones, par)
         ids = [names.index(x) for x in bones if x in names]

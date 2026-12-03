@@ -52,6 +52,11 @@ where hidden skin is seen through, plate stretch (% of edges > 30 % off their re
   (every 4th, 10,000) against the chest pack: 1,648 and 1,648, all equal (scratch rule_equal.py).
 - 2026-12-03: hits: tests/test_body_hides.py (3) pass; mesh_points, armour hits, hero mesh hits, mesh player,
   equipment: 67 passed. test_outfit_pipeline: 20 passed, 4 failed as on main (3 x paint_look, bind_match).
+- 2026-12-03: official fullplate export at `plate_bend` 0.5 + equip_install fullplate, loincloth: 1634 s. Icons
+  re-rendered (byte noise, restored); the loincloth run pack's clips.json predates the jump timing (restored).
+- 2026-12-03: hide lists on the bent packs widened (chest 5,028 -> 6,616, belt 2,385 -> 3,682): bones were taken from
+  the piece's weights, and a bent plate weighs on neighbours (the chest on the arms). Now the slot's rigid bones
+  (`explode_common.slot_bones`, moved from slot_packs.py): the lists equal the measured ones, byte for byte.
 
 ## Tried and dropped
 

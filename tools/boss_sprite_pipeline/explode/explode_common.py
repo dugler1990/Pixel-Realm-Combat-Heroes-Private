@@ -154,6 +154,16 @@ def match_by_centre(done, shells, log=print):
     return out
 
 
+def slot_bones(slot, roles):
+    """The bones an armour slot's plate rides (explode2/slot_packs.py, rigid: each vertex on the one of them whose
+    skin weighs most under it), or "loincloth" (piece_weights' rule)."""
+    base, side = (slot[:-2], slot[-1]) if slot[-2:] in ("_l", "_r") else (slot, None)
+    a, g = (roles.get(f"arm_{side}"), roles.get(f"leg_{side}")) if side else (None, None)
+    return {"chest": [roles["chest"]], "belt": [roles["root"]], "loincloth": "loincloth",
+            "shoulder": [a["shoulder"], a["elbow"]] if a else None, "gauntlet": [a["wrist"], a["hand"]] if a else None,
+            "pants": [g["hip"]] if g else None, "boot": [g["knee"], g["ankle"], g["foot"]] if g else None}[base]
+
+
 HIDE_OUT, HIDE_IN = 0.06, 0.03     # x height: part in front of the skin / skin poking out through the part
 
 
