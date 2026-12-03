@@ -9,8 +9,9 @@ same settings. Nothing new is tuned.
 ## >>> PLACEHOLDER (user): Sunspine's original picture <<<
 The picture Sunspine was split into the 7x6 grid from (as 07/02's was
 `generated\world_levels\frostreach_frame\subs\07\levels\02\composed\composed.png`, 3648 x 2000).
-Not on this PC: `frostreach_frame\subs\19\levels\01\` has only `source\world_crop.png` (1361 x 757) and
-`generation_input.png`, nothing generated. Probably on the Linux machine. Path: ______________________
+Given by the user 2026-12-03 (Downloads\composed.png, 3648 x 2032), copied to
+`generated\world_levels\frostreach_frame\subs\19\levels\01\composed\composed.png` (gitignored); set in
+`levels/sunspine_7x6.json` with objects, checklist and spawn (front of the largest pyramid's door).
 
 ## The method (as run on 07/02)
 1. **Original**: the level's starting picture (the one split into the grid).

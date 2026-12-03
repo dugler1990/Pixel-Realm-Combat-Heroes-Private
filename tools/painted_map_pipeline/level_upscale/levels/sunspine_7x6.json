@@ -1,25 +1,46 @@
 {
- "_note": "Sunspine (area 19, level 01; game level 12 is sunspine_7x6_play). Fields with TODO are the user's to fill; every script refuses to run until they are. Per object, optional (defaults in config.py; the review's settings panel writes them): min_box, max_box (null = no limit), view; after comparing the two ways on a large object: \"large\": \"bigger\" or \"shrink\".",
+ "_note": "Sunspine (area 19, level 01; game level 12 is sunspine_7x6_play, left as it is). Original from the user 2026-12-03 (Downloads\\composed.png, 3648 x 2032; same picture level 12 was made from, its map is that picture stretched to 22473 x 12258). Spawn: in front of the largest pyramid's door (picture px 1395,865). Per object, optional (defaults in config.py; the review's settings panel writes them): min_box, max_box (null = no limit), view; after comparing the two ways on a large object: \"large\": \"bigger\" or \"shrink\".",
  "slug": "sunspine_7x6_refined",
  "title": "Sunspine Refined",
- "original": "TODO: the picture Sunspine was split into the 7x6 grid from (not on this PC; probably the Linux machine)",
+ "original": "C:/Users/Douglas/Pixel-Realm-Combat-Heroes-Private/generated/world_levels/frostreach_frame/subs/19/levels/01/composed/composed.png",
  "map_px": [22473, 12258],
  "landmass_polygon": "C:/Users/Douglas/Pixel-Realm-Combat-Heroes-Private/levels/Frostreach/sunspine_7x6/landmass_polygon.json",
  "objects": {
-  "TODO object name": {"ask": "TODO what the detector is asked for", "gate": "TODO Is there ... in this picture?",
-                       "colour": [0, 255, 0]}
+  "pyramid": {"ask": "pyramid (a large stone pyramid)",
+              "gate": "Is there a stone pyramid in this picture?",
+              "colour": [0, 255, 0]},
+  "sphinx": {"ask": "sphinx (a stone statue of a lying lion with a human head)",
+             "gate": "Is there a sphinx statue (a lying lion with a human head) in this picture?",
+             "colour": [255, 0, 255]},
+  "stone block": {"ask": "large carved stone block lying on the ground",
+                  "gate": "Are there large carved stone blocks lying on the ground in this picture?",
+                  "colour": [255, 160, 0]},
+  "ruins": {"ask": "ruins (broken stone walls or columns)",
+            "gate": "Are there ruined stone walls or broken columns in this picture?",
+            "colour": [255, 40, 40]},
+  "bones": {"ask": "large bones or a skeleton",
+            "gate": "Are there large bones or a skeleton in this picture?",
+            "colour": [0, 255, 255]}
  },
  "confusable": [],
  "checklist": [
-  ["TODO key", "TODO Is there ... in this picture?", "TODO prompt phrase"]
+  ["pyramid", "Is there a stone pyramid in this picture?", "stepped sandstone pyramids with sharp edges and a dark doorway"],
+  ["sphinx", "Is there a sphinx statue (a lying lion with a human head) in this picture?", "a carved stone sphinx statue"],
+  ["block", "Are there large carved stone blocks lying on the ground in this picture?", "large carved sandstone blocks"],
+  ["ruins", "Are there ruined stone walls or broken columns in this picture?", "ruined sandstone walls and broken columns"],
+  ["bones", "Are there large bones or a skeleton in this picture?", "a huge bleached skeleton of ribs and bones"],
+  ["obelisk", "Is there a tall stone obelisk in this picture?", "tall stone obelisks"],
+  ["river", "Is there a dry rocky riverbed in this picture?", "a dry riverbed of grey stones"],
+  ["glyphs", "Are there large patterns or symbols carved into the ground in this picture?", "large ancient symbols carved into the sand"],
+  ["sand", "Is most of the ground sand or rippled desert in this picture?", "rippled desert sand"]
  ],
  "prompt": {
   "head": "Top-down fantasy RPG game art, hand-painted. ",
-  "land": "TODO e.g. A desert land: ",
-  "fallback": "TODO e.g. a sandy plain",
+  "land": "A desert land: ",
+  "fallback": "a sandy desert plain",
   "tail": " Clean, crisp, detailed, finished game-art quality. No people, no characters, no creatures. No text, no letters, no writing."
  },
- "review_keywords": ["TODO"],
- "spawn": "TODO [x, y] in map px, on land",
+ "review_keywords": ["pyramid", "sphinx", "stone block", "ruins", "bones"],
+ "spawn": [8590, 5220],
  "publish": {"repo": "C:/Users/Douglas/Pixel-Realm-Combat-Heroes-Private", "slot": null}
 }
