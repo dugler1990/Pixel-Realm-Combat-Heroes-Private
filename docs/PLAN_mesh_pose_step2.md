@@ -44,21 +44,24 @@ Not in this step: roles file and wounds (step 3), weapons as attachments (4), IK
 
 Each sub-step is one commit and leaves the game working.
 
-**2.1 Skeleton file.**
+**2.1 Skeleton file.** Built 2026-12-03 (9d6c8344).
 - `tools/boss_sprite_pipeline/export_skeleton.py` (Blender, read only on the clips blend): writes
   `Graphics/Meshes/<body>/skeleton.json`: bones in skinning order (name, parent index, rest matrix), armature
-  world matrix, origin and height (R8), `stamp` = the rig record's `bone_hash`, rig id and version. Stops when the
-  blend's bones or parents differ from the rig record.
-- `Code/skeleton.py`: load, `to_local(skin_mats)`, `from_local(root_pos, rotations)`, numpy only.
+  world matrix, root, origin and height (R8), `stamp` = the rig's `bone_hash` (computed from `rig_game`; equals
+  the rig record's). The root is the roles file's `root` (the barb has two parentless bones: `bone_0` and
+  `neutral_bone`). Stops when the blend's bones or parents differ from the rig's, or its order from the pack's.
+- `Code/skeleton.py`: load, `to_local(skin_mats)`, `from_local(local)` (each bone's full matrix relative to its
+  parent: general, a rig whose bones also slide still round-trips), numpy only.
 - `MeshBossPack` loads `skeleton.json` when present and checks its bone order against `bone_names`.
 - Check: `tests/test_skeleton.py`: every barb frame -> local -> back = the pack's matrices within 2e-07; every
   non-root bone's local position constant; stamp equals the rig record's.
 
-**2.2 The pose.**
+**2.2 The pose.** Built 2026-12-03 (a5fbaef9).
 - `Code/mesh_pose.py`: `Pose` = finished skin matrices `[bones, 4, 4]` float32 + `key`. `hero_pose(body pack,
   frame, grip)`: the stored frame, then the closed fingers (hand x closed, as `gripped()` does). Key =
   (body, frame, grip id). Kept: the last pose per character.
-- `PlayerMesh.pose()`: made once per tick in `update`, read by everything below.
+- `PlayerMesh.pose()`: made when first read in a tick and kept until his frame or held weapon changes (`update`
+  has several ways out; one lazy accessor covers them all), read by everything below.
 - Check: `tests/test_mesh_pose.py`: for every frame, with and without each installed weapon's grip, the pose
   equals today's `gripped()` matrices (max difference reported; pass at 1e-06).
 

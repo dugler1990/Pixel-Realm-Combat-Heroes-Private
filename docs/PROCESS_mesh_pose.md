@@ -5,9 +5,14 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Current plan: `PLAN_mesh_pose_step2.md`. Bra
 
 ## Method that works
 
-- Read a character's skeleton (parents, rest matrices) from its clips blend, read only:
-  `<Boss>\tools\boss_sprite_pipeline\.venv-bpy\Scripts\python.exe dump_skeleton.py <clips.blend> <out.json>`
-  (spike script, session scratchpad only, not in the repo; becomes `export_skeleton.py` in step 2.1). Barb: `generated/bosses/barb/game_clips/clips.blend`.
+- A character's skeleton file (parents, rest matrices, stamp, origin), from the weapons worktree; the clips
+  blend is opened, never saved (~10 s):
+  ```
+  $env:OUTFIT_DATA_ROOT = "C:/Users/Douglas/Pixel-Realm-Combat-Heroes-Boss"
+  $bpy = "C:/Users/Douglas/Pixel-Realm-Combat-Heroes-Boss/tools/boss_sprite_pipeline/.venv-bpy/Scripts/python.exe"
+  & $bpy tools/boss_sprite_pipeline/export_skeleton.py Graphics/Meshes/barb --character barb
+  ```
+  Check: `pytest tests/test_skeleton.py tests/test_mesh_pose.py` (the stamp test needs `OUTFIT_DATA_ROOT`).
 - Posed bone in the world = skin matrix x bind matrix, bind = armature world x `matrix_local` x its inverse.
   Local = inverse(parent's posed) x own posed. Skin = posed x inverse(bind).
 - Blend poses relative to the parent (rotation slerp per bone, root position lerp), then rebuild.
@@ -32,6 +37,20 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Current plan: `PLAN_mesh_pose_step2.md`. Bra
 - 2026-12-03: which mapping the game's barb uses: `characters/barb/view/v1/clips` (live mapping, baked
   2026-11-21; `player_clips.py` header), not `snapshots/kinref` (2026-11-29). Same clips (`walk_v1_02`,
   `run_v1_02`); the game cuts one stride (walk f27-58, run f22-38) and removes travel.
+- 2026-12-03 step 2.1 (9d6c8344): `export_skeleton.py`, `Code/skeleton.py`, `Graphics/Meshes/barb/skeleton.json`
+  (29 bones, stamp d2281fd9771e = the rig record's, root bone_0, origin (0.002, 0.007, -0.504), height 1.004).
+  First run stopped: two parentless bones (`bone_0`, `neutral_bone`); the root now comes from the roles file.
+  `tests/test_skeleton.py` 6 pass: all 285 frames to parent-relative and back within 2e-07; bones below a root
+  keep their rest place.
+- 2026-12-03 step 2.2 (a5fbaef9): `Code/mesh_pose.py` (`Pose`, `hero_pose`), `PlayerMesh.pose()`.
+  `tests/test_mesh_pose.py` 4 pass: the pose against today's gripped copies, 13 weapons x 285 frames: max
+  difference 0.00e+00. Nothing reads the pose yet (2.3, 2.4). Mesh / equipment / damage tests (8 files +
+  tests/damage): 403 pass, 2 fail, neither from this step (`club` has no attack def in `attacks.json`: from the
+  weapons-in-game commit cebb74d1; `catches` layer field: from main). Test suite `sword_swing` headless: PASS.
+- 2026-12-03 trial (scratchpad, nothing in the repo): the game on the kinref clips by baking bones only (a
+  bones-only bake of the live clips blend reproduces the pack's `skin_mats` exactly, difference 0.0) and
+  swapping the motion into every barb pack at load. Kinref clips lack the source's first frame: cut frames one
+  earlier.
 
 ## Tried and dropped
 
