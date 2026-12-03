@@ -1,0 +1,43 @@
+{
+ "_note": "Frostreach 07/02 as run 2026-12-01/03 (level 15). Pass 1 then drew all 220 tiles; land_keep is the 115-tile list the object steps used.",
+ "slug": "frostreach_07_02_refined",
+ "title": "Frostreach 07/02 Refined",
+ "original": "C:/Users/Douglas/Pixel-Realm-Combat-Heroes-Private/generated/world_levels/frostreach_frame/subs/07/levels/02/composed/composed.png",
+ "map_px": [23250, 12750],
+ "land_keep": "07_02_keep.json",
+ "objects": {
+  "igloo": {"ask": "igloo (a round dome-shaped hut)",
+            "gate": "Is there at least one igloo (a round dome-shaped hut) in this picture?",
+            "colour": [0, 255, 0]},
+  "cave entrance": {"ask": "cave entrance (a dark opening in a rock face)",
+                    "gate": "Is there a dark cave entrance (a black opening in a rock face) in this picture?",
+                    "colour": [255, 40, 40]},
+  "ice hole": {"ask": "round hole in the ice filled with dark water",
+               "gate": "Is there a round hole in the ice filled with dark water in this picture?",
+               "colour": [0, 255, 255]}
+ },
+ "confusable": [["cave entrance", "ice hole"]],
+ "checklist": [
+  ["igloo", "Is there at least one igloo (a round dome-shaped hut) in this picture?",
+   "round igloos built from carved ice blocks, each with a small arched wooden door"],
+  ["cave", "Is there a dark cave entrance (a black opening in a rock face) in this picture?",
+   "a dark cave entrance in a rocky snow-covered cliff"],
+  ["mountain", "Are there steep jagged rocky mountains in this picture?", "jagged rocky mountains streaked with snow"],
+  ["path", "Is there a footpath or track running across the snow in this picture?", "footpaths in the snow"],
+  ["plates", "Is most of the ground a flat sheet of ice divided into large plates by cracks?",
+   "a flat frozen plain of large cracked ice plates"],
+  ["floes", "Are there tall blocks of ice with vertical sides standing in water in this picture?",
+   "tall cylindrical ice floes with flat tops"],
+  ["water", "Is there a channel or area of dark blue open water in this picture?", "channels of dark blue open water"],
+  ["hole", "Is there a round hole in the ice filled with dark water in this picture?", "a round ice-fishing hole with dark water"]
+ ],
+ "prompt": {
+  "head": "Top-down fantasy RPG game art, hand-painted. ",
+  "land": "A frozen land: ",
+  "fallback": "a snowy plain",
+  "tail": " Clean, crisp, detailed, finished game-art quality. No people, no characters, no creatures. No text, no letters, no writing."
+ },
+ "review_keywords": ["igloo", "cave entrance", "ice hole", "building"],
+ "spawn": [13000, 4800],
+ "publish": {"repo": "C:/Users/Douglas/Pixel-Realm-Combat-Heroes-Private", "slot": null}
+}

@@ -1,0 +1,25 @@
+{
+ "_note": "Sunspine (area 19, level 01; game level 12 is sunspine_7x6_play). Fields with TODO are the user's to fill; every script refuses to run until they are.",
+ "slug": "sunspine_7x6_refined",
+ "title": "Sunspine Refined",
+ "original": "TODO: the picture Sunspine was split into the 7x6 grid from (not on this PC; probably the Linux machine)",
+ "map_px": [22473, 12258],
+ "landmass_polygon": "C:/Users/Douglas/Pixel-Realm-Combat-Heroes-Private/levels/Frostreach/sunspine_7x6/landmass_polygon.json",
+ "objects": {
+  "TODO object name": {"ask": "TODO what the detector is asked for", "gate": "TODO Is there ... in this picture?",
+                       "colour": [0, 255, 0]}
+ },
+ "confusable": [],
+ "checklist": [
+  ["TODO key", "TODO Is there ... in this picture?", "TODO prompt phrase"]
+ ],
+ "prompt": {
+  "head": "Top-down fantasy RPG game art, hand-painted. ",
+  "land": "TODO e.g. A desert land: ",
+  "fallback": "TODO e.g. a sandy plain",
+  "tail": " Clean, crisp, detailed, finished game-art quality. No people, no characters, no creatures. No text, no letters, no writing."
+ },
+ "review_keywords": ["TODO"],
+ "spawn": "TODO [x, y] in map px, on land",
+ "publish": {"repo": "C:/Users/Douglas/Pixel-Realm-Combat-Heroes-Private", "slot": null}
+}
