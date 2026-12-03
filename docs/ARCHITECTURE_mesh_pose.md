@@ -104,9 +104,19 @@ character has a socket: a hand role and a transform. The grip (finger pose) is p
 Today a weapon is skinned to barb's hand bone, so it is exported per character and per clip
 (`export_outfit.py`). `grip_fit` already computes the weapon's placement relative to the hand.
 
-**R8. Anchor, height and reach are fixed values.** Stored with the skeleton. Not derived from the clips
-(`export_mesh_runtime.py` takes them from the posed extents of every exported frame today). The cull / depth box
-is bounded from the posed bones at run time, or from a stored reach.
+**R8. The character's origin belongs to the skeleton, not to the clips.** One rule for every character:
+- origin = the point on the floor under the root bone in the rest pose (x, y of the root's rest head; z = the
+  lowest point of the rest mesh, his soles);
+- height = the rest mesh's height;
+- a clip's root position is relative to that origin. Walk and run already have their travel removed
+  (`player_clips.py`); a lunge or a jump keeps its travel as motion about the origin;
+- the cull / depth box is bounded at run time from the posed bones (each bone's radius measured once from the
+  shape). No stored box, nothing derived from clips.
+Today (`export_mesh_runtime.py`) pivot and box come from the posed extents of every exported frame, and the
+shader turns him about that pivot (`render_backend.py:363,423`): the barb's is (0.137, -0.067) while his idle
+body is centred at (-0.019, 0.017), so he stands and turns about a point 16 % of his height beside him, set by
+how far the attack reaches. A new clip moves it. Changing to the rule shifts him on screen: one look from the
+user, in step 2.
 
 **R9. Caches key on the pose.** An unmodified clip frame keeps a cheap key (clip, frame, grip, wounds); a
 blended or IK pose keys on a hash of its numbers. Hit shapes are posed only when something asks. Posing the hit
@@ -171,8 +181,8 @@ identical textures (the 10 fullplate `albedo.png` are byte-identical), weapon tr
 
 | # | Question | Proposed |
 |---|---|---|
-| A1 | Foot anchor definition (R8) | the rest pose's centre and floor. Moves him 14 % of his height sideways against today and needs one look; or freeze today's numbers and change nothing visible |
-| A2 | `feat/footprints` has unmerged commits in the same files (`player_mesh.py`, `render_backend.py`, `mesh_points.py`) | merge it to main before step 2 starts |
+| A1 | Origin rule (R8) applied in step 2, with one look from the user (he shifts 16 % of his height to stand on his own spot) | yes |
+| A2 | `feat/footprints` has unmerged commits in the same files (`player_mesh.py`, `render_backend.py`, `mesh_points.py`). Not a design matter, only merge order | merge it to main before step 2 starts |
 | A3 | Who redoes the wounds pose code (step 3): this branch, or the mesh-wounds chat | this branch, after step 2; its rules and tests untouched |
 | A4 | Bosses later on the same animation format (stored textures built from it at load) | not now; R10 keeps the door open |
 
@@ -183,4 +193,7 @@ identical textures (the 10 fullplate `albedo.png` are byte-identical), weapon tr
 - Graphics memory: uncompressed textures, one per pack; about 1 GB for a dozen differently dressed heroes
   (review). The separate cleanup job above.
 - Python CPU cost if crowds of mesh monsters later get live poses.
+- Which mapping feeds the game. The barb pack is built from the live mapping (`characters/barb/view/v1/clips`,
+  baked 2026-11-21), not from kinref (`snapshots/kinref`). The pose work reads whatever the mapping produced; same
+  rig, same stamp. Switching is a `clips.view` change and a body rebuild (its own decision).
 - Not checked: whether network play needs hits identical on every machine.
