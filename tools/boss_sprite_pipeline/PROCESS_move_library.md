@@ -98,6 +98,8 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   every frame rendered (`rigfix/anim_video.py`), side by side with frame numbers burned in, 15 fps:
   `anim_library/snap_tests/20261203_b/videos/` (cross, roundhouse, roll_side, kick_heights; `all_four.mp4` = all four
   twice each). Waits on him: pin way, and contact frames for R3b.
+  Stick versions of the same BVHs (front + side, left blue / right red) plus the raw unpinned take:
+  `<group>_stick.mp4`; stick over barb, columns aligned: `all_four_stick_and_barb.mp4`.
 
 ## Tried and dropped
 | Tried | Result | Why dropped |
