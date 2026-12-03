@@ -161,12 +161,12 @@ weapon_data = {
 	"axe": {"attack": "axe", "cooldown": 300, "graphic": "../Graphics/Weapons/Axe/Full.png"},
 	"rapier": {"attack": "rapier", "cooldown": 50, "graphic": "../Graphics/Weapons/Rapier/Full.png"},
 	"sai": {"attack": "sai", "cooldown": 80, "graphic": "../Graphics/Weapons/Sai/Full.png"},
-	# Mesh barb weapons (PLAN_weapons.md): the sword's attack; club cooldown D10; greatsword / warclub the sword's
-	# numbers for testing (user 2026-12-03). Graphic: the item icon.
-	"club": {"attack": "sword", "cooldown": 350, "graphic": "../Graphics/Standard_Items/outfits/barb_weapons_club.png"},
-	"greatsword": {"attack": "sword", "cooldown": 100,
+	# Mesh barb weapons (PLAN_weapons.md): each its own attack def, a copy of the sword's numbers for testing
+	# (user 2026-12-03; config/damage/attacks.json); club cooldown D10. Graphic: the item icon.
+	"club": {"attack": "club", "cooldown": 350, "graphic": "../Graphics/Standard_Items/outfits/barb_weapons_club.png"},
+	"greatsword": {"attack": "greatsword", "cooldown": 100,
 	               "graphic": "../Graphics/Standard_Items/outfits/barb_weapons_greatsword_a.png"},
-	"warclub": {"attack": "sword", "cooldown": 100,
+	"warclub": {"attack": "warclub", "cooldown": 100,
 	            "graphic": "../Graphics/Standard_Items/outfits/barb_weapons_warclub_a.png"}
     }
 
