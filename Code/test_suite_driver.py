@@ -1034,7 +1034,10 @@ class PrintsWalk(Scene):
 
         start = self.ax + self.tests["walk_start_dx"]
         sand, xs, ys = crop(start - tol, self.ax + x0s - tol, self.ay - tol, self.ay + tol)
-        prints = _blobs(sand > thr, self.tests["sole_min_texels"], centres=True)
+        # A print is a mark reaching half the deepest print (the "deep" rule below); the swing foot's
+        # shallow grazes between steps (0.3-2.7 px vs 6-8 px, 2026-12-03) are not prints.
+        core = max(thr, 0.5 * float(sand.max())) if sand.size else thr
+        prints = _blobs(sand > core, self.tests["sole_min_texels"], centres=True)
         centres = sorted(float((xs[0] + c) * texel) for _, _, c in prints)
         gaps = np.diff(centres) if len(centres) > 1 else np.array([])
         skin = level.player.mesh_skin
