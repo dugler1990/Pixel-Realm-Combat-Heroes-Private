@@ -16,6 +16,7 @@ from Settings import (
     DEBUG_DRAW_CONTACTS,
 )
 import contact_debug
+import footprints
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from Entity import Entity
@@ -359,6 +360,11 @@ class YSortCameraGroup(pygame.sprite.Group):
         hole = getattr(self, "water_hole", None)
         if hole is not None:
             hole.draw(self)
+        fog_debug = getattr(self, "ice_fog_debug", None)
+        if fog_debug is not None:
+            fog_debug.draw(self)
+
+        footprints.before_ground(self, focus)
 
         if self.ground_chunks:
             # Only the chunks the camera can see. cache_key stays id(surface) to match
@@ -372,6 +378,8 @@ class YSortCameraGroup(pygame.sprite.Group):
         elif self.ground_surface is not None:
             ground_rect = self.ground_surface.get_rect(topleft=(-self.offset.x, -self.offset.y))
             self.backend.blit(self.ground_surface, ground_rect.topleft, cache_key=id(self.ground_surface))
+
+        footprints.after_ground(self)
 
         if self.height_overlay is not None:
             ox, oy = self.height_overlay_origin
@@ -544,6 +552,10 @@ class YSortCameraGroup(pygame.sprite.Group):
         for area, image_section, building in self.door_covers:
             if area.colliderect(player.rect) and building.depth(feet) >= 0:
                 self.backend.blit(image_section, (area.x - self.offset.x, area.y - self.offset.y))
+
+        if getattr(player, "stuck_arrows", None):
+            import stuck_arrows
+            stuck_arrows.draw(self, player, pygame.time.get_ticks())
 
         # Sky layer: descending rocks (and similar) over units / roofs while still high.
         for sprite in aerial_sprites:

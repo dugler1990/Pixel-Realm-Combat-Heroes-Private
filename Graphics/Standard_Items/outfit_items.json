@@ -160,5 +160,19 @@
   "effect_type": "waist_equip",
   "outfit": "barb/loincloth",
   "base": "loincloth"
+ },
+ {
+  "item_id": "barb_weapons_sword",
+  "item_type": "weapon",
+  "spawn_type": "droppable",
+  "positions": [],
+  "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_sword.png",
+  "effect": {
+   "mesh_piece": "barb_weapons/sword",
+   "weapon": "sword",
+   "side": "r"
+  },
+  "effect_type": "weapon_equip",
+  "outfit": "barb/sword_a"
  }
 ]

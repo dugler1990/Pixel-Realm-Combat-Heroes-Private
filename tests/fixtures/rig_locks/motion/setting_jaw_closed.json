@@ -1,0 +1,106 @@
+{
+ "pose_check": {
+  "bones": {
+   "LeftForeArm>bone_16": [
+    60.9,
+    90
+   ],
+   "RightLeg>bone_7": [
+    46.7,
+    76
+   ],
+   "LeftArm>bone_15": [
+    43.1,
+    11
+   ],
+   "LeftFoot>bone_4": [
+    40.4,
+    16
+   ],
+   "RightFoot>bone_9": [
+    36.5,
+    76
+   ],
+   "LeftShin>bone_3": [
+    33.1,
+    86
+   ],
+   "LeftShoulder>bone_14": [
+    29.3,
+    86
+   ],
+   "RightShoulder>bone_24": [
+    25.4,
+    46
+   ],
+   "RightForeArm>bone_26": [
+    25.4,
+    26
+   ],
+   "RightShin>bone_8": [
+    23.8,
+    90
+   ],
+   "LeftLeg>bone_2": [
+    23.1,
+    41
+   ],
+   "RightArm>bone_25": [
+    17.9,
+    66
+   ],
+   "Chest>bone_12": [
+    11.1,
+    56
+   ],
+   "Spine1>bone_1": [
+    8.3,
+    51
+   ],
+   "Hips>bone_0": [
+    5.7,
+    86
+   ]
+  },
+  "by_role": {
+   "forearm.L": 60.9,
+   "thigh.R": 46.7,
+   "upper_arm.L": 43.1,
+   "ankle.L": 40.4,
+   "ankle.R": 36.5,
+   "shin.L": 33.1,
+   "clavicle.L": 29.3,
+   "clavicle.R": 25.4,
+   "forearm.R": 25.4,
+   "shin.R": 23.8,
+   "thigh.L": 23.1,
+   "upper_arm.R": 17.9,
+   "chest": 11.1,
+   "spine": 8.3,
+   "root": 5.7
+  },
+  "limit": 40.0,
+  "fail": [
+   "LeftForeArm>bone_16",
+   "RightLeg>bone_7",
+   "LeftArm>bone_15",
+   "LeftFoot>bone_4"
+  ],
+  "worst": {
+   "bone": "LeftForeArm>bone_16",
+   "deg": 60.9,
+   "frame": 90
+  }
+ },
+ "proportions": {
+  "source_height": 1.4808,
+  "target_height": 0.5816,
+  "shoulder_ratio": 1.8138,
+  "arm_ratio": 1.1014,
+  "leg_ratio": 0.8343
+ },
+ "body_check": {
+  "skipped": "clip has no frame time"
+ },
+ "lengths": null
+}

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 WORK_ROOT = Path("generated/entity_pipeline")
+STARTS = "_starts"          # start images, beside the sessions. Not a session.
 
 
 def session_dir(name: str) -> Path:

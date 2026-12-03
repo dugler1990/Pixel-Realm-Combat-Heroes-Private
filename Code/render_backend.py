@@ -41,6 +41,9 @@ class RenderBackend:
         """Release backend GPU resources. No-op on backends without any."""
         pass
 
+    # Footprints print mode (GPUBackend only). Callers check this before using print_target & co.
+    supports_prints = False
+
     def draw_rect(self, color, rect, width=0):
         rect = pygame.Rect(rect)
         tmp = pygame.Surface(rect.size, pygame.SRCALPHA)
@@ -377,6 +380,172 @@ void main()
 """
 
 
+# Footprints print mode (docs/footprints/PLAN_footprints.md, Contact): the skinned mesh seen from straight
+# below into a contact texture. Same skinning as _MESH_SKIN_VERTEX_SHADER; position is the body's ground
+# footprint in world px (world y = ground y * sin(elev)), divided by the texel size; h is the true height.
+# No y flip: texel row = world y, so a readback and the draws index it the same way.
+_PRINT_SKIN_VERTEX_SHADER = """
+#version 330 core
+layout(location = 0) in vec3 a_position;
+layout(location = 3) in vec4 a_weights;
+layout(location = 4) in uvec4 a_joints;
+
+uniform vec2  u_target_size;
+uniform vec2  u_origin;
+uniform float u_texel;
+uniform vec3  u_pivot;
+uniform float u_scale;
+uniform float u_yaw;
+uniform float u_elev;
+uniform sampler2D u_bones;
+uniform int u_frame;
+
+out float v_h;
+
+mat4 bone_at(int id) {
+    int x = id * 4;
+    return mat4(
+        texelFetch(u_bones, ivec2(x,     u_frame), 0),
+        texelFetch(u_bones, ivec2(x + 1, u_frame), 0),
+        texelFetch(u_bones, ivec2(x + 2, u_frame), 0),
+        texelFetch(u_bones, ivec2(x + 3, u_frame), 0)
+    );
+}
+
+void main()
+{
+    mat4 skin = bone_at(int(a_joints.x)) * a_weights.x
+              + bone_at(int(a_joints.y)) * a_weights.y
+              + bone_at(int(a_joints.z)) * a_weights.z
+              + bone_at(int(a_joints.w)) * a_weights.w;
+    vec3 skinned = (skin * vec4(a_position, 1.0)).xyz;
+    float cy = cos(u_yaw), sy = sin(u_yaw);
+    vec3 p = skinned - u_pivot;
+    p = vec3(p.x * cy - p.y * sy, p.x * sy + p.y * cy, p.z);
+    vec2 pix = (u_origin + vec2(p.x, -p.y * sin(u_elev)) * u_scale) / u_texel;
+    gl_Position = vec4(pix / u_target_size * 2.0 - 1.0, 0.0, 1.0);
+    v_h = p.z * u_scale;
+}
+"""
+
+_PRINT_FRAGMENT_SHADER = """
+#version 330 core
+in float v_h;
+uniform float u_press;
+uniform float u_curve;
+out vec4 frag_color;
+
+void main()
+{
+    if (v_h > u_press) discard;
+    float c = pow(clamp(1.0 - v_h / u_press, 0.0, 1.0), u_curve);
+    frag_color = vec4(c, 0.0, 0.0, 1.0);
+}
+"""
+
+
+# Footprints quad passes: one vertex shader that places a unit quad over `u_rect` (target px, y = row).
+_PRINT_QUAD_VERTEX_SHADER = """
+#version 330 core
+layout(location = 0) in vec2 a_corner;
+uniform vec4 u_rect;
+uniform vec2 u_target_size;
+void main()
+{
+    vec2 pix = u_rect.xy + a_corner * u_rect.zw;
+    gl_Position = vec4(pix / u_target_size * 2.0 - 1.0, 0.0, 1.0);
+}
+"""
+
+# Shared by the model write and the overlay: the material (index into the u_ arrays) at a world position.
+_PRINT_MATERIAL_GLSL = """
+uniform sampler2D u_mat;
+uniform vec2  u_mat_origin;
+uniform float u_mask_px;
+uniform ivec2 u_mat_size;
+uniform float u_thick[8];
+int material_at(vec2 world)
+{
+    ivec2 t = ivec2(floor((world - u_mat_origin) / u_mask_px));
+    if (any(lessThan(t, ivec2(0))) || any(greaterThanEqual(t, u_mat_size))) return 0;
+    return int(texelFetch(u_mat, t, 0).r * 255.0 + 0.5);
+}
+"""
+
+# Method A write: model = max(model, contact * thickness). Drawn as the contact rect placed in the model
+# map (several copies at -N offsets so the wrap is handled by clipping). Blend MAX.
+_PRINT_MODEL_A_FRAGMENT_SHADER = """
+#version 330 core
+uniform sampler2D u_contact;
+uniform vec2  u_copy;
+uniform vec2  u_contact_origin;
+uniform float u_texel;
+""" + _PRINT_MATERIAL_GLSL + """
+out vec4 frag_color;
+void main()
+{
+    ivec2 c = ivec2(floor(gl_FragCoord.xy - u_copy));
+    float k = texelFetch(u_contact, c, 0).r;
+    if (k <= 0.0) discard;
+    float th = u_thick[material_at(u_contact_origin + (vec2(c) + 0.5) * u_texel)];
+    if (th <= 0.0) discard;
+    frag_color = vec4(k * th, 0.0, 0.0, 1.0);
+}
+"""
+
+# Overlay: one quad over the screen after the ground, blend 2x multiply (0.5 = unchanged; pixels with
+# no print are discarded, so they stay exactly as drawn).
+# Depth d (true px, dent) from the model map; light from its slope; shadow tint by d / thickness; a rim
+# from a ring average of d around the pixel. World y px are ground y * sin(elev): slopes in y * sin(elev).
+_PRINT_OVERLAY_FRAGMENT_SHADER = """
+#version 330 core
+uniform sampler2D u_model;
+uniform int   u_N;
+uniform vec2  u_offset;
+uniform float u_win_h;
+uniform float u_texel;
+uniform float u_sin_elev;
+uniform vec3  u_light;
+uniform float u_relief;
+uniform float u_rim_r;
+uniform vec3  u_shadow[8];
+uniform vec3  u_rimtint[8];
+uniform float u_rim[8];
+""" + _PRINT_MATERIAL_GLSL + """
+out vec4 frag_color;
+float depth_at(ivec2 w)
+{
+    ivec2 m = ivec2(((w.x % u_N) + u_N) % u_N, ((w.y % u_N) + u_N) % u_N);
+    return texelFetch(u_model, m, 0).r;
+}
+void main()
+{
+    // Untouched pixels are not written at all: 0.5 in an 8-bit target is 128/255, which brightens by 1.
+    vec2 world = u_offset + vec2(gl_FragCoord.x, u_win_h - gl_FragCoord.y);
+    int mat = material_at(world);
+    float th = u_thick[mat];
+    if (th <= 0.0) discard;
+    ivec2 w = ivec2(floor(world / u_texel));
+    float d = depth_at(w);
+    float ring = 0.0;
+    for (int i = 0; i < 8; i++) {
+        float a = float(i) * 0.785398;
+        ring += depth_at(w + ivec2(round(vec2(cos(a), sin(a)) * u_rim_r)));
+    }
+    ring /= 8.0;
+    if (d <= 0.0 && ring <= 0.0) discard;
+    float gx = (depth_at(w + ivec2(1, 0)) - depth_at(w - ivec2(1, 0))) / (2.0 * u_texel);
+    float gy = (depth_at(w + ivec2(0, 1)) - depth_at(w - ivec2(0, 1))) / (2.0 * u_texel) * u_sin_elev;
+    vec3 n = normalize(vec3(gx, gy, 1.0));
+    float lit = mix(1.0, max(dot(n, u_light), 0.0) / u_light.z, u_relief);
+    vec3 f = vec3(lit);
+    f *= mix(vec3(1.0), u_shadow[mat], clamp(d / th, 0.0, 1.0));
+    f *= mix(vec3(1.0), u_rimtint[mat], clamp(u_rim[mat] * max(ring - d, 0.0) / th, 0.0, 1.0));
+    frag_color = vec4(clamp(f * 0.5, 0.0, 1.0), 1.0);
+}
+"""
+
+
 class GPUBackend(RenderBackend):
     """PyOpenGL batched sprite renderer. raw_surface is None by design."""
 
@@ -451,6 +620,10 @@ class GPUBackend(RenderBackend):
         glViewport(0, 0, width, height)
         self._mesh_shader = None
         self._mesh_skin_shader = None
+        self._print_shader = None
+        self._print_targets = {}      # name -> {"fbo", "tex", "w", "h"}
+        self._printing = None         # the target bound between begin_print and end_print
+        self._print_press = (1.0, 1.0, 1.0)
         renderer = glGetString(GL_RENDERER)
         vendor = glGetString(GL_VENDOR)
         if isinstance(renderer, bytes):
@@ -1064,10 +1237,14 @@ class GPUBackend(RenderBackend):
             glDeleteTextures([gl_tex])
 
     def shutdown(self):
+        for t in getattr(self, "_print_targets", {}).values():
+            glDeleteFramebuffers(1, [t["fbo"]])
+            glDeleteTextures([t["tex"]])
+        self._print_targets = {}
         texture_ids = [self._texture, self._atlas_texture]
         texture_ids.extend(st["tex"] for st in getattr(self, "_mesh_state", {}).values())
         for st in getattr(self, "_skin_state", {}).values():
-            texture_ids.extend((st["tex"], st["bones"]))
+            texture_ids.extend((st["bones"],) if st.get("shared") else (st["tex"], st["bones"]))
         if getattr(self, "_grass_atlas_texture", None) is not None:
             texture_ids.append(self._grass_atlas_texture)
         if getattr(self, "_smoke_atlas_texture", None) is not None:
@@ -1146,6 +1323,11 @@ class GPUBackend(RenderBackend):
             return st
         if self._mesh_skin_shader is None:
             self._init_skin_pipeline()
+        base = getattr(pack, "base", None)
+        if base is not None:                     # a gripped copy (mesh_boss.MeshBossPack.gripped): only its bones differ
+            st = self._skin_state[pack.name] = dict(self._skin_pack_state(base), shared=True,
+                                                    bones=self._skin_bones_texture(pack.skin_mats))
+            return st
         tex = glGenTextures(1)
         glBindTexture(GL_TEXTURE_2D, tex)
         surf = pygame.image.load(pack.albedo_path).convert_alpha()
@@ -1157,19 +1339,7 @@ class GPUBackend(RenderBackend):
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
 
-        mats = np.asarray(pack.skin_mats, dtype=np.float32)
-        cols = np.transpose(mats, (0, 1, 3, 2))
-        frames, bones = cols.shape[0], cols.shape[1]
-        image = np.ascontiguousarray(cols.reshape(frames, bones * 4, 4))
-        bones_tex = glGenTextures(1)
-        glBindTexture(GL_TEXTURE_2D, bones_tex)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, bones * 4, frames, 0,
-                     GL_RGBA, GL_FLOAT, image)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        glBindTexture(GL_TEXTURE_2D, 0)
+        bones_tex = self._skin_bones_texture(pack.skin_mats)
 
         pos = np.asarray(pack.rest_pos, dtype=np.float32)
         nrm = np.asarray(pack.rest_nrm, dtype=np.float32) / 127.0
@@ -1202,6 +1372,24 @@ class GPUBackend(RenderBackend):
             "tex": tex, "bones": bones_tex, "n_idx": int(idx.size), "vao": vao, "ebo": ebo,
         }
         return st
+
+    @staticmethod
+    def _skin_bones_texture(skin_mats):
+        """The per-frame bone matrices as a float texture: row = frame, 4 texels (columns) per bone."""
+        mats = np.asarray(skin_mats, dtype=np.float32)
+        cols = np.transpose(mats, (0, 1, 3, 2))
+        frames, bones = cols.shape[0], cols.shape[1]
+        image = np.ascontiguousarray(cols.reshape(frames, bones * 4, 4))
+        bones_tex = glGenTextures(1)
+        glBindTexture(GL_TEXTURE_2D, bones_tex)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, bones * 4, frames, 0,
+                     GL_RGBA, GL_FLOAT, image)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        return bones_tex
 
     def _mesh_projected_bounds(self, pack, screen_pos, facing_deg, scale, elevation_deg):
         """Unclamped screen box of the mesh, and whether that box leaves the window."""
@@ -1247,16 +1435,312 @@ class GPUBackend(RenderBackend):
         glClear(GL_DEPTH_BUFFER_BIT)
         glDisable(GL_SCISSOR_TEST)
 
+    # --- footprints print mode -------------------------------------------------------------------
+    supports_prints = True
+
+    def print_target(self, name, w, h):
+        """An R16F texture + framebuffer `name`, w x h texels; made or resized on demand."""
+        t = self._print_targets.get(name)
+        if t is not None and (t["w"], t["h"]) == (w, h):
+            return t
+        if t is not None:
+            glDeleteFramebuffers(1, [t["fbo"]])
+            glDeleteTextures([t["tex"]])
+        tex = glGenTextures(1)
+        glBindTexture(GL_TEXTURE_2D, tex)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R16F, w, h, 0, GL_RED, GL_FLOAT, None)
+        for p, v in ((GL_TEXTURE_MIN_FILTER, GL_NEAREST), (GL_TEXTURE_MAG_FILTER, GL_NEAREST),
+                     (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)):
+            glTexParameteri(GL_TEXTURE_2D, p, v)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        fbo = glGenFramebuffers(1)
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0)
+        complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        if not complete:
+            glDeleteFramebuffers(1, [fbo])
+            glDeleteTextures([tex])
+            self._print_targets.pop(name, None)
+            return None
+        t = self._print_targets[name] = {"fbo": fbo, "tex": tex, "w": w, "h": h}
+        return t
+
+    def begin_print(self, target):
+        """Clear `target` and draw meshes into it (draw_mesh_boss) until end_print: closeness to the
+        ground, max-blended. The sprite batch is flushed first so nothing queued lands in it."""
+        self._flush_batch()
+        glBindFramebuffer(GL_FRAMEBUFFER, target["fbo"])
+        glViewport(0, 0, target["w"], target["h"])
+        glClearColor(0.0, 0.0, 0.0, 0.0)
+        glClear(GL_COLOR_BUFFER_BIT)
+        glDisable(GL_DEPTH_TEST)
+        glBlendEquation(GL_MAX)
+        glBlendFunc(GL_ONE, GL_ONE)
+        self._printing = target
+
+    def set_print_press(self, press_px, curve, texel_px):
+        """For the next body: touching = within press_px of the ground; falloff exponent; world px per texel."""
+        self._print_press = (float(press_px), float(curve), float(texel_px))
+
+    def end_print(self):
+        glBlendEquation(GL_FUNC_ADD)
+        glBlendFunc(*_DEFAULT_BLEND_FUNC)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        glViewport(0, 0, self._width, self._height)
+        self._printing = None
+
+    def read_print_target(self, target):
+        """The texture as a (h, w) float32 array, row = world y (no flip)."""
+        out = np.empty((target["h"], target["w"]), dtype=np.float32)
+        glBindFramebuffer(GL_FRAMEBUFFER, target["fbo"])
+        glPixelStorei(GL_PACK_ALIGNMENT, 1)
+        glReadPixels(0, 0, target["w"], target["h"], GL_RED, GL_FLOAT, out)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        return out
+
+    def draw_print_debug(self, target, dest_rect):
+        """Add the texture's red over `dest_rect` (screen px): a debug view, 0 adds nothing."""
+        self._flush_batch()
+        glBlendFunc(GL_ONE, GL_ONE)
+        self._push_batch(target["tex"], dest_rect, (0.0, 0.0, 1.0, 1.0))
+        self._flush_batch()
+        glBlendFunc(*_DEFAULT_BLEND_FUNC)
+
+    def print_float_target(self, name, n, internal=None):
+        """An n x n float target (R32F by default) with framebuffer; cleared to 0 when made."""
+        t = self._print_targets.get(name)
+        if t is not None and t["w"] == n:
+            return t
+        if t is not None:
+            glDeleteFramebuffers(1, [t["fbo"]])
+            glDeleteTextures([t["tex"]])
+        tex = glGenTextures(1)
+        glBindTexture(GL_TEXTURE_2D, tex)
+        glTexImage2D(GL_TEXTURE_2D, 0, internal or GL_R32F, n, n, 0, GL_RED, GL_FLOAT, None)
+        for p, v in ((GL_TEXTURE_MIN_FILTER, GL_NEAREST), (GL_TEXTURE_MAG_FILTER, GL_NEAREST),
+                     (GL_TEXTURE_WRAP_S, GL_REPEAT), (GL_TEXTURE_WRAP_T, GL_REPEAT)):
+            glTexParameteri(GL_TEXTURE_2D, p, v)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        fbo = glGenFramebuffers(1)
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo)
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0)
+        complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE
+        if complete:
+            glClearColor(0.0, 0.0, 0.0, 0.0)
+            glClear(GL_COLOR_BUFFER_BIT)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        if not complete:
+            glDeleteFramebuffers(1, [fbo])
+            glDeleteTextures([tex])
+            self._print_targets.pop(name, None)
+            return None
+        t = self._print_targets[name] = {"fbo": fbo, "tex": tex, "w": n, "h": n}
+        return t
+
+    def print_clear_rects(self, target, rects):
+        """Clear (x, y, w, h) rects of `target` (texels, y = row) to 0."""
+        if not rects:
+            return
+        self._flush_batch()
+        glBindFramebuffer(GL_FRAMEBUFFER, target["fbo"])
+        glViewport(0, 0, target["w"], target["h"])
+        glClearColor(0.0, 0.0, 0.0, 0.0)
+        glEnable(GL_SCISSOR_TEST)
+        for x, y, w, h in rects:
+            glScissor(int(x), int(y), int(w), int(h))
+            glClear(GL_COLOR_BUFFER_BIT)
+        glDisable(GL_SCISSOR_TEST)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        glViewport(0, 0, self._width, self._height)
+
+    def print_material_texture(self, array):
+        """Upload a (h, w) uint8 array of material indices; returns the texture's size."""
+        h, w = array.shape
+        tex = getattr(self, "_print_mat_tex", None)
+        if tex is None:
+            tex = self._print_mat_tex = glGenTextures(1)
+            self._print_mat_size = None
+        glBindTexture(GL_TEXTURE_2D, tex)
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
+        data = np.ascontiguousarray(array, dtype=np.uint8)
+        if self._print_mat_size != (w, h):
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, w, h, 0, GL_RED, GL_UNSIGNED_BYTE, data)
+            for p, v in ((GL_TEXTURE_MIN_FILTER, GL_NEAREST), (GL_TEXTURE_MAG_FILTER, GL_NEAREST),
+                         (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)):
+                glTexParameteri(GL_TEXTURE_2D, p, v)
+            self._print_mat_size = (w, h)
+        else:
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RED, GL_UNSIGNED_BYTE, data)
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4)
+        glBindTexture(GL_TEXTURE_2D, 0)
+
+    def _print_quad_program(self, key, fragment_src):
+        progs = self.__dict__.setdefault("_print_quad_programs", {})
+        prog = progs.get(key)
+        if prog is None:
+            prog = progs[key] = compileProgram(
+                compileShader(_PRINT_QUAD_VERTEX_SHADER, GL_VERTEX_SHADER),
+                compileShader(fragment_src, GL_FRAGMENT_SHADER),
+            )
+        if getattr(self, "_print_quad_vao", None) is None:
+            corners = np.array([0, 0, 1, 0, 0, 1, 1, 1], dtype=np.float32)
+            self._print_quad_vao = glGenVertexArrays(1)
+            self._print_quad_vbo = glGenBuffers(1)
+            glBindVertexArray(self._print_quad_vao)
+            glBindBuffer(GL_ARRAY_BUFFER, self._print_quad_vbo)
+            glBufferData(GL_ARRAY_BUFFER, corners.nbytes, corners, GL_STATIC_DRAW)
+            glEnableVertexAttribArray(0)
+            glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, ctypes.c_void_p(0))
+            glBindVertexArray(0)
+            glBindBuffer(GL_ARRAY_BUFFER, 0)
+        return prog
+
+    @staticmethod
+    def _print_material_uniforms(prog, mat):
+        """mat: {"origin", "mask_px", "size", "thick": [8]} plus, for the overlay, shadow/rimtint/rim."""
+        u = lambda n: glGetUniformLocation(prog, n)  # noqa: E731
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D, mat["tex"])
+        glUniform1i(u("u_mat"), 1)
+        glUniform2f(u("u_mat_origin"), *[float(v) for v in mat["origin"]])
+        glUniform1f(u("u_mask_px"), float(mat["mask_px"]))
+        glUniform2i(u("u_mat_size"), *[int(v) for v in mat["size"]])
+        glUniform1fv(u("u_thick"), 8, np.asarray(mat["thick"], dtype=np.float32))
+
+    def print_model_write_a(self, model, contact, copies, contact_origin, texel, mat):
+        """Method A: max the contact (x material thickness) into `model` at each copy position (texels)."""
+        prog = self._print_quad_program("model_a", _PRINT_MODEL_A_FRAGMENT_SHADER)
+        self._flush_batch()
+        glBindFramebuffer(GL_FRAMEBUFFER, model["fbo"])
+        glViewport(0, 0, model["w"], model["h"])
+        glDisable(GL_DEPTH_TEST)
+        glBlendEquation(GL_MAX)
+        glBlendFunc(GL_ONE, GL_ONE)
+        glUseProgram(prog)
+        u = lambda n: glGetUniformLocation(prog, n)  # noqa: E731
+        glUniform2f(u("u_target_size"), float(model["w"]), float(model["h"]))
+        glUniform2f(u("u_contact_origin"), float(contact_origin[0]), float(contact_origin[1]))
+        glUniform1f(u("u_texel"), float(texel))
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, contact["tex"])
+        glUniform1i(u("u_contact"), 0)
+        self._print_material_uniforms(prog, mat)
+        glActiveTexture(GL_TEXTURE0)
+        glBindVertexArray(self._print_quad_vao)
+        for cx, cy in copies:
+            glUniform4f(u("u_rect"), float(cx), float(cy), float(contact["w"]), float(contact["h"]))
+            glUniform2f(u("u_copy"), float(cx), float(cy))
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        glBindVertexArray(0)
+        glUseProgram(0)
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glBlendEquation(GL_FUNC_ADD)
+        glBlendFunc(*_DEFAULT_BLEND_FUNC)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        glViewport(0, 0, self._width, self._height)
+
+    def print_overlay(self, model, offset, texel, sin_elev, light, relief, rim_r, mat):
+        """The prints over the drawn ground: 2x multiply (0.5 = unchanged) over the whole window."""
+        prog = self._print_quad_program("overlay", _PRINT_OVERLAY_FRAGMENT_SHADER)
+        self._flush_batch()
+        glBlendFuncSeparate(GL_DST_COLOR, GL_SRC_COLOR, GL_ZERO, GL_ONE)
+        glUseProgram(prog)
+        u = lambda n: glGetUniformLocation(prog, n)  # noqa: E731
+        glUniform2f(u("u_target_size"), float(self._width), float(self._height))
+        glUniform4f(u("u_rect"), 0.0, 0.0, float(self._width), float(self._height))
+        glUniform1i(u("u_N"), int(model["w"]))
+        glUniform2f(u("u_offset"), float(offset[0]), float(offset[1]))
+        glUniform1f(u("u_win_h"), float(self._height))
+        glUniform1f(u("u_texel"), float(texel))
+        glUniform1f(u("u_sin_elev"), float(sin_elev))
+        glUniform3f(u("u_light"), *[float(v) for v in light])
+        glUniform1f(u("u_relief"), float(relief))
+        glUniform1f(u("u_rim_r"), float(rim_r))
+        glUniform3fv(u("u_shadow"), 8, np.asarray(mat["shadow"], dtype=np.float32))
+        glUniform3fv(u("u_rimtint"), 8, np.asarray(mat["rimtint"], dtype=np.float32))
+        glUniform1fv(u("u_rim"), 8, np.asarray(mat["rim"], dtype=np.float32))
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, model["tex"])
+        glUniform1i(u("u_model"), 0)
+        self._print_material_uniforms(prog, mat)
+        glActiveTexture(GL_TEXTURE0)
+        glBindVertexArray(self._print_quad_vao)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        glBindVertexArray(0)
+        glUseProgram(0)
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glActiveTexture(GL_TEXTURE0)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glBlendFunc(*_DEFAULT_BLEND_FUNC)
+
+    def read_screen(self, rect):
+        """(h, w, 4) uint8 of the default framebuffer over screen rect (x, y, w, h), top row first."""
+        self._flush_batch()
+        x, y, w, h = (int(v) for v in rect)
+        glPixelStorei(GL_PACK_ALIGNMENT, 1)
+        raw = glReadPixels(x, self._height - (y + h), w, h, GL_RGBA, GL_UNSIGNED_BYTE)
+        return np.flipud(np.frombuffer(raw, dtype=np.uint8).reshape(h, w, 4)).copy()
+
+    def _print_mesh(self, pack, frame_index, feet, facing_deg, scale, elevation_deg, pivot):
+        """Print mode body: `feet` in world px from the target's origin. Skinned packs only for now (the
+        packed path shares one VBO/EBO across packs; bosses come later in the plan)."""
+        if not getattr(pack, "skinned", False):
+            return False
+        if self._print_shader is None:
+            self._print_shader = compileProgram(
+                compileShader(_PRINT_SKIN_VERTEX_SHADER, GL_VERTEX_SHADER),
+                compileShader(_PRINT_FRAGMENT_SHADER, GL_FRAGMENT_SHADER),
+            )
+            u = lambda n: glGetUniformLocation(self._print_shader, n)  # noqa: E731
+            self._u_print = {n: u("u_" + n) for n in
+                             ("target_size", "origin", "texel", "pivot", "scale", "yaw", "elev",
+                              "bones", "frame", "press", "curve")}
+        if self._mesh_skin_shader is None:     # the print pass can run before the first colour draw
+            self._init_skin_pipeline()
+        st = self._skin_pack_state(pack)
+        target = self._printing
+        press, curve, texel = self._print_press
+        glUseProgram(self._print_shader)
+        glBindVertexArray(st["vao"])
+        glUniform2f(self._u_print["target_size"], float(target["w"]), float(target["h"]))
+        glUniform2f(self._u_print["origin"], float(feet[0]), float(feet[1]))
+        glUniform1f(self._u_print["texel"], texel)
+        glUniform3f(self._u_print["pivot"], *[float(v) for v in (pack.pivot if pivot is None else pivot)])
+        glUniform1f(self._u_print["scale"], float(scale))
+        glUniform1f(self._u_print["yaw"], math.radians(float(facing_deg)))
+        glUniform1f(self._u_print["elev"], math.radians(float(elevation_deg)))
+        glUniform1i(self._u_print["frame"], int(frame_index))
+        glUniform1f(self._u_print["press"], press)
+        glUniform1f(self._u_print["curve"], curve)
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D, st["bones"])
+        glUniform1i(self._u_print["bones"], 1)
+        glActiveTexture(GL_TEXTURE0)
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, st["ebo"])
+        glDrawElements(GL_TRIANGLES, st["n_idx"], GL_UNSIGNED_INT, None)
+        glBindVertexArray(0)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glUseProgram(0)
+        return True
+
     def draw_mesh_boss(self, pack, frame_index, screen_pos, facing_deg, scale,
                        elevation_deg, light_dir, ambient, tint=(1.0, 1.0, 1.0, 1.0),
-                       pivot=None, clear_depth=True, clear_pad=0.0, bone_override=None):
+                       pivot=None, clear_depth=True, clear_pad=0.0, triangles=None, bone_override=None):
         """`pivot`: draw about another pack's pivot (a worn piece about its wearer's: the packs share model
         space, each has its own pivot). `clear_depth=False`: keep the depth already drawn (the wearer's), so
-        body and pieces hide each other; the wearer clears once with `clear_pad`."""
+        body and pieces hide each other; the wearer clears once with `clear_pad`. `triangles`: (key, indices) to
+        draw instead of all of a skinned pack's (the body without what its worn pieces hide, body_hides.py)."""
+        if self._printing is not None:
+            return self._print_mesh(pack, frame_index, screen_pos, facing_deg, scale, elevation_deg, pivot)
         if getattr(pack, "skinned", False):
             return self._draw_skinned_boss(
                 pack, frame_index, screen_pos, facing_deg, scale,
-                elevation_deg, light_dir, ambient, tint, pivot, clear_depth, clear_pad,
+                elevation_deg, light_dir, ambient, tint, pivot, clear_depth, clear_pad, triangles,
                 bone_override)
         if getattr(self, "_mesh_shader", None) is None:
             self._init_mesh_pipeline()
@@ -1307,6 +1791,23 @@ class GPUBackend(RenderBackend):
             BENCHMARK_RUNTIME.metrics.record_gpu_draw_call()
         return True
 
+    _SUBSET_EBOS = 8           # index buffers kept for drawn subsets (worn sets); the oldest is freed
+
+    def _subset_ebo(self, pack, key, indices):
+        """An index buffer for part of a pack's triangles, made once per (pack, key)."""
+        cache = self.__dict__.setdefault("_skin_subsets", {})
+        k = (pack.name, key)
+        if k not in cache:
+            if len(cache) >= self._SUBSET_EBOS:
+                old = next(iter(cache))
+                glDeleteBuffers(1, [cache.pop(old)[0]])
+            idx = np.ascontiguousarray(indices, dtype=np.uint32).reshape(-1)
+            ebo = glGenBuffers(1)
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo)
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.nbytes, idx, GL_STATIC_DRAW)
+            cache[k] = (ebo, int(idx.size))
+        return cache[k]
+
     def _wound_bone_texture(self, bone_override):
         """One scratch bone texture per bone count. One frame, laid out like `_skin_pack_state`."""
         mats = np.asarray(bone_override, dtype=np.float32)
@@ -1331,8 +1832,8 @@ class GPUBackend(RenderBackend):
         return tex
 
     def _draw_skinned_boss(self, pack, frame_index, screen_pos, facing_deg, scale,
-                           elevation_deg, light_dir, ambient, tint, pivot=None, clear_depth=True,
-                           clear_pad=0.0, bone_override=None):
+                           elevation_deg, light_dir, ambient, tint, pivot=None, clear_depth=True, clear_pad=0.0,
+                           triangles=None, bone_override=None):
         if self._mesh_skin_shader is None:
             self._init_skin_pipeline()
         st = self._skin_pack_state(pack)
@@ -1364,9 +1865,10 @@ class GPUBackend(RenderBackend):
         glDepthFunc(GL_LEQUAL)
         if clear_depth:
             self._scissor_depth_clear(pack, screen_pos, facing_deg, scale, elevation_deg, clear_pad)
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, st["ebo"])
+        ebo, n_idx = (st["ebo"], st["n_idx"]) if triangles is None else self._subset_ebo(pack, *triangles)
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo)
         if os.environ.get("PRCH_MESH_SKIP_DRAW", "0") == "0":
-            glDrawElements(GL_TRIANGLES, st["n_idx"], GL_UNSIGNED_INT, None)
+            glDrawElements(GL_TRIANGLES, n_idx, GL_UNSIGNED_INT, None)
         glDisable(GL_DEPTH_TEST)
         glBindVertexArray(0)
         glBindTexture(GL_TEXTURE_2D, 0)

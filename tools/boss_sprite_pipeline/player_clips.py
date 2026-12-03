@@ -1,48 +1,92 @@
-"""Turn retargeted clips into the three a mesh player needs: idle, move, attack.
+"""Turn a character's mapped clips into the ones a mesh player needs: idle, move, run, attack, cast, jump.
 
-    .venv-bpy/Scripts/python.exe player_clips.py <animated.blend> <out.blend>
-        [--idle settle_01] [--move jokesillyrun] [--attack overheadchop] [--attack-frames 45-60,108-138]
+    .venv-bpy/Scripts/python.exe player_clips.py <out.blend> --character <c> [--dry-run]
+    (picks and paths from outfits/<c>/character.json "clips", no defaults; --dry-run prints them and stops)
 
-The input is a retarget_bvh.py output (one action per clip). Writes <out.blend> with exactly the actions
-idle, move, attack (the names MeshBoss resolves) and <out>.json with what was done.
+The input is the rigging library's mapping of each clip onto his rig (anim web, 8768): <clips.view>/base.glb
+(his mesh on his rig) and <clips.view>/clips/<clip>.glb (one action each). Loaded as the library loads them
+(rigging/blender/read_write.load_target): an empty scene, base.glb, then each clip, its action kept and its own
+armature and bone shape deleted. Same bones and rest poses, so the action plays on the base armature unchanged.
+A clip glb keys one source frame per scene frame; the scene runs at the source BVH's rate
+(<clips.source>/<clip>.bvh "Frame Time"). Paths: relative to OUTFIT_DATA_ROOT (the Boss folder), else this repo.
 
-idle    the idle clip as is
-move    one stride cycle of the locomotion clip: the window (start, length) whose last pose best
-        matches its first, the root's horizontal travel removed (the game moves him; the clip
-        steps in place). travel_per_frame (model units) is recorded so the player can phase
-        the cycle on distance walked, like the sprite walk.
-attack  the attack clip cut to --attack-frames: inclusive source frame ranges, spliced in order
-        (overheadchop: the arm going up, then the chop; the long hold between is dropped)
+Writes <out.blend> with exactly the actions idle, move, run, attack, cast, jump (the names PlayerMesh picks) and
+<out folder>/clips.json, the pack's clips.json (what was done per clip).
+
+idle, jump    the clip as is (jump: its timed parts, jump_timing, written to clips.json for the leap)
+move, run     one stride cycle of the locomotion clip: the window (start, length) whose last pose best
+              matches its first, the root's horizontal travel removed (the game moves him; the clip
+              steps in place). travel_per_frame (model units) is recorded so the player can phase
+              the cycle on distance covered, like the sprite walk.
+attack, cast  the clip cut to attack_frames / cast_frames: inclusive source frame ranges, spliced in order
 """
 import json
 import os
 import sys
+from pathlib import Path
 
 import bpy
 import numpy as np
 
-ARGS = sys.argv[1:]
+ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+if "--character" not in ARGS:
+    sys.exit("player_clips.py: give --character <c> (outfits/<c>/character.json \"clips\")")
+_i = ARGS.index("--character")
+CHARACTER = ARGS[_i + 1]
+del ARGS[_i:_i + 2]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import characters  # noqa: E402
 
-
-def opt(name, default):
-    if name in ARGS:
-        i = ARGS.index(name)
-        val = ARGS[i + 1]
-        del ARGS[i:i + 2]
-        return val
-    return default
-
-
-IDLE = opt("--idle", "settle_01")
-MOVE = opt("--move", "jokesillyrun")
-ATTACK = opt("--attack", "overheadchop")
-ATTACK_FRAMES = [[int(v) for v in r.split("-")] for r in opt("--attack-frames", "45-60,108-138").split(",")]
-SRC, OUT = (os.path.abspath(a) for a in ARGS[:2])
+CHOICE = characters.clip_choice(CHARACTER)
+if "--dry-run" in ARGS:
+    print("PLAYER_CLIPS_CHOICE", json.dumps(CHOICE))
+    sys.exit(0)
+ROOT_DIR = Path(os.environ.get("OUTFIT_DATA_ROOT") or Path(__file__).resolve().parents[2])
+VIEW = ROOT_DIR / CHOICE["view"]
+SOURCE = ROOT_DIR / CHOICE["source"]
+GAME = ("idle", "move", "run", "attack", "cast", "jump")   # game name -> CHOICE[name] is the clip
+OUT = os.path.abspath(ARGS[0])
 CYCLE_MIN, CYCLE_MAX = 12, 48      # frames
 ROOT = "bone_0"
 
-bpy.ops.wm.open_mainfile(filepath=SRC)
-arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+
+def source_fps(clip):
+    """Frames per second of the clip's source BVH (its Frame Time)."""
+    with open(SOURCE / f"{clip}.bvh", encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("Frame Time:"):
+                return round(1.0 / float(line.split(":", 1)[1]))
+    sys.exit(f"player_clips.py: no Frame Time in {SOURCE / (clip + '.bvh')}")
+
+
+def drop_not_exported():
+    for coll in [c for c in bpy.data.collections if c.name.startswith("glTF_not_exported")]:
+        for o in list(coll.objects):
+            bpy.data.objects.remove(o, do_unlink=True)
+        bpy.data.collections.remove(coll)
+
+
+# --- load: base.glb, then each pick's action ---------------------------------------------------------
+rates = {CHOICE[g]: source_fps(CHOICE[g]) for g in GAME}
+if len(set(rates.values())) != 1:
+    sys.exit(f"player_clips.py: the picks' source rates differ: {rates}")
+bpy.ops.wm.read_factory_settings(use_empty=True)   # factory 24 fps: one key per whole frame on import
+bpy.ops.import_scene.gltf(filepath=str(VIEW / "base.glb"))
+drop_not_exported()
+arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
+for clip in sorted(set(CHOICE[g] for g in GAME)):
+    objs, acts_before = set(bpy.data.objects), set(bpy.data.actions)
+    bpy.ops.import_scene.gltf(filepath=str(VIEW / "clips" / f"{clip}.glb"))
+    new = [a for a in bpy.data.actions if a not in acts_before]
+    if len(new) != 1:
+        sys.exit(f"player_clips.py: {clip}.glb gave {len(new)} actions")
+    new[0].name = clip
+    new[0].use_fake_user = True
+    for o in [o for o in bpy.data.objects if o not in objs]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    drop_not_exported()
+scene = bpy.context.scene
+scene.render.fps = next(iter(rates.values()))
 for o in bpy.data.objects:                       # analysis needs bones only: skip the 700k-vert mesh
     if o.type == "MESH":
         for m in o.modifiers:
@@ -50,7 +94,6 @@ for o in bpy.data.objects:                       # analysis needs bones only: sk
 ad = arm.animation_data or arm.animation_data_create()
 for t in list(ad.nla_tracks):
     ad.nla_tracks.remove(t)
-scene = bpy.context.scene
 
 
 def use(action):
@@ -113,77 +156,94 @@ def splice(action, ranges):
     action.frame_start, action.frame_end = 1, len(frames)
 
 
+def stride(name, action):
+    """One stride cycle in place: the best loop window, then the root's horizontal travel flattened."""
+    H, f0 = bone_heads(action)
+    R = root_world(action)
+    n = len(H)
+    best = None
+    for length in range(CYCLE_MIN, min(CYCLE_MAX, n - 1) + 1):
+        for start in range(0, n - length):
+            err = float(np.abs(H[start + length] - H[start]).mean())
+            if best is None or err < best[0]:
+                best = (err, start, length)
+    err, start, length = best
+    first, last = f0 + start, f0 + start + length     # last pose == first pose: drop the duplicate when looping
+    travel = R[start + length] - R[start]
+    horiz = float(np.hypot(travel[0], travel[1]))
+    print(f"{name}: frames {first}..{last - 1} ({length} frames), loop error {err:.4f}, "
+          f"travel {horiz:.3f} units = {horiz / length:.4f} per frame", flush=True)
+    rest = arm.data.bones[ROOT].matrix_local.to_3x3()
+    drift = {}                                   # root channel -> (offset at the window start, per-frame drift)
+    for fc in action.fcurves:
+        if fc.data_path != f'pose.bones["{ROOT}"].location':
+            continue
+        if abs(rest.col[fc.array_index][2]) > 0.7:   # this channel moves him up/down: keep the bob
+            continue
+        drift[fc.array_index] = (fc.evaluate(first) - fc.evaluate(f0),
+                                 (fc.evaluate(last) - fc.evaluate(first)) / length)
+    trim(action, first, last - 1)
+    for fc in action.fcurves:
+        if fc.data_path != f'pose.bones["{ROOT}"].location' or fc.array_index not in drift:
+            continue
+        offset, slope = drift[fc.array_index]   # back over his start spot, and no travel
+        for kp in fc.keyframe_points:
+            d = offset + slope * (kp.co[0] - 1)
+            kp.co[1] -= d
+            kp.handle_left[1] -= d
+            kp.handle_right[1] -= d
+        fc.update()
+    R2 = root_world(action)
+    left = round(float(np.ptp(R2[:, :2], axis=0).max()), 4)
+    print(f"{name}: root horizontal range after flattening {left}", flush=True)
+    return {"source_frames": [first, last - 1], "loop_err": round(err, 5),
+            "travel_per_frame": round(horiz / length, 5), "root_horizontal_left": left,
+            "note": "one stride, root travel removed; the player phases it on distance covered"}
+
+
+def as_is(action):
+    action.use_frame_range = True
+    action.frame_start, action.frame_end = (int(round(v)) for v in action.frame_range)
+    return {"source_frames": [int(action.frame_start), int(action.frame_end)]}
+
+
 acts = bpy.data.actions
-report = {"source": SRC, "idle": IDLE, "move": MOVE, "attack": ATTACK}
-
-# --- move: best loop window, then flatten the root's horizontal travel -------------------------------
-run = acts[MOVE]
-H, f0 = bone_heads(run)
-R = root_world(run)
-n = len(H)
-best = None
-for length in range(CYCLE_MIN, min(CYCLE_MAX, n - 1) + 1):
-    for start in range(0, n - length):
-        err = float(np.abs(H[start + length] - H[start]).mean())
-        if best is None or err < best[0]:
-            best = (err, start, length)
-err, start, length = best
-first, last = f0 + start, f0 + start + length     # last pose == first pose: drop the duplicate when looping
-travel = R[start + length] - R[start]
-horiz = float(np.hypot(travel[0], travel[1]))
-report["move_window"] = [first, last - 1]
-report["move_loop_err"] = round(err, 5)
-report["travel_per_frame"] = round(horiz / length, 5)
-print(f"move: frames {first}..{last - 1} ({length} frames), loop error {err:.4f}, "
-      f"travel {horiz:.3f} units = {horiz / length:.4f} per frame", flush=True)
-rest = arm.data.bones[ROOT].matrix_local.to_3x3()
-drift = {}                                       # root channel -> (offset at the window start, per-frame drift)
-for fc in run.fcurves:
-    if fc.data_path != f'pose.bones["{ROOT}"].location':
-        continue
-    if abs(rest.col[fc.array_index][2]) > 0.7:   # this channel moves him up/down: keep the bob
-        continue
-    drift[fc.array_index] = (fc.evaluate(first) - fc.evaluate(f0), (fc.evaluate(last) - fc.evaluate(first)) / length)
-trim(run, first, last - 1)
-for fc in run.fcurves:
-    if fc.data_path != f'pose.bones["{ROOT}"].location' or fc.array_index not in drift:
-        continue
-    offset, slope = drift[fc.array_index]       # back over his start spot, and no travel
-    for kp in fc.keyframe_points:
-        d = offset + slope * (kp.co[0] - 1)
-        kp.co[1] -= d
-        kp.handle_left[1] -= d
-        kp.handle_right[1] -= d
-    fc.update()
-R2 = root_world(run)
-report["move_root_horizontal_left"] = round(float(np.ptp(R2[:, :2], axis=0).max()), 4)
-report["move_root_start_offset"] = [round(float(v), 4) for v in R2[0, :2] - R[0, :2]]
-print("move: root horizontal range after flattening", report["move_root_horizontal_left"],
-      "start offset from the clip's first frame", report["move_root_start_offset"], flush=True)
-
-# --- attack: the window ------------------------------------------------------------------------------
-splice(acts[ATTACK], ATTACK_FRAMES)
-report["attack_window"] = ATTACK_FRAMES
-
-# --- idle: as is -------------------------------------------------------------------------------------
-idle = acts[IDLE]
-idle.use_frame_range = True
-idle.frame_start, idle.frame_end = (int(round(v)) for v in idle.frame_range)
-
-for name, act in ((IDLE, idle), (MOVE, run), (ATTACK, acts[ATTACK])):
-    act.name = {IDLE: "idle", MOVE: "move", ATTACK: "attack"}[name]
-    act.use_fake_user = True
+clips = {}
+for game in GAME:
+    clip = CHOICE[game]
+    if game in ("move", "run"):
+        if game == "run" and CHOICE["run"] == CHOICE["move"]:
+            sys.exit("player_clips.py: move and run are the same clip")
+        info = stride(game, acts[clip])
+    elif game in ("attack", "cast"):
+        splice(acts[clip], CHOICE[f"{game}_frames"])
+        info = {"source_frames": CHOICE[f"{game}_frames"],
+                "note": "window spliced; played once over the attack's duration"}
+    else:
+        info = as_is(acts[clip])
+        if game == "jump":
+            timing = CHOICE["jump_timing"]               # clip_timing parts, clip frames from 1 (player_mesh)
+            if timing["spring"]["frames"][1] != timing["air"]["hold"]:
+                sys.exit("jump_timing: the air hold must be the spring's last frame (else his pose jumps)")
+            info["timing"] = timing
+    clips[game] = {"source_action": clip, **info}
+for game in GAME:
+    act = acts[CHOICE[game]]
+    act.name = game
 for a in list(acts):
-    if a.name not in ("idle", "move", "attack"):
+    if a.name not in GAME:
         acts.remove(a)
 ad.action = None
 for o in bpy.data.objects:
     if o.type == "MESH":
         for m in o.modifiers:
             m.show_viewport = True
-report["frames"] = {a.name: [int(a.frame_start), int(a.frame_end)] for a in acts}
-report["fps"] = scene.render.fps
+for game in GAME:
+    clips[game]["frames"] = [int(acts[game].frame_start), int(acts[game].frame_end)]
+clips["fps"] = scene.render.fps
+clips["made_by"] = (f"tools/boss_sprite_pipeline/player_clips.py --character {CHARACTER}: "
+                    f"{CHOICE['view']} (rigging library mapping), source {CHOICE['source']}")
 bpy.ops.wm.save_as_mainfile(filepath=OUT)
-with open(os.path.splitext(OUT)[0] + ".json", "w", encoding="utf-8") as fh:
-    json.dump(report, fh, indent=1)
-print("PLAYER_CLIPS_OK", OUT, report["frames"], flush=True)
+with open(os.path.join(os.path.dirname(OUT), "clips.json"), "w", encoding="utf-8") as fh:
+    json.dump(clips, fh, indent=2)
+print("PLAYER_CLIPS_OK", OUT, {g: clips[g]["frames"] for g in GAME}, "fps", clips["fps"], flush=True)

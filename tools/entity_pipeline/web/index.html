@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Entities</title>
+<style>
+  :root { --bg:#16181d; --panel:#1f2229; --line:#2e333d; --text:#e4e6ea; --dim:#9aa1ad; --ok:#4caf7a; --gate:#e0a33a;
+          --bad:#e05a5a; --run:#4a90d9; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; gap:18px; align-items:center; padding:8px 14px; background:var(--panel);
+           border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header b { color:var(--dim); font-weight:600; margin-right:4px; }
+  .key { padding:2px 8px; border-radius:10px; border:1px solid var(--line); }
+  .key.on { border-color:var(--ok); color:var(--ok); } .key.off { color:var(--dim); }
+  button { background:#2b303a; color:var(--text); border:1px solid #3a404c; border-radius:5px; padding:4px 10px;
+           cursor:pointer; font:inherit; }
+  button:hover { background:#353b47; } button.main { background:#2d5d93; border-color:#3a72b0; }
+  button:disabled { opacity:.45; cursor:default; }
+  input[type=text], input[type=number], textarea, select { background:#12141a; color:var(--text); border:1px solid var(--line);
+                     border-radius:5px; padding:4px 8px; font:inherit; }
+  main { display:grid; grid-template-columns:270px 1fr; min-height:calc(100vh - 48px); }
+  nav { border-right:1px solid var(--line); padding:10px; overflow:auto; }
+  .outfit { padding:8px; border-radius:6px; cursor:pointer; margin-bottom:6px; border:1px solid transparent; }
+  .outfit:hover { background:var(--panel); } .outfit.sel { border-color:var(--run); background:var(--panel); }
+  .outfit .name { font-weight:600; } .outfit .kind { color:var(--dim); font-size:12px; }
+  .chips { display:flex; flex-wrap:wrap; gap:3px; margin-top:5px; }
+  .chip { font-size:11px; padding:1px 6px; border-radius:8px; background:#2a2e36; color:var(--dim); }
+  .chip.done { background:#1f3b2c; color:var(--ok); }
+  .chip.stale { background:#3d3020; color:var(--gate); }
+  .chip.partial { background:#3a2a3d; color:#d38ad9; }
+  .chip.missing { background:#3d2224; color:var(--bad); }
+  .chip.running { background:#1e3248; color:var(--run); }
+  section { padding:12px 16px; overflow:auto; }
+  h2 { margin:0 0 4px; font-size:18px; } h3 { margin:0 0 6px; font-size:15px; }
+  .dim { color:var(--dim); } .err { color:var(--bad); } .okc { color:var(--ok); } .gatec { color:var(--gate); }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  .attempt { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px; margin:8px 0; }
+  .attempt img, .big { max-width:100%; border-radius:4px; background:#fff; display:block; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:8px; }
+  .grid img { width:100%; background:#fff; border-radius:4px; }
+  .grid video, video.clip { width:100%; max-height:280px; background:#000; border-radius:4px; }
+  pre { background:#0f1115; border:1px solid var(--line); border-radius:6px; padding:8px; max-height:220px;
+        overflow:auto; font:12px/1.35 Consolas, monospace; white-space:pre-wrap; }
+  table { border-collapse:collapse; margin-top:8px; }
+  td, th { border:1px solid var(--line); padding:3px 8px; text-align:left; }
+  .lightbox { position:fixed; inset:0; background:rgba(0,0,0,.88); display:none; align-items:center;
+              justify-content:center; z-index:9; cursor:zoom-out; }
+  .lightbox img { max-width:96vw; max-height:96vh; background:#fff; }
+  img.zoom { cursor:zoom-in; }
+  #toast { position:fixed; right:16px; bottom:16px; background:var(--bad); color:#fff; padding:10px 14px;
+           border-radius:6px; display:none; max-width:520px; white-space:pre-wrap; z-index:10; }
+  #status { position:sticky; top:0; z-index:5; }
+  #status:empty { display:none; }
+  .bar { padding:8px 14px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .bar.run { background:#17283a; } .bar.fail { background:#3a1c1f; } .bar.ok { background:#1a2f23; }
+  .bar .what { font-weight:600; } .bar a { color:var(--run); cursor:pointer; }
+  .bar .x { margin-left:auto; cursor:pointer; color:var(--dim); }
+  .bar pre { flex-basis:100%; margin:0; max-height:120px; border-color:#5a2a2e; color:#f0b4b4; }
+  .prog { flex-basis:100%; height:6px; background:#0f1115; border-radius:3px; overflow:hidden; }
+  .prog div { height:100%; background:var(--run); transition:width .5s; }
+  #newsess { margin-top:12px; padding-top:10px; border-top:1px solid var(--line); }
+  #newsess input[type=text] { width:100%; margin:4px 0; }
+  .starts { display:grid; grid-template-columns:repeat(3, 1fr); gap:5px; margin:6px 0; max-height:260px; overflow:auto; }
+  .start { cursor:pointer; border:2px solid transparent; border-radius:5px; padding:2px; font-size:10px;
+           color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .start img { width:100%; height:56px; object-fit:cover; display:block; border-radius:3px; background:#000; }
+  .start.sel { border-color:var(--run); color:var(--text); }
+  button.x { padding:0 6px; font-size:11px; color:var(--dim); background:transparent; border-color:transparent; }
+  button.x:hover { color:var(--bad); border-color:var(--bad); }
+  .start { position:relative; } .start button.x { position:absolute; top:2px; right:2px; background:#000a; }
+  textarea.prompt { width:100%; min-height:70px; font:12px/1.35 Consolas, monospace; }
+  #newsess textarea.prompt { min-height:130px; }
+  .flag { color:#e0a040; font-size:12px; }
+  .batch { border:1px solid #444; padding:6px; margin:6px 0; display:inline-block; }
+  .batch td, .batch th { padding:2px 10px; text-align:center; }
+  .chip.skipped { background:#2a2e36; color:#6b717c; text-decoration:line-through; }
+</style>
+</head>
+<body>
+<header>
+  <span><b>Keys</b><span id="keys"></span></span>
+</header>
+<div id="status"></div>
+<main>
+  <nav>
+    <div id="sessions"></div>
+    <div id="newsess">
+      <div class="dim">New session: pick a start image</div>
+      <div class="starts" id="starts"></div>
+      <label><button onclick="document.getElementById('pickfile').click()">Choose file…</button>
+        <input id="pickfile" type="file" accept="image/png,image/jpeg" style="display:none" onchange="chooseFile(this)"></label>
+      <div class="row">It is a
+        <label><input type="radio" name="kind" value="map" checked onchange="drawNewPrompt()"> map</label>
+        <label><input type="radio" name="kind" value="sheet" onchange="drawNewPrompt()"> sprite sheet</label></div>
+      <div id="newprompt"></div>
+      <input id="newname" type="text" placeholder="session name" oninput="S.nameTyped = true">
+      <button class="main" onclick="startSession()">Start</button>
+    </div>
+  </nav>
+  <section id="main"><p class="dim">Pick a session on the left.</p></section>
+</main>
+<div class="lightbox" id="lb" onclick="this.style.display='none'"><img id="lbimg"></div>
+<div id="toast" onclick="this.style.display='none'"></div>
+<script>
+const S = { state:null, sel:null, detail:null, warrior:null, sig:null, seenRun:undefined, seenDone:undefined, log:null, preset:{}, batch:new Set(), batchOpen:false };
+const STEPS = ["scene", "sheet", "cut", "stats", "anim", "frames", "brawl"];
+
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function img(path) {
+  return path ? `<img class="zoom" src="/media?path=${encodeURIComponent(path)}&t=${S.detailAt || 0}" onclick="zoom(this.src)">` : "";
+}
+function zoom(src) { document.getElementById("lbimg").src = src; document.getElementById("lb").style.display = "flex"; }
+function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.style.display = "block";
+                      setTimeout(() => t.style.display = "none", 9000); }
+async function api(path, body) {
+  const r = await fetch(path, body ? { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body) } : {});
+  const j = await r.json();
+  if (!r.ok || j.error) throw new Error(j.error || r.statusText);
+  return j;
+}
+function sessionRow() { return S.state && S.sel ? S.state.sessions.find(s => s.name === S.sel) : null; }
+function running() { return S.state ? S.state.jobs.running.find(j => j.key === S.sel) : null; }
+function newestDone() {
+  if (!S.state) return null;
+  return S.state.jobs.done.find(j => j.key === S.sel) || null;
+}
+function busy() { return !!running(); }
+function dis() { return busy() ? "disabled" : ""; }
+function field(id, fallback) { const el = document.getElementById(id); return el ? el.value : fallback; }
+function stale(status) { return status === "stale" ? `<span class="gatec">made before its input changed</span>` : ""; }
+function chip(step, status) {
+  const job = running();
+  const on = job && (job.args[0] === step || (job.args[0] === "anim-all" && step === "anim"));
+  return `<span class="chip ${on ? "running" : status}">${step}</span>`;
+}
+function costText(s) {
+  const n = Math.round((s.cost_usd || 0) * 10000) / 10000;
+  return "$" + n + (s.calls_unknown ? " +" + s.calls_unknown + " unknown" : "");
+}
+
+async function refresh() {
+  try { S.state = await api("/api/state"); } catch (e) { return; }
+  drawHeader(); drawNav(); drawStarts(); drawNewPrompt("once");
+  if (!S.sel) return;
+  const job = running(), done = newestDone();
+  const runId = job ? job.id : null, doneId = done ? done.id : null;
+  if (!S.detail || S.seenRun !== runId || S.seenDone !== doneId) {
+    S.seenRun = runId; S.seenDone = doneId;
+    await loadDetail();
+  }
+  drawLog();
+}
+setInterval(refresh, 2000);
+
+function drawHeader() {
+  const k = S.state.keys;
+  document.getElementById("keys").innerHTML = Object.entries({openai:"OpenAI", leonardo:"Leonardo"}).map(([n, l]) =>
+    `<span class="key ${k[n] ? "on" : "off"}">${l} ${k[n] ? "set" : "–"}</span> <button onclick="setKey('${n}')" title="copy the key first">from clipboard</button>`).join(" ");
+}
+function drawNav() {
+  document.getElementById("sessions").innerHTML = S.state.sessions.map(s => {
+    const job = S.state.jobs.running.find(j => j.key === s.name);
+    const last = S.state.jobs.done.find(j => j.key === s.name);
+    const failed = !job && last && last.rc !== 0 && !dismissed(last) ? ` <span class="chip missing">failed</span>` : "";
+    const chips = STEPS.map(step => {
+      const on = job && (job.args[0] === step || (job.args[0] === "anim-all" && step === "anim"));
+      return `<span class="chip ${on ? "running" : s.steps[step]}" onclick="event.stopPropagation(); jump('${s.name}','${step}')">${step}</span>`;
+    }).join("");
+    return `<div class="outfit ${s.name === S.sel ? "sel" : ""}" onclick="select('${s.name}')">
+      <div class="name">${esc(s.name)}${failed} <button class="x" title="remove session" onclick="event.stopPropagation(); removeIt('session', null, null, '${s.name}')">✕</button></div><div class="kind">${costText(s)}</div>
+      <div class="chips">${chips}</div></div>`;
+  }).join("") || `<p class="dim">No sessions yet.</p>`;
+}
+async function select(name) {
+  if (S.sel === name && S.detail) { drawNav(); return; }
+  S.sel = name; S.warrior = null; S.detail = null; S.sig = null;
+  S.seenRun = undefined; S.seenDone = undefined;
+  document.getElementById("main").innerHTML = "";        // edited prompts belong to the last session
+  await loadDetail(); drawLog();
+}
+async function jump(name, step) {
+  if (S.sel !== name || !S.detail) await select(name);
+  const el = document.getElementById("panel-" + step);
+  if (el) el.scrollIntoView({block:"start"});
+}
+async function loadDetail() {
+  if (!S.sel) return;
+  let d;
+  try { d = await api("/api/session?name=" + encodeURIComponent(S.sel)); }
+  catch (e) {
+    S.detail = null;
+    document.getElementById("main").innerHTML = `<p class="dim">${esc(e.message)}</p><h3>Log</h3><pre id="log"></pre>`;
+    return;
+  }
+  S.detail = d;
+  if (!S.warrior || !d.warriors.some(w => w.name === S.warrior)) S.warrior = d.warriors.length ? d.warriors[0].name : null;
+  const job = running();
+  const sig = JSON.stringify([d, job && job.id, job && job.rc]);
+  if (sig === S.sig) return;
+  S.sig = sig; S.detailAt = Date.now();
+  drawMain();
+}
+async function setKey(n) { try { await api("/api/key", { name:n }); } catch (e) { toast(e.message); } refresh(); }
+const SAY = {
+  cell: n => `Remove ${n}? Its cell and clips go to old/. It is not scored, animated or packed.`,
+  clip: (n, a) => `Remove the ${a} clip of ${n}? It goes to old/ and shows as missing.`,
+  frames: n => `Remove ${n} from Graphics/Monsters? The folder goes to the session's old/.`,
+  session: n => `Remove session ${n}? It goes to generated/entity_pipeline/_old/.`,
+  start: n => `Remove start image ${n}? It goes to _starts/old/.`,
+};
+function removeIt(what, name, action, session) {
+  session = session || S.sel;
+  if (!confirm(SAY[what](what === "session" ? session : name, action))) return;
+  if (what === "start" && S.start === name) S.start = null;
+  if (what === "session" && S.sel === session) {
+    S.sel = null; S.detail = null; S.log = null;
+    document.getElementById("main").innerHTML = `<p class="dim">Pick a session on the left.</p>`;
+  }
+  go({ step:"remove", what, session, name, action });
+}
+function promptBox(step, id, text) {
+  const p = S.state.prompts[step];
+  return `<div class="row"><select onchange="if (this.value) { document.getElementById('${id}').value = S.state.prompts['${step}'].presets[this.value]; S.preset['${id}'] = this.value; } this.value = ''">
+      <option value="">${step} prompt presets…</option>${Object.keys(p.presets).map(n => `<option value="${esc(n)}">${esc(n)}${n === p.default ? " ★ default" : ""}</option>`).join("")}</select>
+    <button onclick="savePreset('${step}', '${id}', false)">Save as…</button>
+    <button onclick="savePreset('${step}', '${id}', true)">★ Save as default</button></div>
+    <textarea class="prompt" id="${id}">${esc(field(id, text))}</textarea>`;
+}
+function defaultPrompt(step) { const p = S.state.prompts[step]; return p.presets[p.default]; }
+async function savePreset(step, id, asDefault) {
+  const text = document.getElementById(id).value.trim();
+  const p = S.state.prompts[step];
+  const same = Object.keys(p.presets).find(n => p.presets[n].trim() === text);
+  const name = window.prompt(asDefault ? "Default preset name" : "Preset name", same || S.preset[id] || "");
+  if (!name) return;
+  const body = { step, name:name.trim(), default:asDefault };
+  if (!(name.trim() === same)) body.text = text;
+  try { await api("/api/prompt", body); S.preset[id] = name.trim(); await refresh(); S.sig = null; drawMain(); drawNewPrompt(true); }
+  catch (e) { toast(e.message); }
+}
+function drawNewPrompt(keep) {
+  const el = document.getElementById("newprompt");
+  const kind = document.querySelector("input[name=kind]:checked").value;
+  if (kind !== "map") { el.innerHTML = ""; return; }
+  if (keep === "once" && el.innerHTML) return;
+  const now = document.getElementById("newscene");
+  el.innerHTML = promptBox("scene", "newscene", now ? now.value : defaultPrompt("scene"));
+}
+function nextName(file) {
+  const stem = file.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]/g, "_").replace(/^_+/, "") || "start";
+  const taken = new Set((S.state ? S.state.sessions : []).map(x => x.name));
+  let n = 1; while (taken.has(`${stem}_v${n}`)) n++;
+  return `${stem}_v${n}`;
+}
+function pickStart(name) {
+  S.start = name;
+  if (!S.nameTyped) document.getElementById("newname").value = nextName(name);
+  S.startsSig = null; drawStarts();
+}
+function drawStarts() {
+  const list = S.state ? S.state.starts || [] : [];
+  const sig = JSON.stringify([list, S.start]);
+  if (sig === S.startsSig) return;
+  S.startsSig = sig;
+  document.getElementById("starts").innerHTML = list.map((x, i) =>
+    `<div class="start ${x.name === S.start ? "sel" : ""}" title="${esc(x.name)}" onclick="pickStart(S.state.starts[${i}].name)">
+      <img src="/media?path=${encodeURIComponent(x.path)}" loading="lazy">${esc(x.name)}
+      <button class="x" title="remove" onclick="event.stopPropagation(); removeIt('start', S.state.starts[${i}].name)">✕</button></div>`).join("")
+    || `<p class="dim">No start images yet. Choose file adds one.</p>`;
+}
+async function chooseFile(input) {
+  const file = input.files[0]; input.value = ""; if (!file) return;
+  try {
+    const data = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(file); });
+    const r = await api("/api/start", { name:file.name, data });
+    await refresh(); pickStart(r.name);
+  } catch (e) { toast(e.message); }
+}
+async function startSession() {
+  const name = document.getElementById("newname").value.trim();
+  const kind = document.querySelector("input[name=kind]:checked").value;
+  if (!S.start) return toast("pick a start image");
+  if (!name) return toast("need a session name");
+  S.sel = name; S.detail = null; S.sig = null; S.nameTyped = false;
+  const body = { step:"new", session:name, start:S.start, kind };
+  if (kind === "map") body.prompt = document.getElementById("newscene").value;
+  await go(body);
+  if (S.start) document.getElementById("newname").value = nextName(S.start);
+}
+async function go(body) {
+  try { await api("/api/do", body); }
+  catch (e) { toast(e.message); return; }
+  await refresh();
+}
+async function critic(step) {
+  const why = field("why-" + step, "").trim();
+  const input = document.getElementById("file-" + step);
+  const file = input && input.files[0];
+  try {
+    let attach = null;
+    if (file) {
+      const data = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(file); });
+      attach = (await api("/api/upload", { session:S.sel, name:file.name, data })).path;
+    }
+    if (!why && !attach) return toast("say what was wrong, or attach an image");
+    const body = { step, session:S.sel, prompt:field("prompt-" + step, "") };
+    if (why) body.why = why;
+    if (attach) body.attach = attach;
+    await go(body);
+  } catch (e) { toast(e.message); }
+}
+async function criticClip(action) {
+  const why = field("why-" + action, "").trim();
+  if (!why) return toast("say what was wrong");
+  if (!S.warrior) return toast("no warrior");
+  await go({ step:"anim", session:S.sel, name:S.warrior, action, why });
+}
+const ACTS = ["idle", "move", "attack"];
+function missingClips(ws) { return ws.reduce((n, w) => n + ACTS.filter(a => w.anim[a].status === "missing").length, 0); }
+function costGuess(n) {
+  const c = S.detail.clip_cost;
+  return c ? `about $${(Math.round(n * c * 100) / 100).toFixed(2)} at $${c} a clip` : "cost per clip not known yet";
+}
+function notNamed() {
+  return S.detail.steps.stats === "missing"
+    ? "\n\nThe warriors are not named yet (Stats: Score). Their game folders will be Graphics/Monsters/<cell name>." : "";
+}
+function animateOne() {
+  const w = S.detail.warriors.find(x => x.name === S.warrior); if (!w) return toast("no warrior");
+  const n = missingClips([w]);
+  if (!n) return toast(`${w.name} has all three clips. Use Redraw on a clip to draw it again.`);
+  if (!confirm(`Animate ${w.name}: ${n} missing clip(s) of idle, move, attack.\nPays for ${n} clip(s), ${costGuess(n)}.`)) return;
+  go({ step:"anim", session:S.sel, name:w.name });
+}
+function animateEvery() {
+  const ws = S.detail.warriors, n = missingClips(ws);
+  const todo = ws.filter(w => missingClips([w])).length;
+  if (!n && !confirm("Every clip is drawn. Pack frames for every warrior again?")) return;
+  if (n && !confirm(`Animate every warrior in ${S.sel}: ${n} missing clip(s) across ${todo} of ${ws.length} warriors, then pack their frames.\nPays for ${n} clip(s), ${costGuess(n)}. Clips already drawn are kept.${notNamed()}`)) return;
+  go({ step:"anim-all", session:S.sel });
+}
+function redrawOne() {
+  const w = S.detail.warriors.find(x => x.name === S.warrior); if (!w) return toast("no warrior");
+  if (!confirm(`Redraw all 3 clips of ${w.name} (idle, move, attack).
+Pays for 3 clips, ${costGuess(3)}. The old clips go to anim/${w.name}/old/.`)) return;
+  go({ step:"anim", session:S.sel, name:w.name, force:true });
+}
+function redrawEvery() {
+  const ws = S.detail.warriors, n = 3 * ws.length;
+  if (!confirm(`Redraw every clip of every warrior in ${S.sel}: ${ws.length} warriors, then pack their frames.
+Pays for ${n} clips, ${costGuess(n)}. The old clips go to old/ folders.${notNamed()}`)) return;
+  go({ step:"anim-all", session:S.sel, force:true });
+}
+const SCORE_FIELDS = { label:"text", reach:"reach", size:"0.1", speed:"1", damage:"1", bulk:"1" };
+// The saved value is in the id: a new score (Ask again, or a Save) starts the box fresh.
+function scoreId(w, f) { return `st-${w.name}-${f}-${w.score[f]}`; }
+function scoreRow(w) {
+  const s = w.score;
+  if (!s) return `<tr><td>${esc(w.name)}</td><td colspan="8" class="dim">not scored</td></tr>`;
+  const id = f => esc(scoreId(w, f));
+  const cell = f => {
+    const v = field(scoreId(w, f), String(s[f] ?? ""));
+    if (f === "label") return `<td><input id="${id(f)}" type="text" size="16" value="${esc(v)}"></td>`;
+    if (f === "reach") return `<td><select id="${id(f)}">${["melee", "ranged"].map(r => `<option ${r === v ? "selected" : ""}>${r}</option>`).join("")}</select></td>`;
+    const [lo, hi] = f === "size" ? [0.5, 2.5] : [1, 10];
+    return `<td><input id="${id(f)}" type="number" min="${lo}" max="${hi}" step="${SCORE_FIELDS[f]}" style="width:4.5em" value="${esc(v)}"></td>`;
+  };
+  return `<tr><td>${esc(w.name)}</td>${Object.keys(SCORE_FIELDS).map(cell).join("")}<td>${w.copies ?? "–"}</td>
+    <td><button ${dis()} onclick="saveScores('${w.name}')">Save</button></td></tr>`;
+}
+function saveScores(name) {
+  const w = S.detail.warriors.find(x => x.name === name), scores = {};
+  for (const f of Object.keys(SCORE_FIELDS)) {
+    const v = document.getElementById(scoreId(w, f)).value.trim();
+    if (v !== String(w.score[f] ?? "")) scores[f] = v;
+  }
+  if (!Object.keys(scores).length) return toast(`${name}: nothing changed`);
+  go({ step:"stats-edit", session:S.sel, name, scores });
+}
+function batchBox(ws) {
+  if (!S.batchOpen) return "";
+  const acts = ["idle", "move", "attack"], names = ws.map(w => w.name);
+  const box = (n, a) => `<input type="checkbox" ${S.batch.has(n + ":" + a) ? "checked" : ""} onchange="tick(['${n}'], ['${a}'], this.checked)">`;
+  const all = (ns, as) => ns.every(n => as.every(a => S.batch.has(n + ":" + a)));
+  const many = (ns, as, label) => `<label><input type="checkbox" ${all(ns, as) ? "checked" : ""} onchange='tick(${JSON.stringify(ns)}, ${JSON.stringify(as)}, this.checked)'> ${label}</label>`;
+  return `<div class="batch"><table><tr><th>${many(names, acts, "all")}</th>${acts.map(a => `<th>${many(names, [a], a)}</th>`).join("")}</tr>
+    ${names.map(n => `<tr><td style="text-align:left">${many([n], acts, esc(n))}</td>${acts.map(a => `<td>${box(n, a)}</td>`).join("")}</tr>`).join("")}</table>
+    <div class="row"><button class="main" ${dis()} onclick="redrawTicked()">Redraw ticked (${S.batch.size} clips)</button>
+    <button onclick="S.batch.clear(); S.sig=null; drawMain()">Clear</button></div></div>`;
+}
+function tick(names, actions, on) {
+  for (const n of names) for (const a of actions) { const k = n + ":" + a; on ? S.batch.add(k) : S.batch.delete(k); }
+  S.sig = null; drawMain();
+}
+function redrawTicked() {
+  const names = new Set(S.detail.warriors.map(w => w.name));
+  const clips = [...S.batch].map(k => k.split(":")).filter(([n]) => names.has(n));
+  if (!clips.length) return toast("tick at least one clip");
+  const who = new Set(clips.map(([n]) => n)).size;
+  if (!confirm(`Redraw ${clips.length} ticked clip(s) across ${who} warrior(s), then pack their frames.\nPays for ${clips.length} clip(s), ${costGuess(clips.length)}. The old clips go to old/ folders.`)) return;
+  go({ step:"anim-all", session:S.sel, clips });
+}
+function pack(name) { go({ step:"frames", session:S.sel, name }); }
+function fight() {
+  const each = Number(field("each", "1")), hold = Number(field("hold", "60"));
+  go({ step:"brawl", session:S.sel, each, hold });
+}
+
+function pictureStep(step, path, prompt) {
+  const st = S.detail.steps[step];
+  if (st === "skipped") return `<div class="attempt" id="panel-${step}"><h3>${chip(step, st)}</h3>
+    <p class="dim">Skipped: this session started from a sprite sheet.</p></div>`;
+  if (step === "sheet" && S.detail.steps.scene === "skipped") return `<div class="attempt" id="panel-sheet"><h3>${chip(step, st)}</h3>
+    ${path ? img(path) : `<p class="dim">No sheet.</p>`}<p class="dim">The start image, as it was given.</p></div>`;
+  return `<div class="attempt" id="panel-${step}"><h3>${chip(step, st)} ${stale(st)}</h3>
+    ${path ? img(path) : `<p class="dim">No picture yet.</p>`}
+    ${prompt ? `<details><summary class="dim">last prompt sent</summary><pre>${esc(prompt)}</pre></details>` : ""}
+    ${promptBox(step, "prompt-" + step, (S.detail.prompts || {})[step] || defaultPrompt(step))}
+    <div class="row"><button ${dis()} onclick="go({step:'${step}', session:S.sel, force:true, prompt:field('prompt-${step}', '')})">${path ? "Redraw" : "Draw"}</button></div>
+    <div class="row"><input type="text" id="why-${step}" size="48" placeholder="what was wrong" value="${esc(field("why-" + step, ""))}">
+      <input type="file" id="file-${step}" accept="image/png,image/jpeg">
+      <button ${dis()} onclick="critic('${step}')">Redraw with this</button></div></div>`;
+}
+function drawMain() {
+  const d = S.detail; if (!d) return;
+  const b = busy();
+  const each = field("each", "1"), hold = field("hold", "60");
+  let h = `<h2>${esc(d.name)}</h2>`;
+  if (d.start && d.start.image) h += `<p class="dim">From ${esc(d.start.image)} (${d.start.kind === "sheet" ? "sprite sheet" : "map"})</p>`;
+  h += pictureStep("scene", d.scene, d.scene_prompt);
+  h += pictureStep("sheet", d.sheet, d.sheet_prompt);
+  const cut = d.steps.cut, sheet = d.steps.sheet;
+  h += `<div class="attempt" id="panel-cut"><h3>${chip("cut", cut)} ${stale(cut)}</h3>
+    <div class="row"><button class="main" ${b || (sheet !== "done" && sheet !== "stale") ? "disabled" : ""} onclick="go({step:'cut', session:S.sel})">Cut</button></div>
+    ${d.contact ? img(d.contact) : `<p class="dim">No contact sheet yet.</p>`}
+    <div class="grid">${d.warriors.map(w => `<div>${img(w.cell)}<div class="dim">${esc(w.name)}
+      <button class="x" ${dis()} title="remove" onclick="removeIt('cell', '${w.name}')">✕</button></div>${w.flags.map(f => `<div class="flag">check: ${esc(f)}</div>`).join("")}</div>`).join("")}</div></div>`;
+  const stats = d.steps.stats;
+  const scoreLabel = stats === "missing" ? "Score" : "Ask again";
+  h += `<div class="attempt" id="panel-stats"><h3>${chip("stats", stats)} ${stale(stats)}</h3>
+    <div class="row"><button class="main" ${dis()} onclick="go({step:'stats', session:S.sel${stats === "missing" ? "" : ", force:true"}})">${scoreLabel}</button></div>
+    <table><tr><th>name</th><th>label</th><th>reach</th><th>size</th><th>speed</th><th>damage</th><th>bulk</th><th>copies</th><th></th></tr>
+    ${d.warriors.map(w => scoreRow(w)).join("")}
+    </table><p class="dim">Edit a row and Save (no paid call). A new size needs Pack again.</p></div>`;
+  const w = d.warriors.find(x => x.name === S.warrior);
+  h += `<div class="attempt" id="panel-anim"><h3>${chip("anim", d.steps.anim)} ${stale(d.steps.anim)}</h3>
+    ${d.warriors.length ? `<div class="row"><select id="warrior" onchange="S.warrior=this.value; S.sig=null; drawMain()">${d.warriors.map(x => `<option ${x.name === S.warrior ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
+      <button ${dis()} onclick="animateOne()">Animate ${esc(S.warrior)} (idle, move, attack)</button>
+      <button class="main" ${dis()} onclick="animateEvery()">Animate every warrior (${missingClips(d.warriors)} missing clips)</button></div>
+      <div class="row"><button ${dis()} onclick="redrawOne()">Redraw all 3 of ${esc(S.warrior)}</button>
+      <button ${dis()} onclick="redrawEvery()">Redraw every warrior (${3 * d.warriors.length} clips)</button>
+      <button onclick="S.batchOpen = !S.batchOpen; S.sig=null; drawMain()">Batch redraw…</button></div>${batchBox(d.warriors)}` : `<p class="dim">No warriors yet.</p>`}
+    ${w ? ["idle", "move", "attack"].map(a => `<h3>${a} <span class="chip ${w.anim[a].status}">${w.anim[a].status}</span> ${stale(w.anim[a].status)}</h3>
+      ${w.anim[a].path ? `<video class="clip" controls loop src="/media?path=${encodeURIComponent(w.anim[a].path)}&t=${S.detailAt}"></video>` : `<p class="dim">No clip yet.</p>`}
+      <div class="row"><button ${dis()} onclick="go({step:'anim', session:S.sel, name:S.warrior, action:'${a}', force:true})">Redraw</button>
+        ${w.anim[a].path ? `<button class="x" ${dis()} onclick="removeIt('clip', S.warrior, '${a}')">✕ remove clip</button>` : ""}
+        <input type="text" id="why-${a}" size="40" placeholder="what was wrong" value="${esc(field("why-" + a, ""))}">
+        <button ${dis()} onclick="criticClip('${a}')">Redraw with this</button></div>`).join("") : ""}</div>`;
+  h += `<div class="attempt" id="panel-frames"><h3>${chip("frames", d.steps.frames)} ${stale(d.steps.frames)}</h3>
+    ${d.warriors.map(x => `<div class="row"><b>${esc(x.name)}</b> ${chip(x.frames.status, x.frames.status)} ${stale(x.frames.status)}
+      <button ${dis()} onclick="pack('${x.name}')">Pack</button>
+      ${x.frames.contact ? `<button class="x" ${dis()} onclick="removeIt('frames', '${x.name}')">✕ remove from game</button>` : ""}</div>
+      ${x.frames.contact ? img(x.frames.contact) : ""}`).join("")}</div>`;
+  h += `<div class="attempt" id="panel-brawl"><h3>${chip("brawl", d.steps.brawl)} ${stale(d.steps.brawl)}</h3>
+    <div class="row"><label>copies <input id="each" type="number" min="1" value="${esc(each)}"></label>
+      <label>seconds <input id="hold" type="number" min="0.1" step="1" value="${esc(hold)}"></label>
+      <button class="main" ${dis()} onclick="fight()">Fight</button></div>
+    <p class="dim">It opens the game window and adds the warriors to Code/Settings.py monster_data.</p></div>`;
+  h += `<h3 id="logbox">Log</h3><pre id="log"></pre>`;
+  document.getElementById("main").innerHTML = h;
+  drawLog();
+}
+async function drawLog() {
+  const el = document.getElementById("log"); if (!el || !S.sel) return;
+  let job;
+  try { job = await api("/api/log?name=" + encodeURIComponent(S.sel)); } catch (e) { return; }
+  S.log = job; drawStatus();
+  const lines = job.lines || [];
+  let text = lines.join("\n");
+  if (job.rc !== undefined && job.rc !== null) text += (text ? "\n" : "") + "exit " + job.rc;
+  const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
+  el.textContent = text || "(no log yet)";
+  if (atEnd) el.scrollTop = el.scrollHeight;
+}
+function jobKey(j) { return `${j.key}:${j.id}:${j.started}`; }
+function dismissed(j) { try { return JSON.parse(localStorage.entityDismissed || "[]").includes(jobKey(j)); } catch (e) { return false; } }
+function dismiss() {
+  if (!S.log) return;
+  let list = []; try { list = JSON.parse(localStorage.entityDismissed || "[]"); } catch (e) {}
+  list.push(jobKey(S.log)); localStorage.entityDismissed = JSON.stringify(list.slice(-200));
+  drawStatus(); drawNav();
+}
+function toLog() { const el = document.getElementById("logbox"); if (el) el.scrollIntoView({block:"start"}); }
+function took(sec) { sec = Math.max(0, Math.round(sec)); const m = Math.floor(sec / 60); return (m ? m + "m " : "") + (sec % 60) + "s"; }
+function lastMatch(lines, re) { for (let i = lines.length - 1; i >= 0; i--) { const m = lines[i].match(re); if (m) return m; } return null; }
+function progress(job) {
+  const lines = job.lines || [];
+  const w = lastMatch(lines, /^anim-all: (\d+)\/(\d+) (\S+)/);
+  const c = lastMatch(lines, /^anim: (\S+) (\w+) \((\d+)\/(\d+)\)/);
+  const spent = lines.reduce((t, l) => { const m = l.match(/cost_usd=([\d.]+)/); return t + (m ? Number(m[1]) : 0); }, 0);
+  const parts = []; let frac = null;
+  const clipOf = c && (!w || c[1] === w[3]) ? c : null;
+  if (w) {
+    parts.push(`warrior ${w[1]}/${w[2]} <b>${esc(w[3])}</b>`);
+    const inner = clipOf ? (Number(clipOf[3]) - 1) / Number(clipOf[4]) : 0;
+    frac = (Number(w[1]) - 1 + inner) / Number(w[2]);
+  }
+  if (clipOf) {
+    parts.push(`${esc(clipOf[2])} clip ${clipOf[3]}/${clipOf[4]}`);
+    if (!w) frac = (Number(clipOf[3]) - 1) / Number(clipOf[4]);
+  }
+  if (lastMatch(lines.slice(-3), /^frames: /)) parts.push("packing frames");
+  if (spent) parts.push(`$${Math.round(spent * 10000) / 10000} this run`);
+  return { parts, frac };
+}
+function errorLines(job) {
+  const lines = (job.lines || []).filter(l => /failed|error|traceback|refused|rejected|not found|nothing paid|busy|could not/i.test(l));
+  const plain = lines.filter(l => /out of credits|was refused|nothing paid/i.test(l));
+  return (plain.length ? plain : lines).slice(-3).map(l => l.length > 400 ? l.slice(0, 400) + "…" : l);
+}
+function drawStatus() {
+  const el = document.getElementById("status");
+  const job = S.log;
+  if (!S.sel || !job || !job.id) { el.innerHTML = ""; return; }
+  const log = `<a onclick="toLog()">log</a>`;
+  if (job.rc === null || job.rc === undefined) {
+    const p = progress(job);
+    el.innerHTML = `<div class="bar run"><span class="what">Running: ${esc(job.label)}</span>
+      ${p.parts.map(x => `<span>${x}</span>`).join("")}<span class="dim">${took(Date.now() / 1000 - job.started)}</span> ${log}
+      ${p.frac !== null ? `<div class="prog"><div style="width:${Math.round(p.frac * 100)}%"></div></div>` : ""}</div>`;
+    return;
+  }
+  if (dismissed(job)) { el.innerHTML = ""; return; }
+  const dur = took((job.ended || job.started) - job.started);
+  if (job.rc !== 0) {
+    const errs = errorLines(job);
+    el.innerHTML = `<div class="bar fail"><span class="what err">Failed: ${esc(job.label)}</span>
+      <span>exit ${job.rc} after ${dur}</span> ${log} <span class="x" title="hide" onclick="dismiss()">✕</span>
+      <pre>${esc(errs.length ? errs.join("\n") : (job.lines || []).slice(-3).join("\n") || "(no output)")}</pre></div>`;
+    return;
+  }
+  el.innerHTML = `<div class="bar ok"><span class="what okc">Done: ${esc(job.label)}</span><span>in ${dur}</span> ${log}
+    <span class="x" title="hide" onclick="dismiss()">✕</span></div>`;
+}
+const startAt = new URLSearchParams(location.search).get("session");
+if (startAt) S.sel = startAt;
+refresh();
+</script>
+</body>
+</html>

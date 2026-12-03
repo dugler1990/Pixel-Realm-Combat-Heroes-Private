@@ -26,6 +26,15 @@ and leave the user in charge of it.
 - Facing a decision about how the repo is handled (a workaround, leaving something behind):
   stop and tell the user first.
 
+## The test suite
+When the user says "test suite" or "test it in game", it means `Code/test_suite.py`: the
+empty black benchmark arena (magenta walls, mesh hero) with scripted pass/fail scenes. Run
+from `Code`: `python test_suite.py` (window) or `--headless`. Scenes, flags, how to add one:
+`Code/PROCESS_test_suite.md`.
+Not `rts_validation.py`: that runs in a real level (tmx map) for RTS and terrain, only when
+asked. Not `interaction_validation.py`: no game window, resolver checks only.
+Formerly named `combat_validation` (renamed 2026-11-22).
+
 ## Process docs
 Every initiative keeps one: `PROCESS_*.md` or `NOTES_*.md` in its folder. Read it before
 starting. Terse lines, no narrative: facts, commands, numbers.
@@ -39,6 +48,10 @@ starting. Terse lines, no narrative: facts, commands, numbers.
 
 Maintain it as you go, don't just append: a retry with small changes merges into its existing
 line; a wrong claim is replaced; what proved out moves into Method.
+
+## Dev servers
+New local web app, port change, or its branch merged/removed → update
+[docs/DEV_SERVERS.md](docs/DEV_SERVERS.md).
 
 ## Say exactly where things stand
 - End every task with: the branch, its commits, what is pushed, and anything left uncommitted

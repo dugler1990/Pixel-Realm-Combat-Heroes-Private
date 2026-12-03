@@ -92,8 +92,9 @@ def test_deliver_uses_faction_wallet_resolver():
     controller.assign(worker, node, None)
     worker.gather_state = DELIVERING
     worker._timer = 0.0
-    worker._delivery_category = node.resource_category
-    worker._delivery_amount = node.yield_amount
+    from rts.jobs.haul import Carry
+
+    worker.carry = Carry(node.resource_category, amount=node.yield_amount, pieces=1)
     worker.assigned_dropoff = registry.find_dropoff("eskimo_tribe", node.dropoff_kind)
     controller.tasks[id(worker)] = worker
     controller.update(0.1, None)

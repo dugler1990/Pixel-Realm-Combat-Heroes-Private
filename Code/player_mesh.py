@@ -6,7 +6,8 @@ and gives the camera a facing. It is NOT `.mesh_boss` (that switches collision t
 drops the shadow); the camera draws it from `player.mesh_skin` and blits the sprite if the draw fails
 (CPU backend).
 
-Pack clips: `idle`, `move` (one stride, in place), `attack` (tools/boss_sprite_pipeline/player_clips.py).
+Pack clips (tools/boss_sprite_pipeline/player_clips.py): `idle`, `move` and `run` (one stride each, in place),
+`attack` (weapon) and `cast` (magic), `jump` (the leap). A pack without one plays the clip it stands in for.
 """
 from __future__ import annotations
 
@@ -23,10 +24,27 @@ CARDINAL_DEG = {"right": 0.0, "down": 90.0, "left": 180.0, "up": 270.0}
 MODEL_FORWARD_DEG = -90.0
 
 
-def choose_clip(attacking, moving):
+# A clip a pack may lack (an older pack, a piece not re-exported yet) plays the one it stands in for.
+CLIP_FALLBACK = {"cast": "attack", "run": "move", "jump": "idle"}
+
+
+def clip_in(ranges, clip):
+    """`clip`, else what it falls back to, the first one `ranges` has; None if none."""
+    while clip is not None and clip not in ranges:
+        clip = CLIP_FALLBACK.get(clip)
+    return clip
+
+
+def choose_clip(attacking, moving, attack_kind="attack", running=False, jumping=False):
+    """The clip his state plays: the leap (charge or air), then the attack's kind (attack or cast), then run or
+    move, then idle."""
+    if jumping:
+        return "jump"
     if attacking:
-        return "attack"
-    return "move" if moving else "idle"
+        return attack_kind
+    if moving:
+        return "run" if running else "move"
+    return "idle"
 
 
 def next_facing(last_deg, dx, dy, attacking, status):
@@ -71,12 +89,21 @@ class PlayerMesh:
         screen = project_model_points(rest, pack.pivot, yaw_for_heading(90.0, self.forward_deg), 1.0)
         scale = float(figure_px) / max(float(np.ptp(screen[:, 1])), 1e-6)   # screen px per model unit
         self.height_px = scale * pack.height_units               # what MeshBoss.draw takes
-        travel = float((clips.get("move") or {}).get("travel_per_frame", 0.0))
-        self.px_per_frame = travel * scale                       # ground px walked per move frame
+        # Ground px covered per frame of each stride clip (move, run): the stride matches the ground covered.
+        self.stride_px = {name: float((clips.get(name) or {}).get("travel_per_frame", 0.0)) * scale
+                          for name in ("move", "run")}
+        self.px_per_frame = self.stride_px["move"]
+        # The jump clip's timed parts (clip_timing): crouch, spring, air, land; None in an older pack (played once).
+        self.jump_timing = (clips.get("jump") or {}).get("timing")
+        self._landing = False            # the leap just ended: the jump's land part plays out while he stands
+        self._spring_from = None         # the crouch frame shown at launch: the spring starts there
         self.facing_deg = 90.0
         self._attack_time = None
         self.pieces = {}                 # worn pieces drawn now: pack name -> MeshBoss
+        self.held = set()                # those that are held weapons (not part of his body for hits)
         self._piece_cache = {}           # every piece loaded so far (None: failed to load)
+        self._hides = {}                 # piece pack name -> body triangles it hides (body_hides.py)
+        self.body_hide = None            # (worn set, the body's triangles left to draw), None: draw the whole body
 
     def update(self, player, dt=None):
         if dt is None or dt <= 0:
@@ -89,11 +116,25 @@ class PlayerMesh:
         self.broken = () if wounds is None else tuple(l for l in LIMBS if wounds.is_broken(l))
         self.facing_deg = next_facing(self.facing_deg, direction.x, direction.y, attacking, player.status)
         skin = self.skin
-        clip = choose_clip(attacking, moved > 0.0)
-        if clip == "attack":
+        charge = getattr(player, "_charge_runtime", None)
+        leap = getattr(player, "_leap_runtime", None)
+        jumping = charge is not None or leap is not None
+        clip = clip_in(skin.pack.ranges, choose_clip(
+            attacking, moved > 0.0, getattr(player, "attack_kind", "attack"),
+            bool(getattr(player, "running", False)), jumping))
+        if clip == "jump" and self.jump_timing:
+            self._jump_pose(charge, leap)
+            return
+        self._spring_from = None
+        if self._landing and clip == "idle":                       # standing after the leap: land, then idle
+            skin.advance(dt, loop=False)
+            self._landing = not skin.clip_finished
+            return
+        self._landing = False
+        if clip in ("attack", "cast"):
             if player.attack_time != self._attack_time:          # a new swing: from its first frame
                 self._attack_time = player.attack_time
-                skin.set_action("attack")
+                skin.set_action(clip)
                 skin.frame = 0.0
             lo, hi = skin.pack.ranges[skin.action]
             from Settings import weapon_data
@@ -101,10 +142,41 @@ class PlayerMesh:
             skin.advance(dt, fps=(hi - lo + 1) / max(ms / 1000.0, 1e-3), loop=False)
             return
         skin.set_action(clip)
-        if clip == "move" and self.px_per_frame > 0:
-            skin.advance_frames(moved / self.px_per_frame)        # the stride matches the ground covered
+        stride = self.stride_px.get(clip, 0.0)
+        if stride > 0:
+            skin.advance_frames(moved / stride)                  # the stride matches the ground covered
         else:
-            skin.advance(dt)
+            skin.advance(dt, loop=clip != "jump")                # the jump plays once and holds its last pose
+
+    def _jump_pose(self, charge, leap):
+        """The jump clip set by the leap (clip_timing parts): the crouch eases down with the charge, bottom at a full
+        bar; on launch the spring plays from the crouch shown, faster the stronger the leap; the air part holds for
+        the rest of the flight; at the impact the land part starts, and plays out at its own pace (update)."""
+        import pygame
+        from clip_timing import part_frame
+        from Settings import ability_data
+        parts, skin = self.jump_timing, self.skin
+        skin.set_action("jump")
+        if charge is not None:
+            frame = part_frame(parts["crouch"], charge.get("charge_ratio", 0.0))
+            self._spring_from = frame
+        else:
+            self._landing = True
+            now = pygame.time.get_ticks()
+            spring = parts["spring"]
+            low = float(ability_data["leap_slam"].get("min_charge_ratio", 0.0))   # the weakest leap
+            power = (float(leap.get("charge_ratio", 1.0)) - low) / max(1.0 - low, 1e-6)
+            weakest, strongest = spring["ms"]
+            ms = weakest + (strongest - weakest) * min(1.0, max(0.0, power))
+            t = (now - leap["start_time"]) / max(float(ms), 1.0)
+            if now >= leap["end_time"]:
+                frame = int(parts["land"]["frames"][0])
+            elif t < 1.0:
+                start = None if self._spring_from is None else min(self._spring_from, int(spring["frames"][0]))
+                frame = part_frame(spring, t, start=start)
+            else:
+                frame = part_frame(parts["air"], 0.0)
+        skin.frame = float(frame - 1)
 
     def yaw_deg(self):
         return yaw_for_heading(self.facing_deg, self.forward_deg)
@@ -127,6 +199,29 @@ class PlayerMesh:
                     logging.getLogger(__name__).warning("piece %r not loaded: %s", name, exc)
                     cache[name] = None
         self.pieces = {name: cache[name] for name in names if cache[name] is not None}
+        # A held weapon (a pack with a grip) closes his hand: the body and the other pieces draw gripped copies.
+        from mesh_boss import MeshBossPack
+        grip = next((p.pack.grip for p in self.pieces.values() if p.pack.grip), None)
+        self.skin.pack = (self.skin.pack.base or self.skin.pack).gripped(grip)
+        for name, piece in self.pieces.items():
+            own = MeshBossPack.get(name)
+            piece.pack = own if own.grip else own.gripped(grip)
+        self._update_body_hide()
+
+    def _update_body_hide(self):
+        """The body's triangles left to draw under the worn pieces (each piece's hides.npz)."""
+        import numpy as np
+        from body_hides import load_hides, visible_indices
+        body = self.skin.pack.base or self.skin.pack       # a held weapon's grip copy is '<body>@<weapon>'
+        for name, piece in self.pieces.items():
+            if name not in self._hides:
+                self._hides[name] = load_hides(piece.pack, body)
+        worn = tuple(sorted(name for name in self.pieces if len(self._hides[name])))
+        if not worn:
+            self.body_hide = None
+        elif self.body_hide is None or self.body_hide[0] != worn:
+            hidden = np.unique(np.concatenate([self._hides[name] for name in worn]))
+            self.body_hide = (worn, visible_indices(body, hidden))
 
     def piece_frames(self):
         """(name, MeshBoss, frame) of each worn piece: the body's clip and step looked up in the piece's
@@ -136,7 +231,8 @@ class PlayerMesh:
         frame = self.skin.frame_index
         out = []
         for name, piece in self.pieces.items():
-            lo, hi = piece.pack.ranges.get(action, (frame, frame))
+            clip = clip_in(piece.pack.ranges, action)              # a piece without the clip: its stand-in
+            lo, hi = piece.pack.ranges[clip] if clip is not None else (frame, frame)
             out.append((name, piece, min(lo + step, hi)))
         return out
 
@@ -157,7 +253,7 @@ class PlayerMesh:
             if not self.pieces:
                 return self.skin.draw(backend, feet, yaw, self.height_px, tint=body_tint)
             if not draw(body, frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
-                        tint=body_tint, clear_pad=self.PIECE_CLEAR_PAD):
+                        tint=body_tint, clear_pad=self.PIECE_CLEAR_PAD, triangles=self.body_hide):
                 return False
             for name, piece, piece_frame in self.piece_frames():
                 draw(piece.pack, piece_frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
@@ -165,7 +261,7 @@ class PlayerMesh:
             return True
         from wound_pose import patched_mats
         if not draw(body, frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
-                    tint=body_tint, clear_pad=self.PIECE_CLEAR_PAD,
+                    tint=body_tint, clear_pad=self.PIECE_CLEAR_PAD, triangles=self.body_hide,
                     bone_override=patched_mats(body, frame, broken)):
             return False
         for name, piece, piece_frame in self.piece_frames():

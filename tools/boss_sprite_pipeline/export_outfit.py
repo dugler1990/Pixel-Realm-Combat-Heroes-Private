@@ -1,13 +1,19 @@
 """Game packs from an outfit run: the last step of the outfit pipeline (outfit.py runs it; PROCESS_outfit.md).
 
-    python -m tools.boss_sprite_pipeline.export_outfit <character> <outfit>
+    python -m tools.boss_sprite_pipeline.export_outfit <character> <outfit> [--bend c]
 
 body    the painted body into the clips blend (swap_body.py), exported as Graphics/Meshes/<pack> (skinned,
-        40k tris, 1024 texture, idle / move / attack), body capsules baked, clips.json copied from the barb's
-        pack. Prints the PlayerSelectionDict.json entry to add (not written: paste it).
+        40k tris, 1024 texture, the clips of the "clips_from" pack), body capsules baked, clips.json copied from the pack the
+        character file names ("clips_from"). Prints the PlayerSelectionDict.json entry to add (from the character
+        file's "roster"; not written: paste it).
 armour  one pack per slot (explode2/slot_packs.py: rigid on the clips' skeleton) in <run>/packs/<slot>/;
 cut     the game cannot draw slot packs yet, so they stay out of Graphics/. Check: every pack loads as a
         PlayerMesh, frames and size printed.
+        Plates bend with the skin up to the outfit's "plate_bend" (slot_packs.py --bend; none: rigid).
+weapon  the grip step's weapon.blend (rigid on the hand bone, on the clips' skeleton) as one slot pack
+        <run>/packs/<weapon>/ (WEAPON_TRIS, TEX, the clips_from clips), capsules, clips.json, and the closed hand
+        (grip/hand_grip.json) as its grip.json; <run>/packs/<weapon>.blend for its icon (PLAN_weapons.md).
+--bend c: a trial at another bend: packs go to <run>/packs_bend<c>/ (the run's packs kept).
 """
 from __future__ import annotations
 
@@ -21,7 +27,14 @@ from tools.boss_sprite_pipeline import outfit as of
 
 REPO = Path(__file__).resolve().parents[2]
 TRIS, TEX, TRIS_MIN = 40000, 1024, 3000
-CLIPS = "idle,move,attack"
+WEAPON_TRIS = 3500             # a held weapon's pack: as the armour pieces (PLAN_weapons.md D7)
+
+
+def clip_names(clips_from: str) -> str:
+    """The clips every pack of the character carries: those of its clips pack (character file "clips_from"), so a
+    worn piece has every clip the body plays."""
+    ranges = json.loads((REPO / "Graphics" / "Meshes" / clips_from / "pack.json").read_text(encoding="utf-8"))["ranges"]
+    return ",".join(sorted(ranges))
 
 
 def run(cmd: list, ok: str | None = None) -> str:
@@ -35,11 +48,25 @@ def run(cmd: list, ok: str | None = None) -> str:
     return out
 
 
-def clips_json(dst: Path, made_by: str) -> None:
-    src = REPO / "Graphics" / "Meshes" / "barb" / "clips.json"
+def clips_json(dst: Path, made_by: str, clips_from: str) -> None:
+    """clips.json of a new body pack: the one of the pack its clips came from (character file "clips_from")."""
+    src = REPO / "Graphics" / "Meshes" / clips_from / "clips.json"
     c = json.loads(src.read_text(encoding="utf-8"))
     c["made_by"] = made_by
     (dst / "clips.json").write_text(json.dumps(c, indent=2), encoding="utf-8")
+
+
+def hero_entry(o: dict, ctx: of.Ctx) -> dict:
+    """The body's PlayerSelectionDict.json entry, from the character file's "roster" (+ the outfit's display_name)."""
+    r = o["roster"]
+    need = [k for k in ("display_name", "painting", "roster_stats", "player_info_dir", "evasion_loadout", "base_stats")
+            if k not in r]
+    if need:
+        sys.exit(f"outfits/{ctx.character}/character.json roster has no {', '.join(need)}")
+    return {"selection_position": {"x": 0, "y": 1}, "name": f"{o['pack']}_mesh",
+            "display_name": o.get("display_name", f"{r['display_name']} ({ctx.outfit}, mesh)"),
+            "painting": r["painting"], "roster_stats": r["roster_stats"], "player_info_dir": r["player_info_dir"],
+            "mesh_pack": o["pack"], "evasion_loadout": r["evasion_loadout"], "base_stats": r["base_stats"]}
 
 
 def export_body(o: dict, ctx: of.Ctx) -> dict:
@@ -48,15 +75,11 @@ def export_body(o: dict, ctx: of.Ctx) -> dict:
     blend.parent.mkdir(parents=True, exist_ok=True)
     run([ctx.bpy, of.TOOLS / "swap_body.py", ctx.data(o["clips_blend"]), painted, blend], ok="SWAP_BODY_OK")
     pack = REPO / "Graphics" / "Meshes" / o["pack"]
-    out = run([ctx.bpy, of.TOOLS / "export_mesh_runtime.py", blend, pack, TRIS, TEX, "--skin", "--only", CLIPS])
+    out = run([ctx.bpy, of.TOOLS / "export_mesh_runtime.py", blend, pack, TRIS, TEX, "--skin", "--only",
+               clip_names(o["clips_from"])])
     run([sys.executable, "-m", "tools.boss_sprite_pipeline.bake_body_capsules", o["pack"]], ok="baked")
-    clips_json(pack, f"export_outfit.py {ctx.character}/{ctx.outfit}: {painted} in {o['clips_blend']}")
-    entry = {"selection_position": {"x": 0, "y": 1}, "name": f"{o['pack']}_mesh",
-             "display_name": o.get("display_name", f"Barbarian ({ctx.outfit}, mesh)"), "painting": "barbarian.png",
-             "roster_stats": ["strength", "vitality"], "player_info_dir": "../Graphics/barb/", "mesh_pack": o["pack"],
-             "evasion_loadout": ["slide", "leap_slam"],
-             "base_stats": {"health": 2000, "energy": 20, "attack": 10, "magic": 7, "speed": 5, "strength": 20,
-                            "vitality": 20, "agility": 4, "charisma": 3}}
+    clips_json(pack, f"export_outfit.py {ctx.character}/{ctx.outfit}: {painted} in {o['clips_blend']}", o["clips_from"])
+    entry = hero_entry(o, ctx)
     if o.get("start_equipment"):          # what the hero starts wearing / carrying (equipment.start_equipment)
         entry["start_equipment"] = o["start_equipment"]
     print("\nAdd to Graphics/PlayerSelectionDict.json (players list; pick a free selection_position):")
@@ -66,11 +89,12 @@ def export_body(o: dict, ctx: of.Ctx) -> dict:
             "max_err": next((l.split("max_err")[1].strip() for l in out.splitlines() if "wrote skin.npz" in l), None)}
 
 
-def export_slots(o: dict, ctx: of.Ctx) -> dict:
+def export_slots(o: dict, ctx: of.Ctx, trial_bend: float | None = None) -> dict:
     slots = ctx.out("slots", "slots")
-    packs = ctx.work / "packs"
+    packs = ctx.work / ("packs" if trial_bend is None else f"packs_bend{trial_bend:g}")
+    bend = o.get("plate_bend", 0) if trial_bend is None else trial_bend
     run([ctx.bpy, of.TOOLS / "explode2" / "slot_packs.py", ctx.data(o["clips_blend"]), ctx.data(o["rig_game"]),
-         ctx.data(o["roles"]), slots, packs], ok="SLOT_PACKS_OK")
+         ctx.data(o["roles"]), slots, packs, "--bend", bend], ok="SLOT_PACKS_OK")
     info = json.loads((packs / "slot_packs.json").read_text(encoding="utf-8"))
     total = sum(v["faces"] for v in info.values())
     result = {}
@@ -80,12 +104,31 @@ def export_slots(o: dict, ctx: of.Ctx) -> dict:
         if dst.exists():
             shutil.rmtree(dst)
         run([ctx.bpy, of.TOOLS / "export_mesh_runtime.py", packs / f"{slot}.blend", dst, tris, TEX, "--skin",
-             "--only", CLIPS])
+             "--only", clip_names(o["clips_from"])])
         run([sys.executable, "-m", "tools.boss_sprite_pipeline.bake_body_capsules", slot, "--mesh-root", packs],
             ok="baked")
-        clips_json(dst, f"export_outfit.py {ctx.character}/{ctx.outfit} slot {slot}")
+        clips_json(dst, f"export_outfit.py {ctx.character}/{ctx.outfit} slot {slot}", o["clips_from"])
         result[slot] = {"pack": str(dst), "tris": tris, "load": load_check(str(dst))}
     return {"packs": result}
+
+
+def export_weapon(o: dict, ctx: of.Ctx) -> dict:
+    grip, packs, slot = ctx.work / "grip", ctx.work / "packs", o["weapon"]
+    dst = packs / slot
+    if dst.exists():
+        shutil.rmtree(dst)
+    packs.mkdir(parents=True, exist_ok=True)
+    out = run([ctx.bpy, of.TOOLS / "export_mesh_runtime.py", grip / "weapon.blend", dst, WEAPON_TRIS, TEX, "--skin",
+               "--only", clip_names(o["clips_from"])])
+    run([sys.executable, "-m", "tools.boss_sprite_pipeline.bake_body_capsules", slot, "--mesh-root", packs], ok="baked")
+    clips_json(dst, f"export_outfit.py {ctx.character}/{ctx.outfit} weapon {slot}", o["clips_from"])
+    shutil.copy(grip / "hand_grip.json", dst / "grip.json")
+    shutil.copy(grip / "weapon.blend", packs / f"{slot}.blend")
+    tris = json.loads((dst / "pack.json").read_text(encoding="utf-8"))["tris"]
+    (packs / "slot_packs.json").write_text(json.dumps({slot: {"tris": tris}}, indent=1), encoding="utf-8")
+    return {"packs": {slot: {"pack": str(dst), "tris": tris, "load": load_check(str(dst)),
+                             "max_err": next((l.split("max_err")[1].strip() for l in out.splitlines()
+                                              if "wrote skin.npz" in l), None)}}}
 
 
 def load_check(pack: str) -> dict:
@@ -101,10 +144,17 @@ def load_check(pack: str) -> dict:
 
 
 def main(argv=None) -> None:
-    character, outfit = (argv or sys.argv[1:])[:2]
+    args = list(argv or sys.argv[1:])
+    bend = None
+    if "--bend" in args:
+        i = args.index("--bend")
+        bend = float(args[i + 1])
+        del args[i:i + 2]
+    character, outfit = args[:2]
     ctx = of.Ctx(character, outfit)
     o = ctx.o
-    result = export_body(o, ctx) if o["kind"] == "body" else export_slots(o, ctx)
+    result = (export_body(o, ctx) if o["kind"] == "body" else export_weapon(o, ctx) if o["kind"] == "weapon"
+              else export_slots(o, ctx, bend))
     print("EXPORT_OK", json.dumps(result)[:400])
 
 

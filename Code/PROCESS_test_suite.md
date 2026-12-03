@@ -1,0 +1,42 @@
+# Test suite
+
+What the user means by "the test suite". The default in-game test. Empty black floor, magenta walls, benchmark arena, mesh hero. Not `rts_validation.py` (real level, tmx map, RTS and terrain scenes only). Formerly `combat_validation.py`.
+
+## Method
+
+From `Code`:
+
+```
+python test_suite.py
+python test_suite.py --scenario arrows_stop
+python test_suite.py --list
+python test_suite.py --headless
+```
+
+Visible hold after a scene is decided: 4s. Headless hold: 0. Results: `logs/test_suite_latest.json`. Exit 0 when every decided scene passed.
+
+Scenes live in `test_suite_driver.py`. A full run is `SCENARIOS`: knockback_mass, arrows_stop, plate_shove, arrows_where_drawn, points_vs_capsules. A scene a full run must not include goes in `EXTRA_SCENARIOS` and is named with `--scenario` (e.g. `water_hole`, `ice_fog`, `wave`).
+
+EXTRA scenes `carry_cube` and `spell_hurl`:
+
+```
+python test_suite.py --scenario carry_cube
+python test_suite.py --scenario spell_hurl
+```
+
+A new scene is a `Scene` subclass. Fields: `NAME`, `WATCH`, `SECONDS`, `FAST_SECONDS`. Optional: `GRASS = False` clears tiles and leaves benchmark grass off; `HOUR = 14` pins the clock (noon, light-map is a no-op). `None` leaves that condition alone. The driver calls `apply_scene_conditions` once before `setup`. `setup` builds the thing under test. It does not touch the clock, the grass, or the camera draw.
+
+Layout: `levels/benchmark`. `layout_general_config.txt` is `False` (not a daytime map). A scene `HOUR` turns the daytime path on for that scene and restores it after.
+
+## Known errors
+
+- Closing the window before the scene writes results: `Main2 exited with code N and wrote no results`. The scene has to finish, or be `--headless`.
+
+## Log
+
+- 2026-11-19: this file. The default in-game suite.
+- 2026-11-22: renamed combat_validation -> test_suite (files, `PRCH_TEST_SUITE_*` env vars, `logs/test_suite_latest.json`). Branch refactor/test-suite-name.
+- 2026-11-21: `mesh_wounds` (in the full run). Full plate, walks down. Breaks `arm_r`, then `leg_r`, then `leg_l`. Pass: no swing, speed factor 1 then 0.6 then 0.35, those three on `mesh_skin.broken`, health falls (recovery off for the scene). `python test_suite.py --scenario mesh_wounds`. Debug keys F9-F12 break a limb, F13 heals, with `PRCH_WOUND_DEBUG=1`.
+- 2026-11-22: carry_cube and spell_hurl, headless PASS. carry_cube: focus is cube True; pickup True; left list True; follow err px 0.0; throw right True; right px 147.0; landed right True; pickup 2 True; throw left True; left px 140.4; landed left True. spell_hurl: not in space range True; far refused True; hurl True; held True; hold err px 0.0; flight px 146.7; landed True.
+
+## Tried and dropped

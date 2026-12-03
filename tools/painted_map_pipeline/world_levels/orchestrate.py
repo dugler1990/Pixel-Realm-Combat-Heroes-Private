@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from .batch_runner import parse_level_selector, run_batch
+from .colour_align import COLOUR_METHODS, DEFAULT_REACH, LEARN_FROM
 from .config import load_config
 from .job_builder import create_job
 from .models import LevelState
@@ -58,6 +59,17 @@ def _review_links(label: str, paths) -> None:
             print(f"  {resolved}")
 
 
+def _offset(text: str) -> tuple[int, int]:
+    """``DX,DY`` in whole pixels, for --padding-offset."""
+    parts = text.split(",")
+    if len(parts) != 2:
+        raise argparse.ArgumentTypeError("write the offset as DX,DY, for example 3,-2")
+    try:
+        return int(parts[0]), int(parts[1])
+    except ValueError:
+        raise argparse.ArgumentTypeError("the offset is two whole numbers, DX,DY") from None
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Prepare and generate coordinate-locked irregular world levels.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -91,8 +103,15 @@ def build_parser() -> argparse.ArgumentParser:
     ingest.add_argument("--cut-to-mask", action="store_true", help="Trim whatever spilled past the polygon, without warping. Use when the check reports cut_iou near 1 and the raw IoU below it: the miss is then a fringe at the edge, not a misplaced render. Cannot fill a shortfall.")
     ingest.add_argument("--align-colours", action="store_true", help="Apply the accepted padding's paired colour map to the new art. Re-uses the generated image and costs no API call.")
     ingest.add_argument("--padding", choices=["all", "none"], default="all", help="Paste the neighbours' padding strips, or not. 'none' re-places the same generation with the model's own art left everywhere, so a bad join can be told apart from a bad generation. Costs no API call.")
+    ingest.add_argument("--colour-method", choices=COLOUR_METHODS, default="match", help="With --align-colours: 'safe' = only what there is a reference for (see --colour-learn); 'match' (default) = colour swap + brightness mix + join fix + palette snap; 'swap' = colour swap + palette snap only (the earlier method).")
+    ingest.add_argument("--colour-strength", type=float, default=1.0, help="Safe only: 0 (untouched) to 1.")
+    ingest.add_argument("--colour-reach", type=float, default=DEFAULT_REACH, help="Safe only: how unlike a padding colour (Lab) one may be and still be aligned to it.")
+    ingest.add_argument("--colour-learn", choices=LEARN_FROM, default="padding", help="Safe only: learn from the padding, the padding then the accepted cells ('both'), or the accepted cells alone ('map', needs no padding).")
+    ingest.add_argument("--colour-regions", help="Safe only: a colour_regions.json of lasso areas.")
+    ingest.add_argument("--colour-edits", help="A colour_edits.json of colours fixed by hand, applied after the align (if any) and before the padding is pasted.")
+    ingest.add_argument("--padding-offset", type=_offset, default=(0, 0), metavar="DX,DY", help="How far the padding had to move (px, right/down) to sit on the generation. The generation is moved back by it before the colour pairs and the paste; with --fit-to-mask only the colour pairs move. Warp renderer only. Write it as --padding-offset=-3,2 when DX is negative.")
 
-    accept = commands.add_parser("accept", help="Accept a validated candidate and refresh its neighbors.")
+    accept =commands.add_parser("accept", help="Accept a validated candidate and refresh its neighbors.")
     accept.add_argument("root")
     accept.add_argument("--level", required=True)
     accept.add_argument("--attempt", type=int)
@@ -222,8 +241,9 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _build_and_register(args, root, world_png, world_size) -> dict:
-    """Turn the stitched PNG into a playable TMX, and put it in the game's level tables.
+def _build_and_register(args, root, world_png, world_size, repo: Path | None = None) -> dict:
+    """Turn the stitched PNG into a playable TMX, and put it in the game's level tables of ``repo``
+    (default: the repo this code is in).
 
     Tile geometry defaults to the run's own, so ``bootstrap_level`` writes the background at
     exactly the size it was handed and nothing is resampled.
@@ -250,7 +270,7 @@ def _build_and_register(args, root, world_png, world_size) -> dict:
     if args.no_register:
         return result
 
-    repo = Path(__file__).resolve().parents[3]
+    repo = Path(repo).resolve() if repo else Path(__file__).resolve().parents[3]
     # Rebuilding an existing level must land on the number and slot it already has, never
     # allocate new ones -- see find_existing.
     already = find_existing(repo, level_dir.name)
@@ -334,7 +354,14 @@ def main(argv=None) -> None:
             fit_to_mask=args.fit_to_mask,
             cut_to_mask=args.cut_to_mask,
             align_colours=args.align_colours,
+            colour_method=args.colour_method,
+            colour_strength=args.colour_strength,
+            colour_reach=args.colour_reach,
+            colour_learn=args.colour_learn,
+            colour_regions=args.colour_regions,
+            colour_edits=args.colour_edits,
             padding=args.padding,
+            padding_offset=args.padding_offset,
         )
         _print(result)
         _review_links("images", [result.get("placement_path"), result.get("accepted_image")])

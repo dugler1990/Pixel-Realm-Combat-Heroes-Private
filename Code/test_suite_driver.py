@@ -1,0 +1,1792 @@
+"""Test suite scenes, run in the benchmark arena with the mesh hero (test_suite.py).
+
+Each scene sets itself up, runs, decides PASS / FAIL (checked by numbers) or PROBE (for Douglas to
+watch: the numbers are reported, not judged), then stays on screen for hold_seconds. The overlay says
+what to look for. Enemies are placed by pixel around the hero; between scenes everything spawned is
+removed and the hero is put back, unarmoured, in the middle.
+"""
+from __future__ import annotations
+
+import copy
+import math
+import os
+import time
+
+import pygame
+
+import carry
+import contact_debug
+import stuck_arrows
+import temperature
+import venom as venom_module
+import Player as player_module
+from abilities.leap_slam import ChargedLeapSlamAbility
+from test_suite_runtime import TEST_SUITE_RUNTIME as RUNTIME
+from wounds import LIMB_HP
+from conditions import condition, speed_of
+from damage_data import attack
+from Entity import knockback_scale
+from hashRect import HashableRect
+from Interaction import InteractionContext
+from Settings import TILESIZE, ability_data, monster_data
+
+ARCHER = "warrior_00"
+FULL_PLATE = ("barb_fullplate_belt", "barb_fullplate_boot_l", "barb_fullplate_boot_r", "barb_fullplate_chest",
+              "barb_fullplate_gauntlet_l", "barb_fullplate_gauntlet_r", "barb_fullplate_pants_l",
+              "barb_fullplate_pants_r", "barb_fullplate_shoulder_l", "barb_fullplate_shoulder_r")
+
+
+# --- helpers -------------------------------------------------------------------------------------
+
+def spawn_at(level, monster, dx, dy):
+    """A monster with its feet `dx, dy` px from the hero's feet."""
+    enemy = level.spawner.spawn_enemy({"type": monster, "pos": (0, 0)})
+    cx, cy = level.player.hitbox.midbottom
+    enemy.hitbox.midbottom = (int(cx + dx), int(cy + dy))
+    enemy.plant_sprite_on_hitbox()
+    return enemy
+
+
+def ring(level, monster, count, radius):
+    return [spawn_at(level, monster, radius * math.cos(2 * math.pi * i / count),
+                     radius * math.sin(2 * math.pi * i / count)) for i in range(count)]
+
+
+def remove_enemies(level):
+    for enemy in list(level.spawner.enemies):
+        enemy.layout_callback_update_quad_tree(obstacle_sprite=HashableRect(enemy.rect, enemy.id),
+                                               remove_existing=True, alive=False)
+        enemy.kill()
+    level.spawner.enemies.clear()
+    for sprite in list(level.enemy_attack_sprites):
+        sprite.kill()
+
+
+def wear(level, item_ids):
+    """Take everything off, then put these items on (real items from the item spawner)."""
+    inv = level.player.inventory
+    for slot in inv.body_slots():
+        slot.clear()
+    for item_id in item_ids:
+        cfg = level.item_spawner.item_mapping.get(item_id)
+        if cfg is None:
+            raise KeyError(f"no item {item_id!r}")
+        inv.wear(level.item_spawner.create_item(copy.deepcopy(cfg), [0, 0]))
+    inv.sync_belt_from_waist()
+
+
+class Scene:
+    NAME = ""
+    WATCH = ""              # one line: what Douglas should see
+    SECONDS = 6.0           # how long it runs before it is decided (visible); headless runs FAST_SECONDS
+    FAST_SECONDS = 4.0
+    GRASS = None            # None leaves the grass; False clears it for this scene
+    HOUR = None             # None leaves the layout clock; a number pins that hour
+
+    def __init__(self):
+        self.t = 0.0
+        self.lines = []
+
+    def setup(self, level):
+        pass
+
+    def tick(self, level, dt):
+        pass
+
+    def decide(self, level):
+        """(status, details): status 'pass' / 'fail' / 'probe'."""
+        return "probe", ""
+
+    def teardown(self, level):
+        pass
+
+
+class HitLog:
+    """Every interaction applied to the hero while installed: (ctx, landed, kind), kind = what the hit
+    met when it landed ("plate" / "skin", contact_debug.kind_of: his pose at that moment), and every
+    arrow sprite that stopped."""
+
+    def __init__(self, level):
+        from Particles import ParticleEffect
+
+        self.level = level
+        self.hits = []
+        self.regions = []
+        self.wounds = []          # (kind, health delta, flinched: the hit stamped hit_time)
+        self.stopped = []
+        self._original = level.interaction_resolver.land
+        self._effect = ParticleEffect
+        self._stop = ParticleEffect.stop
+        hero = level.player
+        log = self
+
+        def land(ctx):
+            health, hit_time = hero.health, hero.hit_time
+            landed = log._original(ctx)
+            if ctx.target is hero:
+                kind = region = None
+                if landed and ctx.contact is not None:
+                    import body_regions
+                    import defence_profile
+
+                    spot = body_regions.hit_layers(hero, ctx.contact)
+                    kind = "plate" if spot.piece else "skin"
+                    name, side = defence_profile.SLOTS[spot.slot]
+                    region = name + (f" {side}" if side else "")
+                log.hits.append((ctx, landed, kind))
+                log.regions.append((kind, region))
+                log.wounds.append((kind, hero.health - health, hero.hit_time != hit_time))
+            return landed
+
+        def stop(sprite):
+            if getattr(sprite, "attack_def", None) is attack("arrow"):
+                log.stopped.append(sprite)
+            return log._stop(sprite)
+
+        # land, not apply: strike calls land itself, and apply goes through land.
+        level.interaction_resolver.land = land
+        ParticleEffect.stop = stop
+
+    def remove(self):
+        del self.level.interaction_resolver.land
+        self._effect.stop = self._stop
+
+    def arrows(self):
+        return [(ctx, landed, kind) for ctx, landed, kind in self.hits if ctx.attack_def is attack("arrow")]
+
+
+# --- scenes --------------------------------------------------------------------------------------
+
+class KnockbackMass(Scene):
+    NAME = "knockback_mass"
+    WATCH = "a leap slam lands among a demon (400), a raccoon (80), a snake (20): lighter ones fly further"
+    SECONDS = FAST_SECONDS = 2.0
+
+    def setup(self, level):
+        self.bodies = {"demon": spawn_at(level, "demon", -95, 0), "raccoon": spawn_at(level, "raccoon", 95, 0),
+                       "tribey_snake": spawn_at(level, "tribey_snake", 0, 70)}
+        self.moved = {}
+        self.slammed = False
+
+    def tick(self, level, dt):
+        if not self.slammed and self.t > 0.6:
+            before = {k: pygame.math.Vector2(e.hitbox.center) for k, e in self.bodies.items()}
+            ChargedLeapSlamAbility("leap_slam", ability_data["leap_slam"])._resolve_landing_aoe(
+                level.player, None, level.layout_manager.entity_quad_tree, {"charge_ratio": 1.0})
+            self.moved = {k: before[k].distance_to(e.hitbox.center) for k, e in self.bodies.items()}
+            self.slammed = True
+
+    def decide(self, level):
+        m = self.moved
+        details = ", ".join(f"{k} moved {v:.0f} px" for k, v in m.items())
+        ok = bool(m) and m["tribey_snake"] > m["raccoon"] > m["demon"]
+        return ("pass" if ok else "fail"), details
+
+
+class ArrowsStop(Scene):
+    NAME = "arrows_stop"
+    WATCH = "3 archers shoot the barb: every arrow that hits him stops there (none flies through)"
+    SECONDS, FAST_SECONDS = 8.0, 6.0
+
+    def setup(self, level):
+        ring(level, ARCHER, 3, 180)
+        self.log = HitLog(level)
+
+    def decide(self, level):
+        arrows = self.log.arrows()
+        landed = sum(1 for _, ok, _ in arrows if ok)
+        stopped = len(self.log.stopped)
+        refused = len(arrows) - landed
+        details = (f"{landed} arrows landed, {stopped} arrows stopped (each that lands must stop); "
+                   f"{refused} refused by the hero (they fly on)")
+        return ("pass" if landed and stopped == landed else "fail"), details
+
+    def teardown(self, level):
+        self.log.remove()
+
+
+class PlateShove(Scene):
+    NAME = "plate_shove"
+    WATCH = "the same shove, bare then in full plate: plated he moves ~3/4 as far (worn weight 31)"
+    SECONDS = FAST_SECONDS = 2.0
+
+    def setup(self, level):
+        self.results = []
+
+    def _shove(self, level):
+        hero = level.player
+        start = pygame.math.Vector2(hero.hitbox.center)
+        level.interaction_resolver.apply(InteractionContext(
+            kind="impulse", source_kind="test_suite", source_team="enemy_1", target=hero,
+            impulse_x=64.0, impulse_y=0.0, attack_def=attack("demon_claw")))
+        moved = start.distance_to(hero.hitbox.center)
+        hero.hitbox.center = (int(start.x), int(start.y))
+        hero.plant_sprite_on_hitbox()
+        hero.velocity.update(0, 0)
+        return moved, knockback_scale(hero)
+
+    def tick(self, level, dt):
+        if not self.results and self.t > 0.3:
+            self.results.append(self._shove(level))
+            wear(level, FULL_PLATE)
+        elif len(self.results) == 1 and self.t > 1.0:
+            self.results.append(self._shove(level))
+
+    def decide(self, level):
+        if len(self.results) < 2:
+            return "fail", "shoves did not run"
+        (bare, s_bare), (plated, s_plate) = self.results
+        ratio, expect = plated / max(bare, 1e-6), s_plate / s_bare
+        details = (f"bare {bare:.1f} px, plated {plated:.1f} px: {ratio:.2f} (expected {expect:.2f}, "
+                   f"gear {level.player.gear_weight:g})")
+        return ("pass" if abs(ratio - expect) <= 0.08 else "fail"), details
+
+
+class ArrowsWhereDrawn(Scene):
+    NAME = "arrows_where_drawn"
+    WATCH = "8 archers round the plated barb; dots where arrows land: GREY on plate, RED on skin (his bare head)"
+    SECONDS, FAST_SECONDS = 14.0, 6.0
+
+    def setup(self, level):
+        wear(level, FULL_PLATE)
+        ring(level, ARCHER, 8, 185)
+        self.log = HitLog(level)
+
+    def _counts(self, hits):
+        plate = sum(1 for _, _, kind in hits if kind == "plate")
+        skin = sum(1 for _, _, kind in hits if kind == "skin")
+        return plate, skin
+
+    def tick(self, level, dt):
+        plate, skin = self._counts(self.log.arrows())
+        self.lines = [f"arrows landed: {plate + skin}  plate {plate}  skin {skin}"]
+
+    def decide(self, level):
+        plate, skin = self._counts(self.log.arrows())
+        where = {}
+        for kind, region in self.log.regions:
+            if kind == "skin":
+                where[region] = where.get(region, 0) + 1
+        skin_at = ", ".join(f"{r} {n}" for r, n in sorted(where.items())) or "none"
+        return "probe", f"{plate + skin} arrows landed: plate {plate}, skin {skin} (skin at: {skin_at})"
+
+    def teardown(self, level):
+        self.log.remove()
+
+
+class PointsVsCapsules(Scene):
+    NAME = "points_vs_capsules"
+    WATCH = "the same 8 archers: first half his hit body is his mesh (points), second half tubes (capsules)"
+    SECONDS, FAST_SECONDS = 16.0, 8.0
+
+    def setup(self, level):
+        wear(level, FULL_PLATE)
+        ring(level, ARCHER, 8, 185)
+        self.log = HitLog(level)
+        self.saved = player_module.MESH_HERO_HIT_BODY
+        self.counts = {"points": 0, "capsules": 0}
+        self.seen = 0
+        self.half = (self.FAST_SECONDS if RUNTIME.fast_mode else self.SECONDS) / 2
+
+    def tick(self, level, dt):
+        mode = "points" if self.t < self.half else "capsules"
+        player_module.MESH_HERO_HIT_BODY = mode
+        landed = [ctx for ctx, ok, _ in self.log.arrows() if ok]
+        self.counts[mode] += len(landed) - self.seen
+        self.seen = len(landed)
+        self.lines = [f"hit body now: {mode.upper()}",
+                      f"arrows landed: points {self.counts['points']}  capsules {self.counts['capsules']}"]
+
+    def decide(self, level):
+        return "probe", f"arrows landed on points {self.counts['points']}, on capsules {self.counts['capsules']}"
+
+    def teardown(self, level):
+        player_module.MESH_HERO_HIT_BODY = self.saved
+        self.log.remove()
+
+
+class PlateStops(Scene):
+    NAME = "plate_stops"
+    WATCH = "plated barb: grey dots take no health and no flinch; red dots on the bare head do"
+    SECONDS, FAST_SECONDS = 14.0, 8.0
+
+    def setup(self, level):
+        wear(level, FULL_PLATE)
+        ring(level, ARCHER, 8, 185)
+        self.log = HitLog(level)
+        hero = level.player
+        hero.health = hero.max_stats["health"]
+
+    def tick(self, level, dt):
+        plate = skin = hurt = 0
+        for kind, delta, _flinched in self.log.wounds:
+            if kind == "plate":
+                plate += 1
+            elif kind == "skin":
+                skin += 1
+                if delta < 0:
+                    hurt += 1
+        self.lines = [f"plate {plate} (no wound)   skin {skin} (hurt {hurt})   health {level.player.health:g}"]
+
+    def decide(self, level):
+        plate_bad = 0
+        plate = skin = hurt = 0
+        for kind, delta, flinched in self.log.wounds:
+            if kind == "plate":
+                plate += 1
+                if delta != 0 or flinched:
+                    plate_bad += 1
+            elif kind == "skin":
+                skin += 1
+                if delta < 0:
+                    hurt += 1
+        details = f"plate {plate} (bad {plate_bad}), skin {skin} (hurt {hurt}), health {level.player.health:g}"
+        ok = plate > 0 and hurt > 0 and plate_bad == 0
+        return ("pass" if ok else "fail"), details
+
+    def teardown(self, level):
+        self.log.remove()
+
+
+class Haste(Scene):
+    """The one thing that grants haste. Hold a direction: faster until 8 s, then today's speed."""
+
+    NAME = "haste"
+    WATCH = "Hold a direction. He is faster until the line says the buff ended, then he is back to normal."
+    SECONDS = 10.0
+    FAST_SECONDS = 9.0
+
+    def setup(self, level):
+        hero = level.player
+        self.base = hero.stats["speed"]
+        self.saw_fast = False
+        level.condition_clock.start(hero, "haste", pygame.time.get_ticks())
+
+    def tick(self, level, dt):
+        hero = level.player
+        now = pygame.time.get_ticks()
+        speed = speed_of(hero)
+        if speed == self.base + 4:
+            self.saw_fast = True
+        inst = next(iter(hero.conditions.values()), None)
+        if inst is None:
+            left = "buff ended"
+        else:
+            left = f"haste {max(0.0, (inst.end_ms - now) / 1000.0):.1f}s left"
+        self.lines = [f"speed {speed:g}   base {self.base:g}", left]
+
+    def decide(self, level):
+        hero = level.player
+        speed = speed_of(hero)
+        gone = condition("haste").id not in hero.conditions
+        ok = self.saw_fast and gone and speed == self.base
+        return ("pass" if ok else "fail"), (
+            f"speed {speed:g} base {self.base:g} saw_fast {self.saw_fast} ended {gone}"
+        )
+
+
+def _warm_lines(hero):
+    now = pygame.time.get_ticks()
+    return [f"health {hero.health:.0f}",
+            f"skin {temperature.skin(hero, now):+.1f}  outer {temperature.outer(hero, now):+.1f}",
+            f"red {getattr(hero, 'heat_shade', None) or '-'}  blue {getattr(hero, 'cold_shade', None) or '-'}"
+            f"  speed {speed_of(hero):g}"]
+
+
+class _Warm(Scene):
+    """Temperature scenes: the level's air and sun, plate or naked, no health recovery. Probes:
+    the lines are for watching (docs/damage/PLAN_temperature.md, feel targets)."""
+
+    AIR = 0.0
+    SUN = 0.0
+    PLATE = True
+
+    def setup(self, level):
+        hero = level.player
+        wear(level, FULL_PLATE if self.PLATE else ())
+        now = pygame.time.get_ticks()
+        temperature.set_air(level, self.AIR, now, [hero])
+        temperature.set_sun(level, self.SUN, now, [hero])
+        self.recovery = hero.health_recovery
+        hero.health_recovery = lambda: None
+        self.start = self.low = hero.health
+        self.red = self.blue = None
+
+    def tick(self, level, dt):
+        hero = level.player
+        self.low = min(self.low, hero.health)
+        self.red = getattr(hero, "heat_shade", None) or self.red
+        self.blue = getattr(hero, "cold_shade", None) or self.blue
+        self.lines = [f"lost {self.start - self.low:.0f}"] + _warm_lines(hero)
+
+    def decide(self, level):
+        now = pygame.time.get_ticks()
+        hero = level.player
+        return "probe", (f"lost {self.start - self.low:.0f} red {self.red or '-'} blue {self.blue or '-'} "
+                         f"skin {temperature.skin(hero, now):+.1f} outer {temperature.outer(hero, now):+.1f}")
+
+    def teardown(self, level):
+        level.player.health_recovery = self.recovery
+
+
+class Fire(_Warm):
+    NAME = "fire"
+    WATCH = "Full plate. A demon dog spits fire: the plate goes red, the skin warms slowly, the red fades."
+    SECONDS = 12.0
+    FAST_SECONDS = 10.0
+
+    def setup(self, level):
+        super().setup(level)
+        spawn_at(level, "demon_dog", -220, 40)
+
+
+class Ice(_Warm):
+    NAME = "ice"
+    WATCH = "Naked. The ghost holds you (no hits): mild blue, no health lost."
+    PLATE = False
+    SECONDS = 20.0
+    FAST_SECONDS = 14.0
+
+    def setup(self, level):
+        super().setup(level)
+        self.ghost = spawn_at(level, "ice_ghost", 120, 0)
+
+
+class IceNaked(_Warm):
+    NAME = "ice_naked"
+    WATCH = "Naked, ice (air -30). Blue, then health falls from about 47 s (vitality 20)."
+    AIR, SUN, PLATE = -30.0, 0.3, False
+    SECONDS = 80.0
+    FAST_SECONDS = 4.0
+
+
+class Desert(_Warm):
+    NAME = "desert"
+    WATCH = "Full plate, desert, a slide every second: red, health falls from about 12 s."
+    AIR, SUN = 10.0, 1.0
+    SECONDS = 40.0
+    FAST_SECONDS = 4.0
+
+    def setup(self, level):
+        super().setup(level)
+        self.slides = 0
+
+    def tick(self, level, dt):
+        if self.t >= self.slides + 1:
+            temperature.exert(level.player, 20, pygame.time.get_ticks())
+            self.slides += 1
+        super().tick(level, dt)
+        self.lines.insert(0, f"slides {self.slides}")
+
+
+def _heat_patch(level, dx, dy, w, h):
+    """One heat area (the maps' own heat), drawn with the red debug outline."""
+    from EffectArea import EffectArea
+    from effect_cell_grid import EffectCellGrid
+    from QuadTree import QuadTree, QuadTreeManager
+
+    feet = level.player.hitbox.midbottom
+    rect = pygame.Rect(int(feet[0] + dx), int(feet[1] + dy - h), w, h)
+    surf = pygame.Surface((w, h), pygame.SRCALPHA)
+    surf.fill((255, 255, 255, 255))
+    area = EffectArea(rect, pygame.mask.from_surface(surf), {"heat": 100.0}, _id="validation_heat")
+    layout = level.layout_manager
+    if layout.effect_quad_trees is None:
+        layout.effect_quad_trees = {}
+    layout.effect_quad_trees["validation_heat"] = QuadTree(
+        [area], depth=4, bounding_rect=rect.inflate(800, 800), manager=QuadTreeManager())
+    layout.all_effect_areas = list(getattr(layout, "all_effect_areas", None) or []) + [area]
+    layout.effect_cell_grid = EffectCellGrid.build(
+        layout.all_effect_areas, layout.TILESIZE, layout.csv_layout_width, layout.csv_layout_height)
+    layout.visible_sprites.floor_patches.append((rect, (230, 70, 10)))     # lava, on the floor
+    return rect
+
+
+class Lava(_Warm):
+    NAME = "lava"
+    WATCH = "Full plate. You start in the lava (orange). Walk out: the plate heats, then cools."
+    SECONDS = 20.0
+    FAST_SECONDS = 4.0
+
+    def setup(self, level):
+        super().setup(level)
+        hero = level.player
+        self.box = _heat_patch(level, 80, 20, 160, 120)
+        self.home = hero.hitbox.midbottom
+        hero.hitbox.midbottom = self.box.center     # start in it; then he is free to walk
+        hero.plant_sprite_on_hitbox()
+
+    def tick(self, level, dt):
+        if RUNTIME.fast_mode and self.t >= 1.6:     # headless only: walk him out
+            hero = level.player
+            hero.hitbox.midbottom = self.home
+            hero.plant_sprite_on_hitbox()
+            hero.velocity.update(0, 0)
+        super().tick(level, dt)
+
+    def teardown(self, level):
+        super().teardown(level)
+        from effect_cell_grid import EffectCellGrid
+        layout = level.layout_manager
+        if layout.effect_quad_trees:
+            layout.effect_quad_trees.pop("validation_heat", None)
+        layout.all_effect_areas = [a for a in layout.all_effect_areas if getattr(a, "_id", None) != "validation_heat"]
+        layout.effect_cell_grid = EffectCellGrid.build(
+            layout.all_effect_areas, layout.TILESIZE, layout.csv_layout_width, layout.csv_layout_height)
+        layout.visible_sprites.floor_patches.clear()
+
+
+class WaterHole(Scene):
+    """Still hole on the arena floor. Not in a full run; name it with --scenario water_hole."""
+
+    NAME = "water_hole"
+    WATCH = "1 flat    2 beach    3 cliff    4 sloped box    5 vertical box."
+    SECONDS = 600.0
+    FAST_SECONDS = 0.2
+    GRASS = False
+    HOUR = 14
+
+    def setup(self, level):
+        from water_hole import FloorHole
+
+        hole = FloorHole()
+        hero = level.player.hitbox.center
+        hole.place(hero[0], hero[1] + 180)
+        level.layout_manager.visible_sprites.water_hole = hole
+        self.hole = hole
+
+    def tick(self, level, dt):
+        keys = level.input_manager
+        if keys.is_key_just_pressed(pygame.K_1):
+            self.hole.set_style("flat")
+        elif keys.is_key_just_pressed(pygame.K_2):
+            self.hole.set_style("pit")
+        elif keys.is_key_just_pressed(pygame.K_3):
+            self.hole.set_style("cliff")
+        elif keys.is_key_just_pressed(pygame.K_4):
+            self.hole.set_style("cube")
+        elif keys.is_key_just_pressed(pygame.K_5):
+            self.hole.set_style("shaft")
+        label = {
+            "flat": "flat cut",
+            "pit": "beach, wade in",
+            "cliff": "cliff, jump in",
+            "cube": "isometric box, cliff into the pool",
+            "shaft": "vertical box, 90° walls",
+        }[self.hole.style]
+        self.lines = [
+            label,
+            "water draw %0.2f ms" % self.hole.draw_ms,
+        ]
+
+    def decide(self, level):
+        return "probe", self.hole.style
+
+    def teardown(self, level):
+        level.layout_manager.visible_sprites.water_hole = None
+
+
+class CarryCube(Scene):
+    """Space path functions: pick up, follow the head, throw right and left. Named only."""
+
+    NAME = "carry_cube"
+    WATCH = "Orange cube jumps onto his head, follows him 80 px, flies right, then left. Don't press keys."
+    SECONDS = 5.0
+    FAST_SECONDS = 5.0       # the steps need real time; do not shorten
+
+    def setup(self, level):
+        hero = level.player
+        hero.direction.update(0, 0)
+        hero.status = "right_idle"
+        x, bottom = hero.hitbox.centerx + 30, hero.hitbox.bottom
+        self.cube = carry.spawn_cube(level, (x, bottom))
+        self.home = hero.hitbox.center
+        self.r = {}
+        self.step = 0
+
+    def tick(self, level, dt):
+        hero, cube, r = level.player, self.cube, self.r
+        env = level.layout_manager.environment_interactables
+        if self.step == 0 and self.t >= 0.2:
+            from dialogue.focus import nearest_focus
+            focus = nearest_focus(hero, env)
+            r["focus is cube"] = focus is not None and focus.target is cube and focus.kind == "liftable"
+            r["pickup"] = carry.pickup(hero, cube)
+            r["left list"] = cube not in env
+            self.step = 1
+        elif self.step == 1 and self.t >= 0.5:
+            hero.hitbox.center = (self.home[0] + 80, self.home[1])
+            hero.plant_sprite_on_hitbox()
+            self.step = 2
+        elif self.step == 2 and self.t >= 0.9:
+            hx, hy = carry.head_point(hero)
+            cx, cy = cube.rect.midbottom
+            r["follow err px"] = math.hypot(cx - hx, cy - hy)
+            hero.status = "right_idle"
+            self.x0 = cube.x
+            r["throw right"] = carry.throw(hero)
+            self.step = 3
+        elif self.step == 3 and self.t >= 2.0:
+            r["right px"] = cube.x - self.x0
+            r["landed right"] = cube.state == "ground" and cube.height == 0 and cube in env
+            r["pickup 2"] = carry.pickup(hero, cube)     # no range check in pickup, on purpose
+            hero.status = "left_idle"
+            self.x0 = cube.x
+            r["throw left"] = carry.throw(hero)
+            self.step = 4
+        elif self.step == 4 and self.t >= 3.5:
+            r["left px"] = self.x0 - cube.x
+            r["landed left"] = cube.state == "ground" and cube.height == 0
+            self.step = 5
+        self.lines = [f"step {self.step}  state {cube.state}  height {cube.height:.0f}"]
+
+    def decide(self, level):
+        r = self.r
+        ok = (self.step == 5
+              and r["focus is cube"] and r["pickup"] and r["left list"]
+              and r["follow err px"] <= 4
+              and r["throw right"] and r["right px"] >= 100 and r["landed right"]
+              and r["pickup 2"] and r["throw left"] and r["left px"] >= 100 and r["landed left"])
+        return ("pass" if ok else "fail"), "; ".join(f"{k} {v:.1f}" if isinstance(v, float) else f"{k} {v}"
+                                                     for k, v in r.items())
+
+    def teardown(self, level):
+        carry.forget(level, level.player, self.cube)
+        level.player.hitbox.center = self.home
+        level.player.plant_sprite_on_hitbox()
+
+
+class SpellHurl(Scene):
+    """begin_hurl: out of Space range but in hurl range; refused past 240 px. Named only."""
+
+    NAME = "spell_hurl"
+    WATCH = "Cube 160 px right floats up in front of his head, then flies right. Don't press keys."
+    SECONDS = 3.0
+    FAST_SECONDS = 3.0
+
+    def setup(self, level):
+        hero = level.player
+        hero.direction.update(0, 0)
+        hero.status = "right_idle"
+        self.cube = carry.spawn_cube(level, (hero.hitbox.centerx + 160, hero.hitbox.bottom))
+        self.far = carry.spawn_cube(level, (hero.hitbox.centerx, hero.hitbox.bottom + 300))
+        self.r = {}
+        self.step = 0
+
+    def tick(self, level, dt):
+        hero, cube, r = level.player, self.cube, self.r
+        env = level.layout_manager.environment_interactables
+        if self.step == 0 and self.t >= 0.2:
+            from dialogue.focus import nearest_focus
+            focus = nearest_focus(hero, env)
+            r["not in space range"] = focus is None or focus.target is not cube
+            r["far refused"] = carry.begin_hurl(hero, self.far) is False
+            r["hurl"] = carry.begin_hurl(hero, cube)
+            self.t_hurl = self.t
+            self.step = 1
+        elif self.step == 1 and self.t >= self.t_hurl + 0.33:
+            cube.update(dt)   # this frame's step, before the sprite update
+            if cube.hold_err is None:
+                pass
+            else:
+                # Grade the moment the lerp finished. A long frame can launch before this
+                # tick still sees state "held"; hold_err was taken while it was sitting there.
+                if cube.state == "held":
+                    px, py = carry.hold_point(hero)
+                    cx, cy = cube.rect.midbottom
+                    r["held"] = True
+                    r["hold err px"] = math.hypot(cx - px, cy - py)
+                else:
+                    px, py = carry.hold_point(hero)
+                    r["held"] = True
+                    r["hold err px"] = cube.hold_err
+                self.x0 = px
+                self.step = 2
+        elif self.step == 2 and self.t >= self.t_hurl + 1.6:
+            cube.update(dt)
+            r["flight px"] = cube.x - self.x0
+            r["landed"] = cube.state == "ground" and cube.height == 0 and cube in env
+            self.step = 3
+        self.lines = [f"step {self.step}  state {cube.state}  height {cube.height:.0f}"]
+
+    def decide(self, level):
+        r = self.r
+        ok = (self.step == 3 and r["not in space range"] and r["far refused"] and r["hurl"]
+              and r["held"] and r["hold err px"] <= 8 and r["flight px"] >= 100 and r["landed"])
+        return ("pass" if ok else "fail"), "; ".join(f"{k} {v:.1f}" if isinstance(v, float) else f"{k} {v}"
+                                                     for k, v in r.items())
+
+    def teardown(self, level):
+        carry.forget(level, level.player, self.cube)
+        carry.forget(level, level.player, self.far)
+
+
+def lay_test_ground(level):
+    """The footprints test ground (config/footprints.json test_ground): a cut of a real level under
+    the hero, its material set, and a stone strip across it. Returns the world rect laid."""
+    import footprints
+    import test_ground
+
+    cfg = footprints.config()["test_ground"]
+    hero = level.player.hitbox.center
+    rect = test_ground.lay_cutout(level, cfg["source"], cfg["cut_center"], cfg["cut_size"], hero)
+    footprints.clear_surfaces()
+    footprints.set_surface(rect, cfg["material"])
+    x0, x1 = cfg["stone_strip_dx"]
+    footprints.set_surface((hero[0] + x0, rect.top, x1 - x0, rect.height), "stone")
+    return rect
+
+
+def clear_test_ground(level):
+    import footprints
+    import test_ground
+
+    test_ground.clear_cutout(level)
+    footprints.reset()
+
+
+def _blobs(on, min_size, centres=False):
+    """Sizes of the 4-connected True regions of `on` (2D numpy bool) with at least `min_size` cells; with
+    `centres`, (size, row, col) of each, the centre in `on`'s own indices."""
+    import numpy as np
+
+    ys, xs = np.nonzero(on)
+    if ys.size == 0:
+        return []
+    y0, x0 = ys.min(), xs.min()
+    sub = on[y0:ys.max() + 1, x0:xs.max() + 1].copy()
+    h, w = sub.shape
+    sizes = []
+    for sy, sx in zip(*np.nonzero(sub)):
+        if not sub[sy, sx]:
+            continue
+        sub[sy, sx] = False
+        stack, n, ry, rx = [(sy, sx)], 0, 0.0, 0.0
+        while stack:
+            y, x = stack.pop()
+            n += 1
+            ry += y
+            rx += x
+            for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if 0 <= ny < h and 0 <= nx < w and sub[ny, nx]:
+                    sub[ny, nx] = False
+                    stack.append((ny, nx))
+        if n >= min_size:
+            sizes.append((n, y0 + ry / n, x0 + rx / n) if centres else n)
+    return sizes
+
+
+class PrintsContact(Scene):
+    """Footprints step 1: the hero's contact texture, shown raw (red) on the test ground."""
+
+    NAME = "prints_contact"
+    WATCH = "red under his feet: two soles standing, then they follow him right; none on the stone strip"
+    SECONDS = 8.0
+    FAST_SECONDS = 8.0
+    GRASS = False
+
+    def setup(self, level):
+        import footprints
+
+        self.error = ""
+        self.cfg = footprints.config()
+        self.tests = self.cfg["tests"]
+        self.standing = None
+        self.samples = []          # (feet x, material, max, centroid x or None)
+        self.next_read = self.tests["walk_read_every_s"]
+        self.walking = False
+        self.done_walking = False
+        try:
+            lay_test_ground(level)
+        except FileNotFoundError as missing:
+            self.error = f"art missing: {missing}"
+            return
+        self.hero = level.player
+        self.home_x = level.player.hitbox.midbottom[0]
+        footprints.enabled = True
+        footprints.debug_contact = True
+
+    def _read(self):
+        import numpy as np
+        import footprints
+
+        from Support import mesh_feet_world
+
+        got = footprints.read_contact()
+        if got is None:
+            return None
+        arr, (ox, oy), texel = got
+        # The hero's feet as the pass saw them; when it skipped him (stone), where he stands.
+        bodies = footprints.contact.bodies
+        feet = bodies[0][1] if bodies else mesh_feet_world(self.hero)
+        on = arr > self.tests["none_below"]
+        cx = None
+        if on.any():
+            cols = np.nonzero(on)[1]
+            cx = ox + (float(cols.mean()) + 0.5) * texel
+        return arr, on, feet, cx
+
+    def tick(self, level, dt):
+        import footprints
+
+        keys = level.input_manager.current_key_states
+        if self.error:
+            self.lines = [self.error]
+            return
+        if not getattr(level.layout_manager.visible_sprites.backend, "supports_prints", False):
+            self.error = "no GPU print support (CPU backend: run windowed)"
+            return
+        if level.input_manager.is_key_just_pressed(pygame.K_c):
+            footprints.debug_contact = not footprints.debug_contact
+        if self.standing is None and self.t >= self.tests["stand_read_s"]:
+            got = self._read()
+            self.standing = _blobs(got[1], self.tests["sole_min_texels"]) if got else []
+            self.standing_raw = (int(got[1].sum()), float(got[0].max()), _blobs(got[1], 1)) if got else None
+            self.walking = True
+        hero = level.player
+        dx = hero.hitbox.midbottom[0] - self.home_x
+        if self.walking and not self.done_walking:
+            keys[pygame.K_RIGHT] = dx < self.tests["walk_stop_dx"]
+            self.done_walking = not keys[pygame.K_RIGHT]
+            if self.t >= self.next_read:
+                self.next_read = self.t + self.tests["walk_read_every_s"]
+                got = self._read()
+                if got is not None:
+                    _, on, feet, cx = got
+                    self.samples.append((feet[0], footprints.material_at(*feet), bool(on.any()), cx))
+        self.lines = [f"standing soles: {self.standing}", f"samples {len(self.samples)}  dx {dx:.0f}",
+                      "C: contact view on/off"]
+
+    def decide(self, level):
+        level.input_manager.current_key_states[pygame.K_RIGHT] = False
+        if self.error:
+            return "fail", self.error
+        tol = self.tests["follow_tol_px"]
+        x0, x1 = self.cfg["test_ground"]["stone_strip_dx"]
+        # On sand, reads with no contact are the run's flight phase (both feet up): only reads with
+        # contact are judged, and there must be at least two.
+        sand_ok = sand_n = stone_ok = stone_n = 0
+        for fx, material, any_on, cx in self.samples:
+            rel = fx - self.home_x
+            if material == "stone" and x0 + tol <= rel <= x1 - tol:
+                stone_n += 1
+                stone_ok += not any_on
+            elif material == "sand" and any_on:
+                sand_n += 1
+                sand_ok += cx is not None and abs(cx - fx) <= tol
+        standing_ok = self.standing is not None and len(self.standing) == 2
+        ok = standing_ok and sand_n >= 2 and sand_ok == sand_n and stone_n > 0 and stone_ok == stone_n
+        skin = level.player.mesh_skin
+        press = self.cfg["press_height_frac"] * skin.height_px
+        return ("pass" if ok else "fail"), (
+            f"standing soles {self.standing}; sand reads with contact that follow {sand_ok}/{sand_n}; stone empty {stone_ok}/{stone_n}; "
+            f"hero height {skin.height_px:.0f} px, press {press:.1f} px; standing raw (on, max, blobs) "
+            f"{getattr(self, 'standing_raw', None)}; samples {[(round(fx - self.home_x), m, a) for fx, m, a, _ in self.samples]}")
+
+    def teardown(self, level):
+        level.input_manager.current_key_states[pygame.K_RIGHT] = False
+        clear_test_ground(level)
+
+
+class PrintsGround(Scene):
+    """Footprints step 0: the test ground. Laid, taken away, laid again."""
+
+    NAME = "prints_ground"
+    WATCH = "sand from the sunspine level under the hero; at half time it goes (black) and comes back"
+    SECONDS = 6.0
+    FAST_SECONDS = 1.0
+    GRASS = False
+
+    def setup(self, level):
+        self.checks = {}
+        self.error = ""
+        self.relaid = False
+        try:
+            self.rect = lay_test_ground(level)
+        except FileNotFoundError as missing:
+            self.error = f"art missing: {missing}"
+            return
+        self.checks["laid"] = self._under_hero(level)
+
+    def _under_hero(self, level):
+        """A ground chunk under the hero's feet, opaque there."""
+        group = level.layout_manager.visible_sprites
+        x, y = level.player.hitbox.midbottom
+        for surface, bounds in group.ground_chunks.values():
+            if bounds.collidepoint(x, y):
+                return surface.get_at((x - bounds.x, y - bounds.y)).a == 255
+        if group.ground_surface is not None:
+            return group.ground_surface.get_at((x - group.min_x, y - group.min_y)).a == 255
+        return False
+
+    def tick(self, level, dt):
+        import footprints
+
+        if self.error:
+            self.lines = [self.error]
+            return
+        limit = self.FAST_SECONDS if RUNTIME.fast_mode else self.SECONDS
+        if not self.relaid and self.t >= limit / 2:
+            clear_test_ground(level)
+            group = level.layout_manager.visible_sprites
+            self.checks["cleared"] = not group.ground_chunks and group.ground_surface is None
+            self.rect = lay_test_ground(level)
+            self.checks["laid again"] = self._under_hero(level)
+            self.relaid = True
+        x, y = level.player.hitbox.midbottom
+        self.lines = [f"ground {self.rect.width}x{self.rect.height} at {self.rect.topleft}",
+                      f"under the hero: {footprints.material_at(x, y)}",
+                      "  ".join(f"{k}: {'ok' if v else 'NO'}" for k, v in self.checks.items())]
+
+    def decide(self, level):
+        if self.error:
+            return "fail", self.error
+        failed = [k for k, v in self.checks.items() if not v]
+        if not self.relaid:
+            failed.append("never relaid")
+        return ("fail" if failed else "pass"), ("failed: " + ", ".join(failed)) if failed else \
+            f"laid, cleared, laid again ({self.rect.width}x{self.rect.height})"
+
+    def teardown(self, level):
+        clear_test_ground(level)
+
+
+class PrintsWalk(Scene):
+    """Footprints step 2: first visible prints. Method A without fill, drawn by the overlay."""
+
+    NAME = "prints_walk"
+    WATCH = "he walks right over the sand: prints stay behind him, darker inside, lit edges; none on the stone"
+    SECONDS = 9.0
+    FAST_SECONDS = 9.0
+    GRASS = False
+
+    def setup(self, level):
+        import footprints
+
+        self.error = ""
+        self.result = None
+        self.phase = "walk"
+        self.cfg = footprints.config()
+        self.tests = self.cfg["tests"]
+        try:
+            lay_test_ground(level)
+        except FileNotFoundError as missing:
+            self.error = f"art missing: {missing}"
+            return
+        hero = level.player
+        self.ax, self.ay = hero.hitbox.midbottom
+        hero.hitbox.midbottom = (self.ax + self.tests["walk_start_dx"], self.ay)
+        hero.plant_sprite_on_hitbox()
+        footprints.enabled = True
+
+    def tick(self, level, dt):
+        import footprints
+
+        keys = level.input_manager.current_key_states
+        if self.error:
+            self.lines = [self.error]
+            return
+        group = level.layout_manager.visible_sprites
+        if not getattr(group.backend, "supports_prints", False):
+            self.error = "no GPU print support (CPU backend: run windowed)"
+            return
+        if level.input_manager.is_key_just_pressed(pygame.K_c):
+            footprints.debug_contact = not footprints.debug_contact
+        dx = level.player.hitbox.midbottom[0] - self.ax
+        end = self.tests["walk_start_dx"] + self.tests["walk_px"]
+        if self.phase == "walk":
+            keys[pygame.K_RIGHT] = dx < end
+            if not keys[pygame.K_RIGHT]:
+                self.phase, self.stopped_at = "stopped", self.t
+        elif self.phase == "stopped" and self.t - self.stopped_at >= self.tests["capture_after_s"]:
+            # Twice the reach of a print (path band + rim), so the far rows show unprinted ground.
+            band = 2 * (self.tests["follow_tol_px"] + 2 * self.cfg["rim_blur_px"])
+            x0 = self.ax + self.tests["walk_start_dx"] - band - group.offset.x
+            x1 = self.ax + end + band - group.offset.x
+            y0 = self.ay - band - group.offset.y
+            win_w, win_h = group.backend.get_size()
+            rect = pygame.Rect(int(x0), int(y0), int(x1 - x0), int(2 * band)).clip((0, 0, win_w, win_h))
+            footprints.capture_request = tuple(rect)
+            self.capture_rect = rect
+            self.phase = "capturing"
+        elif self.phase == "capturing" and footprints.capture_result is not None:
+            self.result = self._measure(level, footprints.capture_result, footprints.read_model())
+            footprints.capture_result = None
+            self.phase = "done"
+        self.lines = [f"phase {self.phase}  dx {dx:.0f}", "C: contact view on/off"]
+        if self.result:
+            self.lines.append(self.result["text"])
+
+    def _measure(self, level, capture, got):
+        import numpy as np
+
+        before, after, (offx, offy) = capture
+        arr, texel = got
+        n = arr.shape[0]
+        mats = self.cfg["materials"]
+        tol = self.tests["follow_tol_px"]
+        thr = self.tests["none_below"] * mats["sand"]["thickness_px"]
+        x0s, x1s = self.cfg["test_ground"]["stone_strip_dx"]
+
+        def crop(wx0, wx1, wy0, wy1):
+            xs = np.arange(int(wx0 // texel), int(wx1 // texel))
+            ys = np.arange(int(wy0 // texel), int(wy1 // texel))
+            return arr[np.ix_(ys % n, xs % n)], xs, ys
+
+        start = self.ax + self.tests["walk_start_dx"]
+        sand, xs, ys = crop(start - tol, self.ax + x0s - tol, self.ay - tol, self.ay + tol)
+        prints = _blobs(sand > thr, self.tests["sole_min_texels"], centres=True)
+        centres = sorted(float((xs[0] + c) * texel) for _, _, c in prints)
+        gaps = np.diff(centres) if len(centres) > 1 else np.array([])
+        skin = level.player.mesh_skin
+        lo, hi = skin.skin.pack.ranges["move"]
+        step = (hi - lo + 1) * skin.px_per_frame / 2.0
+        median_gap = float(np.median(gaps)) if gaps.size else 0.0
+        spacing_ok = gaps.size > 0 and abs(median_gap - step) <= self.tests["spacing_tol"] * step
+        stone, _, _ = crop(self.ax + x0s + tol, self.ax + self.tests["walk_start_dx"] + self.tests["walk_px"],
+                           self.ay - tol, self.ay + tol)
+        stone_ok = float(stone.max()) == 0.0 if stone.size else False
+
+        # Screen pixels: world texel of each, its depth, before/after luminance.
+        r = self.capture_rect
+        sx = np.arange(r.width) + r.x
+        sy = np.arange(r.height) + r.y
+        wx = ((sx + offx) // texel).astype(int)
+        wy = ((sy + offy) // texel).astype(int)
+        depth = arr[np.ix_(wy % n, wx % n)]
+        lum_b = before[..., :3].astype(np.int32).sum(axis=2)
+        lum_a = after[..., :3].astype(np.int32).sum(axis=2)
+        deep = depth > 0.5 * float(sand.max()) if sand.size and sand.max() > 0 else np.zeros_like(depth, bool)
+        darker = deep.any() and float(lum_a[deep].mean()) < float(lum_b[deep].mean())
+        far = np.abs((sy + offy) - self.ay)[:, None] > tol + 2 * self.cfg["rim_blur_px"] + 2 * texel
+        far = np.broadcast_to(far, depth.shape)
+        diff = np.abs(after[..., :3].astype(np.int32) - before[..., :3].astype(np.int32)).max(axis=2)
+        same_far = far.any() and int(diff[far].max()) == 0
+        brighter = int((lum_a > lum_b).sum())
+        ok = len(prints) >= 2 and spacing_ok and stone_ok and darker and same_far and brighter > 0
+        dump = os.environ.get("PRCH_PRINTS_DUMP")
+        if dump:                                       # for looking: before, after, depth, 3x
+            os.makedirs(dump, exist_ok=True)
+            big = lambda a: np.repeat(np.repeat(a, 3, axis=0), 3, axis=1)  # noqa: E731
+            for name, img in (("before", before[..., :3]), ("after", after[..., :3])):
+                pygame.image.save(pygame.surfarray.make_surface(big(img).swapaxes(0, 1)),
+                                  os.path.join(dump, f"walk_{name}.png"))
+            np.save(os.path.join(dump, "walk_sand_depth.npy"), sand)
+            np.save(os.path.join(dump, "walk_sand_origin.npy"), np.array([xs[0], ys[0], texel, self.ax, self.ay]))
+            # A close look: 4x around the deepest print, before | after.
+            iy, ix = np.unravel_index(int(np.argmax(depth)), depth.shape)
+            ya, xa = max(0, iy - 25), max(0, ix - 90)
+            pair = np.concatenate([before[ya:ya + 50, xa:xa + 180, :3], after[ya:ya + 50, xa:xa + 180, :3]], axis=0)
+            pygame.image.save(pygame.surfarray.make_surface(np.repeat(np.repeat(pair, 4, 0), 4, 1).swapaxes(0, 1)),
+                              os.path.join(dump, "walk_closeup.png"))
+            top = float(depth.max()) or 1.0
+            grey = (np.clip(depth / top, 0, 1) * 255).astype(np.uint8)
+            pygame.image.save(pygame.surfarray.make_surface(big(np.dstack([grey] * 3)).swapaxes(0, 1)),
+                              os.path.join(dump, "walk_depth.png"))
+        text = (f"prints {len(prints)}, median gap {median_gap:.1f} px vs step {step:.1f}; stone max "
+                f"{float(stone.max()) if stone.size else -1:.2f}; deep mean lum {float(lum_b[deep].mean()) if deep.any() else -1:.0f}"
+                f" -> {float(lum_a[deep].mean()) if deep.any() else -1:.0f}; far pixels max diff "
+                f"{int(diff[far].max()) if far.any() else -1}; brighter px {brighter}; max depth {float(sand.max()) if sand.size else 0:.2f}")
+        return {"ok": ok, "text": text}
+
+    def decide(self, level):
+        level.input_manager.current_key_states[pygame.K_RIGHT] = False
+        if self.error:
+            return "fail", self.error
+        if self.result is None:
+            return "fail", f"never measured (phase {self.phase})"
+        return ("pass" if self.result["ok"] else "fail"), self.result["text"]
+
+    def teardown(self, level):
+        level.input_manager.current_key_states[pygame.K_RIGHT] = False
+        clear_test_ground(level)
+
+
+def _strike(level, target, name, team="enemy_1"):
+    """One hit of attack `name` on `target`; the health it cost."""
+    before = target.health
+    level.interaction_resolver.apply(InteractionContext(
+        kind="damage", source_kind="combat_validation", source_team=team, target=target,
+        attack_type="magic", attack_def=attack(name)))
+    return before - target.health
+
+
+class Holy(Scene):
+    """A sun bolt every 2 s on a demon and on the barb in full plate: holy goes through plate, and a
+    demon takes it times 2, the living times 0.5."""
+
+    NAME = "holy"
+    WATCH = "A sun bolt every 2 s on the demon and on you in plate: the demon loses far more."
+    SECONDS = 10.0
+    FAST_SECONDS = 4.5
+
+    def setup(self, level):
+        wear(level, FULL_PLATE)
+        self.demon = spawn_at(level, "demon", 420, 0)
+        self.demon.health = 5000
+        self.demon_lost = self.hero_lost = 0
+        self.bolts = 0
+
+    def tick(self, level, dt):
+        if self.t >= 2.0 * self.bolts:
+            self.demon_lost += _strike(level, self.demon, "sun_bolt", team="player")
+            self.hero_lost += _strike(level, level.player, "sun_bolt")
+            self.bolts += 1
+        self.lines = [f"bolts {self.bolts}", f"demon lost {self.demon_lost:g}", f"you lost {self.hero_lost:g}"]
+
+    def decide(self, level):
+        return "probe", f"bolts {self.bolts} demon lost {self.demon_lost:g} you lost {self.hero_lost:g}"
+
+
+def _venom_lines(hero):
+    rows = []
+    for name, held in sorted((getattr(hero, "venoms", None) or {}).items()):
+        defn = venom_module.VENOMS[name]
+        t = held.paid_ms - held.start_ms
+        edge, phase = 0.0, len(defn.phases)
+        for i, (ms, _dps, _debuffs) in enumerate(defn.phases):
+            if t < edge + ms:
+                phase = i
+                break
+            edge += ms
+        left = max(0.0, (defn.length_ms - t) / 1000.0)
+        rows.append(f"{name}: phase {phase + 1}/{len(defn.phases)} strength {held.strength:.2f} {left:.0f}s left")
+    return rows or ["no venom"]
+
+
+class Venom(Scene):
+    """Plate, a snake bites and darts fly: no venom. Then naked with a belt holding the antivenom
+    (snake class): the bites and darts take, the lines show each venom; 1 drinks the potion."""
+
+    NAME = "venom"
+    WATCH = "Plate: no venom. Then naked: snake and frog venom run. Press 1: the antivenom cuts the snake's, not the frog's."
+    SECONDS = 40.0
+    FAST_SECONDS = 8.0
+
+    def setup(self, level):
+        hero = level.player
+        self.recovery = hero.health_recovery
+        hero.health_recovery = lambda: None
+        venom_module.forget(hero)
+        wear(level, FULL_PLATE)
+        self.snake = spawn_at(level, "tribey_snake", 50, 0)
+        self.half = (self.FAST_SECONDS if RUNTIME.fast_mode else self.SECONDS) * 0.3
+        self.naked = False
+        self.darts = 0
+        self.plate_venom = None
+        self.drunk = False
+        self.start = hero.health
+
+    def tick(self, level, dt):
+        hero = level.player
+        if not self.naked and self.t >= self.half:
+            self.plate_venom = sorted(getattr(hero, "venoms", None) or {})
+            self.naked = True
+            wear(level, ("simple_belt",))
+            potion = level.item_spawner.create_item(copy.deepcopy(level.item_spawner.item_mapping["antivenom"]), [0, 0])
+            slot = hero.inventory.slots[hero.inventory.belt_start_index]
+            slot.item, slot.quantity = potion, 3
+        if self.t >= 3.0 * (self.darts + 1):
+            _strike(level, hero, "blowgun_dart")
+            self.darts += 1
+        if RUNTIME.fast_mode and self.naked and not self.drunk and self.t >= self.half + 3.0:
+            hero.inventory.use_belt_slot(0)          # headless drinks it; the window leaves it to you
+            self.drunk = True
+        self.lines = [("naked + belt (1: antivenom)" if self.naked else "full plate"),
+                      f"health {hero.health:.0f} (lost {self.start - hero.health:.0f})  speed {speed_of(hero):g}"]
+        self.lines += _venom_lines(hero)
+
+    def decide(self, level):
+        hero = level.player
+        slot = hero.inventory.slots[hero.inventory.belt_start_index]
+        return "probe", (f"plate venom {self.plate_venom or 'none'}; now " + "; ".join(_venom_lines(hero))
+                         + f"; lost {self.start - hero.health:.0f}; potions left {slot.quantity}")
+
+    def teardown(self, level):
+        hero = level.player
+        hero.health_recovery = self.recovery
+        venom_module.forget(hero)
+
+
+class SwordSwing(Scene):
+    """PLAN_weapons.md step 3: the sword worn in his right hand slot, slashing in the four facings."""
+
+    NAME = "sword_swing"
+    WATCH = ("the barb holds the sword in a closed hand and slashes twice each facing down, left, up, right; "
+             "the swing hits with his mesh and the blade")
+    SECONDS = FAST_SECONDS = 9.0
+    SWORD, PIECE = "barb_weapons_sword", "barb_weapons/sword"
+    FACINGS = ("down", "left", "up", "right")
+    SWINGS = 8
+
+    def setup(self, level):
+        wear(level, [self.SWORD])
+        self.swings, self.attack_frames, self.next_at = 0, 0, 0.5
+        self.blade_frames = self.picture_frames = 0      # swing shape: his mesh with the blade / the old picture
+
+    def tick(self, level, dt):
+        hero = level.player
+        skin = getattr(hero, "mesh_skin", None)
+        if self.swings < self.SWINGS and self.t >= self.next_at and not hero.attacking:
+            hero.status = self.FACINGS[self.swings * len(self.FACINGS) // self.SWINGS]
+            if hero.action_controller.try_use_slot(hero, "weapon"):
+                self.swings += 1
+            self.next_at = self.t + 1.0
+        if skin is not None and skin.skin.action == "attack":
+            self.attack_frames += 1
+            attack = getattr(level, "current_attack", None)
+            body = hero.hit_shape()
+            swing = attack.hit_shape() if attack is not None else None
+            if attack is not None and swing is None:
+                self.picture_frames += 1
+            elif swing is not None and body is not None and swing.mask.count() > body.mask.count():
+                self.blade_frames += 1                   # the blade reaches past his body (not when it is in front)
+        closed = skin is not None and skin.skin.pack.name.endswith("@" + self.PIECE)
+        self.lines = [f"weapon {hero.weapon}   swing {self.swings}/{self.SWINGS}   facing {str(hero.status).split('_')[0]}",
+                      f"hand {'closed' if closed else 'OPEN'}"]
+
+    def decide(self, level):
+        hero = level.player
+        skin = getattr(hero, "mesh_skin", None)
+        if skin is None:
+            return "fail", "no mesh hero"
+        held = self.PIECE in skin.pieces
+        closed = skin.skin.pack.name.endswith("@" + self.PIECE)
+        not_body = self.PIECE in skin.held
+        ok = (held and closed and not_body and hero.weapon == "sword" and self.swings == self.SWINGS
+              and self.attack_frames and self.blade_frames and not self.picture_frames)
+        return ("pass" if ok else "fail"), (f"held {held}, hand closed {closed}, out of his hurtbox {not_body}, "
+                                            f"weapon {hero.weapon}, swings {self.swings}, attack frames {self.attack_frames}, "
+                                            f"swing = mesh + blade {self.blade_frames}, old picture {self.picture_frames}")
+
+
+class StuckArrows(Scene):
+    """Archers round the barb in half plate (chest, legs) over the loincloth; head and arms bare.
+    Arrows that go in stay; plate glances. Walk and turn: they move with him, the ones behind hide."""
+
+    NAME = "stuck_arrows"
+    WATCH = "Arrows stay in skin and cloth, none on the plate. Walk and turn: they move with you; ones behind hide."
+    SECONDS = 30.0
+    FAST_SECONDS = 8.0
+
+    def setup(self, level):
+        hero = level.player
+        wear(level, ("barb_fullplate_chest", "barb_fullplate_pants_l", "barb_fullplate_pants_r",
+                     "barb_loincloth_loincloth"))
+        hero.health = 100000
+        stuck_arrows.forget(hero)
+        ring(level, ARCHER, 6, 185)
+        self.log = HitLog(level)
+        self.shown = 0
+
+    def tick(self, level, dt):
+        hero = level.player
+        hero.health = max(hero.health, 50000)
+        self.shown = len(stuck_arrows.placed(hero, pygame.time.get_ticks()))
+        kept = len(getattr(hero, "stuck_arrows", None) or [])
+        self.lines = [f"arrows landed {len(self.log.arrows())}   stuck {kept}   drawn now {self.shown}"]
+
+    def decide(self, level):
+        hero = level.player
+        kept = len(getattr(hero, "stuck_arrows", None) or [])
+        on = sorted({kind for _ctx, landed, kind in self.log.arrows() if landed and kind})
+        return "probe", f"landed {len(self.log.arrows())} on {on}, stuck {kept}, drawn {self.shown}"
+
+    def teardown(self, level):
+        self.log.remove()
+        stuck_arrows.forget(level.player)
+
+
+class Wave(Scene):
+    """Stay in the arena. Ctrl+E builds a wave, Spawn puts it in a corner, then you fight."""
+
+    NAME = "wave"
+    WATCH = "Ctrl+E builds a wave. Spawn, then fight. It stays until you close the window."
+    SECONDS = None
+    FAST_SECONDS = 0.0
+    _ROWS = ("type", "count", "corner", "add", "groups", "health", "spawn", "clear")
+    _CORNERS = ("NW", "NE", "SW", "SE")
+    _STEP = 48
+
+    def setup(self, level):
+        hero = level.player
+        self.open = False
+        self.row = 0
+        self.types = sorted(monster_data)
+        self.type_i = self.types.index("demon_dog") if "demon_dog" in self.types else 0
+        self.count = 1
+        self.corner_i = 0
+        self.groups = []
+        self.cap = max(100, int(hero.stats.get("health", hero.health)))
+        self.health = self.cap
+        self.tile = TILESIZE
+        self.box = level._benchmark_arena_tile_bounds()[:4]
+        level.wave_menu_open = False
+        self.lines = self._text(level)
+
+    def tick(self, level, dt):
+        keys = level.input_manager
+        ctrl = keys.is_key_pressed(pygame.K_LCTRL) or keys.is_key_pressed(pygame.K_RCTRL)
+        if ctrl and keys.is_key_just_pressed(pygame.K_e):
+            self.open = not self.open
+        elif self.open and keys.is_key_just_pressed(pygame.K_ESCAPE):
+            self.open = False
+        elif self.open:
+            self._keys(level, keys)
+        level.wave_menu_open = self.open
+        self.lines = self._text(level)
+
+    def _keys(self, level, keys):
+        if keys.is_key_just_pressed(pygame.K_UP):
+            self.row = (self.row - 1) % len(self._ROWS)
+        elif keys.is_key_just_pressed(pygame.K_DOWN):
+            self.row = (self.row + 1) % len(self._ROWS)
+        elif keys.is_key_just_pressed(pygame.K_LEFT):
+            self._change(level, -1)
+        elif keys.is_key_just_pressed(pygame.K_RIGHT):
+            self._change(level, 1)
+        elif keys.is_key_just_pressed(pygame.K_RETURN):
+            self._act(level)
+
+    def _change(self, level, step):
+        row = self._ROWS[self.row]
+        if row == "type":
+            self.type_i = (self.type_i + step) % len(self.types)
+        elif row == "count":
+            self.count = min(20, max(1, self.count + step))
+        elif row == "corner":
+            self.corner_i = (self.corner_i + step) % len(self._CORNERS)
+        elif row == "health":
+            self.health = min(self.cap, max(100, self.health + step * 100))
+            self._apply_health(level)
+
+    def _act(self, level):
+        row = self._ROWS[self.row]
+        if row == "add":
+            self.groups.append((self.count, self.types[self.type_i], self._CORNERS[self.corner_i]))
+        elif row == "groups" and self.groups:
+            self.groups.pop()
+        elif row == "spawn":
+            self._spawn(level)
+            self.open = False
+        elif row == "clear":
+            remove_enemies(level)
+
+    def _apply_health(self, level):
+        hero = level.player
+        hero.stats["health"] = self.health
+        hero.health = self.health
+
+    def _corner_feet(self, corner, index):
+        """Feet of one body, inside the open floor, stepped toward the middle."""
+        min_tx, max_tx, min_ty, max_ty = self.box
+        tile = self.tile
+        col, row = index % 5, index // 5
+        spot = {
+            "NW": (min_tx + 1, min_ty + 1, 1, 1),
+            "NE": (max_tx - 1, min_ty + 1, -1, 1),
+            "SW": (min_tx + 1, max_ty - 1, 1, -1),
+            "SE": (max_tx - 1, max_ty - 1, -1, -1),
+        }[corner]
+        tx, ty, sx, sy = spot
+        x = (tx + 0.5) * tile + sx * col * self._STEP
+        y = (ty + 0.5) * tile + sy * row * self._STEP
+        return x, y
+
+    def _spawn(self, level):
+        px, py = level.player.hitbox.midbottom
+        for count, name, corner in self.groups:
+            for i in range(count):
+                x, y = self._corner_feet(corner, i)
+                spawn_at(level, name, x - px, y - py)
+
+    def _text(self, level):
+        alive = len(getattr(level.spawner, "enemies", ()) or ())
+        if not self.open:
+            return [f"Ctrl+E    health {level.player.health:.0f}    alive {alive}"]
+        rows = []
+        shown = {
+            "type": self.types[self.type_i],
+            "count": str(self.count),
+            "corner": self._CORNERS[self.corner_i],
+            "add": "",
+            "groups": "enter drops the last",
+            "health": f"{self.health:.0f}",
+            "spawn": "",
+            "clear": "",
+        }
+        for i, name in enumerate(self._ROWS):
+            mark = ">" if i == self.row else " "
+            rows.append(f"{mark} {name}  {shown[name]}".rstrip())
+        if not self.groups:
+            rows.append("  (no groups yet)")
+        for count, name, corner in self.groups:
+            rows.append(f"  {count}  {name}  {corner}")
+        rows.append(f"alive {alive}    arrows change    enter acts    esc closes")
+        return rows
+
+    def decide(self, level):
+        return "probe", f"groups {len(self.groups)} health {self.health:.0f}"
+
+    def teardown(self, level):
+        level.wave_menu_open = False
+
+
+class _IceFogDebugDraw:
+    """Yellow circle + last wrap chord over the arena (like the toy playground diagram)."""
+
+    def __init__(self, ordeal):
+        self.ordeal = ordeal
+        self.last_chord = None
+
+    def draw(self, camera):
+        c = self.ordeal.circle
+        pad = 12
+        size = int(c.r * 2) + pad * 2
+        surf = pygame.Surface((size, size), pygame.SRCALPHA)
+        mid = size // 2
+        pygame.draw.circle(surf, (255, 220, 60), (mid, mid), int(c.r), 2)
+        pygame.draw.circle(surf, (255, 220, 60), (mid, mid), 3)
+        if self.last_chord is not None:
+            (fx, fy), (tx, ty) = self.last_chord
+            pygame.draw.line(
+                surf,
+                (120, 200, 255),
+                (int(fx - c.cx + mid), int(fy - c.cy + mid)),
+                (int(tx - c.cx + mid), int(ty - c.cy + mid)),
+                2,
+            )
+        ox = c.cx - mid - camera.offset.x
+        oy = c.cy - mid - camera.offset.y
+        camera.backend.blit(surf, (ox, oy), cache_key=id(surf))
+
+
+class IceFog(Scene):
+    """Wrap fog circle + fluid fog + snow/wind + one ice ghost. Named: --scenario ice_fog."""
+
+    NAME = "ice_fog"
+    WATCH = "big yellow circle + fluid fog: walk out to wrap. one ice ghost attacks. wind whisper."
+    SECONDS = 600.0
+    FAST_SECONDS = 0.8
+    GRASS = False
+    HOUR = 14
+    # Fixture ordeal_wrap.json uses r=120; scene play needs at least 2x that.
+    CIRCLE_RADIUS = 240.0
+
+    def __init__(self):
+        super().__init__()
+        self.ordeal = None
+        self.debug = None
+        self.drip = None
+        self.ghost = None
+        self.wraps = 0
+        self._fast_pushed = False
+
+    def setup(self, level):
+        import json
+        from pathlib import Path
+
+        from ice_fog.config import ordeal_config_from_dict
+        from ice_fog.fluid_fog import FogFluidDrip
+        from ice_fog.geometry import FogCircle
+        from ice_fog.ordeal import FogOrdeal
+        from Settings import DEBUG_PIN_WIND_DIRECTION, DEBUG_PIN_WIND_INTENSITY
+
+        hero = level.player.hitbox.center
+        fixture = (
+            Path(__file__).resolve().parents[1]
+            / "tests"
+            / "fixtures"
+            / "ice_fog"
+            / "ordeal_wrap.json"
+        )
+        data = json.loads(fixture.read_text(encoding="utf-8"))
+        cfg = ordeal_config_from_dict(data)
+        r = max(float(cfg.circle.r or 0), float(self.CIRCLE_RADIUS))
+        cfg.circle = FogCircle(float(hero[0]), float(hero[1]), r)
+        self.ordeal = FogOrdeal(cfg)
+        self.debug = _IceFogDebugDraw(self.ordeal)
+        self.drip = FogFluidDrip()
+        level.ice_fog = self.ordeal
+        level.layout_manager.visible_sprites.ice_fog_debug = self.debug
+
+        weather = level.weather
+        weather.set_climate("snowy_cold")
+        weather.force_weather("snow", intensity=2, duration_s=60 * 60)
+        weather.wind_direction = float(DEBUG_PIN_WIND_DIRECTION)
+        weather.wind_intensity = float(DEBUG_PIN_WIND_INTENSITY)
+        self._wind_dir = float(DEBUG_PIN_WIND_DIRECTION)
+        self._wind_intensity = float(DEBUG_PIN_WIND_INTENSITY)
+
+        fluid = getattr(level, "fluid_smoke", None)
+        self.drip.attach(fluid)
+        self.drip.burst(fluid, self.ordeal.circle)
+
+        # Ghost just outside the east rim — walks in and attacks.
+        self.ghost = spawn_at(level, "ice_ghost", int(r + 40), 0)
+
+        # Start tangled at center (whisper fires once).
+        now = pygame.time.get_ticks()
+        for event in self.ordeal.update_position(hero[0], hero[1], now_ms=now):
+            if event.get("type") == "whisper":
+                dialogue = getattr(level, "dialogue", None)
+                if dialogue is not None:
+                    dialogue.push_whisper_line(event["line_id"], now)
+
+    def tick(self, level, dt):
+        from Settings import DEBUG_PIN_WIND_DIRECTION, DEBUG_PIN_WIND_INTENSITY
+
+        weather = level.weather
+        weather.wind_direction = getattr(self, "_wind_dir", DEBUG_PIN_WIND_DIRECTION)
+        weather.wind_intensity = getattr(self, "_wind_intensity", DEBUG_PIN_WIND_INTENSITY)
+
+        hero = level.player
+        if RUNTIME.fast_mode and not self._fast_pushed and self.ordeal is not None:
+            self._fast_pushed = True
+            c = self.ordeal.circle
+            hero.hitbox.center = (int(c.cx + c.r + 40), int(c.cy))
+            hero.velocity.update(0, 0)
+            hero.direction.update(0, 0)
+            hero.plant_sprite_on_hitbox()
+
+        if self.ordeal is None:
+            return
+        now = pygame.time.get_ticks()
+        if self.drip is not None:
+            self.drip.tick(getattr(level, "fluid_smoke", None), self.ordeal.circle, now)
+
+        events = self.ordeal.update_position(
+            hero.hitbox.centerx, hero.hitbox.centery, now_ms=now
+        )
+        for event in events:
+            kind = event.get("type")
+            if kind == "teleported":
+                to = event.get("to")
+                if to is not None:
+                    hero.hitbox.center = (int(to[0]), int(to[1]))
+                    hero.velocity.update(0, 0)
+                    hero.direction.update(0, 0)
+                    hero.plant_sprite_on_hitbox()
+                    self.wraps += 1
+                    if self.debug is not None:
+                        self.debug.last_chord = (event.get("from"), to)
+            elif kind == "whisper":
+                dialogue = getattr(level, "dialogue", None)
+                line_id = event.get("line_id")
+                if dialogue is not None and line_id:
+                    dialogue.push_whisper_line(line_id, now)
+
+        self.lines = [
+            f"tangled={int(bool(self.ordeal.tangled))} wraps={self.wraps} r={int(self.ordeal.circle.r)}",
+            f"snow={weather.weather_type}/{weather.weather_intensity} "
+            f"wind={weather.wind_intensity:.1f}",
+        ]
+
+    def decide(self, level):
+        if RUNTIME.fast_mode:
+            ok = self.wraps >= 1
+            return ("pass" if ok else "fail"), f"wraps={self.wraps}"
+        return "probe", f"wraps={self.wraps}"
+
+    def teardown(self, level):
+        level.layout_manager.visible_sprites.ice_fog_debug = None
+        if getattr(level, "ice_fog", None) is self.ordeal:
+            level.ice_fog = None
+        if self.drip is not None:
+            self.drip.detach(getattr(level, "fluid_smoke", None))
+        weather = getattr(level, "weather", None)
+        if weather is not None:
+            weather.force_weather("clear", duration_s=1.0)
+        self.ordeal = None
+        self.debug = None
+        self.drip = None
+        self.ghost = None
+
+
+class MeshWounds(Scene):
+    """The mesh hero in full plate. His weapon arm hangs, then each leg locks and he slows, and he bleeds."""
+
+    NAME = "mesh_wounds"
+    WATCH = "Full plate. Weapon arm hangs (no swing). One leg locks and he slows, then the other, slower again."
+    SECONDS = 9.0
+    FAST_SECONDS = 4.0
+
+    def setup(self, level):
+        wear(level, FULL_PLATE)
+        hero = level.player
+        hero.wounds.heal_all()
+        self.recovery = hero.health_recovery
+        hero.health_recovery = lambda: None
+        hero.health = hero.stats["health"]
+        self.start_health = hero.health
+        self.seen = {}
+        level.input_manager.current_key_states[pygame.K_DOWN] = True
+
+    def _at(self):
+        limit = self.FAST_SECONDS if RUNTIME.fast_mode else self.SECONDS
+        return limit * 0.08, limit * 0.35, limit * 0.65
+
+    def tick(self, level, dt):
+        hero = level.player
+        wounds = hero.wounds
+        arm_at, one_at, two_at = self._at()
+        now = pygame.time.get_ticks()
+        if self.t >= arm_at and "arm" not in self.seen:
+            wounds.hit("arm_r", LIMB_HP, now)
+            self.seen["arm"] = (wounds.can_swing(), wounds.speed_factor())
+        if self.t >= one_at and "one" not in self.seen:
+            wounds.hit("leg_r", LIMB_HP, now)
+            self.seen["one"] = wounds.speed_factor()
+        if self.t >= two_at and "two" not in self.seen:
+            wounds.hit("leg_l", LIMB_HP, now)
+            self.seen["two"] = wounds.speed_factor()
+        broken = " ".join(limb for limb in ("arm_r", "arm_l", "leg_r", "leg_l") if wounds.is_broken(limb))
+        self.lines = [
+            f"broken {broken or 'none'}",
+            f"speed x{wounds.speed_factor():.2f}   swing {'yes' if wounds.can_swing() else 'no'}"
+            f"   health {hero.health:.0f}",
+        ]
+
+    def decide(self, level):
+        hero = level.player
+        wounds = hero.wounds
+        skin = getattr(hero, "mesh_skin", None)
+        pose = tuple(getattr(skin, "broken", ()))
+        lost = self.start_health - hero.health
+        arm = self.seen.get("arm")
+        ok = (arm == (False, 1.0) and self.seen.get("one") == 0.6 and self.seen.get("two") == 0.35
+              and pose == ("arm_r", "leg_r", "leg_l") and lost > 0)
+        return ("pass" if ok else "fail"), (
+            f"arm {arm} one {self.seen.get('one')} two {self.seen.get('two')} "
+            f"pose {pose} lost {lost:.1f}"
+        )
+
+    def teardown(self, level):
+        hero = level.player
+        hero.health_recovery = self.recovery
+        hero.wounds.heal_all()
+        level.input_manager.current_key_states[pygame.K_DOWN] = False
+
+
+SCENARIOS = (KnockbackMass, ArrowsStop, PlateShove, ArrowsWhereDrawn, PointsVsCapsules, PlateStops,
+             Haste, Fire, Ice, IceNaked, Desert, Lava, Holy, Venom, StuckArrows, SwordSwing, MeshWounds)
+# Named only. A full combat run does not dig a hole or open the fog circle.
+EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, Wave, IceFog)
+
+
+# --- conditions ------------------------------------------------------------------------------------
+
+def apply_scene_conditions(level, scene):
+    """Turn the scene's GRASS and HOUR into level state. The only place that does this."""
+    layout = level.layout_manager
+    saved = {"daytime_layout": layout.daytime_layout}
+    hour = getattr(scene, "HOUR", None)
+    if hour is None:
+        level.weather.pinned_hour = None
+    else:
+        level.weather.pinned_hour = hour
+        level.weather.current_time = float(hour)
+        layout.daytime_layout = True
+        if layout.lighting is None:
+            from Lighting import LightingManager
+            layout.lighting = LightingManager()
+    if getattr(scene, "GRASS", None) is False:
+        layout.grass_manager.grass_tiles.clear()
+        level.benchmark_runtime.grass_benchmark_enabled = False
+    return saved
+
+
+def clear_scene_conditions(level, saved):
+    level.weather.pinned_hour = None
+    if saved is not None:
+        level.layout_manager.daytime_layout = saved["daytime_layout"]
+
+
+# --- the driver ----------------------------------------------------------------------------------
+
+class TestSuiteDriver:
+    """Level4 calls tick(level, dt) every frame; True when every scene is done."""
+
+    def __init__(self):
+        requested = [n for n in RUNTIME.scenario_filter if n and n.lower() != "all"]
+        classes = list(SCENARIOS)
+        if requested:
+            classes += [cls for cls in EXTRA_SCENARIOS if cls.NAME in requested]
+        self.queue = [cls for cls in classes if RUNTIME.wants_scenario(cls.NAME)]
+        self.total = len(self.queue)
+        self.scene = None
+        self.state = "start"
+        self.hold_left = 0.0
+        self.started_ms = 0.0
+        self.anchor = None
+        self.status = ""
+        self.details = ""
+        self._saved_conditions = None
+        contact_debug.ENABLED = True
+        contact_debug.KEEP_MS = 4000
+
+    def _overlay(self, phase, extra=()):
+        index = self.total - len(self.queue)
+        lines = ["TEST SUITE", f"{index}/{self.total}  {self.scene.NAME}", self.scene.WATCH,
+                 f"t = {self.scene.t:4.1f} s"]
+        lines += list(self.scene.lines) + list(extra)
+        RUNTIME.set_overlay(lines, phase)
+
+    def _reset_hero(self, level):
+        hero = level.player
+        if self.anchor is None:
+            self.anchor = hero.hitbox.center
+        hero.hitbox.center = self.anchor
+        hero.plant_sprite_on_hitbox()
+        hero.velocity.update(0, 0)
+        hero.direction.update(0, 0)
+        wear(level, ())
+        wounds = getattr(hero, "wounds", None)
+        if wounds is not None:
+            wounds.heal_all()
+        now = pygame.time.get_ticks()           # a fresh temperature at mild air, no sun
+        level.air = level.sun = 0.0
+        temperature.forget(hero, now)
+        temperature.join(hero, level, now)
+        hero.heat_shade = hero.cold_shade = hero.heat_piece = None
+        hero.heat_on_skin = False
+        clock = getattr(level, "condition_clock", None)
+        if clock is not None:
+            for name in ("chilled", "hot_shell", "burning"):
+                clock.cure(hero, name)
+
+    def tick(self, level, dt):
+        dt = max(0.0, float(dt or 0.0))
+        if dt > 1.0:
+            dt /= 1000.0                     # some callers pass milliseconds
+        if self.state == "start":
+            if not self.queue:
+                return True
+            self.scene = self.queue.pop(0)()
+            remove_enemies(level)
+            self._reset_hero(level)
+            self._saved_conditions = apply_scene_conditions(level, self.scene)
+            self.scene.setup(level)
+            self.started_ms = time.perf_counter()
+            self.state = "run"
+        if self.state == "run":
+            self.scene.t += dt
+            self.scene.tick(level, dt)
+            limit = self.scene.FAST_SECONDS if RUNTIME.fast_mode else self.scene.SECONDS
+            self._overlay("RUNNING")
+            if limit is not None and self.scene.t >= limit:
+                self.status, self.details = self.scene.decide(level)
+                RUNTIME.record(self.scene.NAME, self.status != "fail", self.details,
+                               ms=(time.perf_counter() - self.started_ms) * 1000.0, status=self.status)
+                self.hold_left = RUNTIME.hold_seconds
+                self.state = "hold"
+        if self.state == "hold":
+            self._overlay(self.status.upper(), [f"{self.status.upper()}: {self.details}"])
+            self.hold_left -= dt
+            if self.hold_left <= 0:
+                clear_scene_conditions(level, self._saved_conditions)
+                self._saved_conditions = None
+                self.scene.teardown(level)
+                remove_enemies(level)
+                self.state = "start"
+        return False

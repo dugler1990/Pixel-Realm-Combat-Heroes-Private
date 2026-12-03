@@ -6,6 +6,8 @@ moves the cursor; both ask this module what fits where.
 Wearable items (an item's `effect_type`, `effect`):
     armour_equip   {"slot": kind, "side": "l" | "r" (optional), "mesh_piece": "<pack>/<piece>" (optional)}
     waist_equip    {"belt_slots": n, "mesh_piece": ... (optional)}: simple belt, loincloth, armour belt
+    weapon_equip   {"weapon": <Settings.weapon_data key>, "side": "r" | "l" (optional), "mesh_piece": ... (optional)}:
+                   held in a hand slot; worn, it is the hero's weapon (PLAN_weapons.md D4, D5)
     belt_equip     the old name of waist_equip (read the same; nothing writes it)
 Sides are the hero's own: "l" is his left. The doll faces you, so his left is on screen right. Mesh pieces
 are named the same way (`shoulder_l` is on his left arm: +X in model space, the rig faces -Y).
@@ -17,7 +19,7 @@ import json
 import os
 from dataclasses import dataclass
 
-ARMOUR, WAIST, OLD_WAIST = "armour_equip", "waist_equip", "belt_equip"
+ARMOUR, WAIST, OLD_WAIST, WEAPON = "armour_equip", "waist_equip", "belt_equip", "weapon_equip"
 ARMOUR_KINDS = ("helmet", "armor", "shoulder", "arm", "legs", "boots")
 
 
@@ -54,6 +56,8 @@ PIECES = {
     "pants_l": (ARMOUR, "legs", "l"), "pants_r": (ARMOUR, "legs", "r"),
     "boot_l": (ARMOUR, "boots", "l"), "boot_r": (ARMOUR, "boots", "r"),
     "belt": (WAIST, "waist", None), "loincloth": (WAIST, "waist", None),
+    # Weapons (PLAN_weapons.md): the piece is named after its weapon_data entry; one-handed, right hand for now.
+    "sword": (WEAPON, "weapon", "r"), "club": (WEAPON, "weapon", "r"),
 }
 BELT_POCKETS = {"belt": 2, "loincloth": 1}     # a waist piece opens this many belt pockets (simple belt: 1)
 
@@ -77,6 +81,8 @@ def wearable(item):
         return "waist", None
     if kind == ARMOUR and _effect(item).get("slot") in ARMOUR_KINDS:
         return _effect(item)["slot"], _effect(item).get("side")
+    if kind == WEAPON:
+        return "weapon", _effect(item).get("side")
     return None
 
 
@@ -94,8 +100,6 @@ def fits(kind, side, item):
     if kind == "belt":
         return fits_belt(item)
     worn = wearable(item)
-    if kind == "weapon":
-        return worn is None                      # weapons, and as before anything that is not worn
     if worn is None or worn[0] != kind:
         return False
     return worn[1] is None or side is None or worn[1] == side
@@ -111,6 +115,20 @@ def belt_pockets(waist_item):
     if wearable(waist_item) != ("waist", None):
         return 0
     return max(0, int(_effect(waist_item).get("belt_slots", 1)))
+
+
+def held_weapon(items):
+    """The weapon_data key of the weapon worn among these items, else None."""
+    for item in items:
+        if wearable(item) is not None and wearable(item)[0] == "weapon":
+            return _effect(item).get("weapon")
+    return None
+
+
+def held_pieces(items):
+    """The mesh packs of the worn weapons among these items: drawn, but not part of his body (hurtbox)."""
+    return [mesh_piece(item) for item in items if wearable(item) is not None and wearable(item)[0] == "weapon"
+            and mesh_piece(item)]
 
 
 def worn_pieces(items):

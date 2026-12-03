@@ -24,6 +24,7 @@ Not loaded == not paid for: nothing happens until a MeshBoss is constructed.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
@@ -296,6 +297,7 @@ class MeshBossPack:
             self.joints = data["joints"]
             self.weights = data["weights"]
             self.skin_mats = data["skin_mats"]          # [frames, bones, 4, 4]
+            self.bone_names = [str(n) for n in data["bone_names"]] if "bone_names" in data.files else None
             self.ranges = json.loads(str(data["ranges"]))
             self.fps = float(data["fps"])
             self.pivot = np.array(data["pivot"], dtype=np.float32)
@@ -320,6 +322,41 @@ class MeshBossPack:
         self.bbox_lo = lo
         self.bbox_hi = hi
         self.height_units = float(hi[2] - lo[2])
+        # A held weapon's closed hand (explode2/weapon_grip.py hand_grip.json): worn, it closes the wearer's fingers.
+        grip_path = os.path.join(root, "grip.json")
+        self.grip = None
+        if os.path.isfile(grip_path):
+            with open(grip_path, encoding="utf-8") as fh:
+                self.grip = json.load(fh)
+            self.grip["id"] = name
+        self.base = None                                 # a gripped() copy: the pack it was made from
+
+    def gripped(self, grip):
+        """This pack with the fingers of `grip` (a worn weapon pack's .grip) closed: on every frame each finger
+        bone's skin matrix is the hand's times the grip's (the closed hand at rest, weapon_grip.py), so the
+        fingers follow the hand as the clips move it. Kept in the pack cache as '<name>@<weapon>'. None, a pack
+        without the bones, or a pack that is not skinned: the pack itself."""
+        if grip is None or not self.skinned or not self.bone_names:
+            return self
+        base = self.base or self
+        key = f"{base.name}@{grip['id']}"
+        made = MeshBossPack._cache.get(key)
+        if made is not None:
+            return made
+        index = {n: i for i, n in enumerate(base.bone_names)}
+        if grip["hand"] not in index or not any(b in index for b in grip["fingers"]):
+            return base
+        made = copy.copy(base)
+        made.name, made.base = key, base
+        mats = np.array(base.skin_mats, dtype=np.float32, copy=True)
+        hand = mats[:, index[grip["hand"]]]
+        for bone, closed in grip["fingers"].items():
+            if bone in index:
+                mats[:, index[bone]] = hand @ np.asarray(closed, dtype=np.float32)
+        made.skin_mats = mats
+        made._posed_ends_cache = {}
+        MeshBossPack._cache[key] = made
+        return made
 
     def _load_body(self, root, skin_path):
         body_path = os.path.join(root, "body.json")

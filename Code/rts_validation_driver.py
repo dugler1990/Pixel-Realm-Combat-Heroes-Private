@@ -138,7 +138,7 @@ def _simulate_gather_until_delivery(level, worker, node, wallet, max_steps=400, 
 
     session = level.rts_session
     _teleport_sprite(worker, node.gather_point)
-    session.gather_controller.assign(worker, node, wallet)
+    session.world_sim.assign_gather(worker, node, wallet)
     cat = node.resource_category
     for _ in range(max_steps):
         if getattr(worker, "gather_state", "") == MOVING_TO_DROPOFF:
@@ -264,6 +264,172 @@ def _seed_trade_pack(player):
             inventory.add_item(item)
 
 
+def _install_ice_fog_walk(level):
+    """Benchmark room + heavy snow/wind + FogOrdeal circle around the barb."""
+    from pathlib import Path
+
+    from ice_fog.config import ordeal_config_from_dict
+    from ice_fog.geometry import FogCircle
+    from ice_fog.ordeal import FogOrdeal
+    from Settings import DEBUG_PIN_WIND_DIRECTION, DEBUG_PIN_WIND_INTENSITY
+
+    runtime = getattr(level, "benchmark_runtime", None)
+    if runtime is not None:
+        runtime.grass_benchmark_enabled = False
+    if not getattr(level, "_benchmark_walls_spawned", False):
+        level._spawn_benchmark_boundaries()
+        level._benchmark_walls_spawned = True
+
+    player = getattr(level, "player", None)
+    if player is None or getattr(player, "hitbox", None) is None:
+        return "fail: no player"
+
+    weather = getattr(level, "weather", None)
+    if weather is not None:
+        weather.set_climate("snowy_cold")
+        # Hold for the whole play session; Level4 pins wind via ice_fog_atmosphere.
+        weather.force_weather("snow", intensity=2, duration_s=60 * 60)
+        weather.wind_direction = float(DEBUG_PIN_WIND_DIRECTION)
+        weather.wind_intensity = float(DEBUG_PIN_WIND_INTENSITY)
+
+    level.ice_fog_atmosphere = {
+        "wind_direction": float(DEBUG_PIN_WIND_DIRECTION),
+        "wind_intensity": float(DEBUG_PIN_WIND_INTENSITY),
+    }
+
+    fixture = (
+        Path(__file__).resolve().parents[1]
+        / "tests"
+        / "fixtures"
+        / "ice_fog"
+        / "ordeal_wrap.json"
+    )
+    data = json.loads(fixture.read_text(encoding="utf-8"))
+    cfg = ordeal_config_from_dict(data)
+    cx, cy = float(player.hitbox.centerx), float(player.hitbox.centery)
+    r = float(cfg.circle.r) if cfg.circle.r else 140.0
+    cfg.circle = FogCircle(cx, cy, r)
+    level.ice_fog = FogOrdeal(cfg)
+    level.ice_fog_teleport_count = 0
+    level.ice_fog_debug_draw = True
+    # Start tangled: player is already at the center.
+    level.ice_fog.update_position(cx, cy, now_ms=pygame.time.get_ticks())
+    return f"fog r={int(r)} snow=heavy wind={DEBUG_PIN_WIND_INTENSITY}"
+
+
+def _chinampa_watch_status(level):
+    """Food in the hearth and the six strip states, for the watch overlay."""
+    food = 0
+    strips = "not spawned"
+    adapter = getattr(level, "rts_world_adapter", None)
+    sim = getattr(level, "rts_world_sim", None)
+    if adapter is None or sim is None:
+        return food, strips
+    registry = adapter.get_rts_registry()
+    if registry is None:
+        return food, strips
+    farms = list(registry.all_farms())
+    if not farms:
+        return food, strips
+    block = farms[0]
+    wallet = sim.get_wallet(getattr(block, "faction_id", ""))
+    if wallet is not None:
+        food = wallet.get(block.config.category)
+    tender = getattr(block, "tender", None)
+    action = ""
+    if tender is not None:
+        action = f"{getattr(tender, 'tend_state', '')} {getattr(tender, '_tend_action', '')}".strip()
+    strips = " ".join(plot.state for plot in block.plots)
+    if action:
+        strips = f"{action} | {strips}"
+    return food, strips
+
+
+def _pace_chinampa_for_watch(cfg):
+    """Watch-only pace. The shipped JSON stays at the minute-scale economy.
+
+    Six dredges and sows, then sown and standing, still leave a ripe strip
+    the worker can cut inside about 15 seconds. The ripe window stays long
+    enough to walk the bank.
+    """
+    cfg.clock_scale = 1
+    cfg.dredge_sec = 0.4
+    cfg.sow_sec = 0.25
+    cfg.cut_sec = 0.35
+    cfg.clear_sec = 0.2
+    cfg.sown_sec = 2.5
+    cfg.standing_sec = 3.0
+    cfg.ripe_sec = 6.0
+    cfg.mud_sink_sec = 8.0
+    cfg.failed_standing_sec = 2.0
+    cfg.spoil_sec = 1.5
+
+
+def _spawn_chinampa_walk(level):
+    """Black arena, purple walls, one sped-up chinampa beside the player."""
+    from rts.build.catalog import get_building
+    from rts.combat_context import make_rts_combat_context
+    from rts.entities.dropoff import DropoffBuilding
+    from rts.entities.worker_entity import RtsWorkerEntity
+    from rts.farm.block import ChinampaBlock
+    from rts.farm.config import config_from_building
+    from rts.tmx_config import dropoff_config
+
+    runtime = getattr(level, "benchmark_runtime", None)
+    if runtime is not None:
+        runtime.grass_benchmark_enabled = False
+    if not getattr(level, "_benchmark_walls_spawned", False):
+        level._spawn_benchmark_boundaries()
+        level._benchmark_walls_spawned = True
+    player = getattr(level, "player", None)
+    adapter = getattr(level, "rts_world_adapter", None)
+    sim = getattr(level, "rts_world_sim", None)
+    lm = getattr(level, "layout_manager", None)
+    if player is None or getattr(player, "hitbox", None) is None:
+        return "fail: no player"
+    if adapter is None or sim is None or lm is None:
+        return "fail: no rts"
+    origin = player.hitbox.center
+    center = (int(origin[0] + 180), int(origin[1] - 40))
+    registry = adapter.get_rts_registry()
+    if registry is None:
+        return "fail: no registry"
+    groups = adapter.get_sprite_groups()
+    building = get_building("chinampa")
+    if building is None:
+        return "fail: chinampa building missing"
+    cfg = config_from_building(building)
+    _pace_chinampa_for_watch(cfg)
+    block = ChinampaBlock(center, groups, cfg, registry, faction_id="jungle_tribe")
+    hearth = DropoffBuilding(
+        (center[0], center[1] + 140),
+        groups,
+        dropoff_config("village_hearth", "jungle_tribe"),
+        registry,
+    )
+    env = getattr(lm, "environment_interactables", None)
+    if env is not None:
+        env.append(block)
+        env.append(hearth)
+    if hasattr(lm, "register_obstacle_sprite"):
+        lm.register_obstacle_sprite(block, live=True)
+        lm.register_obstacle_sprite(hearth, live=True)
+    worker = RtsWorkerEntity(
+        block.bank_points[0],
+        groups,
+        "jungle_tribe",
+        sprite_key="worker_jungle",
+        obstacle_sprites=adapter.get_obstacle_sprites(),
+        combat_context=make_rts_combat_context(adapter),
+        layout_callback_update_quad_tree=adapter.get_layout_callback_update_quad_tree(),
+        world_sim=sim,
+    )
+    registry.register_worker(worker)
+    sim.gather_controller.registry = registry
+    sim.assign_tend(worker, block)
+    return "chinampa in the arena, watch pace"
+
+
 class RtsValidationDriver:
     WARMUP_FRAMES = 30
     DT = 0.05
@@ -291,6 +457,8 @@ class RtsValidationDriver:
         "terrain_shadow_slope": 14.0,
         "warrior_brawl": 20.0,
         "dialogue_talk": 0.0,
+        "ice_fog_walk": 0.0,
+        "chinampa_walk": 0.0,
     }
 
     DEFAULT_SCENARIO_NAMES = (
@@ -319,8 +487,9 @@ class RtsValidationDriver:
     # Not in the default list. The entity pipeline launches this one on its own
     # so the generated warriors fight in the visible game window.
     BRAWL_SCENARIO_NAMES = ("warrior_brawl",)
-    # Not in the default list. tests/test_dialogue_play.py opens this one.
-    PLAY_SCENARIO_NAMES = ("dialogue_talk",)
+    # Not in the default list. tests/test_dialogue_play.py / test_ice_fog_ingame_play.py.
+    # chinampa_walk is the same kind of opt-in: a block, a hearth, and one worker.
+    PLAY_SCENARIO_NAMES = ("dialogue_talk", "ice_fog_walk", "chinampa_walk")
     TERRAIN_WALK_FRAMES_FAST = 8
     TERRAIN_WALK_FRAMES_VISIBLE = 70
     TERRAIN_SLOPE_LAPS = 3
@@ -364,6 +533,11 @@ class RtsValidationDriver:
         self._brawl_spawned = False
         self._dialogue_spawned = False
         self._dialogue_details = ""
+        self._ice_fog_spawned = False
+        self._ice_fog_details = ""
+        self._ice_fog_probe_phase = None
+        self._chinampa_spawned = False
+        self._chinampa_details = ""
 
     def _filtered_names(self):
         requested = [
@@ -403,6 +577,32 @@ class RtsValidationDriver:
                     "Space talks. Up and Down choose.",
                     "His icons are on the left. Your inventory is on the right.",
                     "E changes his tabs. Tab moves between them. Space buys or sells.",
+                    "Close the window to finish.",
+                ],
+                phase=phase,
+            )
+            return
+        if name == "ice_fog_walk":
+            runtime.set_overlay(
+                [
+                    "ICE FOG",
+                    "Heavy snow + wind (existing weather).",
+                    "Yellow circle: walk out to wrap.",
+                    "Wind whisper uses the conversation panel.",
+                    "Close the window to finish.",
+                ],
+                phase=phase,
+            )
+            return
+        if name == "chinampa_walk":
+            food, strips = _chinampa_watch_status(level)
+            runtime.set_overlay(
+                [
+                    "CHINAMPA",
+                    "Purple room. Six strips to your right.",
+                    "Sped up: a cut should show within about 15 seconds.",
+                    f"Hearth food: {food}",
+                    f"Strips: {strips}",
                     "Close the window to finish.",
                 ],
                 phase=phase,
@@ -489,6 +689,13 @@ class RtsValidationDriver:
             if name == "dialogue_talk":
                 self._dialogue_spawned = False
                 self._dialogue_details = ""
+            if name == "ice_fog_walk":
+                self._ice_fog_spawned = False
+                self._ice_fog_details = ""
+                self._ice_fog_probe_phase = None
+            if name == "chinampa_walk":
+                self._chinampa_spawned = False
+                self._chinampa_details = ""
             if name.startswith("terrain_"):
                 self._terrain_phase = None
                 self._terrain_walk_frames = 0
@@ -502,7 +709,9 @@ class RtsValidationDriver:
 
         elapsed = time.time() - self._scenario_started
         limit = self._max_seconds_for(name, runtime)
-        stay_open = name == "dialogue_talk" and runtime.visible_mode
+        stay_open = (
+            name in ("dialogue_talk", "ice_fog_walk", "chinampa_walk") and runtime.visible_mode
+        )
 
         # Complete post-pass hold even when runner returns done=False on later frames.
         if self._hold_started is not None and self._pending_result is not None:
@@ -625,6 +834,59 @@ class RtsValidationDriver:
             if self._dialogue_details.startswith("fail:"):
                 return True, False, self._dialogue_details
         return False, False, self._dialogue_details
+
+    def _run_ice_fog_walk(self, level):
+        """Benchmark room, heavy snow/wind, fog wrap circle. Visible stays open."""
+        runtime = RTS_VALIDATION_RUNTIME
+        if self._scenario_frame < 2:
+            return False, False, ""
+        if not self._ice_fog_spawned:
+            self._ice_fog_spawned = True
+            self._ice_fog_details = _install_ice_fog_walk(level)
+            if self._ice_fog_details.startswith("fail:"):
+                return True, False, self._ice_fog_details
+            if not runtime.visible_mode:
+                self._ice_fog_probe_phase = "push_out"
+                return False, False, self._ice_fog_details
+
+        if runtime.visible_mode:
+            return False, False, self._ice_fog_details
+
+        # Headless probe: step outside the rim; Level4 ordeal tick should wrap.
+        ordeal = getattr(level, "ice_fog", None)
+        player = getattr(level, "player", None)
+        if ordeal is None or player is None:
+            return True, False, "fail: ordeal missing"
+
+        if self._ice_fog_probe_phase == "push_out":
+            circle = ordeal.circle
+            _teleport_player(
+                player,
+                (circle.cx + circle.r + 40, circle.cy),
+            )
+            self._ice_fog_probe_phase = "wait_wrap"
+            return False, False, self._ice_fog_details
+
+        if self._ice_fog_probe_phase == "wait_wrap":
+            wraps = int(getattr(level, "ice_fog_teleport_count", 0) or 0)
+            if wraps >= 1 or self._scenario_frame > 30:
+                ok = wraps >= 1
+                details = f"{self._ice_fog_details} wraps={wraps}"
+                return True, ok, details
+            return False, False, self._ice_fog_details
+
+        return True, False, "fail: unknown probe phase"
+
+    def _run_chinampa_walk(self, level):
+        """One chinampa, a hearth, and a tender beside the player. Stays up until the window closes."""
+        if self._scenario_frame < 2:
+            return False, False, ""
+        if not self._chinampa_spawned:
+            self._chinampa_spawned = True
+            self._chinampa_details = _spawn_chinampa_walk(level)
+            if str(self._chinampa_details).startswith("fail:"):
+                return True, False, self._chinampa_details
+        return False, False, self._chinampa_details
 
     def _run_map_entities_loaded(self, level):
         if self._scenario_frame < 2:
@@ -769,7 +1031,7 @@ class RtsValidationDriver:
                 return True, False, "no food node"
             worker = workers[0]
             session.pending_workers = [worker]
-            session.gather_controller.assign(worker, nodes[0], session.wallet)
+            session.world_sim.assign_gather(worker, nodes[0], session.wallet)
             ok = id(worker) in session.gather_controller.tasks
             return True, ok, f"assigned={ok}"
 
@@ -794,7 +1056,7 @@ class RtsValidationDriver:
             node = reg.nearest_node_with_slot("jungle_tribe", FOOD, pos)
             if node is None:
                 return True, False, "no nearest food node with slot"
-            session.gather_controller.assign(worker, node, session.wallet)
+            session.world_sim.assign_gather(worker, node, session.wallet)
             ok = id(worker) in session.gather_controller.tasks
             return True, ok, f"task_active={ok}"
 
@@ -832,7 +1094,7 @@ class RtsValidationDriver:
             pos = worker.rect.center
             node = reg.nearest_node_with_slot(faction_id, category, pos) or nodes[0]
             worker.speed = 200.0
-            session.gather_controller.assign(worker, node, session.wallet)
+            session.world_sim.assign_gather(worker, node, session.wallet)
             return False, False, ""
         if not RTS_VALIDATION_RUNTIME.fast_mode and self._scenario_frame > 5:
             worker = workers[0] if workers else None
@@ -878,8 +1140,8 @@ class RtsValidationDriver:
             if RTS_VALIDATION_RUNTIME.fast_mode:
                 _teleport_sprite(workers[0], node.gather_point)
                 _teleport_sprite(workers[1], node.gather_point)
-            session.gather_controller.assign(workers[0], node, session.wallet)
-            session.gather_controller.assign(workers[1], node, session.wallet)
+            session.world_sim.assign_gather(workers[0], node, session.wallet)
+            session.world_sim.assign_gather(workers[1], node, session.wallet)
             w2 = workers[1]
             if RTS_VALIDATION_RUNTIME.fast_mode:
                 if getattr(w2, "gather_state", "") == WAITING_AT_NODE:
@@ -915,7 +1177,7 @@ class RtsValidationDriver:
             return False, False, ""
         workers = reg.workers_by_faction.get("eskimo", [])
         if workers and self._scenario_frame == 7:
-            level.rts_session.gather_controller.assign(
+            level.rts_session.world_sim.assign_gather(
                 workers[0], node, level.rts_session.wallet
             )
             return False, False, ""
@@ -925,7 +1187,7 @@ class RtsValidationDriver:
             if RTS_VALIDATION_RUNTIME.fast_mode:
                 if workers:
                     _teleport_sprite(workers[0], node.gather_point)
-                    session.gather_controller.assign(
+                    session.world_sim.assign_gather(
                         workers[0], node, session.wallet
                     )
                 for _ in range(80):
@@ -996,7 +1258,7 @@ class RtsValidationDriver:
             return True, False, "missing worker or node"
         if self._scenario_frame == 5:
             reg.dropoffs_by_faction["eskimo"] = {}
-            session.gather_controller.assign(workers[0], nodes[0], session.wallet)
+            session.world_sim.assign_gather(workers[0], nodes[0], session.wallet)
             return False, False, ""
         if self._scenario_frame == 6:
             for _ in range(12):

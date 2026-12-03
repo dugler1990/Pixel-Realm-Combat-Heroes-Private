@@ -33,21 +33,30 @@ if str(_ROOT) not in sys.path:
 from tools.entity_pipeline.figures import cut_sheet  # noqa: E402
 from tools.entity_pipeline.frames import (  # noqa: E402
     ACTIONS,
-    battle_scale,
     fit_actions,
     foot_and_height,
     height_times_man,
+    hero_height,
     load_action,
     pack_monster,
     sheet_man_height,
 )
-from tools.entity_pipeline.session import load_session, record_call, save_session, session_dir  # noqa: E402
+from tools.entity_pipeline.session import (  # noqa: E402
+    STARTS,
+    WORK_ROOT,
+    load_session,
+    record_call,
+    save_session,
+    session_dir,
+)
 from tools.entity_pipeline.stats import (  # noqa: E402
     DEFAULT_STATS_CONFIG,
     StatsClientError,
     adopt_names,
     ask_scores,
+    EDITABLE,
     build_prompt,
+    edit_score,
     load_scores,
     numbered_sheet,
     parse_scores,
@@ -84,8 +93,9 @@ SCENE_PROMPT = (
 )
 SHEET_PROMPT = (
     "An idle sprite sheet of every distinct warrior in this battle. "
-    "One warrior per cell, facing right, at a similar scale, with a clear gap between cells. "
-    "No text labels."
+    "One warrior per cell, facing right, at a similar scale, standing, whole body shown. "
+    "All on one plain flat light background: no paper texture, no grid lines, no frames, no ground. "
+    "A clear empty gap around every warrior; nothing touches another. No text labels."
 )
 ANIM_ACTIONS = {
     "idle": "A game idle animation. Clean and simple, don't add anything",
@@ -135,24 +145,56 @@ def _paid_call(step: str, call) -> dict:
         name = type(exc).__name__
         if name in {"LeonardoApiError", "ImageClientError"} or "API key" in str(exc):
             print(f"{step} failed: {exc}", file=sys.stderr)
+            plain = plain_error(str(exc))
+            if plain:
+                print(f"{step} failed: {plain}", file=sys.stderr)
             raise SystemExit(1)
         raise
 
 
-def _set_aside(paths: list[Path]) -> None:
-    """Move whichever of `paths` exist into old/<date_time>/ beside them. A draw is paid for,
-    so it is moved, not deleted."""
-    found = [path for path in paths if path.is_file()]
+def plain_error(text: str) -> str | None:
+    """A one-line reading of a paid-call failure the page can show, or None."""
+    low = text.lower()
+    if "insufficient tokens" in low or ("leonardo" in low and "402" in low):
+        return "Leonardo is out of credits. Top up, then run again: finished clips are kept."
+    if "insufficient_quota" in low or "exceeded your current quota" in low:
+        return "OpenAI is out of credits. Top up, then run again."
+    if "401" in low or "invalid api key" in low or "incorrect api key" in low:
+        return "the API key was refused. Set it again from the clipboard."
+    return None
+
+
+def committed_monster(name: str) -> bool:
+    """True when Graphics/Monsters/<name> holds files committed to git: a warrior the game
+    already uses. False when git is not there to ask."""
+    try:
+        out = subprocess.run(["git", "ls-files", "--", f"Graphics/Monsters/{name}/"],
+                             capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.returncode == 0 and bool(out.stdout.strip())
+
+
+def _clash_message(names: list[str]) -> str:
+    return (f"{', '.join(names)}: Graphics/Monsters already has a committed warrior by that name, "
+            "and packing frames would write over it. Run stats (Score) to give the warriors "
+            "their own names, or pass --overwrite if that warrior is this one.")
+
+
+def _set_aside(paths: list[Path], into: Path | None = None) -> None:
+    """Move whichever of `paths` exist into old/<date_time>/ beside them (or under `into`).
+    Files or folders. A draw is paid for, so it is moved, not deleted."""
+    found = [path for path in paths if path.exists()]
     if not found:
         return
-    stamp = found[0].parent / "old" / datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    stamp = (into or found[0].parent / "old") / datetime.now().strftime("%Y-%m-%d_%H%M%S")
     folder, n = stamp, 1
     while folder.exists():
         folder, n = stamp.with_name(f"{stamp.name}_{n}"), n + 1
     folder.mkdir(parents=True)
     for path in found:
         shutil.move(str(path), str(folder / path.name))
-    print(f"  moved the last draw to {folder}")
+    print(f"  moved the last one to {folder}")
 
 
 def _draw(dest: Path, prompt: str, images: list[tuple[str, Path]], draw) -> None:
@@ -174,7 +216,14 @@ def _gate(args, step: str, dest: Path, base_prompt: str, source: Path, label: st
     """
     prompt_file = dest.with_name(f"{dest.stem}_prompt.txt")
     images = [(label, source)]
-    if dest.exists() and not args.force:
+    attach = [Path(args.attach)] if args.attach else []
+    if args.why or attach:
+        if attach and not attach[0].is_file():
+            print(f"no such image: {attach[0]}", file=sys.stderr)
+            return False
+        images += [("attached", path) for path in attach]
+        _draw(dest, with_criticism(base_prompt, args.why or "", attach), images, draw)
+    elif dest.exists() and not args.force:
         print(f"{step}: already have {dest}")
     else:
         _draw(dest, base_prompt, images, draw)
@@ -228,13 +277,79 @@ def _image_draw(args, step: str):
     return draw
 
 
+def cmd_remove(args: argparse.Namespace) -> int:
+    """Set one thing aside: nothing is deleted, and later steps stop seeing it.
+    cell: its cell and clips. clip: one clip. frames: its game folder (not a committed one).
+    start: a start image. session: the whole session, into _old/."""
+    w, name = WORK_ROOT / (args.session or ""), args.name or ""
+    if args.what == "frames" and committed_monster(name):
+        print(f"remove: Graphics/Monsters/{name} is committed to git; not removing it", file=sys.stderr)
+        return 1
+    paths, into = {
+        "cell": ([w / "cells" / f"{name}.png", w / "anim" / name], None),
+        "clip": ([w / "anim" / name / f"{args.action}.mp4", w / "anim" / name / f"{args.action}_prompt.txt"], None),
+        "frames": ([Path("Graphics/Monsters") / name], w / "old"),
+        "start": ([WORK_ROOT / STARTS / name], None),
+        "session": ([w], WORK_ROOT / "_old"),
+    }[args.what]
+    if not paths[0].exists():
+        print(f"remove: nothing at {paths[0]}", file=sys.stderr)
+        return 1
+    _set_aside(paths, into)
+    return 0
+
+
+def cmd_new(args: argparse.Namespace) -> int:
+    """A new session from a start image. The image is copied in as start.<ext>, so the session
+    never depends on where the original sits. map: then scene. sheet: the copy is also sheet.png,
+    then cut."""
+    from PIL import Image
+
+    if args.session.startswith("_"):
+        print("a session name cannot start with _", file=sys.stderr)
+        return 1
+    source = Path(args.image)
+    if not source.is_file() or source.suffix.lower() not in (".png", ".jpg", ".jpeg"):
+        print(f"start image not found, or not png/jpg: {source}", file=sys.stderr)
+        return 1
+    work = session_dir(args.session)
+    if any(work.iterdir()):
+        print(f"{work} already exists; pick another name", file=sys.stderr)
+        return 1
+    start = work / f"start{source.suffix.lower()}"
+    shutil.copy2(source, start)
+    data = load_session(args.session)
+    data["start"] = {"image": source.name, "kind": args.kind}
+    if args.kind == "map":
+        data["map_image"] = str(start)
+    save_session(args.session, data)
+    print(f"new: {work} from {source.name} ({args.kind})")
+    if args.kind == "sheet":
+        with Image.open(start) as image:
+            image.convert("RGB").save(work / "sheet.png")
+        print(f"  sheet: {work / 'sheet.png'}")
+        return cmd_cut(build_parser().parse_args(["cut", "--session", args.session, "--yes"]))
+    extra = ["--prompt-file", args.prompt_file] if args.prompt_file else []
+    return cmd_scene(build_parser().parse_args(
+        ["scene", "--session", args.session, "--image", str(start), "--yes", *extra]))
+
+
+def _base_prompt(args, step: str, built_in: str) -> str:
+    """What a draw starts from: --prompt-file (then kept on the session), else the session's, else built in."""
+    data = load_session(args.session)
+    if getattr(args, "prompt_file", None):
+        data.setdefault("prompts", {})[step] = Path(args.prompt_file).read_text(encoding="utf-8").strip()
+        save_session(args.session, data)
+    return (data.get("prompts") or {}).get(step) or built_in
+
+
 def cmd_scene(args: argparse.Namespace) -> int:
     work = session_dir(args.session)
     source = Path(args.image)
     if not source.exists():
         print(f"map image not found: {source}", file=sys.stderr)
         return 1
-    kept = _gate(args, "scene", work / "scene.png", SCENE_PROMPT, source, "map",
+    kept = _gate(args, "scene", work / "scene.png", _base_prompt(args, "scene", SCENE_PROMPT), source, "map",
                  _image_draw(args, "scene"))
     data = load_session(args.session)
     data["map_image"] = str(source)
@@ -248,7 +363,7 @@ def cmd_sheet(args: argparse.Namespace) -> int:
     if not source.exists():
         print(f"no battle picture at {source}; run scene first", file=sys.stderr)
         return 1
-    kept = _gate(args, "sheet", work / "sheet.png", SHEET_PROMPT, source, "scene",
+    kept = _gate(args, "sheet", work / "sheet.png", _base_prompt(args, "sheet", SHEET_PROMPT), source, "scene",
                  _image_draw(args, "sheet"))
     return 0 if kept else 1
 
@@ -261,15 +376,36 @@ def cmd_cut(args: argparse.Namespace) -> int:
     if not sheet.exists():
         print(f"sheet not found: {sheet}", file=sys.stderr)
         return 1
+    _set_aside([work / "cells", work / "layout.json", work / "contact.png"])
     with Image.open(sheet) as image:
-        figures = cut_sheet(image, work)
+        figures = cut_sheet(image, work, prefix=args.session)
     print(f"cut: {len(figures)} sprites -> {work / 'cells'}")
     for fig in figures:
-        print(f"  {fig.name} {list(fig.box)}")
+        print(f"  {fig.name} {list(fig.box)}" + (f"  CHECK: {', '.join(fig.flags)}" if fig.flags else ""))
     contact = work / "contact.png"
     print(f"  contact: {contact}")
     if not args.yes and contact.exists():
         show(contact)
+    return 0
+
+
+def cmd_stats_edit(args: argparse.Namespace) -> int:
+    """Change one warrior's scores by hand. No paid call."""
+    changes = {field: getattr(args, field) for field in EDITABLE if getattr(args, field) is not None}
+    if not changes:
+        print("stats-edit: nothing to change", file=sys.stderr)
+        return 1
+    try:
+        done = edit_score(session_dir(args.session), args.name, changes)
+    except ValueError as exc:
+        print(f"stats-edit: {exc}", file=sys.stderr)
+        return 1
+    for field, (old, new) in done.items():
+        print(f"stats-edit: {args.name} {field} {old} -> {new}")
+    if not done:
+        print(f"stats-edit: {args.name} unchanged")
+    elif {"size"} & set(done):
+        print("  frames: Pack again to use the new size")
     return 0
 
 
@@ -304,7 +440,7 @@ def cmd_stats(args: argparse.Namespace) -> int:
         print(f"stats failed: {exc}", file=sys.stderr)
         return 1
     try:
-        scores = parse_scores(text, names)
+        scores = parse_scores(text, names, prefix=args.session)
         cells, scores, renamed = adopt_names(work, cells, scores)
     except StatsClientError as exc:
         print(f"stats failed: {exc}\n--- reply ---\n{text}", file=sys.stderr)
@@ -312,6 +448,7 @@ def cmd_stats(args: argparse.Namespace) -> int:
     for old, new in renamed:
         print(f"stats: {old} -> {new}")
     out = save_scores(work, model, sheet, cells, scores)
+    record_call(args.session, "stats", {"cost_usd": None, "output_path": str(out)})
     print_scores(scores)
     print(f"stats: {out}")
     return 0
@@ -345,6 +482,9 @@ def cmd_anim(args: argparse.Namespace) -> int:
     before the next one is paid for."""
     from tools.painted_map_pipeline.leonardo_api import generate_image_to_video
 
+    if args.why and not args.action:
+        print("--why redraws one clip: add --action idle, move or attack", file=sys.stderr)
+        return 1
     sprite = _sprite_path(args)
     if not sprite.exists():
         print(f"sprite not found: {sprite}", file=sys.stderr)
@@ -377,7 +517,9 @@ def cmd_anim(args: argparse.Namespace) -> int:
             )
         return draw
 
-    for action in ACTIONS:
+    actions = (args.action,) if args.action else ACTIONS
+    for i, action in enumerate(actions, 1):
+        print(f"anim: {args.name} {action} ({i}/{len(actions)})")
         prompt = ANIM_PROMPT.format(action=ANIM_ACTIONS[action])
         kept = _gate(args, f"anim:{action}", out / f"{action}.mp4", prompt, sprite, "sprite",
                      video_draw(action), attach_ok=False)
@@ -388,22 +530,42 @@ def cmd_anim(args: argparse.Namespace) -> int:
 
 
 def cmd_anim_all(args: argparse.Namespace) -> int:
-    """Every cut sprite, all three actions, kept without asking. Then the frame folders."""
+    """Every cut sprite, all three actions, kept without asking. Then the frame folders.
+    With --only name:action (repeated), just those clips are drawn again, then those warriors packed."""
     names = _cell_names(args.session)
     if not names:
         print(f"no cells in {session_dir(args.session) / 'cells'}; run cut first", file=sys.stderr)
         return 1
+    picks: dict[str, list[str]] = {}
+    for pick in getattr(args, "only", None) or []:
+        name, _, action = pick.partition(":")
+        if name not in names or action not in ACTIONS:
+            print(f"anim-all: --only {pick}: not a cell and action (idle, move, attack) of this session",
+                  file=sys.stderr)
+            return 1
+        picks.setdefault(name, []).append(action)
+    if picks:
+        names = [name for name in names if name in picks]
+    if not getattr(args, "overwrite", False):
+        clash = [name for name in names if committed_monster(name)]
+        if clash:
+            print(f"anim-all: nothing paid for. {_clash_message(clash)}", file=sys.stderr)
+            return 1
     args.yes = True
     print(f"anim-all: {len(names)} sprites, keeping every clip")
-    for name in names:
+    for i, name in enumerate(names, 1):
         args.name = name
         args.sprite = None
         args.idle = None
         args.move = None
         args.attack = None
-        print(f"anim-all: {name}")
-        if cmd_anim(args) != 0:
-            return 1
+        print(f"anim-all: {i}/{len(names)} {name}")
+        for action in picks.get(name) or [None]:
+            args.action = action
+            args.force = args.force or bool(action)
+            if cmd_anim(args) != 0:
+                return 1
+        args.action = None
         if cmd_frames(args) != 0:
             return 1
     print(f"anim-all: {len(names)} sprites")
@@ -418,6 +580,9 @@ def _default_action_path(work: Path, action: str) -> Path:
 
 
 def cmd_frames(args: argparse.Namespace) -> int:
+    if not getattr(args, "overwrite", False) and committed_monster(args.name):
+        print(f"frames: {_clash_message([args.name])}", file=sys.stderr)
+        return 1
     work = session_dir(args.session) / "anim" / args.name
     paths = {
         "idle": Path(args.idle) if args.idle else _default_action_path(work, "idle"),
@@ -437,25 +602,17 @@ def cmd_frames(args: argparse.Namespace) -> int:
 
         with Image.open(cell) as sprite:
             figure = foot_and_height(sprite.convert("RGBA"))[2]
-        scale = 1.0
-        man = figure
-        scene_path = work_root / "scene.png"
-        cell_paths = sorted((work_root / "cells").glob("*.png"))
-        if scene_path.exists() and cell_paths:
-            cell_images = [Image.open(path).convert("RGBA") for path in cell_paths]
-            try:
-                man = sheet_man_height(cell_images)
-                with Image.open(scene_path) as scene:
-                    scale = battle_scale(scene.convert("RGB"), cell_images, getattr(args, "band", "near"))
-            except RuntimeError as exc:
-                print(f"  scale: {exc}; using the cut cell")
-            finally:
-                for image in cell_images:
-                    image.close()
+        cell_images = [Image.open(path).convert("RGBA") for path in sorted((work_root / "cells").glob("*.png"))]
+        try:
+            man = sheet_man_height(cell_images)
+        finally:
+            for image in cell_images:
+                image.close()
         scored = load_scores(work_root).get(args.name) or {}
         times = height_times_man(scored.get("size"), figure, man)
-        target = max(1, round(man * scale * times))
-        print(f"  scale: {scale:.2f}, {times:.2f} men, figure {figure}px -> {target}px")
+        hero = hero_height()
+        target = max(1, round(hero * times))
+        print(f"  size: {times:.2f} x hero {hero}px -> {target}px")
     fitted = fit_actions(loaded, target)
     monster = pack_monster(args.name, fitted)
     sizes = {action: fitted[action][0].size for action in ACTIONS}
@@ -680,23 +837,60 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
                         help="show each prompt and keep each result without asking")
 
 
-def main(argv: list[str] | None = None) -> int:
+def _add_why(parser: argparse.ArgumentParser, attach: bool) -> None:
+    parser.add_argument("--why", default=None,
+                        help="redraw now, with this criticism added to the prompt")
+    if attach:
+        parser.add_argument("--attach", default=None,
+                            help="redraw now, with this image sent as image 2")
+    else:
+        parser.set_defaults(attach=None)
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m tools.entity_pipeline.cli")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    remove = sub.add_parser("remove", help="set a cell, clip, frames, start image or session aside (old/)")
+    remove.add_argument("--what", choices=("cell", "clip", "frames", "start", "session"), required=True)
+    remove.add_argument("--session", default=None)
+    remove.add_argument("--name", default=None, help="the cell, warrior or start image; not for session")
+    remove.add_argument("--action", choices=ACTIONS, default=None, help="the clip, with --what clip")
+    remove.set_defaults(func=cmd_remove)
+
+    new = sub.add_parser("new", help="start image -> a new session folder, then scene (map) or cut (sheet)")
+    new.add_argument("--session", required=True)
+    new.add_argument("--image", required=True)
+    new.add_argument("--kind", choices=("map", "sheet"), required=True,
+                     help="map: draw the battle scene from it. sheet: it already is the warrior sheet")
+    new.add_argument("--yes", action="store_true")
+    new.add_argument("--prompt-file", default=None, help="the scene prompt (map only); default built in")
+    new.set_defaults(func=cmd_new)
 
     scene = sub.add_parser("scene", help="map image -> battle picture")
     _add_common(scene)
     scene.add_argument("--image", required=True)
+    scene.add_argument("--prompt-file", default=None, help="replaces the session's scene prompt")
+    _add_why(scene, attach=True)
     scene.set_defaults(func=cmd_scene)
 
     sheet = sub.add_parser("sheet", help="battle picture -> idle sheet")
     _add_common(sheet)
+    _add_why(sheet, attach=True)
+    sheet.add_argument("--prompt-file", default=None, help="replaces the session's sheet prompt")
     sheet.set_defaults(func=cmd_sheet)
 
     cut = sub.add_parser("cut", help="idle sheet -> one clean sprite per warrior")
     _add_common(cut)
     cut.add_argument("--sheet", default=None)
     cut.set_defaults(func=cmd_cut)
+
+    stats_edit = sub.add_parser("stats-edit", help="change one warrior's scores by hand (no paid call)")
+    stats_edit.add_argument("--session", required=True)
+    stats_edit.add_argument("--name", required=True)
+    for field in EDITABLE:
+        stats_edit.add_argument(f"--{field}", default=None)
+    stats_edit.set_defaults(func=cmd_stats_edit)
 
     stats = sub.add_parser("stats", help="score each cut warrior 1-10 from the sheet (one paid call)")
     stats.add_argument("--session", required=True)
@@ -715,6 +909,8 @@ def main(argv: list[str] | None = None) -> int:
     anim.add_argument("--width", type=int, default=None)
     anim.add_argument("--height", type=int, default=None)
     anim.add_argument("--audio", action="store_true")
+    anim.add_argument("--action", choices=ACTIONS, default=None, help="only this clip. Default: all three")
+    _add_why(anim, attach=False)
     anim.set_defaults(func=cmd_anim)
 
     anim_all = sub.add_parser("anim-all", help="every cut sprite, idle move and attack, auto-kept")
@@ -724,9 +920,11 @@ def main(argv: list[str] | None = None) -> int:
     anim_all.add_argument("--width", type=int, default=None)
     anim_all.add_argument("--height", type=int, default=None)
     anim_all.add_argument("--audio", action="store_true")
-    anim_all.add_argument("--band", choices=("near", "center"), default="near",
-                          help="near is the bottom half. center is the middle 60 percent")
-    anim_all.set_defaults(func=cmd_anim_all, name=None, sprite=None, idle=None, move=None, attack=None)
+    anim_all.add_argument("--overwrite", action="store_true",
+                          help="pack over a warrior folder already committed in Graphics/Monsters")
+    anim_all.add_argument("--only", action="append", default=None, metavar="NAME:ACTION",
+                          help="draw just this clip again (repeat); only those warriors are packed")
+    anim_all.set_defaults(func=cmd_anim_all, name=None, sprite=None, idle=None, move=None, attack=None, action=None, why=None, attach=None)
 
     frames = sub.add_parser("frames", help="black sheets -> monster folders")
     _add_common(frames)
@@ -734,8 +932,8 @@ def main(argv: list[str] | None = None) -> int:
     frames.add_argument("--idle", default=None)
     frames.add_argument("--move", default=None)
     frames.add_argument("--attack", default=None)
-    frames.add_argument("--band", choices=("near", "center"), default="near",
-                        help="near is the bottom half. center is the middle 60 percent")
+    frames.add_argument("--overwrite", action="store_true",
+                        help="pack over a warrior folder already committed in Graphics/Monsters")
     frames.set_defaults(func=cmd_frames)
 
     wire = sub.add_parser("wire", help="print monster_data and add one map object")
@@ -777,16 +975,20 @@ def main(argv: list[str] | None = None) -> int:
     everything.add_argument("--width", type=int, default=None)
     everything.add_argument("--height", type=int, default=None)
     everything.add_argument("--audio", action="store_true")
-    everything.add_argument("--band", choices=("near", "center"), default="near",
-                            help="near is the bottom half. center is the middle 60 percent")
-    everything.set_defaults(func=cmd_all, name=None, sprite=None, idle=None, move=None, attack=None)
+    everything.add_argument("--overwrite", action="store_true",
+                            help="pack over a warrior folder already committed in Graphics/Monsters")
+    everything.set_defaults(func=cmd_all, name=None, sprite=None, idle=None, move=None, attack=None, action=None, why=None, attach=None)
 
     run = sub.add_parser("run", help="scene, sheet, cut, then stop")
     _add_common(run)
     run.add_argument("--image", required=True)
-    run.set_defaults(func=cmd_run, sheet=None)
+    run.set_defaults(func=cmd_run, sheet=None, why=None, attach=None)
 
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     return args.func(args)
 
 

@@ -91,6 +91,7 @@ class PointCloud:
         weights = np.asarray(data["weights"], dtype=np.float64)
         idx, self.cell = _even_subset(rest, target, cell)
         self.pack = pack
+        self.vertex = idx                # each point's vertex in the pack
         self.count = len(idx)
         self.rest_h = np.hstack([rest[idx], np.ones((len(idx), 1))])
         self.joints = joints[idx]
@@ -228,24 +229,27 @@ def piece_cloud(piece_pack, body_pack):
 class WornCloud(PointCloud):
     """A body and the pieces it wears as one cloud, posed in one pass. `frame` is the body's frame; each
     piece uses the same clip and step in its own ranges (as PlayerMesh.piece_frames): the matrices of
-    every pack for its frame are stacked, and each point indexes its own pack's."""
+    every pack for its frame are stacked, and each point indexes its own pack's. Body points on skin the
+    pieces hide (body_hides.py: drawn without it) are left out, so a hit cannot land on skin that is not drawn."""
 
     def __init__(self, body_pack, pieces):
         body = cloud(body_pack)
         parts = [body] + [piece_cloud(pack, body_pack) for _, pack in pieces]
+        keep = [_shown_points(body, body_pack, [pack for _, pack in pieces])] + [slice(None)] * len(pieces)
         self.pack = body_pack
         self.packs = [body_pack] + [pack for _, pack in pieces]
         self.names = (None,) + tuple(name for name, _ in pieces)
         self.cell = body.cell
         self.pivot = body.pivot
-        self.count = sum(part.count for part in parts)
-        self.rest_h = np.vstack([part.rest_h for part in parts])
-        self.weights = np.vstack([part.weights for part in parts])
-        self.owner = np.concatenate([part.owner for part in parts])
-        self.source = np.repeat(np.arange(len(parts), dtype=np.int16), [part.count for part in parts])
+        counts = [len(part.owner[k]) for part, k in zip(parts, keep)]
+        self.count = sum(counts)
+        self.rest_h = np.vstack([part.rest_h[k] for part, k in zip(parts, keep)])
+        self.weights = np.vstack([part.weights[k] for part, k in zip(parts, keep)])
+        self.owner = np.concatenate([part.owner[k] for part, k in zip(parts, keep)])
+        self.source = np.repeat(np.arange(len(parts), dtype=np.int16), counts)
         bones = [np.asarray(pack.skin_mats).shape[1] for pack in self.packs]
         offsets = np.cumsum([0] + bones[:-1])
-        self.joints = np.vstack([part.joints + off for part, off in zip(parts, offsets)])
+        self.joints = np.vstack([part.joints[k] + off for part, k, off in zip(parts, keep, offsets)])
         self._posed = OrderedDict()
         self._reach = {}
         self._outlines = OrderedDict()
@@ -255,17 +259,34 @@ class WornCloud(PointCloud):
         body = self.packs[0]
         clip = next((name for name, (lo, hi) in body.ranges.items() if lo <= frame <= hi), None)
         out = [frame]
+        from player_mesh import clip_in
         for pack in self.packs[1:]:
-            if clip is None or clip not in pack.ranges:
+            own = clip_in(pack.ranges, clip)                       # a piece without the clip: its stand-in
+            if own is None:
                 out.append(frame)
             else:
-                lo, hi = pack.ranges[clip]
+                lo, hi = pack.ranges[own]
                 out.append(min(lo + frame - body.ranges[clip][0], hi))
         return out
 
     def _mats(self, frame):
         return np.concatenate([np.asarray(pack.skin_mats[f], dtype=np.float64)
                                for pack, f in zip(self.packs, self.frames_of(frame))])
+
+
+def _shown_points(body, body_pack, piece_packs):
+    """Which of the body cloud's points are on skin still drawn under the pieces: a point whose vertex is only on
+    triangles the pieces hide is left out."""
+    from body_hides import load_hides
+    hidden = np.concatenate([load_hides(pack, body_pack) for pack in piece_packs] + [np.zeros(0, np.int64)])
+    if not len(hidden):
+        return slice(None)
+    tris = np.asarray(body_pack.indices).reshape(-1, 3)
+    shown = np.ones(len(tris), bool)
+    shown[hidden] = False
+    drawn = np.zeros(len(body_pack.rest_pos), bool)
+    drawn[tris[shown].ravel()] = True
+    return drawn[body.vertex]
 
 
 def worn_cloud(body_pack, pieces):

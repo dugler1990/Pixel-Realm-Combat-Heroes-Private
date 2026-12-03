@@ -117,7 +117,7 @@ class PlayerActionController:
             belt_keys = (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4)
             for i, key in enumerate(belt_keys):
                 if input_manager.is_key_just_pressed(key) and i < player.belt_capacity:
-                    player.use_belt_slot(i)
+                    player.inventory.use_belt_slot(i)
 
         if input_manager.is_key_just_pressed(pygame.K_i):
             if current_time - player.last_i_press_time > 500:
@@ -130,13 +130,15 @@ class PlayerActionController:
                     player.level.toggle_attack_selection()
                     player.last_q_press_time = current_time
 
-        if input_manager.is_key_pressed(pygame.K_SPACE):
+        import carry
+        if input_manager.is_key_pressed(pygame.K_SPACE) and not carry.blocks_weapon(player, input_manager):
             self.try_use_slot(player, "weapon")
 
-        if input_manager.is_key_pressed(pygame.K_LCTRL):
+        if input_manager.is_key_pressed(pygame.K_LCTRL) and not carry.is_busy(player):
             self.try_use_slot(player, "magic")
 
-        if input_manager.is_key_pressed(pygame.K_q) and player.can_switch_weapon:
+        # A mesh hero holds the weapon in his hand slot (Player.refresh_equipment): no switching through all of them.
+        if input_manager.is_key_pressed(pygame.K_q) and player.can_switch_weapon and                 getattr(player, "mesh_skin", None) is None:
             player.can_switch_weapon = False
             player.weapon_switch_time = pygame.time.get_ticks()
             if player.weapon_index < len(list(weapon_data.keys())) - 1:

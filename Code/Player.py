@@ -22,6 +22,8 @@ from Interaction import InteractionContext
 from damage_data import body
 from conditions import speed_of
 import defence_profile
+import equipment
+import logging
 from abilities.registry import build_action_controller, load_evasion_loadout
 from stamina import max_stamina, recover
 from wounds import LIMB_HP, WoundState
@@ -80,6 +82,7 @@ class BasePlayer(Entity):
         self.masks = self.convert_animations_to_masks(self.animations)
         # Movement
         self.attacking = False
+        self.attack_kind = "attack"   # "attack" (weapon) or "cast" (magic): set when it starts (abilities/held.py)
         self.attack_cooldown = 400
         self.attack_time = None
 
@@ -115,6 +118,8 @@ class BasePlayer(Entity):
         self._dash_runtime = None
         self._charge_runtime = None
         self._leap_runtime = None
+        self.running = False                 # double-tapped a direction (_update_running)
+        self._direction_pressed_at = {}      # direction key -> ticks of its last press
         self.character_assets = character_assets
         self.can_switch_evasion = True
         self.evasion_switch_time = None
@@ -154,6 +159,7 @@ class BasePlayer(Entity):
         self.upgrade_cost = {"health": 100, "energy": 100, "attack": 100, "magic": 100, "speed": 100}
         # Upgrade UI must match max_stats / upgrade_cost keys (not len(self.stats), which may include vitality etc.)
         self.upgrade_stat_order = tuple(self.max_stats.keys())
+        self.keeps_arrows = True          # arrows that go in stay stuck on his mesh (stuck_arrows.py)
         self.health = self.stats["health"]
         self.energy = self.stats["energy"]
         self.stamina = max_stamina(self.stats)
@@ -324,6 +330,9 @@ class BasePlayer(Entity):
         if "health" in effect:
             cap = self.stats.get("health", self.health)
             self.health = min(self.health + effect["health"], cap)
+        if "cure" in effect:
+            import venom
+            venom.cure(self, effect["cure"], pygame.time.get_ticks())
         if "mana" in effect:
             cap = self.stats.get("energy", self.energy)
             self.energy = min(self.energy + effect["mana"], cap)
@@ -390,10 +399,32 @@ class BasePlayer(Entity):
 
     _outline_key = None
     _outline_value = None
+    _swing_key = None
+    _swing_value = None
+
+    def swing_shape(self):
+        """What his melee swing hits (mask_hit_collision.plan.md decision 1: the attacker's whole frame, weapon
+        included): his mesh where it is drawn now, worn pieces and the held weapon in it (PLAN_weapons.md; his
+        hurtbox, hit_outline, leaves the weapon out). None: not a mesh hero drawn now, or the capsules path
+        (Weapon.hit_shape then uses the weapon's picture). Kept until his pose, pieces or place change."""
+        skin = self._drawn_skin()
+        if skin is None or not self.hit_points():
+            return None
+        body = skin.skin
+        key = (body.frame_index, round(skin.yaw_deg()) % 360, skin.height_px, tuple(skin.pieces),
+               self.rect.topleft, id(self.mask))
+        if key != self._swing_key:
+            cloud = mesh_points.worn_cloud(body.pack, [(name, piece.pack) for name, piece in skin.pieces.items()])
+            outline = cloud.outline(body.frame_index, skin.yaw_deg(), self._mesh_scale(skin))
+            fx, fy = mesh_feet_world(self)
+            self._swing_value = hit_core.Shape(outline.mask, int(fx) + outline.dx, int(fy) + outline.dy)
+            self._swing_key = key
+        return self._swing_value
 
     def _worn_cloud(self, skin):
         """His body and the pieces he wears now, as one point cloud (mesh_points.worn_cloud)."""
-        return mesh_points.worn_cloud(skin.skin.pack, [(name, piece.pack) for name, piece in skin.pieces.items()])
+        return mesh_points.worn_cloud(skin.skin.pack, [(name, piece.pack) for name, piece in skin.pieces.items()
+                                                        if name not in skin.held])   # a held weapon is not his body
 
     def hit_outline(self):
         """(mesh_points.Outline, feet) of his pose now, worn pieces in it, for the points path; None
@@ -435,6 +466,13 @@ class BasePlayer(Entity):
         skin = getattr(self, "mesh_skin", None)
         if skin is not None:
             skin.set_pieces(self.inventory.worn_pieces())
+            skin.held = set(equipment.held_pieces(worn))
+            # A mesh hero's weapon is the one in his hand slot (PLAN_weapons.md D4); an empty hand: unarmed.
+            weapon = equipment.held_weapon(worn) or "unarmed"
+            if weapon not in weapon_data:
+                logging.getLogger(__name__).warning("worn weapon %r has no weapon_data entry: unarmed", weapon)
+                weapon = "unarmed"
+            self.weapon, self.weapon_index = weapon, list(weapon_data).index(weapon)
 
     def can_pickup(self, item):
         """Non-mutating: would pickup_item() succeed? Gold always fits; other
@@ -458,12 +496,28 @@ class BasePlayer(Entity):
         else:
             self.direction.y = 0
 
+    _DIRECTION_KEYS = (pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT)
+
+    def _update_running(self):
+        """A direction pressed again within RUN_DOUBLE_TAP_MS of its last press: he runs until no direction is held.
+        A single press walks (update: WALK_SPEED_FACTOR)."""
+        now = pygame.time.get_ticks()
+        for key in self._DIRECTION_KEYS:
+            if self.input_manager.is_key_just_pressed(key):
+                last = self._direction_pressed_at.get(key)
+                if last is not None and now - last <= RUN_DOUBLE_TAP_MS:
+                    self.running = True
+                self._direction_pressed_at[key] = now
+        if not any(self.input_manager.is_key_pressed(key) for key in self._DIRECTION_KEYS):
+            self.running = False
+
     def _apply_movement_input(self):
         if self.action_controller.allows_air_steering(self):
             self._apply_air_steering_input()
             return
         if self.action_controller.is_movement_locked(self):
             return
+        self._update_running()
         released_keys = [
             key
             for key in self.input_manager.previous_key_states
@@ -502,6 +556,12 @@ class BasePlayer(Entity):
             self.direction.x = 0
 
     def input(self):
+        # The test-suite wave menu uses the arrows. While it is open, walking stays still.
+        if getattr(getattr(self, "level", None), "wave_menu_open", False):
+            self.attacking = False
+            self.direction.x = 0
+            self.direction.y = 0
+            return
         self._wound_debug_keys()
         dialogue = getattr(getattr(self, "level", None), "dialogue", None)
         if dialogue is not None and dialogue.blocks_gameplay():
@@ -696,7 +756,10 @@ class BasePlayer(Entity):
         self.animate()
         self.action_controller.tick(self, dt, QuadTree, entity_quad_tree)
         if not self.action_controller.suppresses_locomotion(self):
-            self.move(speed_of(self) * self.wounds.speed_factor(), QuadTree, entity_quad_tree)
+            speed = speed_of(self) * self.wounds.speed_factor()
+            if not self.running and self._leap_runtime is None:   # a plain press walks; the leap's air steer as before
+                speed *= WALK_SPEED_FACTOR
+            self.move(speed, QuadTree, entity_quad_tree)
         now = pygame.time.get_ticks()
         lost = self.wounds.bleed(now, self._bleed_ms)
         self._bleed_ms = now

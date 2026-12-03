@@ -69,6 +69,7 @@ def test_bad_regions_file_fails(tmp_path):
 def hero_skin():
     skin = PlayerMesh("barb", 64)
     skin.skin.set_action("idle")
+    skin.skin.frame = 10.0          # idle_v1_00's first frame has his right forearm in front of his body
     skin.facing_deg = 90.0          # facing down the screen, toward the camera
     return skin
 

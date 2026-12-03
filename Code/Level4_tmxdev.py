@@ -2,6 +2,7 @@
 #   re-render the level when a <trigger> (door) is stepped on.
 from Eskimo import Eskimo
 import temperature
+import venom
 import json
 from Spawner import Spawner
 from ItemSpawner import ItemSpawner
@@ -62,7 +63,7 @@ from Entity import Entity
 from tmx_layout_manager import LayoutManager
 from benchmark_runtime import BENCHMARK_RUNTIME
 from rts_validation_runtime import RTS_VALIDATION_RUNTIME
-from combat_validation_runtime import COMBAT_VALIDATION_RUNTIME
+from test_suite_runtime import TEST_SUITE_RUNTIME
 from Interaction import InteractionContext, InteractionResolver
 from damage_data import attack_of
 from dialogue.session import DialogueSession
@@ -187,7 +188,7 @@ class LevelRtsWorldAdapter(RtsWorldAdapter):
                     if sprite is chief:
                         filtered.append(sprite)
                     continue
-                if kind == "resource_node":
+                if kind in ("resource_node", "chinampa"):
                     fid = getattr(self.level.rts_session, "faction", None)
                     if fid is not None and getattr(sprite, "faction_id", "") == fid.id:
                         filtered.append(sprite)
@@ -296,6 +297,26 @@ class Level4:
                        player_stats=player_stats,
                        backend=backend)
 
+
+    def _player_spawn(self):
+        """Where the player appears. A `player_spawn` object in the map, or the old default.
+
+        Map pixels are scaled the same way the painted ground is. A level with no such
+        object still starts at tile (15, 25).
+        """
+        default = (15 * TILESIZE, 25 * TILESIZE)
+        tmx = getattr(self.layout_manager, "tmxdata", None)
+        if tmx is None or not tmx.tilewidth or not tmx.tileheight:
+            return default
+        for layer in tmx.layers:
+            if getattr(layer, "name", None) != "player_spawn":
+                continue
+            for obj in layer:
+                return (
+                    obj.x * TILESIZE / tmx.tilewidth,
+                    obj.y * TILESIZE / tmx.tileheight,
+                )
+        return default
 
     def start_map(self,
                   input_manager,
@@ -425,7 +446,7 @@ class Level4:
             # Instantiate the player here
             self.player = SpecificPlayer(
                 self.selected_player_info_dir,
-                (15 * TILESIZE, 25 * TILESIZE),
+                self._player_spawn(),
                 [self.layout_manager.visible_sprites],  # Pass the visible_sprites from LayoutManager
                 self.layout_manager,  # Pass the obstacle_sprites from LayoutManager
                 self.create_attack,
@@ -476,8 +497,8 @@ class Level4:
 
             self._rts_validation_driver = RtsValidationDriver()
             self._apply_benchmark_player_survivability()
-        elif COMBAT_VALIDATION_RUNTIME.enabled:
-            from combat_validation_driver import CombatValidationDriver
+        elif TEST_SUITE_RUNTIME.enabled:
+            from test_suite_driver import TestSuiteDriver
 
             # The benchmark arena (magenta walls), an unkillable hero, contact dots on; no map spawns.
             self._apply_benchmark_player_survivability()
@@ -486,7 +507,7 @@ class Level4:
                 self._benchmark_walls_spawned = True
             self.layout_manager.visible_sprites.runtime_debug_contacts = True
             self.weather.weather_type = 'clear'
-            self._rts_validation_driver = CombatValidationDriver()
+            self._rts_validation_driver = TestSuiteDriver()
         elif self.benchmark_runtime.enabled:
             self._initialize_benchmark_mode()
 
@@ -669,8 +690,8 @@ class Level4:
         self.backend.blit(panel, (x, y))
 
     def _draw_rts_validation_overlay(self):
-        """The RTS or combat validation panel (whichever runs)."""
-        runtime = COMBAT_VALIDATION_RUNTIME if COMBAT_VALIDATION_RUNTIME.enabled else RTS_VALIDATION_RUNTIME
+        """The RTS or test suite panel (whichever runs)."""
+        runtime = TEST_SUITE_RUNTIME if TEST_SUITE_RUNTIME.enabled else RTS_VALIDATION_RUNTIME
         if not runtime.enabled or not runtime.overlay_enabled:
             return
         state = runtime.overlay_state
@@ -693,7 +714,7 @@ class Level4:
 
         surfaces = []
         for i, line in enumerate(lines):
-            color = phase_color if i == 0 and line in ("RTS VALIDATION", "COMBAT VALIDATION") else (255, 255, 255)
+            color = phase_color if i == 0 and line in ("RTS VALIDATION", "TEST SUITE") else (255, 255, 255)
             surfaces.append(font.render(line, True, color))
         max_width = max(surface.get_width() for surface in surfaces)
         total_height = sum(surface.get_height() for surface in surfaces) + line_gap * (len(surfaces) - 1)
@@ -1082,7 +1103,11 @@ class Level4:
             return
         dialogue = getattr(self, "dialogue", None)
         if dialogue is not None:
-            text = dialogue.focus_prompt()
+            import carry
+            if carry.carried_by(self.player) is not None:
+                text = "[Space] Throw"
+            else:
+                text = dialogue.focus_prompt()
             if not text:
                 return
         else:
@@ -1139,6 +1164,9 @@ class Level4:
             return True
         if self._stand_from_seat():
             return True
+        import carry
+        if carry.carried_by(self.player) is not None:
+            return carry.throw(self.player)
         if dialogue is not None and not getattr(self, "is_server", False):
             focus = dialogue.focus
             if focus is None:
@@ -1149,6 +1177,8 @@ class Level4:
             if focus.kind == "loot_container":
                 self._open_loot_container(obj)
                 return True
+            if focus.kind == "liftable":
+                return carry.pickup(self.player, obj)
             if focus.kind == "seat":
                 return self._sit_on_seat(obj)
             return False
@@ -1166,6 +1196,8 @@ class Level4:
             if kind == "loot_container":
                 self._open_loot_container(obj)
                 return True
+            if kind == "liftable":
+                return carry.pickup(self.player, obj)
             if kind == "seat":
                 return self._sit_on_seat(obj)
             _game_flow_log.debug(
@@ -2360,7 +2392,7 @@ class Level4:
             self.rts_session.update(dt_real)
         if getattr(self, "_rts_validation_driver", None) is not None:
             if self._rts_validation_driver.tick(self, dt_real):
-                runtime = COMBAT_VALIDATION_RUNTIME if COMBAT_VALIDATION_RUNTIME.enabled else RTS_VALIDATION_RUNTIME
+                runtime = TEST_SUITE_RUNTIME if TEST_SUITE_RUNTIME.enabled else RTS_VALIDATION_RUNTIME
                 runtime.write_results()
                 runtime.request_shutdown(0 if runtime.all_passed else 1)
                 pygame.event.post(pygame.event.Event(pygame.QUIT))
@@ -2498,7 +2530,7 @@ class Level4:
             # CS-fix: in multiplayer the SERVER owns enemy spawning (it runs the
             # map's spawn areas), so the client does NOT -- this also stops the
             # per-client (unsynced) neutral spawns. Singleplayer is unchanged.
-            if getattr(self, "mp_client", None) is None and not COMBAT_VALIDATION_RUNTIME.enabled:
+            if getattr(self, "mp_client", None) is None and not TEST_SUITE_RUNTIME.enabled:
                 self.layout_manager.spawner.handle_spawn_areas(self._spawn_area_reference(), dt_real)
             # Check for and update enemy sprites specifically
             if not self.is_server:
@@ -2517,6 +2549,7 @@ class Level4:
                 now_ms = pygame.time.get_ticks()
                 self.condition_clock.tick(now_ms, entity_id_map)
                 temperature.tick(self, now_ms)
+                venom.tick(self, now_ms)
             for sprite in self.layout_manager.visible_sprites.sprites():
                 if not sprite.alive():
                     continue  # died earlier this frame (a hit lands and kills at once)
