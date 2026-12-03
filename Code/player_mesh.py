@@ -227,10 +227,11 @@ class PlayerMesh:
         yaw = self.yaw_deg()
         scale = self.height_px / max(body.height_units, 1e-6)
         frame = self.skin.frame_index
-        sink = float(getattr(wearer, "sink_px", 0.0) or 0.0)
-        if sink > 0.0:                         # sunk in deep ground (PLAN_deep_snow.md 2): body and pieces cut
-            import surfaces
-            backend.set_mesh_clip(sink, surfaces.config()["sink_line_px"], wearer.sink_tint)
+        import sinking
+
+        clip = sinking.mesh_clip(wearer)
+        if clip[0] > 0.0:                      # sunk in deep ground (PLAN_deep_snow.md 2): body and pieces cut
+            backend.set_mesh_clip(*clip)
         try:
             if not self.pieces:
                 return self.skin.draw(backend, feet, yaw, self.height_px, tint=body_tint)
@@ -242,5 +243,5 @@ class PlayerMesh:
                      tint=piece_tint(wearer, name), pivot=body.pivot, clear_depth=False)
             return True
         finally:
-            if sink > 0.0:
+            if clip[0] > 0.0:
                 backend.set_mesh_clip()

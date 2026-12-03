@@ -17,6 +17,8 @@ from Settings import (
 )
 import contact_debug
 import footprints
+import sinking
+import spray
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from Entity import Entity
@@ -361,6 +363,7 @@ class YSortCameraGroup(pygame.sprite.Group):
         if hole is not None:
             hole.draw(self)
 
+        spray.group = self                      # the y-sort group this frame's spray goes in
         footprints.before_ground(self, focus)
 
         if self.ground_chunks:
@@ -504,7 +507,7 @@ class YSortCameraGroup(pygame.sprite.Group):
                 yb = sprite.rect.top - self.offset.y + feet_row
                 # Sunk in deep ground (PLAN_deep_snow.md 2): the hidden rows cast no shadow; the
                 # shadow still starts at the ground.
-                sink = getattr(sprite, "sink_px", 0.0)
+                sink = sinking.sink_px(sprite)
                 rows = max(feet_row - sink, 0.0) if sink > 0 else ih
                 reach = rows * slen
                 if x0 > W + reach or x0 + iw < -reach or yb > H + reach or yb - ih < -reach:

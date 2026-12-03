@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import pygame
 
+import sinking
 import surfaces
 
 
@@ -21,7 +22,6 @@ class _Contact:
     texel = 2
     bodies = []             # (sprite, feet world) drawn this frame
     backend = None
-    group = None            # the camera's y-sort group, from the last before_ground
     last_feet = {}          # id(sprite) -> feet world last frame (sub-steps, sprite strides)
     ticks = None            # pygame ticks of the last pass
     walked = {}             # id(sprite body) -> [px walked since its last foot, side +1 / -1]
@@ -43,84 +43,6 @@ def _substeps(prev, feet, cfg):
     n = min(int(cfg["max_substeps"]), math.ceil(dist / cfg["substep_spacing_px"]))
     return [(prev[0] + (feet[0] - prev[0]) * i / n, prev[1] + (feet[1] - prev[1]) * i / n)
             for i in range(1, n + 1)]
-
-
-# --- sinking (PLAN_deep_snow.md 2) -------------------------------------------------------------------
-def _foot_materials(body, skin, cfg):
-    """The material (or None) of each ground cell (mask_px) under his feet now: the posed points within the
-    press height (press_height_frac) of his lowest point, put on the ground where the camera draws them. From
-    the lowest point, not the ground: the run clip's feet never come that close to it."""
-    import math
-
-    import numpy as np
-
-    import mesh_points
-    from Support import mesh_ground_feet
-
-    pack = skin.skin.pack
-    scale = skin.height_px / max(pack.height_units, 1e-6)
-    p = mesh_points.cloud(pack).posed(skin.skin.frame_index)
-    z = p[:, 2] * scale
-    q = p[z <= z.min() + cfg["press_height_frac"] * skin.height_px]
-    yaw = math.radians(skin.yaw_deg())
-    c, s = math.cos(yaw), math.sin(yaw)
-    fx, fy = mesh_ground_feet(body)
-    wx = fx + (q[:, 0] * c - q[:, 1] * s) * scale
-    wy = fy - (q[:, 0] * s + q[:, 1] * c) * scale * surfaces.sin_elev()
-    grid = int(cfg["mask_px"])
-    cells = np.unique(np.stack([wx // grid, wy // grid], axis=1).astype(np.int64), axis=0)
-    return [surfaces.material_at((cx + 0.5) * grid, (cy + 0.5) * grid) for cx, cy in cells]
-
-
-def _mean(names, key, default, cfg):
-    """The mean of materials.<name>.<key> over `names` (None, or a material without it: `default`)."""
-    mats = cfg["materials"]
-    return sum(mats[n].get(key, default) if n is not None else default for n in names) / len(names)
-
-
-def update_sink(body, dt):
-    """Advance body.sink_px toward the ground under his feet: eased at sink_rate_px_s; airborne 0; the
-    first frame down and a teleport (> teleport_px) snap. Also body.ground_speed_mul, the mean speed_mul
-    under his feet (PLAN_deep_snow.md 3; conditions.speed_of reads it). Mesh bodies; sprite bodies: step 5."""
-    import math
-
-    from Support import mesh_ground_feet
-
-    skin = getattr(body, "mesh_skin", None)
-    if not surfaces.enabled or skin is None:
-        body.sink_px = 0.0
-        body.ground_speed_mul = 1.0
-        body._sink_feet = body._climb = None
-        return
-    cfg = surfaces.config()
-    if body.airborne:
-        body.sink_px = 0.0
-        body._sink_feet = body._climb = None   # the first frame down snaps, or land() sets the depth
-        return
-    feet = mesh_ground_feet(body)
-    names = _foot_materials(body, skin, cfg)
-    body._sink_goal = _mean(names, "sink_frac", 0.0, cfg) * skin.height_px
-    body.ground_speed_mul = _mean(names, "speed_mul", 1.0, cfg)
-    goal = getattr(body, "_sink_goal", 0.0)
-    prev = getattr(body, "_sink_feet", None)
-    climb = body._climb
-    if climb is not None:                      # climbing out of a landing: by time, eased; slower
-        if not climb.pop("fresh", False):      # the landing frame keeps the landing sink
-            climb["t"] += dt if dt and dt > 0 else 0.0
-        k = min(climb["t"] / climb["dur"], 1.0) if climb["dur"] > 0 else 1.0
-        body.sink_px = goal + (climb["from"] - goal) * 0.5 * (1.0 + math.cos(math.pi * k))
-        body.ground_speed_mul *= cfg["climb_speed_mul"]
-        if k >= 1.0:
-            body._climb = None
-    elif prev is None or math.hypot(feet[0] - prev[0], feet[1] - prev[1]) > cfg["teleport_px"]:
-        body.sink_px = goal
-    else:
-        step = cfg["sink_rate_px_s"] * (dt if dt and dt > 0 else 0.0)
-        body.sink_px += max(-step, min(step, goal - body.sink_px))
-    body._sink_feet = feet
-    name = surfaces.material_at(*feet)
-    tint = cfg["materials"][name].get("shadow") if name is not None else None
-    body.sink_tint = tuple(tint) if tint else (1.0, 1.0, 1.0)
 
 
 def _sprite_body(sprite):
@@ -169,7 +91,6 @@ def before_ground(group, focus):
     """The contact pass: every mesh body near the ground, seen from below, into a camera-local texture.
     Runs once per frame before the ground draw (YsortCameraGroup.custom_draw)."""
     backend = group.backend
-    contact.group = group                       # the y-sort group (spray goes in it)
     contact.target = None
     contact.bodies = []
     if not surfaces.enabled or not getattr(backend, "supports_prints", False):
@@ -216,7 +137,7 @@ def before_ground(group, focus):
                 continue
             press = cfg["press_height_frac"] * skin.height_px
             if cfg["sink_trench"]:              # option (PLAN_deep_snow.md 2): the sunk shins cut a trench
-                press += getattr(sprite, "sink_px", 0.0)
+                press += sinking.sink_px(sprite)
             backend.set_print_press(press, cfg["press_curve"], texel)
             for x, y in _substeps(prev, feet, cfg):
                 skin.draw(backend, (x - ox, y - oy), wearer=sprite)
@@ -305,34 +226,12 @@ def impact(pos, blast_radius, strength):
     _impacts.append(((float(pos[0]), float(pos[1])), radius, max(0.0, min(1.0, float(strength))), 0.0))
 
 
-def land(body, blast_radius, charge):
-    """A leap slam lands (PLAN_deep_snow.md 4): where the ground under his feet has a landing_sink_frac he
-    is buried to max(walking sink, landing_sink_frac x height x charge), a hole that deep is stamped at his
-    feet, and he climbs back to the walking sink over climb_out_s x charge (update_sink). The material's
-    spray flies up from the crater rim (5., spray.py)."""
-    from Support import mesh_ground_feet
-
-    skin = getattr(body, "mesh_skin", None)
-    if not surfaces.enabled or skin is None or charge <= 0:
+def hole(feet, radius, depth):
+    """A hole `depth` px deep, `radius` px wide, at world `feet` (a buried landing, sinking.land): a second
+    stamp over the landing's crater, no ring. Stamped on the next frame, as impact's."""
+    if not surfaces.enabled:
         return
-    cfg = surfaces.config()
-    feet = mesh_ground_feet(body)
-    name = surfaces.material_at(*feet)
-    frac = cfg["materials"][name].get("landing_sink_frac", 0.0) if name is not None else 0.0
-    if frac <= 0:
-        return
-    h = skin.height_px
-    walking = _mean(_foot_materials(body, skin, cfg), "sink_frac", 0.0, cfg) * h
-    sink = max(walking, frac * h * charge)
-    body.sink_px, body._sink_goal, body._sink_feet = sink, walking, feet
-    body._climb = {"from": sink, "t": 0.0, "dur": cfg["climb_out_s"] * charge, "fresh": True}
-    _impacts.append(((float(feet[0]), float(feet[1])), cfg["hole_radius_frac"] * h, 1.0, sink))
-    colour = cfg["materials"][name].get("spray")
-    if colour is not None and contact.group is not None:
-        import spray
-
-        spray.burst(contact.group, feet, float(blast_radius) * cfg["crater"]["radius_frac"], charge, colour, cfg,
-                    surfaces.sin_elev())
+    _impacts.append(((float(feet[0]), float(feet[1])), radius, 1.0, depth))
 
 
 def _model_step(group, backend, cfg, target, origin, texel):

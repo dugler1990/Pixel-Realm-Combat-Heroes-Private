@@ -16,6 +16,7 @@ import pygame
 
 import carry
 import contact_debug
+import sinking
 import stuck_arrows
 import surfaces
 import temperature
@@ -1920,7 +1921,7 @@ class SnowSink(Scene):
                 self._spot(level, "deep_snow")
                 self.walk_from, self.phase = hero.hitbox.midbottom[0], "walk"
         elif self.phase == "settle":
-            if abs(hero.sink_px - getattr(hero, "_sink_goal", 0.0)) < 1e-6 and hero.mesh_skin is not None:
+            if abs(sinking.sink_px(hero) - sinking.goal(hero)) < 1e-6 and hero.mesh_skin is not None:
                 box = hero.hit_rect or hero.rect
                 win_w, win_h = group.backend.get_size()
                 rect = box.inflate(16, 16).move(-group.offset.x, -group.offset.y).clip((0, 0, win_w, win_h))
@@ -1932,7 +1933,7 @@ class SnowSink(Scene):
                 cloud = mesh_points.worn_cloud(skin.skin.pack, [(n, p.pack) for n, p in skin.pieces.items()])
                 whole = cloud.outline(skin.skin.frame_index, skin.yaw_deg(), hero._mesh_scale(skin))
                 top0 = int(mesh_ground_feet(hero)[1]) + whole.dy + min(r.top for r in whole.mask.get_bounding_rects())
-                self.state = (hero.sink_px, hero._sink_goal, hero.swing_shape(),   # what this frame draws
+                self.state = (sinking.sink_px(hero), sinking.goal(hero), hero.swing_shape(),   # what this frame draws
                               mesh_ground_feet(hero)[1], skin.skin.frame_index, top0)
                 footprints.capture_bodies_request = tuple(rect)
                 self.phase = "capture"
@@ -1946,7 +1947,7 @@ class SnowSink(Scene):
         elif self.phase == "walk":
             x = hero.hitbox.midbottom[0]
             keys[pygame.K_RIGHT] = x - self.walk_from < self.points["deep_snow"][2]
-        self.lines = [f"{self.phase} {getattr(self, 'name', '')}  sink {hero.sink_px:.1f} px  "
+        self.lines = [f"{self.phase} {getattr(self, 'name', '')}  sink {sinking.sink_px(hero):.1f} px  "
                       f"trench {'on' if surfaces.config()['sink_trench'] else 'off'} (R)", self.text]
 
     def on_hold(self, level, dt):
@@ -2121,13 +2122,13 @@ class SnowWalk(Scene):
         feet = hero.hitbox.midbottom
         # the sink never eases faster than sink_rate (a teleport snaps: left out)
         if self.last is not None and not self.jumped:     # a jump snaps: this tick and the next left out
-            self.sink_over = max(self.sink_over, abs(hero.sink_px - self.last[2]) - self.cfg["sink_rate_px_s"] * dt)
+            self.sink_over = max(self.sink_over, abs(sinking.sink_px(hero) - self.last[2]) - self.cfg["sink_rate_px_s"] * dt)
         target = speed_of(hero) * (1.0 if gait == "run" else WALK_SPEED_FACTOR)
         if self.last is not None and 0 <= x - self.last[0] < 50:
             ramped = abs(target - hero.velocity.x) <= self.cfg["tests"]["speed_ramp_within"] * target
-            if ramped and hero.ground_speed_mul == self.last[3]:
+            if ramped and sinking.speed_mul(hero) == self.last[3]:
                 self.steps.append(x - self.last[0])
-        self.last = (feet[0], feet[1], hero.sink_px, hero.ground_speed_mul)
+        self.last = (feet[0], feet[1], sinking.sink_px(hero), sinking.speed_mul(hero))
         self.jumped = max(self.jumped - 1, 0)
         keys[pygame.K_RIGHT] = True
         if gait == "run":
@@ -2140,7 +2141,7 @@ class SnowWalk(Scene):
             base = hero.stats["speed"] * (1.0 if gait == "run" else WALK_SPEED_FACTOR)
             mul = self.cfg["materials"][name].get("speed_mul", 1.0)
             self.rows.append({"carry": carry, "gait": gait, "name": name, "want": base * mul,
-                              "got": sum(self.steps) / len(self.steps), "mul": hero.ground_speed_mul})
+                              "got": sum(self.steps) / len(self.steps), "mul": sinking.speed_mul(hero)})
             if carry and gait == "walk":
                 from Support import mesh_ground_feet
 
@@ -2151,8 +2152,8 @@ class SnowWalk(Scene):
             keys[pygame.K_RIGHT] = False
             hero.running = False
             self.text = self._summary()
-        self.lines = [f"carry {'on' if carry else 'off'}  {gait}  {name}  speed x{hero.ground_speed_mul:.2f}  "
-                      f"sink {hero.sink_px:.1f}", self.text]
+        self.lines = [f"carry {'on' if carry else 'off'}  {gait}  {name}  speed x{sinking.speed_mul(hero):.2f}  "
+                      f"sink {sinking.sink_px(hero):.1f}", self.text]
 
     def _depth(self, x0, y0, room):
         """Deepest print along his path on this class: the walk's box at his ground feet (x0, y0), his
@@ -2267,24 +2268,24 @@ class SnowLand(Scene):
             self.r = {"charge": charge, "climb_dt": 0.0, "climb_frames": 0, "mul_climb": None,
                       "spray_n": 0, "spray_dt": 0.0, "spray_frames": 0, "spray_px": 0, "since_land": 0}
             self.step = "air"
-        elif self.step == "air" and (hero._climb is not None or hero._leap_runtime is None):
+        elif self.step == "air" and (sinking.climbing(hero) or hero._leap_runtime is None):
             # this tick shows the landing frame's update: the climb starts on it (deep snow), or the leap
             # has ended (no burial)
-            self.r.update(land_sink=hero.sink_px, walk=getattr(hero, "_sink_goal", 0.0),
-                          climbing=hero._climb is not None, feet=mesh_ground_feet(hero),
+            self.r.update(land_sink=sinking.sink_px(hero), walk=sinking.goal(hero),
+                          climbing=sinking.climbing(hero), feet=mesh_ground_feet(hero),
                           height=hero.mesh_skin.height_px, spray_n=len(self._grains(level)))
-            self.step, self.t0 = ("climb" if hero._climb is not None else "settle"), self.t
-            if hero._climb is not None:
-                self.r["mul_climb"] = hero.ground_speed_mul
+            self.step, self.t0 = ("climb" if sinking.climbing(hero) else "settle"), self.t
+            if sinking.climbing(hero):
+                self.r["mul_climb"] = sinking.speed_mul(hero)
         elif self.step == "climb":
-            if hero._climb is not None or self._grains(level):
+            if sinking.climbing(hero) or self._grains(level):
                 self.r["climb_dt"] += dt
                 self.r["climb_frames"] += 1
             else:
                 self.step, self.t0 = "settle", self.t
         elif self.step == "settle" and since >= 0.3:
             r = self.r
-            r["sink_after"], r["goal_after"], r["mul_after"] = hero.sink_px, hero._sink_goal, hero.ground_speed_mul
+            r["sink_after"], r["goal_after"], r["mul_after"] = sinking.sink_px(hero), sinking.goal(hero), sinking.speed_mul(hero)
             got = footprints.read_model()
             if got is not None:
                 import numpy as np
@@ -2300,8 +2301,8 @@ class SnowLand(Scene):
             self.text = self._summary()
             self.i += 1
             self.step, self.t0 = "place", self.t
-        self.lines = [f"leap {self.i + 1}/{len(self.LEAPS)} {name}: {self.step}  sink {hero.sink_px:.1f}  "
-                      f"speed x{hero.ground_speed_mul:.2f}", self.text]
+        self.lines = [f"leap {self.i + 1}/{len(self.LEAPS)} {name}: {self.step}  sink {sinking.sink_px(hero):.1f}  "
+                      f"speed x{sinking.speed_mul(hero):.2f}", self.text]
 
     @staticmethod
     def _grains(level):

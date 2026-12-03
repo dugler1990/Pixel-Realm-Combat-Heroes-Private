@@ -11,6 +11,9 @@ from abilities.dash import entity_speed
 from abilities.protocol import PlayerAbilityContext
 import footprints
 import hit_core
+import sinking
+import spray
+import surfaces
 from damage_data import attack_of
 from Interaction import InteractionContext
 from Settings import VIEW_ELEVATION_DEG
@@ -315,7 +318,14 @@ class ChargedLeapSlamAbility(PlayerAbility):
         ground = own_foot.rect.center if own_foot is not None else (center_x, center_y)
         blast = hit_core.ground_disc(ground, radius, VIEW_ELEVATION_DEG)
         footprints.impact(ground, radius, charge_ratio)              # the crater in sand / snow
-        footprints.land(entity, radius, charge_ratio)                # buried in deep snow, climbs out, spray
+        buried = sinking.land(entity, charge_ratio)                  # buried in deep snow, climbs out
+        if buried is not None:
+            feet, depth, hole_radius, spray_colour = buried
+            footprints.hole(feet, hole_radius, depth)                # after the impact: a second stamp over the crater
+            if spray_colour is not None and spray.group is not None:
+                cfg = surfaces.config()
+                spray.burst(spray.group, feet, radius * cfg["crater"]["radius_frac"], charge_ratio, spray_colour,
+                            cfg, surfaces.sin_elev())
         nearby = hit_core.find_hits(blast, attackable, exclude=(entity,), body=hit_core.foot_shape)
 
         resolver = level.interaction_resolver

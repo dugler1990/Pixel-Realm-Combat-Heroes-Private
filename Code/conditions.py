@@ -9,6 +9,8 @@ import json
 import os
 import random
 
+import sinking
+
 from damage_data import DamageDataError
 
 CONFIG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "damage")
@@ -159,10 +161,10 @@ def speed_of(entity):
 
 
 def ground_speed_mul(entity):
-    """The ground's slow under `entity`'s feet (footprints.update_sink), 1 in the air."""
+    """The ground's slow under `entity`'s feet (sinking.update), 1 in the air."""
     if getattr(entity, "airborne", False):
         return 1.0
-    return getattr(entity, "ground_speed_mul", 1.0)
+    return sinking.speed_mul(entity)
 
 
 def save_succeeds(rng, stat, difficulty):

@@ -13,6 +13,7 @@ import pygame
 _GOLDEN = 0.6180339887498949       # spreads the launch angles evenly over the particles, no randomness
 _ALPHA_LEVELS = 16                 # fade steps: one cached dot picture per step
 _dots = {}
+group = None                       # the camera's y-sort group (the grains go in it), set by it each frame
 
 
 def _dot(colour, size, level):

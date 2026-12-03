@@ -5,6 +5,7 @@ from os import walk
 import pygame
 from game_logging import get_debug_logger
 from ImageCache import ImageCache
+import sinking
 
 _mask_ascii_log = get_debug_logger("mask_ascii")
 
@@ -97,14 +98,12 @@ def mask_footprint_size(mask):
 
 def mesh_feet_world(sprite):
     """World pixel a mesh is drawn at (its feet): the ground feet (mesh_ground_feet), lowered on screen by
-    the body's sink in snow (`sink_px` true px, × cos elev; PLAN_deep_snow 2). The camera draws meshes
+    the body's sink in snow (sinking.drawn_offset: true px × cos elev; PLAN_deep_snow 2). The camera draws meshes
     here and body_regions reads hits from here, so hits follow the sunk body."""
     x, y = mesh_ground_feet(sprite)
-    sink = getattr(sprite, "sink_px", 0.0)
-    if sink:
-        from Settings import VIEW_ELEVATION_DEG
-
-        y += sink * math.cos(math.radians(VIEW_ELEVATION_DEG))
+    offset = sinking.drawn_offset(sprite)
+    if offset:
+        y += offset
     return (x, y)
 
 
