@@ -1299,7 +1299,86 @@ class StuckArrows(Scene):
 SCENARIOS = (KnockbackMass, ArrowsStop, PlateShove, ArrowsWhereDrawn, PointsVsCapsules, PlateStops,
              Haste, Fire, Ice, IceNaked, Desert, Lava, Holy, Venom, StuckArrows, SwordSwing)
 # Named only. A full combat run does not dig a hole.
-EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk)
+class PrintsMaterials(Scene):
+    """Footprints: one walk over strips of deep sand, sand, hard sand and stone (test_ground.material_strips).
+    Only thickness differs between the sands, so print depth must follow it."""
+
+    NAME = "prints_materials"
+    WATCH = "he walks right over deep sand, sand, hard sand, then stone: prints get shallower, none on stone"
+    SECONDS = 14.0
+    FAST_SECONDS = 14.0
+    GRASS = False
+
+    def setup(self, level):
+        import footprints
+
+        self.error = ""
+        self.text = ""
+        self.done = False
+        cfg = footprints.config()
+        self.tg, self.tests = cfg["test_ground"], cfg["tests"]
+        try:
+            rect = lay_test_ground(level)
+        except FileNotFoundError as missing:
+            self.error = f"art missing: {missing}"
+            return
+        hero = level.player
+        self.ax, self.ay = hero.hitbox.midbottom
+        footprints.clear_surfaces()
+        footprints.set_surface(rect, self.tg["material"])
+        for name, x0, x1 in self.tg["material_strips"]:
+            footprints.set_surface((self.ax + x0, rect.top, x1 - x0, rect.height), name)
+        hero.hitbox.midbottom = (self.ax + self.tg["strips_walk"][0], self.ay)
+        hero.plant_sprite_on_hitbox()
+        footprints.enabled = True
+
+    def tick(self, level, dt):
+        import footprints
+
+        keys = level.input_manager.current_key_states
+        if self.error:
+            self.lines = [self.error]
+            return
+        dx = level.player.hitbox.midbottom[0] - self.ax
+        keys[pygame.K_RIGHT] = not self.done and dx < self.tg["strips_walk"][1]
+        if not self.done and not keys[pygame.K_RIGHT]:
+            self.done = True
+            self.text = self._measure(footprints.read_model())
+        self.lines = [f"dx {dx:.0f}"] + ([self.text] if self.text else [])
+
+    def _measure(self, got):
+        import numpy as np
+
+        if got is None:
+            self.error = "no model (CPU backend: run windowed)"
+            return self.error
+        arr, texel = got
+        n = arr.shape[0]
+        tol = self.tests["follow_tol_px"]
+        ys = np.arange(int((self.ay - tol) // texel), int((self.ay + tol) // texel)) % n
+        self.depths = {}
+        for name, x0, x1 in self.tg["material_strips"]:
+            # skip the first and last step's worth so a print never straddles two strips
+            xs = np.arange(int((self.ax + x0 + tol) // texel), int((self.ax + x1 - tol) // texel)) % n
+            self.depths[name] = float(arr[np.ix_(ys, xs)].max())
+        return "max depth px: " + ", ".join(f"{k} {v:.2f}" for k, v in self.depths.items())
+
+    def decide(self, level):
+        level.input_manager.current_key_states[pygame.K_RIGHT] = False
+        if self.error:
+            return "fail", self.error
+        if not self.done:
+            return "fail", "walk did not finish"
+        d = self.depths
+        ok = d["deep_sand"] > d["sand"] > d["hard_sand"] > 0 and d["stone"] == 0
+        return ("pass" if ok else "fail"), self.text
+
+    def teardown(self, level):
+        level.input_manager.current_key_states[pygame.K_RIGHT] = False
+        clear_test_ground(level)
+
+
+EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials)
 
 
 # --- conditions ------------------------------------------------------------------------------------

@@ -229,6 +229,7 @@ textures of a ping-pong pair). Model passes run with blending off and only over 
 | `materials.*.rim_amount` | snow 0.5, sand 0.3, mud 0.2 (rev 1's values, dropped in rev 2, back 2026-12-02) | A: rim strength, × (ring average − depth) / thickness |
 | `materials.snow` | thickness 10 px, repose 60°, settle 0.05/s, push_out 0.5, rim_amount 0.5, pack_gain 1.0, shadow (0.72, 0.80, 0.95), rim (1.06, 1.06, 1.08), packed (0.85, 0.90, 1.00) | |
 | `materials.sand` | thickness 10 px (was 6; 2026-12-03), repose 34°, settle 0.5/s, push_out 0.9, rim_amount 0.3, pack_gain 0.3, shadow (0.80, 0.70, 0.58), rim (1.04, 1.02, 0.98), packed (0.86, 0.79, 0.69) | |
+| `materials.deep_sand` / `hard_sand` | as sand, thickness 16 / 3 px (2026-12-03, his ask: show depth per ground) | test strips in `prints_materials` |
 | `materials.mud` | thickness 6 px, repose 20°, settle 0.02/s, push_out 0.7, rim_amount 0.2, pack_gain 0.5, shadow (0.60, 0.50, 0.42), rim (1.0, 1.0, 1.0), packed (0.70, 0.62, 0.55) | |
 | `materials.ice` | look scuff, scuff 0.4, tint (1.25, 1.25, 1.30) | white scratches only |
 | `materials.stone` | thickness 0 | nothing |

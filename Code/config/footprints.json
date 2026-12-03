@@ -24,6 +24,10 @@
               "shadow": [0.72, 0.80, 0.95], "rim": [1.06, 1.06, 1.08], "packed": [0.85, 0.90, 1.00]},
     "sand":  {"thickness_px": 10, "repose_deg": 34, "settle_per_s": 0.5, "push_out": 0.9, "rim_amount": 0.3, "pack_gain": 0.3,
               "shadow": [0.80, 0.70, 0.58], "rim": [1.04, 1.02, 0.98], "packed": [0.86, 0.79, 0.69]},
+    "deep_sand": {"thickness_px": 16, "repose_deg": 34, "settle_per_s": 0.5, "push_out": 0.9, "rim_amount": 0.3, "pack_gain": 0.3,
+              "shadow": [0.80, 0.70, 0.58], "rim": [1.04, 1.02, 0.98], "packed": [0.86, 0.79, 0.69]},
+    "hard_sand": {"thickness_px": 3, "repose_deg": 34, "settle_per_s": 0.5, "push_out": 0.9, "rim_amount": 0.3, "pack_gain": 0.3,
+              "shadow": [0.80, 0.70, 0.58], "rim": [1.04, 1.02, 0.98], "packed": [0.86, 0.79, 0.69]},
     "mud":   {"thickness_px": 6, "repose_deg": 20, "settle_per_s": 0.02, "push_out": 0.7, "rim_amount": 0.2, "pack_gain": 0.5,
               "shadow": [0.60, 0.50, 0.42], "rim": [1.0, 1.0, 1.0], "packed": [0.70, 0.62, 0.55]},
     "ice":   {"thickness_px": 0, "look": "scuff", "scuff": 0.4, "tint": [1.25, 1.25, 1.30]},
@@ -53,7 +57,10 @@
     "cut_size": [1350, 1350],
     "cut_center": [2100, 1400],
     "material": "sand",
-    "stone_strip_dx": [150, 350]
+    "stone_strip_dx": [150, 350],
+    "_strips_doc": "prints_materials: strips across the walk, dx from the hero start anchor [material, dx0, dx1]; only thickness differs between the sands",
+    "material_strips": [["deep_sand", -450, -150], ["sand", -150, 150], ["hard_sand", 150, 450], ["stone", 450, 650]],
+    "strips_walk": [-450, 650]
   },
   "tests": {
     "walk_px": 600,
