@@ -25,6 +25,19 @@ def finds(lv, detections):
                 break
         else:
             merged.append({"label": b["label"], "box": list(b["box"])})
+    # keywords with "join": boxes of that keyword that touch or overlap at all -> one box (a big object seen in pieces)
+    joined = True
+    while joined:
+        joined = False
+        for a in merged:
+            for b in merged:
+                if a is not b and a["label"] == b["label"] and setting(lv, a["label"], "join") and \
+                        a["box"][0] <= b["box"][2] and b["box"][0] <= a["box"][2] and a["box"][1] <= b["box"][3] and b["box"][1] <= a["box"][3]:
+                    a["box"] = [min(a["box"][0], b["box"][0]), min(a["box"][1], b["box"][1]), max(a["box"][2], b["box"][2]), max(a["box"][3], b["box"][3])]
+                    merged.remove(b); joined = True
+                    break
+            if joined:
+                break
     merged.sort(key=lambda m: (m["box"][1], m["box"][0]))
     return len(boxes), merged
 
