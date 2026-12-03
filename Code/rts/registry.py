@@ -9,6 +9,7 @@ class RtsWorldRegistry:
         self.faction_node_index = {}
         self.workers_by_faction = {}
         self.build_sites_by_faction = {}
+        self.farms_by_faction = {}
 
     def register_chief(self, chief):
         self.chiefs[chief.chief_id] = chief
@@ -79,6 +80,23 @@ class RtsWorldRegistry:
             dropoffs,
             key=lambda b: (_drop_pos(b)[0] - fx) ** 2 + (_drop_pos(b)[1] - fy) ** 2,
         )
+
+    def register_farm(self, block):
+        fid = str(getattr(block, "faction_id", "")).strip()
+        if not fid:
+            return
+        bucket = self.farms_by_faction.setdefault(fid, [])
+        if block not in bucket:
+            bucket.append(block)
+
+    def farms_for_faction(self, faction_id):
+        return list(self.farms_by_faction.get(str(faction_id or "").strip(), []))
+
+    def all_farms(self):
+        out = []
+        for blocks in self.farms_by_faction.values():
+            out.extend(blocks)
+        return out
 
     def register_build_site(self, site):
         fid = str(getattr(site, "faction_id", "")).strip()

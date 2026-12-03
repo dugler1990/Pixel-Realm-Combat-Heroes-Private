@@ -6,7 +6,7 @@ from ..build.catalog import buildings_for_faction
 class WorkerCommandPanel:
     """D-pad worker commands: Gather, Build, Stop."""
 
-    ROWS = ("gather", "build", "stop")
+    ROWS = ("gather", "tend", "build", "stop")
 
     def __init__(self):
         self.font = None
@@ -47,6 +47,11 @@ class WorkerCommandPanel:
                 self.close()
                 session.state = session.ASSIGN_NODE
                 return "gather"
+            if row == "tend":
+                session.pending_workers = [self.worker]
+                self.close()
+                session.state = session.ASSIGN_FARM
+                return "tend"
             if row == "build":
                 session._open_build_menu(self.worker)
                 return "build"
@@ -71,7 +76,12 @@ class WorkerCommandPanel:
         surface.blit(title, (x, y))
         y += 36
         for i, row in enumerate(self.ROWS):
-            labels = {"gather": "Gather", "build": "Build", "stop": "Stop / Cancel job"}
+            labels = {
+                "gather": "Gather",
+                "tend": "Tend",
+                "build": "Build",
+                "stop": "Stop / Cancel job",
+            }
             color = (255, 240, 180) if i == self.row_index else (200, 200, 200)
             text = self.small_font.render(labels[row], True, color)
             surface.blit(text, (x, y))
