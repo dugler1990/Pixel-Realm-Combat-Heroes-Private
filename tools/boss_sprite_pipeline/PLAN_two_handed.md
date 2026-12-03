@@ -1,5 +1,9 @@
 # Two-handed weapons on the mesh barb: plan (2026-12-03, for the user's check)
 
+> **Paused 2026-12-03, kept for reference.** Waits for `docs/ARCHITECTURE_mesh_pose.md` (step 5). Step 3 below
+> (25 re-exports) is dropped; the left arm will be placed by run-time IK, not baked into one clip. The user's
+> answers stand: `w_axe_sweep_01`, cut to the strike, right hand moved up the handle.
+
 Goal: the barb holds a greatsword or war club in both hands, both fists closed on the handle, and swings it with
 `w_axe_sweep_01`. Branch `feat/weapons`, worktree `C:\Users\Douglas\Pixel-Realm-weapons`. Builds on PLAN_weapons.md
 (one hand, D15 closed hand). Not in this plan: spears (no drawings yet: OpenAI credit), a back slot, two-handed

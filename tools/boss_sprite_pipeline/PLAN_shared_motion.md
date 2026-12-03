@@ -1,5 +1,8 @@
 # Worn pieces move with the body's animation: plan (2026-12-03, for the user's check)
 
+> **Superseded 2026-12-03, kept for reference.** Replaced by step 2 of `docs/ARCHITECTURE_mesh_pose.md` (one pose per
+> character per tick). Not built. Its facts and the review findings still hold.
+
 Goal: a new animation is built once, on the body, and every outfit piece and weapon follows it with no rebuild.
 Today each piece pack carries its own copy of every animation, so a new clip means re-exporting every piece.
 This builds the "storage" row of PLAN_move_library.md (game side: "worn pieces share the body's matrices (one copy)"),
