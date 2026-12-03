@@ -43,6 +43,17 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   `barb/gear_test/barb_roles.json`), 9 clips (idle_v1, idle_v2, box_guard_v1, 3 takes each) -> 18 poses,
   `Boss/generated/bosses/anim_library/poses/_candidates/IDLE_CANDIDATES.png`. Pick -> `PICK=<n>` writes `idle_pose.json`.
 
+- 2026-12-03: R4 candidate sheet dropped (his call): `idle_pick.py` is the demon-era preview (bone directions only),
+  the barb looks wrong in it. Check instead: does kinref map the same stick pose to the same barb pose? One-off
+  script (session scratchpad, not kept): 312 barb clips, every 4th frame (5,253 poses); source = kinref `_src.bvh`,
+  barb = kinref output BVH (`pod_sync/20261129_kinref_ours_all/out/ours/`) and the live glb (`characters/barb/view/v1/
+  clips/`, frame1 reference; live frame k+1 = kinref frame k); local rotations, root left out; nearest cross-clip
+  source pairs. Barb difference (median / 90th pct) by source difference:
+  2-4 deg (76 pairs): kinref 3.4 / 3.8, live 4.3 / 7.6; 4-6 (398): kinref 4.5 / 5.6, live 6.0 / 10.7;
+  6-10 (1,611): kinref 7.4 / 9.1, live 9.1 / 14.9. Kinref passes the stick's difference through and adds none;
+  live adds up to ~1.6x in its worst 10 %. Caveat: kinref compares 21 joints, live 27 bones.
+  So with kinref, a snapped stick guard gives the same barb guard; R4 (`reference_pose`) only matters if live mapping stays.
+
 ## Tried and dropped
 | Tried | Result | Why dropped |
 |---|---|---|
