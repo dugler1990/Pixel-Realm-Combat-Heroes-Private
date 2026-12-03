@@ -61,3 +61,4 @@ Plan: `PLAN_footprints.md` (rev 3). Branch `feat/footprints`, folder `..\Pixel-R
   size, i.e. 4x2 texels at `texel_px` 2.
 
 ## Tried and dropped
+- 2026-12-03: main merged (barb walk = walk_v1_02). texel_px 1, sand thickness 10, relief_gain 2 (his OK). prints_walk FAIL on spacing only: 51 fragments, median gap 6.0 vs step 39.5; deep lum 322->124 (was 294->226); far diff 0; stone 0; max depth 7.92. Both feet print; swing foot leaves small dots between steps (body lifts ~2 px mid-stride, under the 4.4 px press).

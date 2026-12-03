@@ -214,8 +214,8 @@ textures of a ping-pong pair). Model passes run with blending off and only over 
 |---|---|---|
 | `method` | `"A"` | ground model: A dent map, B layer sim |
 | `draw` | `"overlay"` | overlay, ground_shader, parallax |
-| `texel_px` | 2 | world px per map pixel. Lower = sharper soles, more cost |
-| `map_texels` | 2048 | model map side; × `texel_px` = 4096 world px around the camera |
+| `texel_px` | 1 (was 2; 2026-12-03, prints too small to see) | world px per map pixel. Lower = sharper soles, more cost |
+| `map_texels` | 2048 | model map side; × `texel_px` = 2048 world px around the camera |
 | `view_margin_px` | 300 | contact texture and passes reach this far past the view |
 | `press_height_frac` | 0.05 | how close to the ground counts as touching, × body height |
 | `press_curve` | 2 | falloff above the ground; higher = cleaner soles, less swing smear |
@@ -224,11 +224,11 @@ textures of a ping-pong pair). Model passes run with blending off and only over 
 | `teleport_px` | 200 | feet move per frame above this = jump cut, no sub-steps |
 | `height_px_per_step` | 0.5 | world px per height-map step (0..255); not defined anywhere today |
 | `terrain_shade_step_px` | 12 | slope sample distance for shading |
-| `relief_gain` | 1.0 | how strongly slope turns into light and shadow |
+| `relief_gain` | 2.0 (was 1.0; 2026-12-03) | how strongly slope turns into light and shadow |
 | `rim_blur_px` | 6 | A: rim width (ring radius the draw averages depth over) |
 | `materials.*.rim_amount` | snow 0.5, sand 0.3, mud 0.2 (rev 1's values, dropped in rev 2, back 2026-12-02) | A: rim strength, × (ring average − depth) / thickness |
 | `materials.snow` | thickness 10 px, repose 60°, settle 0.05/s, push_out 0.5, rim_amount 0.5, pack_gain 1.0, shadow (0.72, 0.80, 0.95), rim (1.06, 1.06, 1.08), packed (0.85, 0.90, 1.00) | |
-| `materials.sand` | thickness 6 px, repose 34°, settle 0.5/s, push_out 0.9, rim_amount 0.3, pack_gain 0.3, shadow (0.80, 0.70, 0.58), rim (1.04, 1.02, 0.98), packed (0.86, 0.79, 0.69) | |
+| `materials.sand` | thickness 10 px (was 6; 2026-12-03), repose 34°, settle 0.5/s, push_out 0.9, rim_amount 0.3, pack_gain 0.3, shadow (0.80, 0.70, 0.58), rim (1.04, 1.02, 0.98), packed (0.86, 0.79, 0.69) | |
 | `materials.mud` | thickness 6 px, repose 20°, settle 0.02/s, push_out 0.7, rim_amount 0.2, pack_gain 0.5, shadow (0.60, 0.50, 0.42), rim (1.0, 1.0, 1.0), packed (0.70, 0.62, 0.55) | |
 | `materials.ice` | look scuff, scuff 0.4, tint (1.25, 1.25, 1.30) | white scratches only |
 | `materials.stone` | thickness 0 | nothing |
