@@ -472,6 +472,27 @@ int material_at(vec2 world)
 }
 """
 
+# Sprite bodies: one foot (ellipse on the ground, squashed by sin elev on screen) into the contact map.
+# Centre and sizes in contact texels; closeness = depth * sqrt(1 - r^2), a rounded sole. Blend MAX.
+_PRINT_FOOT_FRAGMENT_SHADER = """
+#version 330 core
+uniform vec2  u_centre;
+uniform vec2  u_dir;
+uniform vec2  u_half;      // half length (along u_dir), half width, ground texels
+uniform float u_sin_elev;
+uniform float u_depth;
+out vec4 frag_color;
+void main()
+{
+    vec2 d = gl_FragCoord.xy - u_centre;
+    d.y /= u_sin_elev;
+    vec2 q = vec2(dot(d, u_dir), dot(d, vec2(-u_dir.y, u_dir.x))) / u_half;
+    float r2 = dot(q, q);
+    if (r2 >= 1.0) discard;
+    frag_color = vec4(u_depth * sqrt(1.0 - r2), 0.0, 0.0, 1.0);
+}
+"""
+
 # Method A write: model = max(model, contact * thickness). Drawn as the contact rect placed in the model
 # map (several copies at -N offsets so the wrap is handled by clipping). Blend MAX.
 _PRINT_MODEL_A_FRAGMENT_SHADER = """
@@ -1482,6 +1503,29 @@ class GPUBackend(RenderBackend):
     def set_print_press(self, press_px, curve, texel_px):
         """For the next body: touching = within press_px of the ground; falloff exponent; world px per texel."""
         self._print_press = (float(press_px), float(curve), float(texel_px))
+
+    def print_feet(self, feet, sin_elev):
+        """Between begin_print and end_print: sprite feet, each (centre, dir, half_len, half_wid, depth),
+        centre and halves in target texels (ground), dir a unit ground vector."""
+        if not feet or self._printing is None:
+            return
+        target = self._printing
+        prog = self._print_quad_program("foot", _PRINT_FOOT_FRAGMENT_SHADER)
+        glUseProgram(prog)
+        u = lambda n: glGetUniformLocation(prog, n)  # noqa: E731
+        glUniform2f(u("u_target_size"), float(target["w"]), float(target["h"]))
+        glUniform1f(u("u_sin_elev"), float(sin_elev))
+        glBindVertexArray(self._print_quad_vao)
+        for (cx, cy), (dx, dy), hl, hw, depth in feet:
+            r = max(hl, hw)
+            glUniform4f(u("u_rect"), float(cx - r), float(cy - r * sin_elev), float(2 * r), float(2 * r * sin_elev))
+            glUniform2f(u("u_centre"), float(cx), float(cy))
+            glUniform2f(u("u_dir"), float(dx), float(dy))
+            glUniform2f(u("u_half"), float(hl), float(hw))
+            glUniform1f(u("u_depth"), float(depth))
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        glBindVertexArray(0)
+        glUseProgram(0)
 
     def end_print(self):
         glBlendEquation(GL_FUNC_ADD)

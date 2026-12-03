@@ -1381,7 +1381,198 @@ class PrintsMaterials(Scene):
         clear_test_ground(level)
 
 
-EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials)
+class PrintsMoves(Scene):
+    """Footprints step 3: sub-steps, airborne, sprites, teleport. Four rows on the sand (dx, dy from the
+    hero's start anchor); every move between rows is over teleport_px so it leaves nothing."""
+
+    NAME = "prints_moves"
+    WATCH = ("top row: a shove slides him (one groove); middle: a teleport (nothing between); bottom: a "
+             "leap (nothing along the arc); top right: a sprite monster walks (alternating prints)")
+    SECONDS = 16.0
+    FAST_SECONDS = 16.0
+    GRASS = False
+    X0 = -550                                   # every row starts here (sand; stone is at +150)
+    ROWS = {"slide": -250, "teleport": 0, "leap": 250}
+    MONSTER = ("raccoon", -250, 120, -250)       # name, x from, x to, row
+    TELEPORT_DX = 250
+    MONSTER_PX_S = 60.0
+    LEAP_CHARGE = 0.25
+
+    def setup(self, level):
+        import footprints
+
+        self.error, self.notes, self.checks = "", [], {}
+        self.cfg = footprints.config()
+        self.tests = self.cfg["tests"]
+        try:
+            lay_test_ground(level)
+        except FileNotFoundError as missing:
+            self.error = f"art missing: {missing}"
+            return
+        self.ax, self.ay = level.player.hitbox.midbottom
+        self.phase, self.t0 = "slide", None
+        self.monster = None
+        self._put(level, self.X0, self.ROWS["slide"])
+        footprints.enabled = True
+
+    def _put(self, level, dx, dy):
+        hero = level.player
+        hero.hitbox.midbottom = (int(self.ax + dx), int(self.ay + dy))
+        hero.plant_sprite_on_hitbox()
+        hero.velocity.update(0, 0)
+
+    def _feet_x(self, level):
+        from Support import mesh_feet_world
+
+        return mesh_feet_world(level.player)[0]
+
+    def tick(self, level, dt):
+        if self.error:
+            self.lines = [self.error]
+            return
+        if self.t0 is None:
+            self.t0 = self.t
+        since = self.t - self.t0
+        hero = level.player
+        if self.phase == "slide":
+            if since >= 0.4 and "reach" not in self.checks:
+                # how far his standing soles reach left and right of his feet point (world px)
+                import numpy as np
+
+                import footprints
+
+                arr, (ox, _), texel = footprints.read_contact()
+                cols = np.nonzero(arr.max(axis=0) > 0)[0]
+                fx = self._feet_x(level)
+                self.checks["reach"] = ((ox + cols.min() * texel - fx, ox + (cols.max() + 1) * texel - fx)
+                                        if cols.size else (0, 0))
+            elif since >= 0.5 and "slide_from" not in self.checks:
+                self.checks["slide_from"] = self._feet_x(level)
+                level.interaction_resolver.apply(InteractionContext(
+                    kind="impulse", source_kind="test_suite", source_team="enemy_1", target=hero,
+                    impulse_x=64.0, impulse_y=0.0, attack_def=attack("demon_claw")))
+            elif since >= 2.0:
+                self.checks["slide_to"] = self._feet_x(level)
+                self._put(level, self.X0, self.ROWS["teleport"])
+                self.phase, self.t0 = "teleport", self.t
+        elif self.phase == "teleport":
+            if since >= 0.5 and "tele_from" not in self.checks:
+                self.checks["tele_from"] = self._feet_x(level)
+                self._put(level, self.X0 + self.TELEPORT_DX, self.ROWS["teleport"])
+                self.checks["tele_to"] = self._feet_x(level)
+            elif since >= 1.0:
+                self._put(level, self.X0, self.ROWS["leap"])
+                self.phase, self.t0 = "leap", self.t
+        elif self.phase == "leap":
+            leap = hero.action_controller.evasion_abilities.get("leap_slam")
+            if leap is None:
+                self.error = "the hero has no leap_slam"
+                return
+            if since >= 0.5 and "leap_from" not in self.checks:
+                self.checks["leap_from"] = self._feet_x(level)
+                leap._launch(hero, hero.action_controller._context(), "right", self.LEAP_CHARGE)
+                self.checks["airborne_seen"] = False
+            elif "leap_from" in self.checks and "leap_to" not in self.checks:
+                self.checks["airborne_seen"] |= hero.airborne
+                if getattr(hero, "_leap_runtime", None) is None:
+                    self.checks["leap_to"] = self._feet_x(level)
+                    self.t_land = self.t
+            elif "leap_to" in self.checks and self.t - self.t_land >= 0.5:
+                name, x0, _, row = self.MONSTER
+                self.monster = spawn_at(level, name, x0 - (hero.hitbox.midbottom[0] - self.ax),
+                                        self.ay + row - hero.hitbox.midbottom[1])
+                self.phase, self.t0 = "monster", self.t
+        elif self.phase == "monster":
+            name, x0, x1, row = self.MONSTER
+            x = min(x1, x0 + self.MONSTER_PX_S * since)
+            self.monster.hitbox.midbottom = (int(self.ax + x), int(self.ay + row))
+            self.monster.plant_sprite_on_hitbox()
+            if x >= x1 and "done" not in self.checks:
+                self.checks["done"] = True
+                self._measure(level)
+        self.lines = [f"phase {self.phase}"] + self.notes
+
+    def _band(self, arr, texel, row, wx0, wx1):
+        """Model columns' max over the row's band (world x from wx0 to wx1)."""
+        import numpy as np
+
+        n = arr.shape[0]
+        tol = self.tests["follow_tol_px"]
+        y = self.ay + row
+        ys = np.arange(int((y - tol) // texel), int((y + tol) // texel)) % n
+        xs = np.arange(int(wx0 // texel), int(wx1 // texel)) % n
+        return arr[np.ix_(ys, xs)]
+
+    def _measure(self, level):
+        import numpy as np
+
+        import footprints
+
+        got = footprints.read_model()
+        if got is None:
+            self.error = "no model (CPU backend: run windowed)"
+            return
+        arr, texel = got
+        thr = self.tests["none_below"] * self.cfg["materials"]["sand"]["thickness_px"]
+        foot = self.cfg["sprite"]["foot_len"] * level.player.mesh_skin.height_px
+        c = self.checks
+        # slide: from the start to the end, no run of empty columns over groove_gap_texels
+        cols = self._band(arr, texel, self.ROWS["slide"], c["slide_from"], c["slide_to"]).max(axis=0) > thr
+        gap, run = 0, 0
+        for on in cols:
+            run = 0 if on else run + 1
+            gap = max(gap, run)
+        slide_ok = c["slide_to"] - c["slide_from"] > self.cfg["substep_above_px"] and gap <= self.tests["groove_gap_texels"]
+        self.notes.append(f"stance reach {c['reach'][0]:.0f}..{c['reach'][1]:.0f} px; slide {c['slide_to'] - c['slide_from']} px, longest gap {gap} texels")
+        # teleport: nothing between the two spots (a foot length off each)
+        lo, hi = c["reach"]                   # standing soles, from the feet point
+        between = self._band(arr, texel, self.ROWS["teleport"], c["tele_from"] + hi + texel, c["tele_to"] + lo - texel)
+        tele_ok = between.size > 0 and float(between.max()) <= thr
+        self.notes.append(f"teleport {c['tele_to'] - c['tele_from']} px, between max {float(between.max()):.2f}")
+        # leap: nothing along the arc beyond leap_exclusion_foot_lengths of take-off and landing
+        ex = self.tests["leap_exclusion_foot_lengths"] * foot
+        arc = self._band(arr, texel, self.ROWS["leap"], c["leap_from"] + hi + ex, c["leap_to"] + lo - ex)
+        leap_ok = arc.size > 0 and float(arc.max()) <= thr and c["airborne_seen"]
+        self.notes.append(f"leap {c['leap_to'] - c['leap_from']} px, arc max "
+                          f"{float(arc.max()) if arc.size else -1:.2f}, airborne seen {c['airborne_seen']}")
+        # sprite monster: alternating prints, spacing stride x body height
+        name, x0, x1, row = self.MONSTER
+        band = self._band(arr, texel, row, self.ax + x0, self.ax + x1)
+        blobs = _blobs(band > thr, 1, centres=True)
+        xs = sorted((cc * texel, r) for _, r, cc in blobs)
+        gaps = np.diff([x for x, _ in xs]) if len(xs) > 1 else np.array([])
+        stride = self.cfg["sprite"]["stride"] * self.monster.image.get_bounding_rect().height
+        sides = [r for _, r in xs]
+        alternate = len(sides) > 2 and all((a - b) * (b - c2) < 0 for a, b, c2 in zip(sides, sides[1:], sides[2:]))
+        med = float(np.median(gaps)) if gaps.size else 0.0
+        sprite_ok = len(xs) >= 3 and abs(med - stride) <= self.tests["spacing_tol"] * stride and alternate
+        self.notes.append(f"{name} prints {len(xs)}, median gap {med:.1f} vs stride {stride:.1f}, alternate {alternate}")
+        self.ok = {"slide": slide_ok, "teleport": tele_ok, "leap": leap_ok, "sprite": sprite_ok}
+        dump = os.environ.get("PRCH_PRINTS_DUMP")
+        if dump:                                       # each row's band from X0 - 100 to +150 (stone), for looking
+            os.makedirs(dump, exist_ok=True)
+            for key, row in list(self.ROWS.items()) + [("monster", row)]:
+                np.save(os.path.join(dump, f"moves_{key}.npy"),
+                        self._band(arr, texel, row, self.ax + self.X0 - 100, self.ax + 150))
+            np.save(os.path.join(dump, "moves_checks.npy"),
+                    np.array([self.ax, self.ay, texel, self.X0 - 100] + [float(c.get(k, 0)) for k in (
+                        "slide_from", "slide_to", "tele_from", "tele_to", "leap_from", "leap_to")]))
+
+    def decide(self, level):
+        if self.error:
+            return "fail", self.error
+        if "done" not in self.checks:
+            return "fail", f"never finished (phase {self.phase})"
+        bad = [k for k, v in self.ok.items() if not v]
+        return ("fail" if bad else "pass"), ("failed: " + ", ".join(bad) + "; " if bad else "") + "; ".join(self.notes)
+
+    def teardown(self, level):
+        remove_enemies(level)
+        clear_test_ground(level)
+
+
+EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
+                   PrintsMoves)
 
 
 # --- conditions ------------------------------------------------------------------------------------

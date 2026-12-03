@@ -59,9 +59,77 @@ class _Contact:
     texel = 2
     bodies = []             # (sprite, feet world) drawn this frame
     backend = None
+    last_feet = {}          # id(sprite) -> feet world last frame (sub-steps, sprite strides)
+    ticks = None            # pygame ticks of the last pass
+    walked = {}             # id(sprite body) -> [px walked since its last foot, side +1 / -1]
 
 
 contact = _Contact()
+
+
+def _sin_elev():
+    import math
+
+    from Settings import VIEW_ELEVATION_DEG
+
+    return math.sin(math.radians(VIEW_ELEVATION_DEG))
+
+
+def _substeps(prev, feet, cfg):
+    """Where to draw a body this frame: its feet, plus points back along the move when it went more than
+    `substep_above_px` (and not over `teleport_px`, a jump in place: no groove)."""
+    import math
+
+    if prev is None:
+        return [feet]
+    dist = math.hypot(feet[0] - prev[0], feet[1] - prev[1])
+    if dist <= cfg["substep_above_px"] or dist > cfg["teleport_px"]:
+        return [feet]
+    n = min(int(cfg["max_substeps"]), math.ceil(dist / cfg["substep_above_px"]))
+    return [(prev[0] + (feet[0] - prev[0]) * i / n, prev[1] + (feet[1] - prev[1]) * i / n)
+            for i in range(1, n + 1)]
+
+
+def _sprite_body(sprite):
+    """A body drawn as a sprite (no mesh) that walks: an Entity with a hitbox, not a flat ground piece."""
+    from Entity import Entity
+
+    return isinstance(sprite, Entity) and hasattr(sprite, "hitbox")
+
+
+def _sprite_feet(sprite, prev, feet, dt, cfg, origin, texel):
+    """Sprite bodies: one foot every `sprite.stride` × body height walked, alternating sides, along the
+    move. Returns the feet for backend.print_feet (contact texels)."""
+    import math
+
+    sc = cfg["sprite"]
+    state = contact.walked.setdefault(id(sprite), [0.0, 1])
+    if prev is None:
+        return []
+    mx, my = feet[0] - prev[0], (feet[1] - prev[1]) / _sin_elev()     # ground px
+    dist = math.hypot(mx, my)
+    if dist > cfg["teleport_px"] or dt <= 0 or dist / dt < sc["min_speed_px_s"]:
+        state[0] = 0.0
+        return []
+    image = getattr(sprite, "image", None)             # the figure, not the padded frame (as Player.py:824)
+    body_h = float(image.get_bounding_rect().height if image is not None else sprite.rect.height)
+    shape = sc["shape_scale"].get(getattr(sprite, "foot", None) or "boot", 1.0)
+    stride = sc["stride"] * body_h
+    ux, uy = mx / dist, my / dist
+    out = []
+    state[0] += dist
+    while state[0] >= stride:
+        state[0] -= stride
+        back = state[0]                                   # this foot fell `back` px behind the feet now
+        side = sc["side_offset"] * body_h * state[1]
+        gx = -ux * back - uy * side                       # ground offset from the feet
+        gy = -uy * back + ux * side
+        wx, wy = feet[0] + gx, feet[1] + gy * _sin_elev()
+        out.append((((wx - origin[0]) / texel, (wy - origin[1]) / texel), (ux, uy),
+                    sc["foot_len"] * body_h * shape / 2 / texel, sc["foot_wid"] * body_h * shape / 2 / texel,
+                    sc["depth"]))
+        state[1] = -state[1]
+    return out
 
 
 def before_ground(group, focus):
@@ -87,20 +155,36 @@ def before_ground(group, focus):
         return
     reach = pygame.Rect(ox, oy, w * texel, h * texel)
     fogged = group._fogged_buildings()
+    now = pygame.time.get_ticks()
+    dt = (now - contact.ticks) / 1000.0 if contact.ticks is not None else 0.0
+    contact.ticks = now
+    last, contact.last_feet = contact.last_feet, {}
+    sin_elev = _sin_elev()
+    feet_stamps = []
     backend.begin_print(target)
     try:
         for sprite in group.sprites():
             skin = getattr(sprite, "mesh_skin", None)
-            if skin is None or getattr(sprite, "airborne", False):
+            if skin is None and not _sprite_body(sprite):
                 continue
-            feet = mesh_feet_world(sprite)
+            feet = mesh_feet_world(sprite) if skin is not None else sprite.hitbox.midbottom
+            prev = last.get(id(sprite))
+            contact.last_feet[id(sprite)] = feet
+            if getattr(sprite, "airborne", False):
+                continue
             if not reach.collidepoint(feet) or not takes_prints(material_at(*feet)):
                 continue
             if fogged and group._in_fog(sprite, focus, fogged):
                 continue
+            if skin is None:
+                feet_stamps += _sprite_feet(sprite, prev, feet, dt, cfg, (ox, oy), texel)
+                contact.bodies.append((sprite, feet))
+                continue
             backend.set_print_press(cfg["press_height_frac"] * skin.height_px, cfg["press_curve"], texel)
-            skin.draw(backend, (feet[0] - ox, feet[1] - oy), wearer=sprite)
+            for x, y in _substeps(prev, feet, cfg):
+                skin.draw(backend, (x - ox, y - oy), wearer=sprite)
             contact.bodies.append((sprite, feet))
+        backend.print_feet(feet_stamps, sin_elev)
     finally:
         backend.end_print()
     contact.target, contact.origin, contact.texel, contact.backend = target, (ox, oy), texel, backend
@@ -266,5 +350,6 @@ def reset():
     clear_surfaces()
     contact.target = None
     contact.bodies = []
+    contact.last_feet, contact.walked, contact.ticks = {}, {}, None
     model.window = None
     capture_request = capture_result = None

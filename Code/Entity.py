@@ -1170,6 +1170,12 @@ class Entity(pygame.sprite.Sprite):
         if sound is not None and ctx.source_kind not in ("environment", "temperature", "venom"):
             sound.play()
 
+    @property
+    def airborne(self) -> bool:
+        """Off the ground (footprints skip it): a leap slam in flight. Flyers: later (PLAN_footprints)."""
+        leap = getattr(self, "_leap_runtime", None)
+        return leap is not None and leap.get("phase") == "airborne"
+
     def cancel_displacement_abilities(self) -> None:
         for attr in ("_dash_runtime", "_leap_runtime"):
             runtime = getattr(self, attr, None)
