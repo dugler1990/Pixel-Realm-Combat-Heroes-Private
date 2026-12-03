@@ -83,6 +83,17 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   roundhouse / roll_side x fullbody / endeff x own / 4 s; 3 R3a: roundhouse "at thigh / chest / head height"),
   `jobs_session_b.txt`, `r_session_b.sh`. R3b (foot pinned at the contact frame) waits for his contact-frame pick.
 
+- 2026-12-03 pod session B (A40, Kimodo installed fresh, 6 min in all): 12 guard pin files, 15 cells, 45 takes ->
+  `Boss/generated/pod_sync/20261203_move_session_b/runs/`. Snapped (N 6) -> `anim_library/snap_tests/20261203_b/`.
+  R2, median of 3 takes (guard gap = snap correction at first / last frame; feet dragged = most slide the snap adds;
+  peak = most degrees moved in one frame; hip range):
+  fullbody: gap 0.0 / 0.0 deg on all 6; feet 0.6-7.3 cm; peak 96-146; hip as unpinned (roundhouse own 0.14 vs 0.20).
+  endeff:   gap 9-27 deg; feet 2.8-8.1 cm; peak 100-212.
+  none:     gap 30-92 deg; feet 14-32 cm; peak 83-139.
+  Full-body pins on 2 frames did not make clips limp (Sept's limp anchors pinned more). Not yet seen by eye.
+  R3a: right foot's highest point, 3 takes each: "thigh" 1.20 / 1.54 / 1.35 m, "chest" 1.29 / 1.57 / 1.41,
+  "head" 1.28 / 1.57 / 1.44. Wording does not set kick height: R3b (foot pin at contact) needed.
+
 ## Tried and dropped
 | Tried | Result | Why dropped |
 |---|---|---|
