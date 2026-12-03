@@ -51,7 +51,7 @@ STEPS = {
     "weapon": ["concept", "front", "back", "sides", "trellis", "grip", "export", "install"],
 }
 # Steps of the character kind not built yet (new_character.plan.md, in order): they stop saying so.
-NOT_BUILT = {"character": {"clips", "sprites", "export", "install"}, "weapon": {"export", "install"}}
+NOT_BUILT = {"character": {"clips", "sprites", "export", "install"}}
 SHARED_GREEDY = "generated/shared/greedy_dirs_f75.json"     # the cut's camera directions, one file for every character
 BARB_GREEDY = "generated/bosses/barb/explode2/fullplate/greedy_dirs_f75.json"   # where it was made
 POD_STEPS = {"trellis", "sam3", "holopart", "rig"}
@@ -313,21 +313,23 @@ def s_game_rig(ctx: Ctx, a) -> None:
 
 
 def s_grip(ctx: Ctx, a) -> None:
-    """A weapon in its holder's hand (explode2/weapon_grip.py): the handle found from its shape, sized to him, held
-    in the hand bone; the check sheet shows it at rest and with the arms raised. Change weapon_length / grip_offset /
-    grip_turn / grip_hand in the outfit settings and run again; accept when it looks held."""
+    """A weapon in its holder's hand (explode2/weapon_grip.py), on his clips blend: the handle found from its shape,
+    sized to him, held in a closed hand on the hand bone; the check sheet shows it at rest and with the arms raised.
+    Writes grip/weapon.blend (the export's input) and grip/hand_grip.json (the closed hand). Change weapon_length /
+    grip_offset / grip_handle / grip_hand in the outfit settings and run again; accept when it looks held."""
     o, out = ctx.o, ctx.work / "grip"
     check = out / "GRIP_CHECK.png"
     if a.accept is not None and check.is_file():
         ctx.record("grip", status="done", outputs={"grip": str(out / "grip.json"), "check": str(check)})
         return
-    call([ctx.bpy, TOOLS / "explode2" / "weapon_grip.py", ctx.out("trellis", "picked"), ctx.data(o["rig_fit"]),
-          ctx.data(o["roles"]), out, "--length", o["weapon_length"], "--offset", o.get("grip_offset", 0.12),
-          "--turn", o.get("grip_turn", 0), "--hand", o.get("grip_hand", "r")], ok="GRIP_OK")
+    call([ctx.bpy, TOOLS / "explode2" / "weapon_grip.py", ctx.out("trellis", "picked"), ctx.data(o["clips_blend"]),
+          ctx.data(o["roles"]), out, "--save-blend", out / "weapon.blend",
+          "--length", o["weapon_length"], "--offset", o.get("grip_offset", 0.12),
+          "--handle", o.get("grip_handle", "bottom"), "--hand", o.get("grip_hand", "r")], ok="GRIP_OK")
     ctx.record("grip", status="gate", outputs={"grip": str(out / "grip.json"), "check": str(check)})
     raise Stop(f"grip: look at {check}\n"
                f"  accept:  outfit.py {ctx.character} {ctx.outfit} --only grip --accept 1\n"
-               f"  adjust:  weapon_length / grip_offset / grip_turn / grip_hand in the outfit file, then --only grip")
+               f"  adjust:  weapon_length / grip_offset / grip_handle / grip_hand in the outfit file, then --only grip")
 
 
 def not_built(ctx: Ctx, a) -> None:
@@ -735,4 +737,6 @@ def note_cost(ctx: Ctx, name: str) -> None:
 
 
 if __name__ == "__main__":
+    # Its children's lines can hold any character (pod logs); outfit_web reads this output as UTF-8.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     main()

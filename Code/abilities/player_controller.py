@@ -137,7 +137,8 @@ class PlayerActionController:
         if input_manager.is_key_pressed(pygame.K_LCTRL) and not carry.is_busy(player):
             self.try_use_slot(player, "magic")
 
-        if input_manager.is_key_pressed(pygame.K_q) and player.can_switch_weapon:
+        # A mesh hero holds the weapon in his hand slot (Player.refresh_equipment): no switching through all of them.
+        if input_manager.is_key_pressed(pygame.K_q) and player.can_switch_weapon and                 getattr(player, "mesh_skin", None) is None:
             player.can_switch_weapon = False
             player.weapon_switch_time = pygame.time.get_ticks()
             if player.weapon_index < len(list(weapon_data.keys())) - 1:

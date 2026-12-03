@@ -100,6 +100,7 @@ class PlayerMesh:
         self.facing_deg = 90.0
         self._attack_time = None
         self.pieces = {}                 # worn pieces drawn now: pack name -> MeshBoss
+        self.held = set()                # those that are held weapons (not part of his body for hits)
         self._piece_cache = {}           # every piece loaded so far (None: failed to load)
 
     def update(self, player, dt=None):
@@ -193,6 +194,13 @@ class PlayerMesh:
                     logging.getLogger(__name__).warning("piece %r not loaded: %s", name, exc)
                     cache[name] = None
         self.pieces = {name: cache[name] for name in names if cache[name] is not None}
+        # A held weapon (a pack with a grip) closes his hand: the body and the other pieces draw gripped copies.
+        from mesh_boss import MeshBossPack
+        grip = next((p.pack.grip for p in self.pieces.values() if p.pack.grip), None)
+        self.skin.pack = (self.skin.pack.base or self.skin.pack).gripped(grip)
+        for name, piece in self.pieces.items():
+            own = MeshBossPack.get(name)
+            piece.pack = own if own.grip else own.gripped(grip)
 
     def piece_frames(self):
         """(name, MeshBoss, frame) of each worn piece: the body's clip and step looked up in the piece's

@@ -343,7 +343,7 @@ function panel(step, d, busy) {
   if (step === "roles" || step === "grip") {               // a check image to accept, or change and run again
     const out = run.outputs || {};
     const fix = step === "roles" ? `wrong: edit ${esc(out.roles || "roles.json")}, then Run Bone roles again`
-      : `not held right: change weapon_length / grip_offset / grip_turn / grip_hand in Outfit settings, then Run Grip again`;
+      : `not held right: change weapon_length / grip_offset / grip_handle / grip_hand in Outfit settings, then Run Grip again`;
     return (run.status === "gate" ? `<div class="row"><button class="main" ${busy ? "disabled" : ""} onclick="act({action:'accept', step:'${step}', n:1})">Accept</button>
       <span class="dim">${fix}</span></div>` : "")
       + (out.check ? img(out.check, "big") : `<p class="dim">${step === "roles" ? "Run it: roles from the skeleton, then the body posed with them." : "Run it: the weapon put in his hand and shown."}</p>`);

@@ -1067,7 +1067,7 @@ class GPUBackend(RenderBackend):
         texture_ids = [self._texture, self._atlas_texture]
         texture_ids.extend(st["tex"] for st in getattr(self, "_mesh_state", {}).values())
         for st in getattr(self, "_skin_state", {}).values():
-            texture_ids.extend((st["tex"], st["bones"]))
+            texture_ids.extend((st["bones"],) if st.get("shared") else (st["tex"], st["bones"]))
         if getattr(self, "_grass_atlas_texture", None) is not None:
             texture_ids.append(self._grass_atlas_texture)
         if getattr(self, "_smoke_atlas_texture", None) is not None:
@@ -1146,6 +1146,11 @@ class GPUBackend(RenderBackend):
             return st
         if self._mesh_skin_shader is None:
             self._init_skin_pipeline()
+        base = getattr(pack, "base", None)
+        if base is not None:                     # a gripped copy (mesh_boss.MeshBossPack.gripped): only its bones differ
+            st = self._skin_state[pack.name] = dict(self._skin_pack_state(base), shared=True,
+                                                    bones=self._skin_bones_texture(pack.skin_mats))
+            return st
         tex = glGenTextures(1)
         glBindTexture(GL_TEXTURE_2D, tex)
         surf = pygame.image.load(pack.albedo_path).convert_alpha()
@@ -1157,19 +1162,7 @@ class GPUBackend(RenderBackend):
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
 
-        mats = np.asarray(pack.skin_mats, dtype=np.float32)
-        cols = np.transpose(mats, (0, 1, 3, 2))
-        frames, bones = cols.shape[0], cols.shape[1]
-        image = np.ascontiguousarray(cols.reshape(frames, bones * 4, 4))
-        bones_tex = glGenTextures(1)
-        glBindTexture(GL_TEXTURE_2D, bones_tex)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, bones * 4, frames, 0,
-                     GL_RGBA, GL_FLOAT, image)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        glBindTexture(GL_TEXTURE_2D, 0)
+        bones_tex = self._skin_bones_texture(pack.skin_mats)
 
         pos = np.asarray(pack.rest_pos, dtype=np.float32)
         nrm = np.asarray(pack.rest_nrm, dtype=np.float32) / 127.0
@@ -1202,6 +1195,24 @@ class GPUBackend(RenderBackend):
             "tex": tex, "bones": bones_tex, "n_idx": int(idx.size), "vao": vao, "ebo": ebo,
         }
         return st
+
+    @staticmethod
+    def _skin_bones_texture(skin_mats):
+        """The per-frame bone matrices as a float texture: row = frame, 4 texels (columns) per bone."""
+        mats = np.asarray(skin_mats, dtype=np.float32)
+        cols = np.transpose(mats, (0, 1, 3, 2))
+        frames, bones = cols.shape[0], cols.shape[1]
+        image = np.ascontiguousarray(cols.reshape(frames, bones * 4, 4))
+        bones_tex = glGenTextures(1)
+        glBindTexture(GL_TEXTURE_2D, bones_tex)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, bones * 4, frames, 0,
+                     GL_RGBA, GL_FLOAT, image)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        return bones_tex
 
     def _mesh_projected_bounds(self, pack, screen_pos, facing_deg, scale, elevation_deg):
         """Unclamped screen box of the mesh, and whether that box leaves the window."""

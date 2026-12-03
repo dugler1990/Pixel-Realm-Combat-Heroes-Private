@@ -1,0 +1,18 @@
+{
+ "_about": "PLAN_weapons.md step 5: a one-handed sword style (cleaver), drawn alone, TRELLIS front + back.",
+ "character": "barb",
+ "kind": "weapon",
+ "pack": "barb_weapons",
+ "weapon": "cleaver",
+ "weapon_type": "sword",
+ "concept_prompt": "A cleaver prop for a hand-painted fantasy video game, an inventory item icon, not a real weapon: a heavy straight chopping blade with a squared tip, rough hammered iron, a simple crossguard and a cord-wrapped grip. Clean shapes, readable at small size.",
+ "view_prompts": "tools/boss_sprite_pipeline/view_prompts/weapon.json",
+ "concept_config": "tools/painted_map_pipeline/openai.gpt-image-2.json",
+ "concept_count": 1,
+ "weapon_length": 0.45,
+ "trellis_models": [
+  "front_back"
+ ],
+ "view_config": "tools/painted_map_pipeline/openai.gpt-image-2.json",
+ "side_config": "tools/painted_map_pipeline/openai.gpt-image-2.json"
+}

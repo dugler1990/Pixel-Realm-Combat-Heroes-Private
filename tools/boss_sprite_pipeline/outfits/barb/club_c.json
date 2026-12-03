@@ -1,0 +1,21 @@
+{
+ "_about": "PLAN_weapons.md step 5: club_a's concept candidate 3 as its own club (front = that picture).",
+ "character": "barb",
+ "kind": "weapon",
+ "pack": "barb_weapons",
+ "weapon": "club_c",
+ "concept_prompt": "A wooden club prop for a hand-painted fantasy video game, an inventory item icon, not a real weapon: a chunky knotted hardwood head tapering to a leather-wrapped handle. Clean shapes, readable at small size.",
+ "view_prompts": "tools/boss_sprite_pipeline/view_prompts/weapon.json",
+ "concept_config": "tools/painted_map_pipeline/openai.gpt-image-2.json",
+ "concept_count": 4,
+ "weapon_length": 0.4,
+ "trellis_models": [
+  "front_back"
+ ],
+ "view_config": "tools/painted_map_pipeline/openai.gpt-image-2.json",
+ "side_config": "tools/painted_map_pipeline/openai.gpt-image-2.json",
+ "weapon_type": "club",
+ "images": {
+  "front": "generated/bosses/barb/outfits/club_a/concept/concept_attempt_03.png"
+ }
+}

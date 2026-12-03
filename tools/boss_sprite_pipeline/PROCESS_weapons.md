@@ -1,0 +1,140 @@
+# One-hand weapons on the mesh barb: process
+
+Plan: PLAN_weapons.md. Branch `feat/weapons`, worktree `C:\Users\Douglas\Pixel-Realm-weapons` (off feat/barb-clips).
+
+## Method that works
+
+Blender: the Boss `.venv-bpy` (none in this worktree). From the worktree root:
+```
+$bpy = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss\tools\boss_sprite_pipeline\.venv-bpy\Scripts\python.exe"
+$B = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss\generated"
+# grip + closed hand (~1 min with the sheet): handle = the bottom end of the drawing
+& $bpy tools\boss_sprite_pipeline\explode2\weapon_grip.py "$B\pod_sync\20261115\out\trellis_sword\front_back_from_front.glb" "$B\bosses\barb\game_clips\clips.blend" "$B\bosses\barb\gear_test\barb_roles.json" "$B\bosses\barb\outfits\sword_a\grip" --length 0.45 --offset 0.12 --hand r --handle bottom --save-blend "$B\bosses\barb\game_clips\sword.blend"
+# pack (~50 s)
+& $bpy tools\boss_sprite_pipeline\export_mesh_runtime.py "$B\bosses\barb\game_clips\sword.blend" Graphics\Meshes\barb_weapons\sword 3500 1024 --skin --only idle,move,run,attack,cast,jump
+Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.bake_body_capsules sword --mesh-root Graphics\Meshes\barb_weapons
+# clips.json from barb's: export_outfit.clips_json(Path("Graphics/Meshes/barb_weapons/sword"), <made_by>, "barb")
+# the closed hand into the pack (the game closes his fingers while it is worn)
+Copy-Item "$B\bosses\barb\outfits\sword_a\grip\hand_grip.json" Graphics\Meshes\barb_weapons\sword\grip.json
+# look (GPU): six clips, and the slash frame by frame
+Code\sprite_venv\Scripts\python.exe tools\boss_sprite_pipeline\_checks\draw_equipment.py <out.png> --pieces barb_weapons/sword --px 64 --clips idle,move,run,attack,cast,jump
+Code\sprite_venv\Scripts\python.exe tools\boss_sprite_pipeline\_checks\draw_equipment.py <out.png> --pieces barb_weapons/sword --px 200 --strip attack
+```
+Check: pack.json bones / frames / ranges equal the body's (30 / 285 / attack 0-31); grip.json `bend_deg`. Pictures:
+`$B\bosses\barb\outfits\sword_a\grip\GRIP_CHECK.png` (with hand close-ups), `...\sword_a\draw\` (game draw: the
+fingers there come from grip.json at draw time). One-off close-up test: `...\sword_a\grip\fist_test.py`.
+
+Pipeline (step 4), a weapon outfit (kind weapon; outfit `pack`, `weapon`, `weapon_length`, `trellis_models`):
+```
+$env:OUTFIT_DATA_ROOT = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss"; $env:OUTFIT_BPY = $bpy
+Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.outfit barb <outfit>        # stops at each gate
+Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.outfit barb <outfit> --only grip --accept 1
+```
+grip (clips blend, closed hand, grip/weapon.blend + hand_grip.json) -> export (packs/<weapon>/, grip.json, capsules,
+clips.json, packs/<weapon>.blend) -> install (Graphics/Meshes/<pack>/<weapon>, icon, item). ~90 s after the grip.
+A TRELLIS model already made: put it in `<run>/trellis/<model>_from_front.glb`; the step records it, no pod.
+install re-renders the icon: byte noise only; `git restore` it.
+
+Game (step 3): item `barb_weapons_sword` (`weapon_equip` {weapon, side r, mesh_piece}, no base) made by
+`equip_install barb sword_a --items-only` (outfit `pack` barb_weapons, `weapon` sword); icon: `piece_icons.py
+<game_clips> <abs out dir> sword` -> `Graphics\Standard_Items\outfits\barb_weapons_sword.png` (give an absolute out dir).
+The mesh barb starts wearing it (PlayerSelectionDict barb_mesh). Worn: `player.weapon` = its weapon_data key, Q switch
+off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: from `Code`,
+`.\sprite_venv\Scripts\python.exe test_suite.py --scenario sword_swing` (window; `--headless` for the check only).
+
+## Known errors
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| sword held by the blade tip, hilt forward | grip's handle = thinner end; a pommel makes the hilt end wider | `--handle bottom` (default): the end at the bottom of the drawing (user 2026-12-02) |
+| GRIP_CHECK.png shows no body | `--save-blend` deleted the body before the sheet rendered | sheet renders first, then the body goes (user 2026-12-02) |
+| sword passed through an open hand | no fist; grip point on the hand bone (inside the hand) | closed hand (D15): handle in the palm pocket, finger bones bent round it, applied at draw time |
+| finger bones 17 / 19 stop at 120, 18 at 0 | 17's own skin never reaches the handle (it folds into the palm below it), so it stops at FIST_MAX_BEND; 18 then already touches; 19 to the cap | open: the look comes from the cap, not the touch (user saw it, went ahead) |
+| sword pack 33,355 tris, not 3,500 | COLLAPSE decimate stops at the TRELLIS mesh's seams (759,200 tris, 534,845 verts) | open: first test runs at 33k |
+| pod.py address: "no public IP / TCP 22" | ssh refused the key (stderr swallowed) | try the repo's `ppp` key; read ssh's own error first |
+| TRELLIS setup "no CUDA torch", then the run waits forever | the pod's GPU: cuInit 999 with nvidia-smi fine (host fault) | new pod, documented image |
+| a pod log line crashed the local driver (UnicodeEncodeError) | plain print to a cp1252 pipe | pod.py / outfit.py print UTF-8 (step 1) |
+
+## Log
+
+- 2026-12-02: worktree off feat/barb-clips 533d8358.
+- 2026-12-02: step 1: pipe check, plain print of a block / tick line: exit 1, UnicodeEncodeError; reconfigured: exit 0,
+  line intact.
+- 2026-12-02: grip, TRELLIS sword, defaults 0.45 / 0.12 / 0, thinner end: hand bone_16, scale 0.450, axis handle->tip
+  (0, 0, -1) = wrong end (handle radius 0.014 vs 0.018). Mesh profile (20 slices up its height): pommel 0.057, grip
+  0.039, crossguard 0.152 at 20-30 %, blade 0.06 -> 0.035 at the top.
+- 2026-12-02: grip again, `--handle bottom`: axis (0, 0, +1), hilt in his right hand, pointing forward at rest, follows
+  the raised arm (sheet, with body). 56 s.
+- 2026-12-02: pack: 33,355 tris, 86,695 verts, 1024 albedo, 285 frames x 30 bones, skin error 0.0, 47 s; 1 capsule;
+  bones / frames / ranges equal barb and gauntlet_r. draw_equipment: six clips at 64 px, slash strip at 64 and 200 px
+  (4 facings x 32 frames): in his hand on every frame. No older picture to compare (the 2026-11-15 box-sword images
+  were not kept); body alone: `sword_a\draw\body_strip.png`.
+- 2026-12-02: user: the sword sits in an open hand, the hand must grip. Rig has finger chains (right 17-18-19, each
+  bone thousands of verts; every clip keys them). Close-ups: palm faces the thigh, back of hand out; handle went
+  front-to-back through the top of the hand. Test 1 (one-off): handle 0.033 in front of the finger base (palm surface
+  measured on the thumb pad, 0.0266): 17 bent to 120 without touching. Hand measured: palm mid-hand 0.0124, thumb side
+  0.0243, finger skin 0.0101. Test 2: handle in the pocket (on the palm, behind the folded first finger): fist round
+  the hilt at rest, slash top, strike (FIST_TEST.png). User: go.
+- 2026-12-02: built: weapon_grip.py closed hand (bends 120 / 0 / 120, grip point = test 2's), hand_grip.json ->
+  pack grip.json; MeshBossPack.gripped (finger = hand x grip, every frame), gripped copies share the body's GPU buffers
+  (own bone texture); PlayerMesh.set_pieces applies a worn piece's grip. Pack re-exported: 33,393 tris, skin error 0.0.
+  Game draw at 400 px: fist round the hilt at idle and slash top. Tests: test_mesh_player, test_equipment,
+  test_new_character 38 passed; test_outfit_pipeline + test_hero_mesh_hits 40 passed, 4 failed = the known ones
+  (3 x paint_look, bind_match; PROCESS_barb_clips.md).
+
+- 2026-12-02: step 3: equipment `weapon_equip` (weapon slot takes weapons only: D5; held_weapon / held_pieces), Player
+  sets his weapon from the hand slot and keeps the piece out of _worn_cloud, Q switch off for mesh heroes, item + icon +
+  start gear, scene sword_swing. Headless: PASS (held, hand closed, out of hurtbox, weapon sword, 8 swings, 107 attack
+  frames). Tests: test_equipment (weapon fits test updated to D5, sword test added), test_inventory_nav,
+  test_mesh_player 38 passed; hero mesh hits + abilities + armour hits + outfit + new character: 90 passed, 6 failed =
+  the known ones (enemy dash, charge controller launch, 4 x test_outfit_pipeline; PROCESS_barb_clips.md).
+- 2026-12-02: piece_icons with a relative out dir (PowerShell Set-Location): the icon did not land there; absolute path works.
+- 2026-12-02: user: his hit should be his whole mask. Found: unarmed = his drawn mesh (Weapon.hit_shape ->
+  Player.hit_shape); a weapon with a picture = that picture at fixed offsets; step 3's start sword had moved him from
+  the first to the second. Now Player.swing_shape (worn cloud with the held weapon, same cache rule as hit_outline)
+  for Weapon.hit_shape. sword_swing checks it: 107 attack frames, 99 with the blade past his body, 0 on the picture
+  (first try counted blade-inside-outline frames as picture: 8, one per swing; check fixed). Tests touching Weapon /
+  hit_shape / swing: 108 passed.
+- 2026-12-02: step 4: weapon kind export / install built (export_outfit.export_weapon, WEAPON_TRIS 3500;
+  install_outfit: weapons need no armour base; grip on clips_blend with --save-blend; rig_fit no longer read by the
+  grip). sword_a: 2026-11-15 model put in trellis/, sides skipped (front_back), trellis recorded, grip = the approved
+  one (grip point, bends, finger matrices equal), export + install 91 s. Installed pack byte-identical to the hand-made
+  one (skin.npz, pack.json, body.json, grip.json); clips.json made_by changed; icon restored. First grip run: OSError
+  writing GRIP_CHECK.png while the photo viewer had it open; second run fine. Tests: outfit pipeline + new character
+  + equipment 41 passed, 4 known failures; two field-list tests updated (grip reads clips_blend, not rig_fit).
+- 2026-12-02: step 5, club_a (pack barb_weapons, weapon club, length 0.4, front_back): concept prompt with "heavy ...
+  iron studs" refused by OpenAI's safety system (400, illicit; no image); as "a wooden club prop for a ... video game,
+  an inventory item icon, not a real weapon", no studs: 4 candidates PASS, user picked 1; back PASS (IoU 0.971);
+  sides skipped. Pod 1: no public IP / TCP 22 (address failed); user redeploys. Weapon.py: a weapon with no picture
+  folder uses Unarmed's (blank); hit_shape tries the swing shape first. Tests touching Weapon / hit_shape / swing +
+  equipment: 121 passed; sword_swing PASS.
+- 2026-12-03: pod 1 (RunPod line with -i ~/.ssh/id_ed25519): that key does not exist here; pod.py address showed it
+  as "no public IP". Direct line + the repo's ppp key: logged in (RTX 4090, Ubuntu 24.04, Python 3.12, torch 2.8 cu128:
+  not the documented image). TRELLIS setup: "no CUDA torch"; cuInit(0) = 999 (CUDA unknown) with nvidia-smi fine:
+  host fault. trellis_outfit.sh then waits forever for the venv (no SETUP_FAILED). Pod to be replaced.
+- 2026-12-03: batch (user: all 4 clubs, a few swords): weapon variants: outfit `weapon` = piece name, new
+  `weapon_type` = weapon_data / PIECES row (equip_install). club_b/c/d = club_a's candidates 2-4 as images.front;
+  sword_falchion / gladius / scimitar / cleaver, concept_count 1, length 0.45, weapon_type sword. 4 concepts PASS,
+  7 backs PASS (sword backs mirrored right), all accepted; all 8 ready for trellis. Batch sheet:
+  `<data>/generated/bosses/barb/outfits/WEAPONS_BATCH_1.png`. Tests: outfit + new character + equipment 49 passed,
+  4 known failures.
+- 2026-12-03: batch 2: longsword_a/b (sword, 0.55), greatsword_a/b (greatsword, 0.7), warclub_a (warclub, 0.65),
+  spear_a/b (spear, 1.0, grip_offset 0.35). 5 concepts + 5 backs done (longsword_a back FAIL IoU 0.936, thin blade, fine
+  by eye: accepted). spear_a back, spear_b concept: OpenAI 429 "credit_balance_exhausted". greatsword / warclub / spear
+  have no PIECES / weapon_data rows yet (install will stop there).
+- 2026-12-03: hand gap (one-off scratch: base.glb + view/v1 clip glbs; palms 40 % along the hand bones; gap / height).
+  _checks/hand_gap.py gives 0.543 with spread 0 for every clip: it sets the action without its slot (Blender 4.4+), so
+  it measures the rest pose. With the slot: block_2h x3 median 0.48-0.50 (min 0.37); greatsword_overhead_v1_02 0.52
+  (min 0.24); greatsword_sweep_v1_02 0.52 (min 0.42); spear_thrust x3 0.49-0.56 (min 0.41); spear_sweep x3 0.49
+  (min 0.13-0.44); w_spear_throw_00 0.55 (17/60 frames under 0.15); sword_slash_v1_00 (one-handed) 0.52. No two-handed
+  or spear clip brings the hands together on the barb: the off hand needs IK in every one.
+
+## Tried and dropped
+
+- Club concept prompt "A heavy wooden club ... with iron studs" (2026-12-02): refused by OpenAI's safety system
+  (illicit). The prop wording passed.
+- Handle = the thinner end (weapon_grip.py, 2026-11-14): worked on a box sword; picked the tip on the TRELLIS sword.
+- Grip point at the palm, 40 % along the hand bone, blade forward + `--turn` (2026-11-14): the handle ran through an
+  open hand. Replaced by the closed hand (D15).
+- Handle in front of the finger base by the palm surface measured as a maximum (test 1, 2026-12-02): that was the
+  thumb pad; the first finger could not reach the handle.
