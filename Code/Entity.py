@@ -95,6 +95,10 @@ class Entity(pygame.sprite.Sprite):
     casts_shadow = True  # entities (player/enemies/friendlies) drop directional shadows
     takes_impulse = True  # False: shoves (knockback) do not move this body (can_receive_interaction)
     is_dead = False  # set once by die()
+    # How deep it stands in the ground, px (footprints.update_sink; PLAN_deep_snow.md 2), and the tint of
+    # the band just above the cut. Drawing and hits read these.
+    sink_px = 0.0
+    sink_tint = (1.0, 1.0, 1.0)
     # Who hit this body last, until when (ms): one fact, written by the resolver. Read by
     # FactionPolicy.should_aggro (may a passive faction fight back) and CombatUnit (whom to prefer).
     last_attacker_team = None

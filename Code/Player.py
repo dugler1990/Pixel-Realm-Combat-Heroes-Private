@@ -18,6 +18,7 @@ from Support import frames_to_masks, mesh_feet_world
 import hit_core
 import math
 import mesh_points
+import footprints
 from Interaction import InteractionContext
 from damage_data import body
 from conditions import speed_of
@@ -324,7 +325,7 @@ class BasePlayer(Entity):
         body = skin.skin
         yaw = round(skin.yaw_deg()) % 360
         key = (self.rect.topleft, id(self.mask), body.frame_index, yaw, skin.height_px, self.hit_points(),
-               tuple(skin.pieces))
+               tuple(skin.pieces), round(self.sink_px, 1))
         if key != self._hit_rect_key:
             fx, fy = mesh_feet_world(self)
             if self.hit_points():
@@ -350,10 +351,10 @@ class BasePlayer(Entity):
             return None
         body = skin.skin
         key = (body.frame_index, round(skin.yaw_deg()) % 360, skin.height_px, tuple(skin.pieces),
-               self.rect.topleft, id(self.mask))
+               self.rect.topleft, id(self.mask), round(self.sink_px, 1))
         if key != self._swing_key:
             cloud = mesh_points.worn_cloud(body.pack, [(name, piece.pack) for name, piece in skin.pieces.items()])
-            outline = cloud.outline(body.frame_index, skin.yaw_deg(), self._mesh_scale(skin))
+            outline = cloud.outline(body.frame_index, skin.yaw_deg(), self._mesh_scale(skin), clip_px=self.sink_px)
             fx, fy = mesh_feet_world(self)
             self._swing_value = hit_core.Shape(outline.mask, int(fx) + outline.dx, int(fy) + outline.dy)
             self._swing_key = key
@@ -372,9 +373,10 @@ class BasePlayer(Entity):
             return None
         body = skin.skin
         key = (body.frame_index, round(skin.yaw_deg()) % 360, skin.height_px, tuple(skin.pieces),
-               self.rect.topleft, id(self.mask))
+               self.rect.topleft, id(self.mask), round(self.sink_px, 1))
         if key != self._outline_key:
-            outline = self._worn_cloud(skin).outline(body.frame_index, skin.yaw_deg(), self._mesh_scale(skin))
+            outline = self._worn_cloud(skin).outline(body.frame_index, skin.yaw_deg(), self._mesh_scale(skin),
+                                                     clip_px=self.sink_px)
             self._outline_value = (outline, mesh_feet_world(self))
             self._outline_key = key
         return self._outline_value
@@ -679,6 +681,7 @@ class BasePlayer(Entity):
 
     def update(self, QuadTree,entity_quad_tree, dt=None,layout_switch= False):#
         if self.is_dead:
+            self.sink_px = 0.0
             return
 
         self.input()
@@ -693,6 +696,7 @@ class BasePlayer(Entity):
             self.move(speed, QuadTree, entity_quad_tree)
         if self.mesh_skin is not None:
             self.mesh_skin.update(self, dt)
+        footprints.update_sink(self, dt)
         self.energy_recovery()
         self.stamina_recovery()
         self.health_recovery()

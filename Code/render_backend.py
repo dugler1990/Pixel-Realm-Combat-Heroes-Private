@@ -275,6 +275,7 @@ uniform float u_elev;
 
 out vec2 v_texcoord;
 out vec3 v_normal;
+out float v_h;          // true px above the ground (the sink clip)
 
 void main()
 {
@@ -295,6 +296,7 @@ void main()
     gl_Position = vec4(ndc, clamp(depth * 0.25, -0.99, 0.99), 1.0);
     v_texcoord = a_texcoord;
     v_normal = n;
+    v_h = p.z * u_scale;
 }
 """
 
@@ -302,21 +304,29 @@ _MESH_FRAGMENT_SHADER = """
 #version 330 core
 in vec2 v_texcoord;
 in vec3 v_normal;
+in float v_h;
 
 uniform sampler2D u_tex;
 uniform vec3  u_light_dir;
 uniform float u_ambient;
 uniform vec4  u_tint;
+// Sunk in snow (PLAN_deep_snow 2): nothing below u_clip_h true px is drawn; a band u_clip_line px above
+// the cut takes u_clip_tint (the snow's shadow), so it reads as snow, not a stencil. 0 = off.
+uniform float u_clip_h;
+uniform float u_clip_line;
+uniform vec3  u_clip_tint;
 
 out vec4 frag_color;
 
 void main()
 {
+    if (u_clip_h > 0.0 && v_h < u_clip_h) discard;
     vec4 base = texture(u_tex, v_texcoord);
     if (base.a < 0.01) discard;
     float lam = max(dot(normalize(v_normal), normalize(u_light_dir)), 0.0);
     float lit = u_ambient + (1.0 - u_ambient) * lam;
     frag_color = vec4(base.rgb * lit, base.a) * u_tint;
+    if (u_clip_h > 0.0 && v_h < u_clip_h + u_clip_line) frag_color.rgb *= u_clip_tint;
 }
 """
 
@@ -339,6 +349,7 @@ uniform int u_frame;
 
 out vec2 v_texcoord;
 out vec3 v_normal;
+out float v_h;          // true px above the ground (the sink clip)
 
 mat4 bone_at(int id) {
     int x = id * 4;
@@ -376,6 +387,7 @@ void main()
     gl_Position = vec4(ndc, clamp(depth * 0.25, -0.99, 0.99), 1.0);
     v_texcoord = a_texcoord;
     v_normal = n;
+    v_h = p.z * u_scale;
 }
 """
 
@@ -1130,12 +1142,12 @@ class GPUBackend(RenderBackend):
         self._flush_batch()
         glBlendFunc(*_DEFAULT_BLEND_FUNC)
 
-    def draw_shadow(self, image, corners, cache_key, strength):
+    def draw_shadow(self, image, corners, cache_key, strength, rows=None):
         """Draw a dark, sheared silhouette of `image` (a directional shadow) at the
         4 given screen corners (TL, TR, BR, BL). Reuses the sprite's already-resident
         atlas / large-cache texture (no re-upload); scratch-uploads only as a fallback.
         tint=(0,0,0,strength) under default alpha blend -> darkens the ground by the
-        sprite's alpha silhouette."""
+        sprite's alpha silhouette. `rows`: only the image's top rows (a body sunk in deep ground)."""
         if strength <= 0:
             return
         atlas_uv = self._atlas_uv_for(image)
@@ -1153,6 +1165,9 @@ class GPUBackend(RenderBackend):
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
             glBindTexture(GL_TEXTURE_2D, 0)
 
+        if rows is not None and rows < image.get_height():
+            u0, v0, u1, v1 = uv
+            uv = (u0, v0, u1, v0 + (v1 - v0) * max(rows, 0) / image.get_height())
         self._push_quad(texture, corners, uv, (0.0, 0.0, 0.0, float(strength)))
         if texture != self._atlas_texture:
             # non-atlas (large-cache / scratch) can't batch with atlas draws — flush now
@@ -1331,7 +1346,7 @@ class GPUBackend(RenderBackend):
         u = lambda n: glGetUniformLocation(self._mesh_shader, n)  # noqa: E731
         self._u_mesh = {n: u("u_" + n) for n in
                         ("screen_size", "origin", "pivot", "scale", "yaw", "elev",
-                         "tex", "light_dir", "ambient", "tint")}
+                         "tex", "light_dir", "ambient", "tint", "clip_h", "clip_line", "clip_tint")}
         self._mesh_vao = glGenVertexArrays(1)
         self._mesh_vbo = glGenBuffers(1)
         self._mesh_ebo = glGenBuffers(1)
@@ -1368,7 +1383,8 @@ class GPUBackend(RenderBackend):
         u = lambda n: glGetUniformLocation(self._mesh_skin_shader, n)  # noqa: E731
         self._u_skin = {n: u("u_" + n) for n in
                         ("screen_size", "origin", "pivot", "scale", "yaw", "elev",
-                         "tex", "light_dir", "ambient", "tint", "bones", "frame")}
+                         "tex", "light_dir", "ambient", "tint", "bones", "frame", "clip_h", "clip_line",
+                                 "clip_tint")}
         self._skin_state = {}
 
     def _skin_pack_state(self, pack):
@@ -1896,6 +1912,7 @@ class GPUBackend(RenderBackend):
         glUniform3f(self._u_mesh["light_dir"], *[float(v) for v in light_dir])
         glUniform1f(self._u_mesh["ambient"], float(ambient))
         glUniform4f(self._u_mesh["tint"], *[float(v) for v in tint])
+        self._set_clip_uniforms(self._u_mesh)
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, st["tex"])
         glUniform1i(self._u_mesh["tex"], 0)
@@ -1913,6 +1930,17 @@ class GPUBackend(RenderBackend):
         if BENCHMARK_RUNTIME.enabled and BENCHMARK_RUNTIME.metrics_enabled:
             BENCHMARK_RUNTIME.metrics.record_gpu_draw_call()
         return True
+
+    def set_mesh_clip(self, height_px=0.0, line_px=0.0, tint=(1.0, 1.0, 1.0)):
+        """Mesh draws after this: nothing below `height_px` true px above the ground (a body sunk in snow), a
+        `line_px` band above the cut tinted `tint`. 0 = off; the caller resets it after its draws."""
+        self._mesh_clip = (float(height_px), float(line_px), tuple(float(v) for v in tint))
+
+    def _set_clip_uniforms(self, u):
+        h, line, tint = getattr(self, "_mesh_clip", None) or (0.0, 0.0, (1.0, 1.0, 1.0))
+        glUniform1f(u["clip_h"], h)
+        glUniform1f(u["clip_line"], line)
+        glUniform3f(u["clip_tint"], *tint)
 
     def _draw_skinned_boss(self, pack, frame_index, screen_pos, facing_deg, scale,
                            elevation_deg, light_dir, ambient, tint, pivot=None, clear_depth=True, clear_pad=0.0):
@@ -1932,6 +1960,7 @@ class GPUBackend(RenderBackend):
         glUniform1f(self._u_skin["ambient"], float(ambient))
         glUniform4f(self._u_skin["tint"], *[float(v) for v in tint])
         glUniform1i(self._u_skin["frame"], int(frame_index))
+        self._set_clip_uniforms(self._u_skin)
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, st["tex"])
         glUniform1i(self._u_skin["tex"], 0)

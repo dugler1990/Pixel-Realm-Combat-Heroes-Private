@@ -227,12 +227,20 @@ class PlayerMesh:
         yaw = self.yaw_deg()
         scale = self.height_px / max(body.height_units, 1e-6)
         frame = self.skin.frame_index
-        if not self.pieces:
-            return self.skin.draw(backend, feet, yaw, self.height_px, tint=body_tint)
-        if not draw(body, frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
-                    tint=body_tint, clear_pad=self.PIECE_CLEAR_PAD):
-            return False
-        for name, piece, piece_frame in self.piece_frames():
-            draw(piece.pack, piece_frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
-                 tint=piece_tint(wearer, name), pivot=body.pivot, clear_depth=False)
-        return True
+        sink = float(getattr(wearer, "sink_px", 0.0) or 0.0)
+        if sink > 0.0:                         # sunk in deep ground (PLAN_deep_snow.md 2): body and pieces cut
+            import footprints
+            backend.set_mesh_clip(sink, footprints.config()["sink_line_px"], wearer.sink_tint)
+        try:
+            if not self.pieces:
+                return self.skin.draw(backend, feet, yaw, self.height_px, tint=body_tint)
+            if not draw(body, frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
+                        tint=body_tint, clear_pad=self.PIECE_CLEAR_PAD):
+                return False
+            for name, piece, piece_frame in self.piece_frames():
+                draw(piece.pack, piece_frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
+                     tint=piece_tint(wearer, name), pivot=body.pivot, clear_depth=False)
+            return True
+        finally:
+            if sink > 0.0:
+                backend.set_mesh_clip()

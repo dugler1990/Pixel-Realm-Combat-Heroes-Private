@@ -60,10 +60,11 @@ water: none (slipping, blocking: later, not here).
   (*proposed*: deep_snow 0.25 → 22 px on 88 px: shins; snow 0.06 → 5 px; deep_sand 0.04, sand 0.02,
   mud 0.08, hard_sand / ice / cliff / water / stone 0). Snow and sand at 1-2 px would not show (the
   draw is rounded at 0.5 px), so they are at least a few px or 0.
-- **Target over the body, not a point:** the average sink of the classes under the hitbox's foot area,
-  so a floe edge every ~27 px doesn't bob him.
-- **Ease:** walking changes ease at `sink_rate_px_s` (*proposed* 60). Airborne: sink 0, and landing sets
-  it directly (4.), no frame at full height.
+- **Target over the body, not a point:** the average `sink_frac` of the `mask_px` cells under his posed
+  points below the press height (the points that print), so a floe edge every ~27 px doesn't bob him.
+  No foot down (a stride's flight): the last target stays.
+- **Ease:** walking changes ease at `sink_rate_px_s` (*proposed* 60). Airborne: sink 0, and the first
+  frame down snaps to the target (step 3 replaces that with the landing sink), no frame at full height.
 - **State lives on the body**, advanced in its update (`Entity`, next to movement), not in the draw pass:
   bodies off screen sink too, and a CPU backend gets the same gameplay. Teleport (> `teleport_px`): snap.
   Death: clear. The draw only reads `body.sink_px`.
@@ -77,12 +78,13 @@ water: none (slipping, blocking: later, not here).
     and the packed vertex shader passes the same varying, so the packed link doesn't break.
   - The print pass ignores sink (`_print_mesh` returns first).
 - **Shadow:** cropped by the sink (the hidden part casts no shadow).
-- **Hits follow the drawn body:** one helper `footprints.drawn_feet(body)` = feet + sink × cos(elev),
-  used by the camera and all hit code; outline points under the sink are dropped; sink is part of the
+- **Hits follow the drawn body:** one helper, `Support.mesh_feet_world(body)` = ground feet + sink ×
+  cos(elev), already used by the camera and all hit code (`Support.mesh_ground_feet` = the ground point,
+  for prints and ground lookups); outline points under the sink are dropped; sink is part of the
   hit-cache keys (`Player.py:326, 352, 374`). Hidden legs can't be hit.
 - **Walking trench (option, try in step 1):** contact from (height − sink) so the shins, which stay under
   the surface while he walks (the swing foot lifts 4-11 px, under 22), cut a trench. Douglas picks after
-  seeing it.
+  seeing it. Built as `sink_trench` (off; R in `snow_sink`): the sink is added to the press height.
 - Sprite monsters: image cut by the sink and moved down; after the mesh hero works.
 
 ## 3. Slower
@@ -126,16 +128,18 @@ water: none (slipping, blocking: later, not here).
   `gpu_fluid_smoke.py:292-341`); that plan's `prints_land` puff check is retired.
 
 ## Test scenes (test suite, snow cut, windowed GPU)
-- **New capture after the bodies:** `footprints.capture_final` reads the screen at the end of the frame
-  (the existing capture is before the bodies). Reference frames without the hero use
-  `PRCH_MESH_SKIP_DRAW` (`render_backend.py:1943`).
+- **Capture around the bodies:** `footprints.capture_bodies_request` reads the screen just before and just
+  after the y-sorted bodies in one frame (shadows are drawn before), so the difference is the bodies. A
+  `PRCH_MESH_SKIP_DRAW` frame was tried and dropped (prints change between two frames). The level draws
+  before it updates: a scene takes the state it measures against in the tick that asks.
 - **Timing by frames,** not wall time (climb, ease).
 - `snow_classes` (visual + numbers): cut with the class tint on/off (key T). Numbers: share per class,
   water found as at most `tests.water_regions_max` (*proposed* 6) regions, no class patch under
   `min_region_cells`, the water-threshold curve. Douglas judges the look; no smoothing bound.
-- `snow_sink`: he stands on deep snow, snow, water in turn (teleports). Measured from pixels: his topmost
-  opaque row moves down by sink × cos(elev) ± 1 px; below the cut line the screen equals the
-  `PRCH_MESH_SKIP_DRAW` frame (legs hidden); water: no change. Plus: the draw call got `sink_px` = target.
+- `snow_sink`: he stands on deep snow, snow, water in turn (teleports to the cell deepest inside each
+  class, clear of other sprites). Measured from pixels: his top row moved down by sink × cos(elev) ± 1 px
+  from the same frame's unsunk outline; his drawn top and bottom rows minus his hit shape's match water's
+  within 1 px (hits follow, legs hidden); sink = `sink_frac` × height. Then he walks the deep snow.
 - `snow_walk`: he walks deep snow → snow → water. Speed per class from `hitbox.midbottom` over a window
   after the velocity ramp, within `spacing_tol` of base × speed_mul (with carry; without it, records
   what rounding gives). Print depth per class ordered. Sink change per frame ≤ `sink_rate` × frame dt.
@@ -149,7 +153,7 @@ water: none (slipping, blocking: later, not here).
 0. Pre-cut + classes (water, cliff, deep snow, snow) + CPU mask lookup + `MAX_MATERIALS` 16; scene
    `snow_classes`. Douglas looks.
 1. Sink on the body, clip + line, both draw paths, shadow crop, hits follow; final capture; scene
-   `snow_sink`. Trench option shown. Douglas looks.
+   `snow_sink`. Trench option shown. Douglas looks. **Built 2026-12-03, PASS** (NOTES_footprints.md).
 2. Speed in `speed_of` (+ dash); sub-pixel carry measured with and without; scene `snow_walk`. Douglas
    decides the carry.
 3. Burial in `leap_slam`, hole, climb out, crater depth from the centre; scene `snow_land` (no spray).
@@ -170,7 +174,8 @@ water: none (slipping, blocking: later, not here).
 | `materials.cliff`, `materials.water` | thickness 0 | |
 | `materials.*.sink_frac` (× body height) | deep_snow 0.25, snow 0.06, deep_sand 0.04, sand 0.02, mud 0.08, others 0 | |
 | `sink_rate_px_s` | 60 | walking changes only |
-| `sink_line_px` | 2 | darker band above the cut |
+| `sink_line_px` | 2 | darker band above the cut, in the material's `shadow` tint |
+| `sink_trench` | false | option: sunk shins print a trench |
 | `materials.*.speed_mul` | deep_snow 0.6, snow 0.9, deep_sand 0.85, sand 0.95, mud 0.8, others 1 | |
 | `landing_sink_frac` | 0.45 × charge (min: walking sink) | of body height |
 | `hole_radius_frac` | 0.15 | of body height |

@@ -1,4 +1,5 @@
 from csv import reader
+import math
 import os
 from os import walk
 import pygame
@@ -95,9 +96,21 @@ def mask_footprint_size(mask):
 
 
 def mesh_feet_world(sprite):
-    """World pixel a mesh is drawn at (its feet): the hitbox's midbottom for an anchored sprite,
-    else the mask's opaque midbottom, else the hitbox's, else the rect's. The camera draws meshes
-    here and body_regions reads hits from here."""
+    """World pixel a mesh is drawn at (its feet): the ground feet (mesh_ground_feet), lowered on screen by
+    the body's sink in snow (`sink_px` true px, × cos elev; PLAN_deep_snow 2). The camera draws meshes
+    here and body_regions reads hits from here, so hits follow the sunk body."""
+    x, y = mesh_ground_feet(sprite)
+    sink = getattr(sprite, "sink_px", 0.0)
+    if sink:
+        from Settings import VIEW_ELEVATION_DEG
+
+        y += sink * math.cos(math.radians(VIEW_ELEVATION_DEG))
+    return (x, y)
+
+
+def mesh_ground_feet(sprite):
+    """Where a body stands on the ground: the hitbox's midbottom for an anchored sprite, else the mask's
+    opaque midbottom, else the hitbox's, else the rect's. Footprints and ground lookups use this."""
     hitbox = getattr(sprite, "hitbox", None)
     if getattr(sprite, "sprite_anchor_px", None) is not None and hitbox is not None:
         return hitbox.midbottom

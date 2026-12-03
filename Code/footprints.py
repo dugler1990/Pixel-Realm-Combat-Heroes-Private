@@ -125,6 +125,72 @@ def _substeps(prev, feet, cfg):
             for i in range(1, n + 1)]
 
 
+# --- sinking (PLAN_deep_snow.md 2) -------------------------------------------------------------------
+def _foot_sink_frac(body, skin, cfg):
+    """The mean `sink_frac` of the ground cells (mask_px) under his feet now: the posed points low enough
+    to press (press_height_frac), put on the ground where the camera draws them. None: no foot down."""
+    import math
+
+    import numpy as np
+
+    import mesh_points
+    from Support import mesh_ground_feet
+
+    pack = skin.skin.pack
+    scale = skin.height_px / max(pack.height_units, 1e-6)
+    p = mesh_points.cloud(pack).posed(skin.skin.frame_index)
+    q = p[p[:, 2] * scale <= cfg["press_height_frac"] * skin.height_px]
+    if not len(q):
+        return None
+    yaw = math.radians(skin.yaw_deg())
+    c, s = math.cos(yaw), math.sin(yaw)
+    fx, fy = mesh_ground_feet(body)
+    wx = fx + (q[:, 0] * c - q[:, 1] * s) * scale
+    wy = fy - (q[:, 0] * s + q[:, 1] * c) * scale * _sin_elev()
+    grid = int(cfg["mask_px"])
+    cells = np.unique(np.stack([wx // grid, wy // grid], axis=1).astype(np.int64), axis=0)
+    mats = cfg["materials"]
+    total = 0.0
+    for cx, cy in cells:
+        name = material_at((cx + 0.5) * grid, (cy + 0.5) * grid)
+        total += mats[name].get("sink_frac", 0.0) if name is not None else 0.0
+    return total / len(cells)
+
+
+def update_sink(body, dt):
+    """Advance body.sink_px toward the ground under his feet: eased at sink_rate_px_s; airborne 0; the
+    first frame down and a teleport (> teleport_px) snap. Mesh bodies; sprite bodies: step 5."""
+    import math
+
+    from Support import mesh_ground_feet
+
+    skin = getattr(body, "mesh_skin", None)
+    if not enabled or skin is None:
+        body.sink_px = 0.0
+        body._sink_feet = None
+        return
+    cfg = config()
+    if body.airborne:
+        body.sink_px = 0.0
+        body._sink_feet = None                 # landing snaps (step 3 sets the landing depth)
+        return
+    feet = mesh_ground_feet(body)
+    frac = _foot_sink_frac(body, skin, cfg)
+    if frac is not None:
+        body._sink_goal = frac * skin.height_px
+    goal = getattr(body, "_sink_goal", 0.0)
+    prev = getattr(body, "_sink_feet", None)
+    if prev is None or math.hypot(feet[0] - prev[0], feet[1] - prev[1]) > cfg["teleport_px"]:
+        body.sink_px = goal
+    else:
+        step = cfg["sink_rate_px_s"] * (dt if dt and dt > 0 else 0.0)
+        body.sink_px += max(-step, min(step, goal - body.sink_px))
+    body._sink_feet = feet
+    name = material_at(*feet)
+    tint = cfg["materials"][name].get("shadow") if name is not None else None
+    body.sink_tint = tuple(tint) if tint else (1.0, 1.0, 1.0)
+
+
 def _sprite_body(sprite):
     """A body drawn as a sprite (no mesh) that walks: an Entity with a hitbox, not a flat ground piece."""
     from Entity import Entity
@@ -175,7 +241,7 @@ def before_ground(group, focus):
     contact.bodies = []
     if not enabled or not getattr(backend, "supports_prints", False):
         return
-    from Support import mesh_feet_world
+    from Support import mesh_ground_feet
 
     cfg = config()
     texel = int(cfg["texel_px"])
@@ -202,7 +268,7 @@ def before_ground(group, focus):
             skin = getattr(sprite, "mesh_skin", None)
             if skin is None and not _sprite_body(sprite):
                 continue
-            feet = mesh_feet_world(sprite) if skin is not None else sprite.hitbox.midbottom
+            feet = mesh_ground_feet(sprite) if skin is not None else sprite.hitbox.midbottom
             prev = last.get(id(sprite))
             if getattr(sprite, "airborne", False):
                 continue                    # not kept: landing starts fresh (no groove from the air down)
@@ -215,7 +281,10 @@ def before_ground(group, focus):
                 feet_stamps += _sprite_feet(sprite, prev, feet, dt, cfg, (ox, oy), texel)
                 contact.bodies.append((sprite, feet))
                 continue
-            backend.set_print_press(cfg["press_height_frac"] * skin.height_px, cfg["press_curve"], texel)
+            press = cfg["press_height_frac"] * skin.height_px
+            if cfg["sink_trench"]:              # option (PLAN_deep_snow.md 2): the sunk shins cut a trench
+                press += getattr(sprite, "sink_px", 0.0)
+            backend.set_print_press(press, cfg["press_curve"], texel)
             for x, y in _substeps(prev, feet, cfg):
                 skin.draw(backend, (x - ox, y - oy), wearer=sprite)
             contact.bodies.append((sprite, feet))
@@ -354,6 +423,9 @@ def _model_step(group, backend, cfg, target, origin, texel):
 # --- draw (plan: 3. Draw) -----------------------------------------------------------------------------
 capture_request = None      # screen rect: after_ground reads the screen before and after the overlay
 capture_result = None       # (before, after, offset) for that rect
+capture_bodies_request = None   # screen rect: read just before and just after the y-sorted bodies
+capture_bodies_result = None    # (before, after, offset) for that rect: the difference is the bodies
+_bodies_before = None
 
 
 def _light_world():
@@ -398,6 +470,21 @@ def after_ground(group):
         t, (ox - group.offset.x, oy - group.offset.y, t["w"] * contact.texel, t["h"] * contact.texel))
 
 
+def before_bodies(group):
+    """Right before the y-sorted bodies (shadows already down): a test scene's screen read."""
+    global _bodies_before
+    _bodies_before = group.backend.read_screen(capture_bodies_request) if capture_bodies_request else None
+
+
+def after_bodies(group):
+    """Right after the y-sorted bodies: the second read; with before_bodies's, capture_bodies_result."""
+    global capture_bodies_request, capture_bodies_result, _bodies_before
+    if capture_bodies_request and _bodies_before is not None:
+        capture_bodies_result = (_bodies_before, group.backend.read_screen(capture_bodies_request),
+                                 (group.offset.x, group.offset.y))
+        capture_bodies_request = _bodies_before = None
+
+
 def read_contact():
     """(array (h, w), origin world px, texel px) of the last contact pass, or None. Tests only: a GPU stall."""
     if contact.target is None:
@@ -416,6 +503,7 @@ def read_model(ring=False):
 def reset():
     """Off, no surfaces, nothing drawn; the model is cleared on its next use."""
     global enabled, debug_contact, debug_layer, capture_request, capture_result
+    global capture_bodies_request, capture_bodies_result, _bodies_before
     enabled = False
     debug_contact = False
     debug_layer = None
@@ -426,3 +514,4 @@ def reset():
     _impacts.clear()
     model.window = None
     capture_request = capture_result = None
+    capture_bodies_request = capture_bodies_result = _bodies_before = None

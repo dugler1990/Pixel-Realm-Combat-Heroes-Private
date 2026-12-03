@@ -1847,8 +1847,211 @@ class SnowClasses(Scene):
         clear_test_ground(level)
 
 
+class SnowSink(Scene):
+    """Deep snow step 1: sinking. He stands on deep snow, snow and water in turn (teleports); each time the
+    screen is read just before and just after the bodies in one frame, so the difference is him (shadows are
+    drawn before). His drawn top and bottom rows are measured against his hit shape (swing_shape, which
+    follows the sink), taken in the tick that asks: the level draws before it updates, so that is the pose
+    drawn. Their offsets on snow and deep snow must match water's (no sink) within 1 px. Then he walks the
+    deep snow for a look. R: trench option on/off."""
+
+    NAME = "snow_sink"
+    WATCH = ("he stands on deep snow (shins under the snow, a band above the cut), snow (ankles), water (no "
+             "change); then walks deep snow. R: trench on/off")
+    SECONDS = 16.0
+    FAST_SECONDS = 6.0
+    GRASS = False
+    SPOTS = (("deep_snow", 2), ("snow", 1), ("water", 4))
+
+    def setup(self, level):
+        import numpy as np
+        from scipy import ndimage as nd
+
+        import footprints
+
+        self.error, self.results, self.text = "", {}, ""
+        self.trench_saved = footprints.config()["sink_trench"]
+        try:
+            self.rect, cls, cell = lay_snow_ground(level)
+        except FileNotFoundError as missing:
+            self.error = f"art missing: {missing}"
+            return
+        # cells where his capture would take in another drawn sprite (the arena walls): not a spot
+        hero, group = level.player, level.layout_manager.visible_sprites
+        clear = np.ones(cls.shape, bool)
+        for sprite in group.sprites():
+            if sprite is hero or sprite in group.ground_sprites or not hasattr(sprite, "rect"):
+                continue
+            near = sprite.rect.inflate(2 * hero.rect.width + 32, 2 * hero.rect.height + 32).move(-self.rect.left,
+                                                                                                  -self.rect.top)
+            clear[max(near.top // cell, 0):max(near.bottom // cell + 1, 0),
+                  max(near.left // cell, 0):max(near.right // cell + 1, 0)] = False
+        self.points = {}
+        for name, k in self.SPOTS:                    # the cell deepest inside its class
+            dist = nd.distance_transform_edt((cls == k) & clear)
+            r, c = np.unravel_index(int(np.argmax(dist)), dist.shape)
+            self.points[name] = (int(self.rect.left + (c + 0.5) * cell), int(self.rect.top + (r + 0.5) * cell),
+                                 float(dist[r, c] * cell))
+        self.queue = [name for name, _ in self.SPOTS]
+        self.phase = "move"
+        footprints.enabled = True
+
+    def _spot(self, level, name):
+        hero = level.player
+        x, y, _ = self.points[name]
+        hero.hitbox.midbottom = (x, y)
+        hero.plant_sprite_on_hitbox()
+        hero.velocity.update(0, 0)
+        hero.direction.update(0, 0)
+
+    def tick(self, level, dt):
+        import footprints
+
+        if self.error:
+            self.lines = [self.error]
+            return
+        group = level.layout_manager.visible_sprites
+        if not getattr(group.backend, "supports_prints", False):
+            self.error = "no GPU print support (CPU backend: run windowed)"
+            return
+        self.on_hold(level, dt)
+        hero = level.player
+        keys = level.input_manager.current_key_states
+        if self.phase == "move":
+            if self.queue:
+                self.name = self.queue.pop(0)
+                self._spot(level, self.name)
+                self.phase = "settle"
+            else:
+                self._spot(level, "deep_snow")
+                self.walk_from, self.phase = hero.hitbox.midbottom[0], "walk"
+        elif self.phase == "settle":
+            if abs(hero.sink_px - getattr(hero, "_sink_goal", 0.0)) < 1e-6 and hero.mesh_skin is not None:
+                box = hero.hit_rect or hero.rect
+                win_w, win_h = group.backend.get_size()
+                rect = box.inflate(16, 16).move(-group.offset.x, -group.offset.y).clip((0, 0, win_w, win_h))
+                self.capture_rect = rect
+                import mesh_points
+                from Support import mesh_ground_feet
+
+                skin = hero.mesh_skin                 # his top unsunk: the same frame's outline at the ground feet
+                cloud = mesh_points.worn_cloud(skin.skin.pack, [(n, p.pack) for n, p in skin.pieces.items()])
+                whole = cloud.outline(skin.skin.frame_index, skin.yaw_deg(), hero._mesh_scale(skin))
+                top0 = int(mesh_ground_feet(hero)[1]) + whole.dy + min(r.top for r in whole.mask.get_bounding_rects())
+                self.state = (hero.sink_px, hero._sink_goal, hero.swing_shape(),   # what this frame draws
+                              mesh_ground_feet(hero)[1], skin.skin.frame_index, top0)
+                footprints.capture_bodies_request = tuple(rect)
+                self.phase = "capture"
+        elif self.phase == "capture" and footprints.capture_bodies_result is not None:
+            bare, drawn, offset = footprints.capture_bodies_result
+            footprints.capture_bodies_result = None
+            self.results[self.name] = self._measure((drawn, offset), (bare, offset))
+            if not self.queue:
+                self.text = self._summary()
+            self.phase = "move"
+        elif self.phase == "walk":
+            x = hero.hitbox.midbottom[0]
+            keys[pygame.K_RIGHT] = x - self.walk_from < self.points["deep_snow"][2]
+        self.lines = [f"{self.phase} {getattr(self, 'name', '')}  sink {hero.sink_px:.1f} px  "
+                      f"trench {'on' if footprints.config()['sink_trench'] else 'off'} (R)", self.text]
+
+    def on_hold(self, level, dt):
+        import footprints
+
+        if not self.error and pressed_once(level, pygame.K_r):
+            cfg = footprints.config()
+            cfg["sink_trench"] = not cfg["sink_trench"]
+
+    def _measure(self, drawn, bare):
+        """Top / bottom rows of what was drawn of him minus his hit shape's, in px; and how much of each lies
+        outside the other."""
+        import numpy as np
+
+        (a, (ox, oy)), (b, _) = drawn, bare
+        sink, goal, shape, feet_y, frame, top0 = self.state
+        him = np.any(a[..., :3] != b[..., :3], axis=2)
+        rows, cols = np.nonzero(him)
+        if not len(rows):
+            return {"sink": sink, "goal": goal, "error": "nothing drawn"}
+        # world px of each drawn pixel
+        wy = rows + self.capture_rect.y + oy
+        wx = cols + self.capture_rect.x + ox
+        hit = np.zeros((shape.rect.h, shape.rect.w), bool)
+        hy, hx = np.nonzero(pygame.surfarray.array2d(shape.mask.to_surface(setcolor=(255, 255, 255, 255),
+                                                                           unsetcolor=(0, 0, 0, 0))).T)
+        hit[hy, hx] = True
+        iy, ix = (wy - shape.rect.y).astype(int), (wx - shape.rect.x).astype(int)
+        inside = (iy >= 0) & (iy < hit.shape[0]) & (ix >= 0) & (ix < hit.shape[1])
+        on_hit = np.zeros(len(wy), bool)
+        on_hit[inside] = hit[iy[inside], ix[inside]]
+        hit_rows = np.nonzero(hit.any(axis=1))[0] + shape.rect.y
+        dump = os.environ.get("PRCH_PRINTS_DUMP")
+        if dump:                                      # drawn, bare, and him (white) over his hit shape (blue)
+            os.makedirs(dump, exist_ok=True)
+            view = np.zeros(a.shape[:2] + (3,), np.uint8)
+            sy = np.arange(a.shape[0])[:, None] + int(self.capture_rect.y + oy) - shape.rect.y
+            sx = np.arange(a.shape[1])[None, :] + int(self.capture_rect.x + ox) - shape.rect.x
+            ok = (sy >= 0) & (sy < hit.shape[0]) & (sx >= 0) & (sx < hit.shape[1])
+            view[..., 2] = np.where(ok, hit[np.clip(sy, 0, hit.shape[0] - 1), np.clip(sx, 0, hit.shape[1] - 1)], 0) * 160
+            view[him] = (255, 255, 255)
+            for tag, img in (("drawn", a[..., :3]), ("bare", b[..., :3]), ("him", view)):
+                pygame.image.save(pygame.surfarray.make_surface(np.ascontiguousarray(img.swapaxes(0, 1))),
+                                  os.path.join(dump, f"snow_sink_{self.name}_{tag}.png"))
+        return {"sink": sink, "goal": goal, "frame": frame, "top_moved": int(wy.min() - top0),
+                "top_from_feet": int(wy.min() - feet_y), "bottom_from_feet": int(wy.max() - feet_y),
+                "top": int(wy.min() - hit_rows.min()), "bottom": int(wy.max() - hit_rows.max()),
+                "drawn_off_hit": float(1.0 - on_hit.mean()), "drawn_px": int(len(wy)),
+                "drawn_top": int(wy.min()), "drawn_bottom": int(wy.max()),
+                "hit_top": int(hit_rows.min()), "hit_bottom": int(hit_rows.max())}
+
+    def _summary(self):
+        parts = []
+        for name, r in self.results.items():
+            if "error" in r:
+                parts.append(f"{name}: {r['error']}")
+                continue
+            parts.append(f"{name}: sink {r['sink']:.1f} (goal {r['goal']:.1f}), frame {r['frame']}, from ground feet "
+                         f"top {r['top_from_feet']:+d} bottom {r['bottom_from_feet']:+d}; drawn-hit top {r['top']:+d} "
+                         f"bottom {r['bottom']:+d}, drawn off hit {100 * r['drawn_off_hit']:.1f}%, top moved "
+                         f"{r['top_moved']:+d}")
+        return "; ".join(parts)
+
+    def decide(self, level):
+        import footprints
+
+        if self.error:
+            return "fail", self.error
+        if len(self.results) < len(self.SPOTS) or any("error" in r for r in self.results.values()):
+            return "fail", "not all spots measured: " + self._summary()
+        from Settings import VIEW_ELEVATION_DEG
+
+        h = level.player.mesh_skin.height_px
+        mats = footprints.config()["materials"]
+        water = self.results["water"]
+        bad = []
+        for name, _ in self.SPOTS:
+            r = self.results[name]
+            want = mats[name].get("sink_frac", 0.0) * h
+            if abs(r["sink"] - want) > 1e-3:
+                bad.append(f"{name} sink {r['sink']:.2f} != {want:.2f}")
+            for edge in ("top", "bottom"):
+                if abs(r[edge] - water[edge]) > 1:
+                    bad.append(f"{name} {edge} {r[edge]:+d} vs water {water[edge]:+d}")
+            # his top moves down by sink x cos(elev) from this frame's unsunk outline
+            want_shift = r["sink"] * math.cos(math.radians(VIEW_ELEVATION_DEG))
+            if abs(r["top_moved"] - want_shift) > 1:
+                bad.append(f"{name} top moved {r['top_moved']:+d}, want {want_shift:+.1f}")
+        return ("fail" if bad else "pass"), self._summary() + (" | " + "; ".join(bad) if bad else "")
+
+    def teardown(self, level):
+        import footprints
+
+        footprints.config()["sink_trench"] = self.trench_saved
+        clear_test_ground(level)
+
+
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
-                   PrintsMoves, PrintsLand, SnowClasses)
+                   PrintsMoves, PrintsLand, SnowClasses, SnowSink)
 
 
 # --- conditions ------------------------------------------------------------------------------------

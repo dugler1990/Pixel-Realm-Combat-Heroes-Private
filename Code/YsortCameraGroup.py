@@ -500,15 +500,21 @@ class YSortCameraGroup(pygame.sprite.Group):
                 # Anchor the shadow base at the frame's actual feet (lowest opaque row),
                 # not the image's bottom edge — frames whose feet sit above the edge (a
                 # lifted-foot/attack pose) would otherwise detach from their shadow.
-                yb = sprite.rect.top - self.offset.y + _feet_row(img)
-                reach = ih * slen
+                feet_row = _feet_row(img)
+                yb = sprite.rect.top - self.offset.y + feet_row
+                # Sunk in deep ground (PLAN_deep_snow.md 2): the hidden rows cast no shadow; the
+                # shadow still starts at the ground.
+                sink = getattr(sprite, "sink_px", 0.0)
+                rows = max(feet_row - sink, 0.0) if sink > 0 else ih
+                reach = rows * slen
                 if x0 > W + reach or x0 + iw < -reach or yb > H + reach or yb - ih < -reach:
                     continue  # off-screen
                 sx = sdx * reach
                 sy = sdy * reach
                 corners = ((x0 + sx, yb + sy), (x0 + iw + sx, yb + sy), (x0 + iw, yb), (x0, yb))
-                self.backend.draw_shadow(img, corners, id(img), sstr)
+                self.backend.draw_shadow(img, corners, id(img), sstr, rows=rows if sink > 0 else None)
 
+        footprints.before_bodies(self)
         player_drawn = False
         aerial_sprites = []
         for sprite in sorted(self.sprites(), key=sprite_feet_sort_y):
@@ -527,6 +533,7 @@ class YSortCameraGroup(pygame.sprite.Group):
                     self._apply_grass_force( sprite.rect.center , 110 , 40)
         from mesh_boss import flush_body_mask_log
         flush_body_mask_log(pygame.time.get_ticks())
+        footprints.after_bodies(self)
 
         if callable(mid_fx_draw):
             mid_fx_draw()
