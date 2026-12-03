@@ -110,3 +110,4 @@ Paths:
 - Apprentice vs ice wizard: both have a good/necro split.
 - Evolution models: a new body per stage, or one body that changes.
 - Pipeline for any new mesh hero: `.cursor/plans/character_pipeline.plan.md`.
+- Cosmic north void-ice vs south Hellscar heat (cult partly wrong; Anunnaki as possible third pole): raw in `docs/lore/NOTES_raw.md` (2026-12-02).
