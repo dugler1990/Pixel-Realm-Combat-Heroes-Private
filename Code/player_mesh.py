@@ -197,6 +197,14 @@ class PlayerMesh:
             self._pose_for = made_for
         return self._pose
 
+    def weapon_arm(self):
+        """The arm (roles.py limb) whose hand holds his weapon, or None: no weapon held, or a body without roles."""
+        roles = self.skin.pack.roles
+        grip = next((p.pack.grip for p in self.pieces.values() if p.pack.grip), None)
+        if roles is None or grip is None:
+            return None
+        return next((arm for arm in (roles.hand_limb(h["hand"]) for h in grip["hands"]) if arm), None)
+
     def clear_box(self):
         """(lo, hi) in model space holding his body and everything he wears or holds in his pose now
         (mesh_pose.pose_box), for the draw's depth clear; None for a body without a skeleton (the pack's stored

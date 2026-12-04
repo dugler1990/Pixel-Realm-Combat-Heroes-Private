@@ -27,6 +27,7 @@ import equipment
 import logging
 from abilities.registry import build_action_controller, load_evasion_loadout
 from stamina import max_stamina, recover
+import wounds as wound_rules
 
 class BasePlayer(Entity):
     # Bare direction names are the walk cycles; every other status ("_idle", "_attack",
@@ -172,6 +173,9 @@ class BasePlayer(Entity):
         self.speed_multiplier = 1 
         
         self.hit_time = None  # when the last hit landed (ms), stamped by take_damage
+        self.wounds = wound_rules.WoundState()   # limb wounds (wounds.py); they show and act on a mesh hero only
+        self._bleed_ms = pygame.time.get_ticks()
+        self._bleed_owed = 0.0                   # bled health not yet a whole point
 
         # Import Sound
         self.weapon_attack_sound = sounds.get("../Audio/Sword.wav", 0.2)
@@ -211,6 +215,67 @@ class BasePlayer(Entity):
             attack_type,
             self.health,
         )
+
+    def weapon_arm(self):
+        """The arm that holds his weapon (a roles.py limb): the held weapon's grip hand; bare hands, his right."""
+        skin = getattr(self, "mesh_skin", None)
+        return (skin.weapon_arm() if skin is not None else None) or wound_rules.BARE_ARM
+
+    def receive_interaction(self, ctx: InteractionContext):
+        """Damage goes through Entity.take_damage as before. A mesh hero's lost health also wounds the limb the
+        hit landed on: the body part the armour found for it (body_regions.hit_layers), so armour and wounds
+        agree. A hit without a pixel uses the middle of the source's overlap with his hitbox. The ground,
+        temperature, stamina and his own bleeding never wound."""
+        health_before = self.health
+        super().receive_interaction(ctx)
+        if ctx.kind != "damage" or ctx.source_kind in ("environment", "temperature", "stamina", "bleed"):
+            return
+        if getattr(self, "mesh_skin", None) is None or self.health >= health_before:
+            return
+        contact = ctx.contact
+        if contact is None:
+            box = getattr(ctx.source, "rect", None)
+            if box is None:
+                return
+            overlap = box.clip(self.hitbox)
+            contact = overlap.center if overlap.w and overlap.h else box.center
+        import body_regions
+        region, side = defence_profile.SLOTS[body_regions.hit_layers(self, contact, ctx.toward).slot]
+        limb = wound_rules.limb_of_region(region, side)
+        broke = limb is not None and self.wounds.hit(limb, health_before - self.health, pygame.time.get_ticks())
+        _combat_log.debug(
+            "wound_hit region=%s side=%s limb=%s broke=%s limb_hp=%s source=%s contact=%s",
+            region, side, limb, broke, self.wounds.limb_hp.get(limb),
+            type(ctx.source).__name__ if ctx.source is not None else None, contact,
+        )
+
+    def _bleed(self):
+        """A fresh break bleeds (wounds.py): whole health points, through the resolver like venom's, so health
+        still goes down in one place. It wounds no limb."""
+        now = pygame.time.get_ticks()
+        self._bleed_owed += self.wounds.bleed(now, self._bleed_ms)
+        self._bleed_ms = now
+        whole = int(self._bleed_owed)
+        if whole < 1:
+            return
+        self._bleed_owed -= whole
+        resolver = getattr(getattr(self, "level", None), "interaction_resolver", None)
+        if resolver is not None:
+            resolver.apply(InteractionContext(kind="damage", source_kind="bleed", source_team="environment",
+                                              target=self, amount=whole, tags={"bleed"}))
+
+    def _wound_debug_keys(self):
+        """F9-F12 break a limb, F13 heals all. Only with PRCH_WOUND_DEBUG=1, and only on a mesh hero. (F6-F8 are
+        the benchmark toggles in Level4.)"""
+        if os.environ.get("PRCH_WOUND_DEBUG") != "1" or getattr(self, "mesh_skin", None) is None:
+            return
+        now = pygame.time.get_ticks()
+        for key, limb in ((pygame.K_F9, "arm_r"), (pygame.K_F10, "arm_l"),
+                          (pygame.K_F11, "leg_r"), (pygame.K_F12, "leg_l")):
+            if self.input_manager.is_key_just_pressed(key):
+                self.wounds.hit(limb, wound_rules.LIMB_HP, now)
+        if self.input_manager.is_key_just_pressed(pygame.K_F13):
+            self.wounds.heal_all()
 
     def scale_animation(self):
         if hasattr(self, "TILESIZE"):
@@ -504,6 +569,7 @@ class BasePlayer(Entity):
             self.direction.x = 0
             self.direction.y = 0
             return
+        self._wound_debug_keys()
         dialogue = getattr(getattr(self, "level", None), "dialogue", None)
         if dialogue is not None and dialogue.blocks_gameplay():
             dialogue.handle_input(self.input_manager)
@@ -697,10 +763,13 @@ class BasePlayer(Entity):
         self.animate()
         self.action_controller.tick(self, dt, QuadTree, entity_quad_tree)
         if not self.action_controller.suppresses_locomotion(self):
-            speed = speed_of(self)
+            speed = speed_of(self) * self.wounds.speed_factor()   # a broken leg slows him (wounds.py)
             if not self.running and self._leap_runtime is None:   # a plain press walks; the leap's air steer as before
                 speed *= WALK_SPEED_FACTOR
             self.move(speed, QuadTree, entity_quad_tree)
+        self._bleed()
+        if self.is_dead:
+            return
         if self.mesh_skin is not None:
             self.mesh_skin.update(self, dt)
         self.energy_recovery()

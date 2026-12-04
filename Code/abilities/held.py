@@ -16,6 +16,9 @@ class HeldWeaponAbility(PlayerAbility):
     def try_start(self, entity, context, **kwargs) -> bool:
         import pygame
 
+        wounds = getattr(entity, "wounds", None)
+        if wounds is not None and not wounds.can_swing(entity.weapon_arm()):
+            return False                         # the arm that holds the weapon is broken (wounds.py)
         entity.attacking = True
         entity.attack_time = pygame.time.get_ticks()
         entity.attack_kind = "attack"            # the mesh clip it plays (player_mesh)
