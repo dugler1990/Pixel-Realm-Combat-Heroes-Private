@@ -405,6 +405,8 @@ def s_sides(ctx: Ctx, a) -> None:
 
 
 def pod_args(ctx: Ctx, a) -> list:
+    if os.environ.get("POD_JUPYTER"):          # pod without a public IP: gpu_box/pod.py JupyterPod
+        return ["--host", "jupyter", "--port", "0", "--work", ctx.work]
     host, port = a.host or os.environ.get("POD_HOST"), a.port or os.environ.get("POD_PORT")
     if not host or not port:
         raise Stop("a pod step: start a pod, then rerun with --host <ip> --port <port> (or set POD_HOST / POD_PORT)")

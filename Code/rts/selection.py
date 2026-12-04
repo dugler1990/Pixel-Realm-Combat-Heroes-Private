@@ -93,6 +93,7 @@ class SelectableRegistry:
             "rts_building",
             "rts_unit",
             "resource_node",
+            "chinampa",
             "build_site",
         )
 

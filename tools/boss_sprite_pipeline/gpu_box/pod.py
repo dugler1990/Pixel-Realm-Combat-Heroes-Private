@@ -102,6 +102,38 @@ class Pod:
             time.sleep(POLL)
 
 
+class JupyterPod(Pod):
+    """A pod without a public IP (RunPod Community): the same steps, files through its Jupyter and commands through
+    the ssh.runpod.io proxy (jupyter_link.py; POD_JUPYTER, POD_JUPYTER_TOKEN, POD_PROXY). Chosen with --host jupyter."""
+
+    def __init__(self):
+        self.host, self.port, self.key = "jupyter", "0", None
+
+    def ssh(self, cmd: str, stdin: bytes | None = None, check: bool = True) -> str:
+        import jupyter_link
+        if stdin is not None:
+            sys.exit("the Jupyter link cannot pass stdin (token: put it on the pod another way)")
+        out, rc = jupyter_link.run(cmd, timeout=3600)
+        if check and rc:
+            sys.exit(f"pod command failed ({rc}): {cmd}\n{out[-2000:]}")
+        return out
+
+    def put(self, local: Path, remote: str) -> None:
+        import jupyter_link
+        print(f"  push {local} -> {remote}", flush=True)
+        jupyter_link.put(local, remote)
+        self.ssh(f"find {shlex.quote(remote)} -name '*.sh' -exec sed -i 's/\\r$//' {{}} +")
+
+    def get(self, remote: str, local: Path) -> None:
+        import jupyter_link
+        print(f"  pull {remote} -> {local}", flush=True)
+        jupyter_link.get(remote, local)
+
+    def run_detached(self, cmd: str, log: str) -> None:
+        cmd = f"{cmd}; echo RUN_EXIT $?"
+        self.ssh(f"mkdir -p /workspace/logs; setsid nohup bash -c {shlex.quote(cmd)} > {log} 2>&1 < /dev/null &")
+
+
 def step_trellis(pod: Pod, action: str, work: Path, models: list[str]) -> None:
     if action == "push":
         pod.ssh("mkdir -p /workspace/gpu_box /workspace/in /workspace/out /workspace/logs")
@@ -274,11 +306,15 @@ def main(argv=None) -> None:
     ap.add_argument("--mesh", type=Path, help="unirig: the mesh to rig (the picked TRELLIS glb)")
     ap.add_argument("--models", default=",".join(MODELS), help="trellis: the models to build / pull, comma-separated")
     a = ap.parse_args(argv)
-    if not a.host or not a.port:
+    if a.host == "jupyter":                      # no public IP: Jupyter + proxy (JupyterPod)
+        sys.path.insert(0, str(HERE))
+        pod = JupyterPod()
+    elif not a.host or not a.port:
         ap.error("give --host and --port (or POD_HOST / POD_PORT)")
-    if not a.key.is_file():
+    elif not a.key.is_file():
         ap.error(f"no key at {a.key}")
-    pod = Pod(a.host, a.port, a.key)
+    else:
+        pod = Pod(a.host, a.port, a.key)
     if a.action == "token":
         send_token(pod)
     elif a.step == "trellis":

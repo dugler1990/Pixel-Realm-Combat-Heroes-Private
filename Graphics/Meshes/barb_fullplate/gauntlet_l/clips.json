@@ -74,10 +74,6 @@
       1,
       60
     ],
-    "frames": [
-      1,
-      60
-    ],
     "timing": {
       "crouch": {
         "frames": [
@@ -106,7 +102,11 @@
           60
         ]
       }
-    }
+    },
+    "frames": [
+      1,
+      60
+    ]
   },
   "fps": 30,
   "made_by": "export_outfit.py barb/fullplate slot gauntlet_l"

@@ -26,6 +26,9 @@ holes; armour on the skin's weights + hide 0.18 skin + 0.06 holes, but plates be
 Full plate, c = 0, 0.25, 0.5 (test values, the user picks). Measured by depth on every 3rd frame of the six
 clips x 4 facings: skin in front of armour, see-through holes, plate stretch. Then the user looks in the game.
 
+Result (2026-12-03, PROCESS_armour_hide.md log): skin 2.07 % -> 0.29 %, holes 0.22 %, stretch worst 8.1 % at
+c = 0.5; the user played it: "okay, not perfect". Chosen: c = 0.5 (`plate_bend` in the outfit file).
+
 ## Then
 
 Every outfit through `equip_install.py`; a few tests; docs (PROCESS_equipment.md, explode2/PLAN.md step 11).

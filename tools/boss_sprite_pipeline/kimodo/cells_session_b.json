@@ -1,0 +1,119 @@
+[
+ {
+  "name": "r2_cross_fullbody_own",
+  "prompt": "A boxer in a guard stance throws a powerful straight right punch, turning his hips, and returns to his guard.",
+  "duration": "1.5",
+  "samples": 3,
+  "seed": 12345,
+  "constraints": "/workspace/cons/b/r2_cross_fullbody_own.json"
+ },
+ {
+  "name": "r2_cross_endeff_own",
+  "prompt": "A boxer in a guard stance throws a powerful straight right punch, turning his hips, and returns to his guard.",
+  "duration": "1.5",
+  "samples": 3,
+  "seed": 12345,
+  "constraints": "/workspace/cons/b/r2_cross_endeff_own.json"
+ },
+ {
+  "name": "r2_cross_fullbody_4s",
+  "prompt": "A boxer in a guard stance throws a powerful straight right punch, turning his hips, and returns to his guard.",
+  "duration": "4.0",
+  "samples": 3,
+  "seed": 12345,
+  "constraints": "/workspace/cons/b/r2_cross_fullbody_4s.json"
+ },
+ {
+  "name": "r2_cross_endeff_4s",
+  "prompt": "A boxer in a guard stance throws a powerful straight right punch, turning his hips, and returns to his guard.",
+  "duration": "4.0",
+  "samples": 3,
+  "seed": 12345,
+  "constraints": "/workspace/cons/b/r2_cross_endeff_4s.json"
+ },
+ {
+  "name": "r2_roundhouse_fullbody_own",
+  "prompt": "A fighter in a guard stance pivots on his left foot and swings his right leg in a roundhouse kick at chest height, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "constraints": "/workspace/cons/b/r2_roundhouse_fullbody_own.json"
+ },
+ {
+  "name": "r2_roundhouse_endeff_own",
+  "prompt": "A fighter in a guard stance pivots on his left foot and swings his right leg in a roundhouse kick at chest height, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "constraints": "/workspace/cons/b/r2_roundhouse_endeff_own.json"
+ },
+ {
+  "name": "r2_roundhouse_fullbody_4s",
+  "prompt": "A fighter in a guard stance pivots on his left foot and swings his right leg in a roundhouse kick at chest height, then returns to his guard.",
+  "duration": "4.0",
+  "samples": 3,
+  "seed": 12345,
+  "constraints": "/workspace/cons/b/r2_roundhouse_fullbody_4s.json"
+ },
+ {
+  "name": "r2_roundhouse_endeff_4s",
+  "prompt": "A fighter in a guard stance pivots on his left foot and swings his right leg in a roundhouse kick at chest height, then returns to his guard.",
+  "duration": "4.0",
+  "samples": 3,
+  "seed": 12345,
+  "constraints": "/workspace/cons/b/r2_roundhouse_endeff_4s.json"
+ },
+ {
+  "name": "r2_roll_side_fullbody_own",
+  "prompt": "A big strong man dives and rolls to his left side and comes back up into a ready stance.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 34567,
+  "constraints": "/workspace/cons/b/r2_roll_side_fullbody_own.json"
+ },
+ {
+  "name": "r2_roll_side_endeff_own",
+  "prompt": "A big strong man dives and rolls to his left side and comes back up into a ready stance.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 34567,
+  "constraints": "/workspace/cons/b/r2_roll_side_endeff_own.json"
+ },
+ {
+  "name": "r2_roll_side_fullbody_4s",
+  "prompt": "A big strong man dives and rolls to his left side and comes back up into a ready stance.",
+  "duration": "4.0",
+  "samples": 3,
+  "seed": 34567,
+  "constraints": "/workspace/cons/b/r2_roll_side_fullbody_4s.json"
+ },
+ {
+  "name": "r2_roll_side_endeff_4s",
+  "prompt": "A big strong man dives and rolls to his left side and comes back up into a ready stance.",
+  "duration": "4.0",
+  "samples": 3,
+  "seed": 34567,
+  "constraints": "/workspace/cons/b/r2_roll_side_endeff_4s.json"
+ },
+ {
+  "name": "r3a_roundhouse_low",
+  "prompt": "A fighter in a guard stance pivots on his left foot and swings his right leg in a roundhouse kick at thigh height, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345
+ },
+ {
+  "name": "r3a_roundhouse_mid",
+  "prompt": "A fighter in a guard stance pivots on his left foot and swings his right leg in a roundhouse kick at chest height, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345
+ },
+ {
+  "name": "r3a_roundhouse_high",
+  "prompt": "A fighter in a guard stance pivots on his left foot and swings his right leg in a roundhouse kick at head height, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345
+ }
+]

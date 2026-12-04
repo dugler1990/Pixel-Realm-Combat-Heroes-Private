@@ -181,6 +181,7 @@
     </div>
     <div class="row" style="margin-top:8px">
       <label class="row" style="margin:0" title="Thin cyan lines traced from the original (its piece of the composed map): cliffs, rivers, roads, edges. They move with the padding. If they sit on the same features in the generation, it shows what it should."><input id="showlines" type="checkbox"> original's lines</label>
+      <label class="row" style="margin:0" title="Result view: the whole picture this level was cut from, behind the level cut to its shape, with every level's outline (this one in yellow). Hold O to hide the level and see the picture alone."><input id="showarea" type="checkbox"> whole area</label>
       <button id="showorig" title="Hold (or hold O): the original in place of the generation, where the padding is. Let go to flick back.">Original (hold O)</button>
     </div>
     <div id="offnote" class="err" style="display:none; margin-top:6px"></div>
@@ -409,9 +410,32 @@ function clearLayers() {
   S.layers = {};
 }
 
+// The whole area (PLAN_review_whole_area.md): the picture the levels were cut from, behind the
+// level cut to its shape, with every level's outline. Result view only.
+const areaOn = () => S.view === 'result' && !S.fix.open && $('showarea').checked && !!(info() && info().area);
+function areaBounds() { const a = info().area; return [[a.y, a.x], [a.y + a.height, a.x + a.width]]; }
+function pieceUrl() {
+  const i = info();
+  return `/api/level/${i.id}/image/piece?attempt=${i.attempt}&v=${i.images.result || 0}`;
+}
+// Their own pane: pictures added later would otherwise cover the lines.
+map.createPane('arealines');
+map.getPane('arealines').style.zIndex = 450;
+map.getPane('arealines').style.pointerEvents = 'none';
+function addAreaLines() {
+  const i = info();
+  S.layers.arealines = L.layerGroup(i.area.levels.map(l => {
+    const mine = l.id === i.id;
+    return L.polygon(l.points.map(([x, y]) => [y, x]), { pane: 'arealines', fill: false, interactive: false,
+                                                        color: mine ? '#ffe100' : '#ffffff', weight: mine ? 4 : 2 })
+      .bindTooltip(l.id, { permanent: true, direction: 'center' });
+  })).addTo(map);
+}
+
 function drawLayers(fit) {
   clearLayers();
   const i = info();
+  $('showarea').disabled = !(S.view === 'result' && i && i.area);
   if (!i || i.attempt === null) { showPair(); return; }
   const full = [[0, 0], [i.height, i.width]];
   if (S.view === 'align') {
@@ -431,11 +455,15 @@ function drawLayers(fit) {
   } else if (S.view === 'result' && S.fix.open) {
     drawFix(full);
   } else if (S.view === 'result') {
-    if (i.images.result) S.layers.result = L.imageOverlay(imageUrl('result'), full).addTo(map);
+    const area = areaOn();
+    if (area) S.layers.area = L.imageOverlay(`/api/level/${i.id}/image/area?v=${i.area.v}`, areaBounds()).addTo(map);
+    if (i.images.result) S.layers.result = L.imageOverlay(area ? pieceUrl() : imageUrl('result'), full,
+                                                          { opacity: area && S.showingOriginal ? 0 : 1 }).addTo(map);
     else say('No placed image for this attempt yet.');
     if ($('showsrc').checked) S.layers.sources = L.imageOverlay(sourcesUrl(), full).addTo(map);
     addOriginalLayers(full);
     addColourLayers(full);
+    if (area) addAreaLines();
   } else if (S.view === 'blend') {
     renderBlend();
     const url = blendUrl(S.blendHeld ? 'placed' : S.blendShow);
@@ -447,7 +475,7 @@ function drawLayers(fit) {
   }
   showPair();
   $('side').classList.toggle('blend-on', S.view === 'blend');
-  if (fit && S.view !== 'upscale') map.fitBounds(full);
+  if (fit && S.view !== 'upscale') map.fitBounds(areaOn() ? areaBounds() : full);
   $('map').classList.toggle('dragpad', S.view === 'align' && canMove());
 }
 
@@ -1214,7 +1242,7 @@ $('showfit').onchange = () => drawLayers(false);
 // The original (the cell's piece of the composed map) sits in the canvas frame, as the padding.
 function originalUrl(kind) { return `/api/level/${info().id}/image/${kind}`; }
 function addOriginalLayers(bounds) {
-  S.layers.original = L.imageOverlay(originalUrl('original'), bounds, { opacity: S.showingOriginal ? 1 : 0 }).addTo(map);
+  S.layers.original = L.imageOverlay(originalUrl('original'), bounds, { opacity: S.showingOriginal && !areaOn() ? 1 : 0 }).addTo(map);
   if ($('showlines').checked) S.layers.lines = L.imageOverlay(originalUrl('original_lines'), bounds).addTo(map);
   if (S.layers.original) S.layers.original.bringToFront();
   if (S.layers.lines) S.layers.lines.bringToFront();
@@ -1222,10 +1250,13 @@ function addOriginalLayers(bounds) {
 function showOriginal(on) {
   S.showingOriginal = on;
   $('showorig').classList.toggle('on', on);
+  // Whole area on: the level goes, the picture it was cut from shows through.
+  if (areaOn()) { if (S.layers.result) S.layers.result.setOpacity(on ? 0 : 1); return; }
   if (S.layers.original) { S.layers.original.setOpacity(on ? 1 : 0); if (on) S.layers.original.bringToFront(); }
   if (S.layers.lines) S.layers.lines.bringToFront();
 }
 $('showlines').onchange = () => drawLayers(false);
+$('showarea').onchange = () => drawLayers(true);
 $('showorig').onmousedown = () => showOriginal(true);
 for (const ev of ['mouseup', 'mouseleave']) $('showorig').addEventListener(ev, () => showOriginal(false));
 document.addEventListener('keydown', e => {

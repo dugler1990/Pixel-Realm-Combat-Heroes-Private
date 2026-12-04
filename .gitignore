@@ -112,3 +112,7 @@ levels/Frostreach/frostreach_07_02_leo/
 
 # Pod sync mirrors (GBs of pod output); never commit.
 generated/pod_sync/
+
+# Armour-hide trial packs (26 MB each, test-only builds); never commit.
+Graphics/Meshes/_trial_*/
+levels/Frostreach/frostreach_07_02_refined/

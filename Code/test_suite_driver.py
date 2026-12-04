@@ -29,7 +29,7 @@ from damage_data import attack
 from Entity import knockback_scale
 from hashRect import HashableRect
 from Interaction import InteractionContext
-from Settings import WALK_SPEED_FACTOR, ability_data
+from Settings import TILESIZE, WALK_SPEED_FACTOR, ability_data, monster_data
 
 ARCHER = "warrior_00"
 FULL_PLATE = ("barb_fullplate_belt", "barb_fullplate_boot_l", "barb_fullplate_boot_r", "barb_fullplate_chest",
@@ -1350,9 +1350,314 @@ class StuckArrows(Scene):
         stuck_arrows.forget(level.player)
 
 
+class Wave(Scene):
+    """Stay in the arena. Ctrl+E builds a wave, Spawn puts it in a corner, then you fight."""
+
+    NAME = "wave"
+    WATCH = "Ctrl+E builds a wave. Spawn, then fight. It stays until you close the window."
+    SECONDS = None
+    FAST_SECONDS = 0.0
+    _ROWS = ("type", "count", "corner", "add", "groups", "health", "spawn", "clear")
+    _CORNERS = ("NW", "NE", "SW", "SE")
+    _STEP = 48
+
+    def setup(self, level):
+        hero = level.player
+        self.open = False
+        self.row = 0
+        self.types = sorted(monster_data)
+        self.type_i = self.types.index("demon_dog") if "demon_dog" in self.types else 0
+        self.count = 1
+        self.corner_i = 0
+        self.groups = []
+        self.cap = max(100, int(hero.stats.get("health", hero.health)))
+        self.health = self.cap
+        self.tile = TILESIZE
+        self.box = level._benchmark_arena_tile_bounds()[:4]
+        level.wave_menu_open = False
+        self.lines = self._text(level)
+
+    def tick(self, level, dt):
+        keys = level.input_manager
+        ctrl = keys.is_key_pressed(pygame.K_LCTRL) or keys.is_key_pressed(pygame.K_RCTRL)
+        if ctrl and keys.is_key_just_pressed(pygame.K_e):
+            self.open = not self.open
+        elif self.open and keys.is_key_just_pressed(pygame.K_ESCAPE):
+            self.open = False
+        elif self.open:
+            self._keys(level, keys)
+        level.wave_menu_open = self.open
+        self.lines = self._text(level)
+
+    def _keys(self, level, keys):
+        if keys.is_key_just_pressed(pygame.K_UP):
+            self.row = (self.row - 1) % len(self._ROWS)
+        elif keys.is_key_just_pressed(pygame.K_DOWN):
+            self.row = (self.row + 1) % len(self._ROWS)
+        elif keys.is_key_just_pressed(pygame.K_LEFT):
+            self._change(level, -1)
+        elif keys.is_key_just_pressed(pygame.K_RIGHT):
+            self._change(level, 1)
+        elif keys.is_key_just_pressed(pygame.K_RETURN):
+            self._act(level)
+
+    def _change(self, level, step):
+        row = self._ROWS[self.row]
+        if row == "type":
+            self.type_i = (self.type_i + step) % len(self.types)
+        elif row == "count":
+            self.count = min(20, max(1, self.count + step))
+        elif row == "corner":
+            self.corner_i = (self.corner_i + step) % len(self._CORNERS)
+        elif row == "health":
+            self.health = min(self.cap, max(100, self.health + step * 100))
+            self._apply_health(level)
+
+    def _act(self, level):
+        row = self._ROWS[self.row]
+        if row == "add":
+            self.groups.append((self.count, self.types[self.type_i], self._CORNERS[self.corner_i]))
+        elif row == "groups" and self.groups:
+            self.groups.pop()
+        elif row == "spawn":
+            self._spawn(level)
+            self.open = False
+        elif row == "clear":
+            remove_enemies(level)
+
+    def _apply_health(self, level):
+        hero = level.player
+        hero.stats["health"] = self.health
+        hero.health = self.health
+
+    def _corner_feet(self, corner, index):
+        """Feet of one body, inside the open floor, stepped toward the middle."""
+        min_tx, max_tx, min_ty, max_ty = self.box
+        tile = self.tile
+        col, row = index % 5, index // 5
+        spot = {
+            "NW": (min_tx + 1, min_ty + 1, 1, 1),
+            "NE": (max_tx - 1, min_ty + 1, -1, 1),
+            "SW": (min_tx + 1, max_ty - 1, 1, -1),
+            "SE": (max_tx - 1, max_ty - 1, -1, -1),
+        }[corner]
+        tx, ty, sx, sy = spot
+        x = (tx + 0.5) * tile + sx * col * self._STEP
+        y = (ty + 0.5) * tile + sy * row * self._STEP
+        return x, y
+
+    def _spawn(self, level):
+        px, py = level.player.hitbox.midbottom
+        for count, name, corner in self.groups:
+            for i in range(count):
+                x, y = self._corner_feet(corner, i)
+                spawn_at(level, name, x - px, y - py)
+
+    def _text(self, level):
+        alive = len(getattr(level.spawner, "enemies", ()) or ())
+        if not self.open:
+            return [f"Ctrl+E    health {level.player.health:.0f}    alive {alive}"]
+        rows = []
+        shown = {
+            "type": self.types[self.type_i],
+            "count": str(self.count),
+            "corner": self._CORNERS[self.corner_i],
+            "add": "",
+            "groups": "enter drops the last",
+            "health": f"{self.health:.0f}",
+            "spawn": "",
+            "clear": "",
+        }
+        for i, name in enumerate(self._ROWS):
+            mark = ">" if i == self.row else " "
+            rows.append(f"{mark} {name}  {shown[name]}".rstrip())
+        if not self.groups:
+            rows.append("  (no groups yet)")
+        for count, name, corner in self.groups:
+            rows.append(f"  {count}  {name}  {corner}")
+        rows.append(f"alive {alive}    arrows change    enter acts    esc closes")
+        return rows
+
+    def decide(self, level):
+        return "probe", f"groups {len(self.groups)} health {self.health:.0f}"
+
+    def teardown(self, level):
+        level.wave_menu_open = False
+
+
+class _IceFogDebugDraw:
+    """Yellow circle + last wrap chord over the arena (like the toy playground diagram)."""
+
+    def __init__(self, ordeal):
+        self.ordeal = ordeal
+        self.last_chord = None
+
+    def draw(self, camera):
+        c = self.ordeal.circle
+        pad = 12
+        size = int(c.r * 2) + pad * 2
+        surf = pygame.Surface((size, size), pygame.SRCALPHA)
+        mid = size // 2
+        pygame.draw.circle(surf, (255, 220, 60), (mid, mid), int(c.r), 2)
+        pygame.draw.circle(surf, (255, 220, 60), (mid, mid), 3)
+        if self.last_chord is not None:
+            (fx, fy), (tx, ty) = self.last_chord
+            pygame.draw.line(
+                surf,
+                (120, 200, 255),
+                (int(fx - c.cx + mid), int(fy - c.cy + mid)),
+                (int(tx - c.cx + mid), int(ty - c.cy + mid)),
+                2,
+            )
+        ox = c.cx - mid - camera.offset.x
+        oy = c.cy - mid - camera.offset.y
+        camera.backend.blit(surf, (ox, oy), cache_key=id(surf))
+
+
+class IceFog(Scene):
+    """Wrap fog circle + fluid fog + snow/wind + one ice ghost. Named: --scenario ice_fog."""
+
+    NAME = "ice_fog"
+    WATCH = "big yellow circle + fluid fog: walk out to wrap. one ice ghost attacks. wind whisper."
+    SECONDS = 600.0
+    FAST_SECONDS = 0.8
+    GRASS = False
+    HOUR = 14
+    # Fixture ordeal_wrap.json uses r=120; scene play needs at least 2x that.
+    CIRCLE_RADIUS = 240.0
+
+    def __init__(self):
+        super().__init__()
+        self.ordeal = None
+        self.debug = None
+        self.drip = None
+        self.ghost = None
+        self.wraps = 0
+        self._fast_pushed = False
+
+    def setup(self, level):
+        import json
+        from pathlib import Path
+
+        from ice_fog.config import ordeal_config_from_dict
+        from ice_fog.fluid_fog import FogFluidDrip
+        from ice_fog.geometry import FogCircle
+        from ice_fog.ordeal import FogOrdeal
+        from Settings import DEBUG_PIN_WIND_DIRECTION, DEBUG_PIN_WIND_INTENSITY
+
+        hero = level.player.hitbox.center
+        fixture = (
+            Path(__file__).resolve().parents[1]
+            / "tests"
+            / "fixtures"
+            / "ice_fog"
+            / "ordeal_wrap.json"
+        )
+        data = json.loads(fixture.read_text(encoding="utf-8"))
+        cfg = ordeal_config_from_dict(data)
+        r = max(float(cfg.circle.r or 0), float(self.CIRCLE_RADIUS))
+        cfg.circle = FogCircle(float(hero[0]), float(hero[1]), r)
+        self.ordeal = FogOrdeal(cfg)
+        self.debug = _IceFogDebugDraw(self.ordeal)
+        self.drip = FogFluidDrip()
+        level.ice_fog = self.ordeal
+        level.layout_manager.visible_sprites.ice_fog_debug = self.debug
+
+        weather = level.weather
+        weather.set_climate("snowy_cold")
+        weather.force_weather("snow", intensity=2, duration_s=60 * 60)
+        weather.wind_direction = float(DEBUG_PIN_WIND_DIRECTION)
+        weather.wind_intensity = float(DEBUG_PIN_WIND_INTENSITY)
+        self._wind_dir = float(DEBUG_PIN_WIND_DIRECTION)
+        self._wind_intensity = float(DEBUG_PIN_WIND_INTENSITY)
+
+        fluid = getattr(level, "fluid_smoke", None)
+        self.drip.attach(fluid)
+        self.drip.burst(fluid, self.ordeal.circle)
+
+        # Ghost just outside the east rim — walks in and attacks.
+        self.ghost = spawn_at(level, "ice_ghost", int(r + 40), 0)
+
+        # Start tangled at center (whisper fires once).
+        now = pygame.time.get_ticks()
+        for event in self.ordeal.update_position(hero[0], hero[1], now_ms=now):
+            if event.get("type") == "whisper":
+                dialogue = getattr(level, "dialogue", None)
+                if dialogue is not None:
+                    dialogue.push_whisper_line(event["line_id"], now)
+
+    def tick(self, level, dt):
+        from Settings import DEBUG_PIN_WIND_DIRECTION, DEBUG_PIN_WIND_INTENSITY
+
+        weather = level.weather
+        weather.wind_direction = getattr(self, "_wind_dir", DEBUG_PIN_WIND_DIRECTION)
+        weather.wind_intensity = getattr(self, "_wind_intensity", DEBUG_PIN_WIND_INTENSITY)
+
+        hero = level.player
+        if RUNTIME.fast_mode and not self._fast_pushed and self.ordeal is not None:
+            self._fast_pushed = True
+            c = self.ordeal.circle
+            hero.hitbox.center = (int(c.cx + c.r + 40), int(c.cy))
+            hero.velocity.update(0, 0)
+            hero.direction.update(0, 0)
+            hero.plant_sprite_on_hitbox()
+
+        if self.ordeal is None:
+            return
+        now = pygame.time.get_ticks()
+        if self.drip is not None:
+            self.drip.tick(getattr(level, "fluid_smoke", None), self.ordeal.circle, now)
+
+        events = self.ordeal.update_position(
+            hero.hitbox.centerx, hero.hitbox.centery, now_ms=now
+        )
+        for event in events:
+            kind = event.get("type")
+            if kind == "teleported":
+                to = event.get("to")
+                if to is not None:
+                    hero.hitbox.center = (int(to[0]), int(to[1]))
+                    hero.velocity.update(0, 0)
+                    hero.direction.update(0, 0)
+                    hero.plant_sprite_on_hitbox()
+                    self.wraps += 1
+                    if self.debug is not None:
+                        self.debug.last_chord = (event.get("from"), to)
+            elif kind == "whisper":
+                dialogue = getattr(level, "dialogue", None)
+                line_id = event.get("line_id")
+                if dialogue is not None and line_id:
+                    dialogue.push_whisper_line(line_id, now)
+
+        self.lines = [
+            f"tangled={int(bool(self.ordeal.tangled))} wraps={self.wraps} r={int(self.ordeal.circle.r)}",
+            f"snow={weather.weather_type}/{weather.weather_intensity} "
+            f"wind={weather.wind_intensity:.1f}",
+        ]
+
+    def decide(self, level):
+        if RUNTIME.fast_mode:
+            ok = self.wraps >= 1
+            return ("pass" if ok else "fail"), f"wraps={self.wraps}"
+        return "probe", f"wraps={self.wraps}"
+
+    def teardown(self, level):
+        level.layout_manager.visible_sprites.ice_fog_debug = None
+        if getattr(level, "ice_fog", None) is self.ordeal:
+            level.ice_fog = None
+        if self.drip is not None:
+            self.drip.detach(getattr(level, "fluid_smoke", None))
+        weather = getattr(level, "weather", None)
+        if weather is not None:
+            weather.force_weather("clear", duration_s=1.0)
+        self.ordeal = None
+        self.debug = None
+        self.drip = None
+        self.ghost = None
+
+
 SCENARIOS = (KnockbackMass, ArrowsStop, PlateShove, ArrowsWhereDrawn, PointsVsCapsules, PlateStops,
              Haste, Fire, Ice, IceNaked, Desert, Lava, Holy, Venom, StuckArrows, SwordSwing)
-# Named only. A full combat run does not dig a hole.
 class PrintsMaterials(Scene):
     """Footprints: one walk over strips of deep sand, sand, hard sand and stone (test_ground.material_strips).
     Only thickness differs between the sands, so print depth must follow it."""
@@ -2647,8 +2952,9 @@ class SnowMonsters(Scene):
         clear_test_ground(level)
 
 
+# Named only. A full combat run does not dig a hole or open the fog circle.
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
-                   PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk, SnowLand, SnowMonsters)
+                   PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk, SnowLand, SnowMonsters, Wave, IceFog)
 
 
 # --- conditions ------------------------------------------------------------------------------------
@@ -2748,7 +3054,7 @@ class TestSuiteDriver:
             self.scene.tick(level, dt)
             limit = self.scene.FAST_SECONDS if RUNTIME.fast_mode else self.scene.SECONDS
             self._overlay("RUNNING")
-            if self.scene.t >= limit:
+            if limit is not None and self.scene.t >= limit:
                 self.status, self.details = self.scene.decide(level)
                 RUNTIME.record(self.scene.NAME, self.status != "fail", self.details,
                                ms=(time.perf_counter() - self.started_ms) * 1000.0, status=self.status)

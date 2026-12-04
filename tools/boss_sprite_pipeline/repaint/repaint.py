@@ -476,7 +476,8 @@ if MODE == "gen":
     all_views = saved_views(WORK)
     _cams = os.path.join(WORK, "cams.json")
     L = load_look(json.load(open(_cams)).get("look") if os.path.isfile(_cams) else None)
-    PROVIDER = L.get("provider", "openai")
+    # REPAINT_PROVIDER=pod: an open image model on the pod (pod_paint.py, gpu_box/imgserve.py) instead of the look's
+    PROVIDER = os.environ.get("REPAINT_PROVIDER") or L.get("provider", "openai")
     if PROVIDER == "openai" and not os.environ.get("OPENAI_API_KEY"):
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
             os.environ["OPENAI_API_KEY"] = winreg.QueryValueEx(k, "OPENAI_API_KEY")[0]
@@ -592,6 +593,10 @@ if MODE == "gen":
                     else:
                         raise
             usage, cost = None, info.get("cost_usd")
+        elif PROVIDER == "pod":
+            from pod_paint import generate as pod_generate
+            info = pod_generate(prompt=p, input_images=ims, output_path=out, width=w, height=h)
+            usage, cost = None, 0.0
         else:
             info = edit_image(prompt=p, input_images=ims, mask=None, output_path=out, width=w, height=h,
                               config={"quality": L.get("quality", "high"), "config_source": "repaint"})
@@ -605,7 +610,8 @@ if MODE == "gen":
         ok = aligns(ecc, scale)
         costs.append(cost or 0.0)
         json.dump({"iou": iou, "ecc": ecc, "scale": scale, "aligns": ok, "provider": PROVIDER,
-                   "model": L.get("model", "gpt-image-2"), "size": [w, h], "usage": usage, "usd": cost,
+                   "model": os.environ.get("REPAINT_POD_MODEL", "?") if PROVIDER == "pod" else L.get("model", "gpt-image-2"),
+                   "size": info.get("size", [w, h]) if PROVIDER == "pod" else [w, h], "usage": usage, "usd": cost,
                    "seconds": time.time() - t}, open(os.path.join(a, "check.json"), "w"))
         log(f"GEN {v['name']} attempt_{n} iou {iou:.3f} ecc {ecc:.3f} scale {scale:.2f} "
             + ("lines up" if ok else "DOES NOT LINE UP") + f" {time.time() - t:.0f}s "

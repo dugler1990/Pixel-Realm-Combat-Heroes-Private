@@ -362,6 +362,9 @@ class YSortCameraGroup(pygame.sprite.Group):
         hole = getattr(self, "water_hole", None)
         if hole is not None:
             hole.draw(self)
+        fog_debug = getattr(self, "ice_fog_debug", None)
+        if fog_debug is not None:
+            fog_debug.draw(self)
 
         spray.group = self                      # the y-sort group this frame's spray goes in
         footprints.before_ground(self, focus)

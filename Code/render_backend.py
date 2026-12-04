@@ -1908,16 +1908,17 @@ class GPUBackend(RenderBackend):
 
     def draw_mesh_boss(self, pack, frame_index, screen_pos, facing_deg, scale,
                        elevation_deg, light_dir, ambient, tint=(1.0, 1.0, 1.0, 1.0),
-                       pivot=None, clear_depth=True, clear_pad=0.0):
+                       pivot=None, clear_depth=True, clear_pad=0.0, triangles=None):
         """`pivot`: draw about another pack's pivot (a worn piece about its wearer's: the packs share model
         space, each has its own pivot). `clear_depth=False`: keep the depth already drawn (the wearer's), so
-        body and pieces hide each other; the wearer clears once with `clear_pad`."""
+        body and pieces hide each other; the wearer clears once with `clear_pad`. `triangles`: (key, indices) to
+        draw instead of all of a skinned pack's (the body without what its worn pieces hide, body_hides.py)."""
         if self._printing is not None:
             return self._print_mesh(pack, frame_index, screen_pos, facing_deg, scale, elevation_deg, pivot)
         if getattr(pack, "skinned", False):
             return self._draw_skinned_boss(
                 pack, frame_index, screen_pos, facing_deg, scale,
-                elevation_deg, light_dir, ambient, tint, pivot, clear_depth, clear_pad)
+                elevation_deg, light_dir, ambient, tint, pivot, clear_depth, clear_pad, triangles)
         if getattr(self, "_mesh_shader", None) is None:
             self._init_mesh_pipeline()
         st = self._mesh_pack_state(pack)
@@ -1979,8 +1980,26 @@ class GPUBackend(RenderBackend):
         glUniform1f(u["clip_line"], line)
         glUniform3f(u["clip_tint"], *tint)
 
+    _SUBSET_EBOS = 8           # index buffers kept for drawn subsets (worn sets); the oldest is freed
+
+    def _subset_ebo(self, pack, key, indices):
+        """An index buffer for part of a pack's triangles, made once per (pack, key)."""
+        cache = self.__dict__.setdefault("_skin_subsets", {})
+        k = (pack.name, key)
+        if k not in cache:
+            if len(cache) >= self._SUBSET_EBOS:
+                old = next(iter(cache))
+                glDeleteBuffers(1, [cache.pop(old)[0]])
+            idx = np.ascontiguousarray(indices, dtype=np.uint32).reshape(-1)
+            ebo = glGenBuffers(1)
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo)
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.nbytes, idx, GL_STATIC_DRAW)
+            cache[k] = (ebo, int(idx.size))
+        return cache[k]
+
     def _draw_skinned_boss(self, pack, frame_index, screen_pos, facing_deg, scale,
-                           elevation_deg, light_dir, ambient, tint, pivot=None, clear_depth=True, clear_pad=0.0):
+                           elevation_deg, light_dir, ambient, tint, pivot=None, clear_depth=True, clear_pad=0.0,
+                           triangles=None):
         if self._mesh_skin_shader is None:
             self._init_skin_pipeline()
         st = self._skin_pack_state(pack)
@@ -2009,9 +2028,10 @@ class GPUBackend(RenderBackend):
         glDepthFunc(GL_LEQUAL)
         if clear_depth:
             self._scissor_depth_clear(pack, screen_pos, facing_deg, scale, elevation_deg, clear_pad)
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, st["ebo"])
+        ebo, n_idx = (st["ebo"], st["n_idx"]) if triangles is None else self._subset_ebo(pack, *triangles)
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo)
         if os.environ.get("PRCH_MESH_SKIP_DRAW", "0") == "0":
-            glDrawElements(GL_TRIANGLES, st["n_idx"], GL_UNSIGNED_INT, None)
+            glDrawElements(GL_TRIANGLES, n_idx, GL_UNSIGNED_INT, None)
         glDisable(GL_DEPTH_TEST)
         glBindVertexArray(0)
         glBindTexture(GL_TEXTURE_2D, 0)

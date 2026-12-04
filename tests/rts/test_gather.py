@@ -129,7 +129,7 @@ def test_gather_paths_around_wall():
     controller.set_navigation(walk_grid_cache=cache, obstacle_quad_tree=quad)
 
     assert controller.assign(worker, node, wallet)
-    assert len(worker._path) >= 2
+    assert len(worker._walk_path) >= 2
 
     for _ in range(400):
         _tick_gather(controller, worker, 0.05, obstacles, wallet=wallet, walk_grid_cache=cache, obstacle_quad_tree=quad)
@@ -137,17 +137,30 @@ def test_gather_paths_around_wall():
     assert not worker.gather_lost
 
 
-def test_gather_lost_without_dropoff():
+def test_gather_holds_without_dropoff():
+    from rts.entities.gather_states import HOLDING
+
+    pygame.init()
+    if not pygame.display.get_surface():
+        pygame.display.set_mode((1, 1))
     registry = RtsWorldRegistry()
     worker = RtsWorker((0, 0), [], "eskimo", "worker_eskimo")
     node_cfg = resource_node_config("seal_hole", "eskimo")
+    node_cfg["gather_duration"] = 0.1
     node = ResourceNode((100, 0), [], node_cfg, registry)
     wallet = ResourceWallet()
     controller = GatherController(registry)
     controller.assign(worker, node, wallet)
-    for _ in range(30):
+    for _ in range(80):
         _tick_gather(controller, worker, 0.1, wallet=wallet)
-    assert worker.gather_lost or id(worker) not in controller.tasks
+    assert worker.gather_state == HOLDING
+    assert wallet.get(FOOD) == 0
+    assert worker.carry is not None
+    drop_cfg = dropoff_config("smoking_rack", "eskimo")
+    DropoffBuilding((0, 40), [], drop_cfg, registry)
+    for _ in range(80):
+        _tick_gather(controller, worker, 0.1, wallet=wallet)
+    assert wallet.get(FOOD) >= 20
 
 
 def test_ice_shelf_delivers_to_ice_cutting_post():
@@ -182,7 +195,9 @@ def test_dropoff_building_exposes_approach_point():
     assert dropoff.dropoff_point[1] > dropoff.rect.centery
 
 
-def test_assign_picks_nearest_dropoff():
+def test_haul_picks_nearest_dropoff():
+    from rts.jobs import haul
+
     pygame.init()
     if not pygame.display.get_surface():
         pygame.display.set_mode((1, 1))
@@ -194,6 +209,7 @@ def test_assign_picks_nearest_dropoff():
     far_cfg = dropoff_config("ice_cutting_post", "eskimo")
     near = DropoffBuilding((80, 80), [], near_cfg, registry)
     DropoffBuilding((800, 800), [], far_cfg, registry)
-    controller = GatherController(registry)
-    controller.assign(worker, node, ResourceWallet())
-    assert worker.assigned_dropoff is near
+    chosen = haul.pick_dropoff(
+        registry, worker, node.dropoff_kind, node.resource_category
+    )
+    assert chosen is near

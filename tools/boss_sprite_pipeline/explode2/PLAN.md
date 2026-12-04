@@ -22,7 +22,7 @@ the ceiling for any outside camera, the other 31.8 % is a covered inner layer.
 | 8 | HoloPart: each piece whole — fills what neighbours hid (a piece worn without its neighbours, inventory) | pod | **done** (run on the 128-dir cut) |
 | 9 | Clean pieces: drop loose bits, tidy edges (`hole_check.py --clean --fix`) | local | torso done on the plain cut piece (the merge added 3× the holes); other pieces todo |
 | 10 | Rigid export: each piece aligned to `barb_final`, own rigged GLB; plate → 1 bone, pauldron ½ collarbone ½ upper arm, skirt hips → thighs | local | todo |
-| 11 | Hide the body under each worn piece | local | todo |
+| 11 | Hide the body under each worn piece | local | **done** in the game (2026-12-03): `piece_hides.py` -> hides.npz, drawn without (PLAN_armour_hide.md) |
 | 12 | Breastplate fit: widest chest over all poses + small gap (`fit_piece.py`) | local | **done** for the full plate's torso |
 | 12b | Every piece: `fit_set.py` (per-vertex push + tuck) — kept as an option only: it bends the plates (shins, skirt). Replace with a fit that never changes a piece's shape | local | **to replace** |
 | 13 | Swap test: `barb_final` with/without pieces, mixing both outfits, 6 poses | local | todo |

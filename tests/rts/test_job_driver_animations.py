@@ -60,3 +60,27 @@ def test_job_driver_maps_gather_and_build_and_haul():
     u = _StubUnit(gather_state=DELIVERING)
     driver.steer(u, 0, ctx)
     assert u.status == "idle"
+
+
+def test_job_driver_walks_a_tend():
+    from rts.farm.task import ACT, WALK_HEARTH, WALK_PLOT
+
+    driver = JobDriver()
+    ctx = type("Ctx", (), {"dt": 0.0, "entity_quad_tree": None, "obstacle_sprites": None})()
+
+    walking = _StubUnit(move_target=(40, 10))
+    walking.tend_state = WALK_PLOT
+    driver.steer(walking, 0, ctx)
+    assert walking.status == "move"
+    assert walking.direction.x == 1
+
+    hauling = _StubUnit(move_target=(40, 10))
+    hauling.tend_state = WALK_HEARTH
+    driver.steer(hauling, 0, ctx)
+    assert hauling.status == "move"
+
+    working = _StubUnit(move_target=(40, 10))
+    working.tend_state = ACT
+    driver.steer(working, 0, ctx)
+    assert working.status == "gather"
+    assert working.direction.length_squared() == 0

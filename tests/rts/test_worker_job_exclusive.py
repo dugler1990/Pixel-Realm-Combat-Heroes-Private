@@ -2,60 +2,64 @@ import pygame
 
 from rts.build.site import BuildSite
 from rts.entities import DropoffBuilding, ResourceNode, RtsWorker
-from rts.gather.controller import GatherController
+from rts.farm.block import ChinampaBlock
+from rts.farm.config import ChinampaConfig
 from rts.registry import RtsWorldRegistry
 from rts.tmx_config import dropoff_config, resource_node_config
 from rts.world_sim import RtsWorldSim
 
-from fakes import FakeWorldAdapter
 
-
-def test_build_assign_cancels_gather():
+def _pygame():
     pygame.init()
     if not pygame.display.get_surface():
         pygame.display.set_mode((1, 1))
 
-    registry = RtsWorldRegistry()
-    worker = RtsWorker((0, 0), [], "eskimo", "worker_eskimo")
-    node_cfg = resource_node_config("ice_shelf", "eskimo")
-    node = ResourceNode((40, 0), [], node_cfg, registry)
-    drop_cfg = dropoff_config("ice_cutting_post", "eskimo")
-    DropoffBuilding((0, 40), [], drop_cfg, registry)
-    site = BuildSite(pygame.Rect(100, 100, 40, 40), "eskimo")
-    registry.register_build_site(site)
 
+def test_assign_is_exclusive_across_gather_tend_build():
+    _pygame()
+    registry = RtsWorldRegistry()
     sim = RtsWorldSim()
-    sim.gather_controller.registry = registry
-    sim.build_controller.registry = registry
-    sim.assign_gather(worker, node, sim.get_wallet("eskimo"))
+    sim.set_registry(registry)
+    worker = RtsWorker((0, 0), [], "jungle_tribe", "worker_jungle")
+    registry.register_worker(worker)
+
+    node = ResourceNode(
+        (40, 0), [], resource_node_config("fruit_grove", "jungle_tribe"), registry
+    )
+    DropoffBuilding((0, 40), [], dropoff_config("village_hearth", "jungle_tribe"), registry)
+    block = ChinampaBlock((200, 200), [], ChinampaConfig(), registry, faction_id="jungle_tribe")
+    site = BuildSite(pygame.Rect(400, 400, 80, 80), "jungle_tribe", requires="lake_mud")
+    registry.register_build_site(site)
+    wallet = sim.get_wallet("jungle_tribe")
+    wallet.set("material", 50)
+
+    assert sim.assign_gather(worker, node, wallet)
+    assert worker.job == "gather"
     assert id(worker) in sim.gather_controller.tasks
-
-    adapter = FakeWorldAdapter()
-    adapter._rts_registry = registry
-    sim.assign_build(worker, site, "ice_cutting_post", world_adapter=adapter)
-
-    assert id(worker) not in sim.gather_controller.tasks
-    assert id(worker) in sim.build_controller.tasks
-
-
-def test_gather_assign_cancels_build():
-    registry = RtsWorldRegistry()
-    worker = RtsWorker((0, 0), [], "eskimo", "worker_eskimo")
-    site = BuildSite(pygame.Rect(80, 80, 40, 40), "eskimo")
-    registry.register_build_site(site)
-    node_cfg = resource_node_config("ice_shelf", "eskimo")
-    node = ResourceNode((40, 0), [], node_cfg, registry)
-    drop_cfg = dropoff_config("ice_cutting_post", "eskimo")
-    DropoffBuilding((0, 40), [], drop_cfg, registry)
-
-    sim = RtsWorldSim()
-    sim.build_controller.registry = registry
-    sim.gather_controller.registry = registry
-    adapter = FakeWorldAdapter()
-    adapter._rts_registry = registry
-    sim.assign_build(worker, site, "ice_cutting_post", world_adapter=adapter)
-    assert id(worker) in sim.build_controller.tasks
-
-    sim.assign_gather(worker, node, sim.get_wallet("eskimo"))
+    assert id(worker) not in sim.tend_controller.tasks
     assert id(worker) not in sim.build_controller.tasks
+
+    assert sim.assign_tend(worker, block)
+    assert worker.job == "tend"
+    assert id(worker) in sim.tend_controller.tasks
+    assert id(worker) not in sim.gather_controller.tasks
+    assert id(worker) not in sim.build_controller.tasks
+
+    assert sim.assign_build(worker, site, "chinampa", wallet=wallet)
+    assert worker.job == "build"
+    assert id(worker) in sim.build_controller.tasks
+    assert id(worker) not in sim.gather_controller.tasks
+    assert id(worker) not in sim.tend_controller.tasks
+
+    assert sim.assign_gather(worker, node, wallet)
+    assert worker.job == "gather"
     assert id(worker) in sim.gather_controller.tasks
+    assert id(worker) not in sim.build_controller.tasks
+
+    assert sim.assign_tend(worker, block)
+    sim.cancel_worker_jobs(worker)
+    assert worker.job is None
+    assert id(worker) not in sim.gather_controller.tasks
+    assert id(worker) not in sim.tend_controller.tasks
+    assert id(worker) not in sim.build_controller.tasks
+    assert block.tender is None
