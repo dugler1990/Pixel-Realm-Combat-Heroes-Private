@@ -1656,8 +1656,74 @@ class IceFog(Scene):
         self.ghost = None
 
 
+class MeshWounds(Scene):
+    """Wounds on the mesh hero (docs/PLAN_mesh_pose_step3.md): in full plate with the sword he walks down; the
+    arm that holds the sword breaks (it hangs, no swing), then each leg (locked, slower), and the breaks bleed.
+    The limbs are named by role; the pose he is drawn and hit with carries them."""
+
+    NAME = "mesh_wounds"
+    WATCH = ("full plate and sword, walking down: the sword arm hangs with the sword (no swing), one leg locks "
+             "and he slows, then the other, slower again")
+    SECONDS = 9.0
+    FAST_SECONDS = 4.0
+    SWORD, PIECE = "barb_weapons_sword", "barb_weapons/sword"
+
+    def setup(self, level):
+        import wounds
+        wear(level, FULL_PLATE + (self.SWORD,))
+        hero = level.player
+        hero.wounds.heal_all()
+        self.recovery = hero.health_recovery
+        hero.health_recovery = lambda: None          # regen is 1 hp a frame: it would hide the bleed
+        hero.health = hero.stats["health"]
+        self.start_health = hero.health
+        self.limb_hp = wounds.LIMB_HP
+        self.seen = {}
+        level.input_manager.current_key_states[pygame.K_DOWN] = True
+
+    def tick(self, level, dt):
+        hero = level.player
+        hurt = hero.wounds
+        limit = self.FAST_SECONDS if RUNTIME.fast_mode else self.SECONDS
+        now = pygame.time.get_ticks()
+        arm = hero.weapon_arm()
+        if self.t >= limit * 0.08 and "arm" not in self.seen:
+            hurt.hit(arm, self.limb_hp, now)
+            swung = hero.action_controller.try_use_slot(hero, "weapon")
+            self.seen["arm"] = (arm, hurt.can_swing(arm), bool(swung), hurt.speed_factor())
+        if self.t >= limit * 0.35 and "one" not in self.seen:
+            hurt.hit("leg_r", self.limb_hp, now)
+            self.seen["one"] = hurt.speed_factor()
+        if self.t >= limit * 0.65 and "two" not in self.seen:
+            hurt.hit("leg_l", self.limb_hp, now)
+            self.seen["two"] = hurt.speed_factor()
+        self.lines = [f"broken {' '.join(sorted(hurt.broken)) or 'none'}   weapon arm {arm}",
+                      f"speed x{hurt.speed_factor():.2f}   swing {'yes' if hurt.can_swing(arm) else 'no'}"
+                      f"   health {hero.health:.0f}"]
+
+    def decide(self, level):
+        hero = level.player
+        skin = getattr(hero, "mesh_skin", None)
+        if skin is None:
+            return "fail", "no mesh hero"
+        key = skin.pose().key
+        lost = self.start_health - hero.health
+        arm = self.seen.get("arm")
+        ok = (arm == ("arm_r", False, False, 1.0) and self.seen.get("one") == 0.6 and self.seen.get("two") == 0.35
+              and key[2] == self.PIECE and key[3] == ("arm_r", "leg_r", "leg_l") and lost > 0)
+        return ("pass" if ok else "fail"), (
+            f"arm (which, can swing, swung, speed) {arm}, one leg x{self.seen.get('one')}, two x{self.seen.get('two')}, "
+            f"pose holds {key[2]} with broken {key[3]}, health lost {lost:.0f}")
+
+    def teardown(self, level):
+        hero = level.player
+        hero.health_recovery = self.recovery
+        hero.wounds.heal_all()
+        level.input_manager.current_key_states[pygame.K_DOWN] = False
+
+
 SCENARIOS = (KnockbackMass, ArrowsStop, PlateShove, ArrowsWhereDrawn, PointsVsCapsules, PlateStops,
-             Haste, Fire, Ice, IceNaked, Desert, Lava, Holy, Venom, StuckArrows, SwordSwing)
+             Haste, Fire, Ice, IceNaked, Desert, Lava, Holy, Venom, StuckArrows, SwordSwing, MeshWounds)
 class PrintsMaterials(Scene):
     """Footprints: one walk over strips of deep sand, sand, hard sand and stone (test_ground.material_strips).
     Only thickness differs between the sands, so print depth must follow it."""
@@ -3026,6 +3092,7 @@ class TestSuiteDriver:
         hero.velocity.update(0, 0)
         hero.direction.update(0, 0)
         wear(level, ())
+        hero.wounds.heal_all()
         now = pygame.time.get_ticks()           # a fresh temperature at mild air, no sun
         level.air = level.sun = 0.0
         temperature.forget(hero, now)
