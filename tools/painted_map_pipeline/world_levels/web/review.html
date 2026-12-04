@@ -446,7 +446,7 @@ function addAreaLines() {
 function drawLayers(fit) {
   clearLayers();
   const i = info();
-  $('showarea').disabled = !(S.view === 'result' && i && i.area);
+  $('showarea').disabled = !(i && i.area);
   $('fitarea').disabled = !areaOn();
   if (!i || i.attempt === null) { showPair(); return; }
   const full = [[0, 0], [i.height, i.width]];
@@ -1269,7 +1269,11 @@ function showOriginal(on) {
   if (S.layers.lines) S.layers.lines.bringToFront();
 }
 $('showlines').onchange = () => drawLayers(false);
-$('showarea').onchange = () => drawLayers(!$('showarea').checked && !!S.areaFit);
+// Ticked in another view: go to Result, where the whole area is drawn.
+$('showarea').onchange = () => {
+  if ($('showarea').checked && S.view !== 'result') { document.querySelector('.tab[data-view=result]').click(); return; }
+  drawLayers(!$('showarea').checked && !!S.areaFit);
+};
 $('fitarea').onclick = () => fitArea(!S.areaFit);
 $('showorig').onmousedown = () => showOriginal(true);
 for (const ev of ['mouseup', 'mouseleave']) $('showorig').addEventListener(ev, () => showOriginal(false));
