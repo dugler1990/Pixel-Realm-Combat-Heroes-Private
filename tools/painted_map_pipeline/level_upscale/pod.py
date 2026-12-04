@@ -6,7 +6,8 @@ has: C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Private\ppp; not ~/.ssh/id_ed255
     python -X utf8 -I pod.py put <local file> <pod path>   2 MB pieces, 8 at a time, md5 checked
     python -X utf8 -I pod.py get <pod path> <local file>   2 MB pieces, 8 at a time, md5 checked
     python -X utf8 -I pod.py secret <pod path>             the clipboard to a pod file (chmod 600); prints lengths only
-Speed through the proxy: roughly 6-10 MB a minute. Git Bash: prefix with MSYS_NO_PATHCONV=1."""
+Speed through the proxy: roughly 6-10 MB a minute. Set env POD_DIRECT = "IP:PORT" (pod with a public IP, TCP 22
+exposed) and put / get use scp instead: pass1.png (373 MB) in 25 s. Git Bash: prefix with MSYS_NO_PATHCONV=1."""
 import base64, hashlib, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
@@ -25,7 +26,34 @@ def run(cmd):
     return re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", m.group(1) if m else o)
 
 
+def direct():
+    """root@IP and port, if the pod has a public IP with TCP 22 exposed (env POD_DIRECT "IP:PORT", from the RunPod
+    Connect "SSH over exposed TCP" line). Then files go by scp: ~15 MB/s instead of ~0.15 through the proxy."""
+    d = os.environ.get("POD_DIRECT")
+    return ("root@" + d.split(":")[0], d.split(":")[1]) if d else None
+
+
+def scp(src, dst, remote):
+    host, port = direct()
+    if remote == "put":
+        subprocess.run(["ssh", "-i", os.environ["POD_KEY"], "-p", port, "-o", "BatchMode=yes", host, f"mkdir -p \"$(dirname '{dst}')\""], check=True)
+        a, b = src, f"{host}:{dst}"
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(dst)), exist_ok=True)
+        a, b = f"{host}:{src}", dst
+    subprocess.run(["scp", "-q", "-i", os.environ["POD_KEY"], "-P", port, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", a, b], check=True)
+    rpath, lpath = (dst, src) if remote == "put" else (src, dst)
+    o = subprocess.run(["ssh", "-i", os.environ["POD_KEY"], "-p", port, "-o", "BatchMode=yes", host, f"md5sum '{rpath}'"],
+                       capture_output=True, text=True).stdout
+    ok = o[:32] == hashlib.md5(open(lpath, "rb").read()).hexdigest()
+    print(("PUT" if remote == "put" else "GOT") if ok else "MISMATCH", lpath, os.path.getsize(lpath))
+    if not ok:
+        raise SystemExit(1)
+
+
 def put(local, remote):
+    if direct():
+        return scp(local, remote, "put")
     data = open(local, "rb").read()
     parts = [data[i:i + CH] for i in range(0, len(data), CH)] or [b""]
     q = "'" + remote + "'"
@@ -48,6 +76,8 @@ def put(local, remote):
 
 
 def get(remote, local):
+    if direct():
+        return scp(remote, local, "get")
     q = "'" + remote + "'"
     o = ssh(f"echo SZ$(stat -c %s {q})ZZ MD$(md5sum {q} | cut -c1-32)ZZ")
     size, md5 = int(re.findall(r"SZ(\d+)ZZ", o)[-1]), re.findall(r"MD([0-9a-f]{32})ZZ", o)[-1]

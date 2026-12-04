@@ -55,6 +55,8 @@ $WK = "$LU\work\$NAME"; New-Item -ItemType Directory -Force "$WK\review" | Out-N
 
 # 3. Pod: start it on RunPod; copy its Connect "SSH" line's user@host
 $env:POD = "<id>@ssh.runpod.io"; $env:POD_KEY = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Private\ppp"
+# if Connect shows "SSH over exposed TCP" (root@IP -p PORT): files go by scp, 373 MB in 25 s instead of ~45 min
+$env:POD_DIRECT = "<IP>:<PORT>"
 # copy the Hugging Face token to the clipboard, then:
 & $PY -X utf8 -I pod.py secret /root/.hf_token
 & $PY -X utf8 -I pod.py put pod_setup.sh /workspace/lu/pod_setup.sh
