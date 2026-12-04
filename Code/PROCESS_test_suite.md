@@ -37,5 +37,6 @@ Layout: `levels/benchmark`. `layout_general_config.txt` is `False` (not a daytim
 - 2026-11-19: this file. The default in-game suite.
 - 2026-11-22: renamed combat_validation -> test_suite (files, `PRCH_TEST_SUITE_*` env vars, `logs/test_suite_latest.json`). Branch refactor/test-suite-name.
 - 2026-11-22: carry_cube and spell_hurl, headless PASS. carry_cube: focus is cube True; pickup True; left list True; follow err px 0.0; throw right True; right px 147.0; landed right True; pickup 2 True; throw left True; left px 140.4; landed left True. spell_hurl: not in space range True; far refused True; hurl True; held True; hold err px 0.0; flight px 146.7; landed True.
+- 2026-12-04: `mesh_wounds` (in the full run). Full plate and the sword, walks down. Breaks the arm that holds the sword, then `leg_r`, then `leg_l`. Pass: no swing, speed factor 1 then 0.6 then 0.35, the pose key names the sword and those three limbs, health falls (regen off for the scene). `python test_suite.py --scenario mesh_wounds`. Debug keys F9-F12 break a limb, F13 heals, with `PRCH_WOUND_DEBUG=1`. Notes: `docs/damage/NOTES_mesh_wounds.md`.
 
 ## Tried and dropped

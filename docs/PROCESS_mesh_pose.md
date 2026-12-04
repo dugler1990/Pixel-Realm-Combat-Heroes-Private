@@ -115,6 +115,11 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Current plan: `PLAN_mesh_pose_step2.md`. Bra
 - 2026-12-04 step 3 planned (`docs/PLAN_mesh_pose_step3.md`, waits for the user's check). Read on
   `feat/mesh-wounds` (993bac39): its `arm_r` / `leg_r` are his left limbs (bones 7-12, 20-23; `regions.json`
   and the Boss roles: +X is his left), the weapon hand in all 13 `grip.json` is `bone_16` (right).
+- 2026-12-04 step 3 built (3.1-3.5; numbers in `docs/PLAN_mesh_pose_step3.md` and
+  `docs/damage/NOTES_mesh_wounds.md`): `roles.json` + `Code/roles.py`; `hero_pose(..., broken=)`, key =
+  (body, frame, grip, broken limbs); `wounds.py` and hooks; scene `mesh_wounds`. Checks: 28 tests in the four
+  wound / roles files; wider set 527 pass, 9 fail and the same 9 fail on main's code; headless suite as the
+  baseline plus `mesh_wounds` PASS; windowed `mesh_wounds` PASS (health lost 26). Not done: the user's look.
 
 ## Tried and dropped
 

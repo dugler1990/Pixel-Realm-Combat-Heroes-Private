@@ -158,7 +158,7 @@ Nothing is deleted until its replacement is built and checked.
 | Animation copies inside piece packs | unread by the game since step 2 (a worn pack needs the body's stamp in `pack.json`, `stamp_packs.py`); removed with the file split | step 7 |
 | `PLAN_shared_motion.md` | superseded by step 2 (kept, marked) | - |
 | `PLAN_two_handed.md` | paused; step 3 (25 re-exports) dropped, left arm by run-time IK; rewritten at step 5 | step 5 |
-| `feat/mesh-wounds` pose code (`wound_pose.py`, hard-coded chains) | redone on the pose and roles; its rules and tests (`wounds.py`, `WoundState`, tests) kept | step 3 |
+| `feat/mesh-wounds` pose code (`wound_pose.py`, hard-coded chains) | not taken; a broken limb is an override in `mesh_pose.hero_pose`, limbs from `roles.json`. Its rules and tests (`wounds.py`, `WoundState`) are on `feat/weapons` (`docs/damage/NOTES_mesh_wounds.md`) | done 2026-12-04 |
 | `tools/merge_mesh_clip.py` | still needed for bosses and old packs | - |
 | Weapons skinned to the hand, per clip | replaced by attachments | step 4 |
 
@@ -171,7 +171,7 @@ Each step ships alone and gets its own plan first.
 2. Skeleton file for the barb + one pose per tick on today's packs: draw, pieces, grip as a finger override, hit
    shapes, capsules, prints, arrows, then the origin rule. Check: R13, plus the test suite.
    Plan: `PLAN_mesh_pose_step2.md`. Done 2026-12-04 (2.1-2.5; numbers in `PROCESS_mesh_pose.md`).
-3. Wounds on the pose and on roles.
+3. Wounds on the pose and on roles. Plan: `PLAN_mesh_pose_step3.md`. Done 2026-12-04; the user's look open.
 4. Weapons as attachments.
 5. Two-handed: run-time left-arm IK. First an offline reach check on the sweep.
 6. Crossfade (move library phase 4).
@@ -187,7 +187,7 @@ identical textures (the 10 fullplate `albedo.png` are byte-identical), weapon tr
 |---|---|---|
 | A1 | Origin (R8) | user 2026-12-03: do it properly and generally, from the skeleton. Built in step 2.5; his look 2026-12-04: the barb with a weapon OK |
 | A2 | `feat/footprints` (unmerged commits in `player_mesh.py`, `render_backend.py`, `mesh_points.py`) | user 2026-12-03: not a design matter, can be merged. Merge order only: before step 2.3 |
-| A3 | Wounds pose code (step 3) | open: talked through after step 2. Its rules, hooks and tests are kept; the pose patch (`wound_pose.py`, 175 lines) becomes one override step on the pose |
+| A3 | Wounds pose code (step 3) | user 2026-12-04: yes to the step 3 plan's six answers (W1-W6). Rules, hooks and tests kept; the pose patch is one override step on the pose |
 | A4 | Bosses later on the same animation format (stored textures built from it at load) | not now; R10 keeps the door open |
 | A5 | The barb's game clips from the kinref mapping instead of the live one | user 2026-12-04: the barb generally uses kinref, decided clip by clip (not one switch for all). Not built: after step 2, a body rebuild only |
 

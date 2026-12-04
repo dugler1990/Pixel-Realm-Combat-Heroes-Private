@@ -103,7 +103,10 @@ one rigid matrix 6e-17; one pose 0.002 ms unbroken, 0.29 ms with four limbs brok
   - hit points of the broken arm lie under the shoulder too (hit = draw);
   - time to make a pose with four limbs broken against none (number reported; the branch cost 1.16 ms).
 
-**3.3 Rules and hooks.**
+**3.3 Rules and hooks.** Built 2026-12-04. As built: the bleed goes through the resolver in whole points
+(`source_kind="bleed"`, like venom): the branch subtracted health directly, which the one-path guard test
+refuses. `tests/test_wounds.py` 7, `tests/test_wound_hits.py` 9 pass. Wider set 527 pass; the 9 that fail also
+fail on main's code (3 known, 6 in abilities / co-op / remote player, run there the same way).
 - `Code/wounds.py` and `tests/test_wounds.py` from the branch. `LIMB_CHAINS` and `limb_of_bone` leave it
   (the roles have them); `WEAPON_ARM` becomes an argument: `can_swing(weapon_arm)`.
 - `BasePlayer`: `self.wounds`, `receive_interaction` (the limb from `body_regions`, W5), speed factor, bleed,
@@ -111,13 +114,16 @@ one rigid matrix 6e-17; one pose 0.002 ms unbroken, 0.29 ms with four limbs brok
 - Check: the branch's rule tests pass with the names fixed; a test that a hit `body_regions` places on his
   right forearm lowers `arm_r`'s hp and no other limb's; `can_swing` False only for the arm that holds.
 
-**3.4 Scene and look.**
+**3.4 Scene and look.** Built 2026-12-04: `mesh_wounds` headless PASS; full headless run as the baseline
+(`knockback_mass`, `plate_stops` FAIL, known; 5 PASS; 10 probes). `draw_equipment.py --broken` draws him.
+The user's look is open: the sword sticks out level from the hanging hand and crosses his thighs from the
+front; hanging arms close against the hips; locked legs slide.
 - `mesh_wounds` in `Code/test_suite_driver.py` (the branch's, ported): full plate and a sword; weapon arm
   hangs, one leg locks, then the other; passes on the rules' numbers and on the pose key naming the three
   limbs. Headless and windowed.
 - Your look: the sword arm hangs with the sword, the gauntlet stays on it, legs lock, nothing leaves the body.
 
-**3.5 Docs.** `PROCESS_mesh_pose.md` log; `docs/damage/NOTES_mesh_wounds.md` brought over and corrected
+**3.5 Docs.** Done 2026-12-04. `PROCESS_mesh_pose.md` log; `docs/damage/NOTES_mesh_wounds.md` brought over and corrected
 (sides, method); architecture table row; `Code/PROCESS_test_suite.md` scene line.
 
 ## Risks
