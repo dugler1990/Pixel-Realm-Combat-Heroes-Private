@@ -48,6 +48,14 @@ class RenderBackend:
         """A sunk mesh is cut at the ground (GPUBackend). No-op on backends that draw no meshes."""
         pass
 
+    def blit_top(self, surface, dest, rows, *, cache_key=None):
+        """The top `rows` rows of `surface` at `dest` (a sprite body sunk in deep ground,
+        sinking.sprite_cut). The GPU backend crops its resident texture instead."""
+        width, height = surface.get_size()
+        rows = min(int(rows), height)
+        if width > 0 and rows > 0:
+            self.blit(surface, dest, area=(0, 0, width, rows))
+
     def draw_rect(self, color, rect, width=0):
         rect = pygame.Rect(rect)
         tmp = pygame.Surface(rect.size, pygame.SRCALPHA)
@@ -1229,6 +1237,26 @@ class GPUBackend(RenderBackend):
             self._flush_batch()
         else:
             self._push_batch(texture, dest_rect, tex_rect)
+
+    def blit_top(self, surface, dest, rows, *, cache_key=None):
+        """The top `rows` rows of `surface` at `dest`, from its atlas / large-cache texture (no re-upload),
+        as draw_shadow(rows=) crops it."""
+        width, height = surface.get_size()
+        rows = min(int(rows), height)
+        if width == 0 or rows <= 0:
+            return
+        atlas_uv = self._atlas_uv_for(surface)
+        if atlas_uv is not None:
+            texture, (u0, v0, u1, v1) = self._atlas_texture, atlas_uv
+        elif cache_key is not None:
+            texture, (u0, v0, u1, v1) = self._resident_texture(surface, cache_key), (0.0, 0.0, 1.0, 1.0)
+        else:
+            super().blit_top(surface, dest, rows)
+            return
+        dest_x, dest_y = self._dest_topleft(dest)
+        self._push_batch(texture, (dest_x, dest_y, width, rows), (u0, v0, u1, v0 + (v1 - v0) * rows / height))
+        if texture != self._atlas_texture:
+            self._flush_batch()
 
     def _resident_texture(self, surface, cache_key, smooth=False):
         """The large-cache texture for `surface`, uploaded the first time `cache_key` is seen.

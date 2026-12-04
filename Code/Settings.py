@@ -696,6 +696,7 @@ monster_data = {
                                               'add_exp': True,
                                               'update_quad_tree': True}}},
         "warrior_03": {'health': 62,
+         'sinks': True,              # stands in deep snow and is slowed by it (sinking.py); absent: walks on top
          'exp': 150,
          'attack_type': 'melee',
          'attack_sound': '../Audio/Attack/Slash.wav',

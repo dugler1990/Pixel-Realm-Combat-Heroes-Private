@@ -1,6 +1,9 @@
 """Sinking: how deep a body stands in the ground, how much the ground slows it, the landing burial and the
 climb out (docs/footprints/PLAN_deep_snow.md 2-4, PLAN_refactor_ground.md).
 
+Mesh bodies (the hero) are cut by the mesh shader (mesh_clip); sprite bodies (monsters) are drawn lower
+with the rows under the ground left out (sprite_cut), and hit there (sunk_shape).
+
 The state is one GroundState on the body (`body.ground_state`, None until the ground first acts on it).
 Only this module writes it; everything else reads through the accessors below, which take any object and
 answer neutral (no sink, speed x1, not climbing) where there is no state. Imports neither footprints nor
@@ -10,6 +13,9 @@ from __future__ import annotations
 
 import math
 
+import pygame
+
+import hit_core
 import surfaces
 from Settings import VIEW_ELEVATION_DEG
 
@@ -17,7 +23,7 @@ _NO_TINT = (1.0, 1.0, 1.0)
 
 
 class GroundState:
-    __slots__ = ("sink_px", "tint", "speed_mul", "climb", "goal", "feet")
+    __slots__ = ("sink_px", "tint", "speed_mul", "climb", "goal", "feet", "height")
 
     def __init__(self):
         self.sink_px = 0.0          # how deep it stands in the ground, true px
@@ -26,6 +32,7 @@ class GroundState:
         self.climb = None           # climbing out of a buried landing: {"from", "t", "dur"[, "fresh"]}
         self.goal = 0.0             # the walking sink under its feet
         self.feet = None            # ground feet at the last update (teleport check); None: snap
+        self.height = None          # a sprite body's height, true px (_sprite_height), taken once
 
 
 def _state(body):
@@ -75,6 +82,41 @@ def mesh_clip(body):
     return sink, surfaces.config()["sink_line_px"], body.ground_state.tint
 
 
+def sprite_cut(body):
+    """A sunk sprite body as it is drawn: (px down the screen, rows of its image shown, from the top). It is
+    drawn that much lower and the rows that would be under the ground are left out. None: not sunk, or a
+    mesh body (mesh_clip)."""
+    state = getattr(body, "ground_state", None)
+    if state is None or state.sink_px <= 0.0 or getattr(body, "mesh_skin", None) is not None:
+        return None
+    down = int(round(drawn_offset(body)))
+    if down <= 0:
+        return None
+    from Support import ground_feet
+
+    return down, max(int(ground_feet(body)[1]) - body.rect.top - down, 0)
+
+
+_TOPS = {}      # (id(mask), rows) -> (mask, its top rows): the mask is held so its id is not reused
+
+
+def sunk_shape(body):
+    """The hit shape of a sunk sprite body: its frame mask where it is drawn (sprite_cut), the rows under
+    the ground left out, so hidden legs can't be hit. None: not sunk (hit_core then uses mask at rect)."""
+    cut = sprite_cut(body)
+    mask = getattr(body, "mask", None)
+    if cut is None or mask is None or mask.get_size() != body.rect.size:
+        return None
+    down, rows = cut
+    key = (id(mask), rows)
+    entry = _TOPS.get(key)
+    if entry is None or entry[0] is not mask:
+        top = pygame.Mask((mask.get_size()[0], rows))
+        top.draw(mask, (0, 0))
+        entry = _TOPS[key] = (mask, top)
+    return hit_core.Shape(entry[1], body.rect.x, body.rect.y + down)
+
+
 def end_climb(body):
     """Knockback ends a climb out of the snow (PLAN_deep_snow.md 4)."""
     state = getattr(body, "ground_state", None)
@@ -113,6 +155,32 @@ def _foot_materials(body, skin, cfg):
     return [surfaces.material_at((cx + 0.5) * grid, (cy + 0.5) * grid) for cx, cy in cells]
 
 
+def _sprite_body(body):
+    """A body drawn as a sprite: it has a hitbox and an image."""
+    return getattr(body, "hitbox", None) is not None and getattr(body, "image", None) is not None
+
+
+def _sprite_height(body):
+    """A sprite body's height, true px: the height of its figure on screen (the opaque rows of its frame)
+    / cos(elev), so sink_frac hides the same share of it as of a mesh body."""
+    return body.image.get_bounding_rect().height / math.cos(math.radians(VIEW_ELEVATION_DEG))
+
+
+def _sprite_foot_materials(body, cfg):
+    """The material (or None) of each ground cell (mask_px) under a sprite body's footprint
+    (hit_core.foot_shape's box); a body without one: the cell at its ground feet."""
+    from Support import ground_feet
+
+    grid = int(cfg["mask_px"])
+    foot = hit_core.foot_shape(body)
+    if foot is None:
+        return [surfaces.material_at(*ground_feet(body))]
+    box = foot.rect
+    return [surfaces.material_at((cx + 0.5) * grid, (cy + 0.5) * grid)
+            for cy in range(box.top // grid, (box.bottom - 1) // grid + 1)
+            for cx in range(box.left // grid, (box.right - 1) // grid + 1)]
+
+
 def _mean(names, key, default, cfg):
     """The mean of materials.<name>.<key> over `names` (None, or a material without it: `default`)."""
     mats = cfg["materials"]
@@ -123,9 +191,10 @@ def update(body, dt):
     """Advance the body's sink toward the ground under its feet: eased at sink_rate_px_s; airborne 0; the
     first frame down and a teleport (> teleport_px) snap; dead, or the ground off: no state. Also its
     speed_mul, the mean speed_mul under its feet (PLAN_deep_snow.md 3; conditions.speed_of reads it). Mesh
-    bodies; sprite bodies: step 5."""
+    bodies, and sprite bodies (a hitbox and an image)."""
     skin = getattr(body, "mesh_skin", None)
-    if not surfaces.enabled or skin is None or getattr(body, "is_dead", False):
+    if (not surfaces.enabled or getattr(body, "is_dead", False)
+            or (skin is None and not _sprite_body(body))):
         clear(body)
         return
     cfg = surfaces.config()
@@ -135,12 +204,20 @@ def update(body, dt):
             state.sink_px = 0.0
             state.feet = state.climb = None    # the first frame down snaps, or land() sets the depth
         return
-    from Support import mesh_ground_feet
+    from Support import ground_feet, mesh_ground_feet
 
     state = _state(body)
-    feet = mesh_ground_feet(body)
-    names = _foot_materials(body, skin, cfg)
-    goal_px = state.goal = _mean(names, "sink_frac", 0.0, cfg) * skin.height_px
+    if skin is not None:
+        feet = mesh_ground_feet(body)
+        names = _foot_materials(body, skin, cfg)
+        height = skin.height_px
+    else:
+        feet = ground_feet(body)
+        names = _sprite_foot_materials(body, cfg)
+        if state.height is None:
+            state.height = _sprite_height(body)
+        height = state.height
+    goal_px = state.goal = _mean(names, "sink_frac", 0.0, cfg) * height
     state.speed_mul = _mean(names, "speed_mul", 1.0, cfg)
     prev = state.feet
     climb = state.climb
@@ -167,7 +244,7 @@ def land(body, charge):
     """A leap slam lands (PLAN_deep_snow.md 4): where the ground under his feet has a landing_sink_frac he
     is buried to max(walking sink, landing_sink_frac x height x charge) and climbs back to the walking sink
     over climb_out_s x charge (update). Returns (feet, depth px, hole radius px, spray colour or None) for
-    the caller's hole and spray, or None where there is no burial."""
+    the caller's hole and spray, or None where there is no burial. Mesh bodies only (sprite bodies: later)."""
     skin = getattr(body, "mesh_skin", None)
     if not surfaces.enabled or skin is None or charge <= 0:
         return None

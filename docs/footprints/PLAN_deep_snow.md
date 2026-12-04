@@ -14,6 +14,9 @@ water: none (slipping, blocking: later, not here).
   every body moves; revisit after `snow_walk`.
 - Floe cliff sides: their own class, no prints, no sink.
 - The blue between floes: `water`, no prints, no sink. Blocking movement is not this plan's job.
+- 2026-12-04: a sprite body's ground point = the centre of `hit_core.foot_shape` (option (c): hitbox +
+  `anchor_offset`; `Support.ground_feet`). Who sinks: per monster, `"sinks": True` in `monster_data`;
+  for now `warrior_03` only (the beast-headed swordsman). `ice_ghost` does not.
 
 ## What exists (reused, not rebuilt)
 - Prints and craters on the GPU; material map from `set_surface` rects (`footprints.py`).
@@ -88,7 +91,13 @@ water: none (slipping, blocking: later, not here).
 - **Walking trench (option, try in step 1):** contact from (height − sink) so the shins, which stay under
   the surface while he walks (the swing foot lifts 4-11 px, under 22), cut a trench. Douglas picks after
   seeing it. Built as `sink_trench` (off; R in `snow_sink`): the sink is added to the press height.
-- Sprite monsters: image cut by the sink and moved down; after the mesh hero works.
+- Sprite monsters (step 5, built): a body with a hitbox and an image and no mesh. Height = its figure's
+  height on screen (opaque rows of the frame it shows when the ground first acts on it) / cos(elev), so
+  `sink_frac` hides the same share of it as of the hero. Ground cells: those under `foot_shape`'s box.
+  Drawn `round(sink × cos(elev))` px lower with the rows under its ground point left out
+  (`sinking.sprite_cut`; `backend.blit_top` crops the resident texture, no upload); its shadow cropped by
+  the same rows; hit there (`CombatUnit.hit_shape` -> `sinking.sunk_shape`: the frame mask's top rows,
+  kept per mask and row count). No band above the cut (mesh only). No burial on landing (mesh only).
 
 ## 3. Slower
 - `materials.*.speed_mul` (*proposed*: deep_snow 0.6, snow 0.9, deep_sand 0.85, sand 0.95, mud 0.8, others
@@ -160,6 +169,11 @@ water: none (slipping, blocking: later, not here).
   meanwhile, spray list alive then empty after `spray_life_s`, spray drawn (final capture). Water:
   nothing.
 - `snow_look`: the walk and the landing, held open; screenshots with `PRCH_PRINTS_DUMP`.
+- `snow_monsters` (step 5): `warrior_03` (sinks) and `ice_ghost` (does not), one at a time. Standing, AI
+  held, on deep snow and water: a bodies capture; top moved down by sink × cos(elev) ± 1 px against the
+  frame it shows, nothing drawn under its ground point, drawn rows minus hit shape rows as on water ± 1.
+  Then each walks at the hero: px per frame within `spacing_tol` of speed × `speed_mul` (the ghost: × 1).
+  The cut's deep snow is 56 px across, too narrow to walk: for the walks the whole cut is laid as the class.
 
 ## Steps
 0. Pre-cut + classes (water, cliff, deep snow, snow) + CPU mask lookup + `MAX_MATERIALS` 16; scene
@@ -174,8 +188,10 @@ water: none (slipping, blocking: later, not here).
    **Built 2026-12-03, PASS.**
 4. Spray in the y-sort; `snow_land` with spray; `snow_look`. **Built 2026-12-03, PASS** (`snow_look`: the
    `snow_land` window held open is the look; screenshot with `PRCH_PRINTS_DUMP`).
-5. Sprite monsters: sink (image cut) and speed; a raccoon in `snow_walk`.
-   [PLAN_refactor_ground.md](PLAN_refactor_ground.md) (no behaviour change) came first: **done 2026-12-03**.
+5. Sprite monsters: sink (image cut) and speed. [PLAN_refactor_ground.md](PLAN_refactor_ground.md) (no
+   behaviour change) came first: **done 2026-12-03**. **Built 2026-12-04, PASS**, scene `snow_monsters`
+   (its own scene, not a raccoon in `snow_walk`: that scene is at its time limit, and Douglas named the
+   warrior and the ghost).
 
 ## Settings (all in `footprints.json`, *proposed*)
 | Setting | Value | Note |
@@ -208,6 +224,10 @@ water: none (slipping, blocking: later, not here).
 ## Open / later
 - Sub-pixel carry: kept open (Decisions).
 - Water blocks movement; slipping on ice; getting stuck; puffs on every step; monsters climbing out.
+- Sprite bodies: a band above the cut; the sunk shins cutting a trench (`sink_trench` is mesh only); the
+  baked pale ground disc under the warrior sprites is part of the figure (it is what gets cut first);
+  online: `EnemyPuppet` takes `sinks` from `monster_data` too, and the server has no ground, so client
+  and server hit shapes differ once a real level has surfaces.
 - Real levels: SAM ground polygons → `surface.json` (PLAN_footprints addendum) replaces the colour rule.
 
 ## Rev 2 changes (review 2026-12-03: 2 Sonnet, 1 Opus xhigh)

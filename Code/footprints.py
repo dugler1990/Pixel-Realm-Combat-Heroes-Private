@@ -95,7 +95,7 @@ def before_ground(group, focus):
     contact.bodies = []
     if not surfaces.enabled or not getattr(backend, "supports_prints", False):
         return
-    from Support import mesh_ground_feet
+    from Support import ground_feet
 
     cfg = surfaces.config()
     texel = int(cfg["texel_px"])
@@ -122,7 +122,7 @@ def before_ground(group, focus):
             skin = getattr(sprite, "mesh_skin", None)
             if skin is None and not _sprite_body(sprite):
                 continue
-            feet = mesh_ground_feet(sprite) if skin is not None else sprite.hitbox.midbottom
+            feet = ground_feet(sprite)
             prev = last.get(id(sprite))
             if getattr(sprite, "airborne", False):
                 continue                    # not kept: landing starts fresh (no groove from the air down)

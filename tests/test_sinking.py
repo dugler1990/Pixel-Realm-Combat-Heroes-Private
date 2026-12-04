@@ -185,3 +185,77 @@ def test_dead_clears(snow):
     body.is_dead = True
     sinking.update(body, DT)
     assert body.ground_state is None
+
+
+# --- sprite bodies (deep snow step 5) -------------------------------------------------------------------
+FIGURE = pygame.Rect(4, 6, 12, 40)          # the opaque part of the sprite body's 20 x 50 frame
+
+
+def _sprite(feet=(100.0, 100.0)):
+    """A sprite body: a frame with an opaque block, hung so the block's bottom is on hitbox.midbottom."""
+    image = pygame.Surface((20, 50), pygame.SRCALPHA, 32)
+    image.fill((200, 100, 50, 255), FIGURE)
+    hitbox = pygame.Rect(0, 0, 12, 20)
+    hitbox.midbottom = (int(feet[0]), int(feet[1]))
+    rect = image.get_rect(topleft=(hitbox.centerx - FIGURE.centerx, hitbox.bottom - FIGURE.bottom))
+    body = SimpleNamespace(mesh_skin=None, airborne=False, is_dead=False, ground_state=None, image=image,
+                           rect=rect, hitbox=hitbox, mask=pygame.mask.from_surface(image))
+    body.wall_foot = lambda: (0, hitbox.height - 3, 12, 6)       # a 12 x 6 footprint centred on hitbox.midbottom
+    return body
+
+
+@pytest.fixture
+def sprite_snow():
+    """Deep snow for x < 500, water from there; the real cells under the footprint."""
+    surfaces.reset()
+    surfaces.set_surface((0, 0, 500, 500), "deep_snow")
+    surfaces.set_surface((500, 0, 500, 500), "water")
+    surfaces.enabled = True
+    yield surfaces.config()
+    surfaces.reset()
+
+
+def test_sprite_ground_point_is_the_footprint_centre(sprite_snow):
+    body = _sprite()
+    assert Support.ground_feet(body) == body.hitbox.midbottom
+    body.wall_foot = lambda: (0, body.hitbox.height - 3 + 5, 12, 6)     # an anchor_offset of 5: 5 px lower
+    assert Support.ground_feet(body) == (body.hitbox.centerx, body.hitbox.bottom + 5)
+
+
+def test_sprite_body_sinks_by_the_share_of_its_figure(sprite_snow):
+    frac = sprite_snow["materials"]["deep_snow"]["sink_frac"]
+    cos = math.cos(math.radians(VIEW_ELEVATION_DEG))
+    body = _sprite()
+    sinking.update(body, DT)
+    assert sinking.sink_px(body) == pytest.approx(frac * FIGURE.height / cos)
+    assert sinking.drawn_offset(body) == pytest.approx(frac * FIGURE.height)
+    assert sinking.speed_mul(body) == pytest.approx(sprite_snow["materials"]["deep_snow"]["speed_mul"])
+    down = round(frac * FIGURE.height)
+    assert sinking.sprite_cut(body) == (down, FIGURE.bottom - down)
+
+
+def test_sunk_sprite_is_hit_where_it_is_drawn(sprite_snow):
+    body = _sprite()
+    assert sinking.sunk_shape(body) is None                 # not sunk yet: hit_core uses mask at rect
+    sinking.update(body, DT)
+    down, rows = sinking.sprite_cut(body)
+    shape = sinking.sunk_shape(body)
+    assert shape.rect == pygame.Rect(body.rect.x, body.rect.y + down, body.rect.width, rows)
+    assert shape.rect.bottom == body.hitbox.bottom          # cut at the ground point
+    assert shape.mask.count() == FIGURE.width * (rows - FIGURE.top)     # the figure's rows above the ground
+    assert sinking.sunk_shape(body).mask is shape.mask      # the cut mask is kept
+
+
+def test_sprite_on_water_is_whole(sprite_snow):
+    body = _sprite(feet=(700.0, 100.0))
+    sinking.update(body, DT)
+    assert sinking.sink_px(body) == 0.0
+    assert sinking.sprite_cut(body) is None
+    assert sinking.sunk_shape(body) is None
+
+
+def test_mesh_body_has_no_sprite_cut(snow):
+    body = _body()
+    sinking.update(body, DT)
+    assert sinking.sink_px(body) > 0
+    assert sinking.sprite_cut(body) is None

@@ -508,6 +508,9 @@ class YSortCameraGroup(pygame.sprite.Group):
                 # Sunk in deep ground (PLAN_deep_snow.md 2): the hidden rows cast no shadow; the
                 # shadow still starts at the ground.
                 sink = sinking.sink_px(sprite)
+                cut = sinking.sprite_cut(sprite) if sink > 0 else None
+                if cut is not None:
+                    sink = cut[0]               # a sprite body: the rows it is drawn lower by
                 rows = max(feet_row - sink, 0.0) if sink > 0 else ih
                 reach = rows * slen
                 if x0 > W + reach or x0 + iw < -reach or yb > H + reach or yb - ih < -reach:
@@ -788,6 +791,11 @@ class YSortCameraGroup(pygame.sprite.Group):
                     self._draw_body_outline(sprite, screen_pos)
                 return
         cache_key = None if getattr(sprite, "_uncacheable_image", False) else id(sprite.image)
+        cut = sinking.sprite_cut(sprite)
+        if cut is not None:                         # a sunk sprite body (PLAN_deep_snow.md step 5): lower, cut at the ground
+            down, rows = cut
+            self.backend.blit_top(sprite.image, (offset_pos[0], offset_pos[1] + down), rows, cache_key=cache_key)
+            return
         self.backend.blit(sprite.image, offset_pos, cache_key=cache_key)
 
     def _draw_body_outline(self, sprite, screen_pos):

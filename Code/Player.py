@@ -383,10 +383,11 @@ class BasePlayer(Entity):
         return self._outline_value
 
     def hit_shape(self):
-        """His mesh where it is drawn (its points, or its capsules); None: hit on the sprite."""
+        """His mesh where it is drawn (its points, or its capsules); None: hit on the sprite (drawn as a
+        sprite and sunk in deep ground: the part of it above the ground, sinking.sunk_shape)."""
         skin = self._drawn_skin()
         if skin is None:
-            return None
+            return sinking.sunk_shape(self)
         if self.hit_points():
             outline, (fx, fy) = self.hit_outline()
             return hit_core.Shape(outline.mask, int(fx) + outline.dx, int(fy) + outline.dy)

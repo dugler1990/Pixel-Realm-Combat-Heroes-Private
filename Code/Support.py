@@ -107,6 +107,19 @@ def mesh_feet_world(sprite):
     return (x, y)
 
 
+def ground_feet(sprite):
+    """Where a body stands on the ground: prints, the ground under it and its sink are all read here.
+    Mesh bodies: mesh_ground_feet. Sprite bodies: the centre of the footprint the walls stop
+    (hit_core.foot_point), which a leap's crater is centred on too; a body without one: mesh_ground_feet."""
+    if getattr(sprite, "mesh_skin", None) is None:
+        import hit_core
+
+        foot = hit_core.foot_point(sprite)
+        if foot is not None:
+            return foot
+    return mesh_ground_feet(sprite)
+
+
 def mesh_ground_feet(sprite):
     """Where a body stands on the ground: the hitbox's midbottom for an anchored sprite, else the mask's
     opaque midbottom, else the hitbox's, else the rect's. Footprints and ground lookups use this."""

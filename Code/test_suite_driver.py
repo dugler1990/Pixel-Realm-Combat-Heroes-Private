@@ -2406,8 +2406,249 @@ class SnowLand(Scene):
         clear_test_ground(level)
 
 
+class SnowMonsters(Scene):
+    """Deep snow step 5: sprite monsters. A monster that sinks (monster_data "sinks": warrior_03) and one that
+    does not (ice_ghost), one at a time. Standing (its AI held) on deep snow and on water: the screen is read
+    just before and just after the bodies, so the difference is it; against the frame it shows in the tick
+    that asks, its top must be sink x cos(elev) px lower, nothing drawn under its ground point
+    (Support.ground_feet), and what is drawn must sit on its hit shape as it does on water. Then each walks at
+    the hero along the class: mean px per frame once its velocity is within tests.speed_ramp_within of its
+    target, over tests.speed_frames frames, within tests.spacing_tol of speed x the class's speed_mul (the
+    one that does not sink: x1). The cut's deep snow is too narrow to walk (56 px), so for the walks the whole
+    cut is laid as the class."""
+
+    NAME = "snow_monsters"
+    WATCH = ("a sword warrior stands in deep snow to the shins, on water not at all; an ice ghost on deep snow "
+             "is not cut; then the warrior wades slowly at you through deep snow, the ghost flies at full speed")
+    SECONDS = 40.0
+    FAST_SECONDS = 40.0
+    GRASS = False
+    SINKER, FLOATER = "warrior_03", "ice_ghost"
+    SPOTS = (("deep_snow", 2), ("water", 4))
+    CASES = ((SINKER, "deep_snow"), (SINKER, "water"), (FLOATER, "deep_snow"))
+    SETTLE_FRAMES = 4           # frames it stands before the read (its first update snaps the sink)
+    TURN_BACK_PX = 130          # this close to the hero it is put back to the start (before it strikes)
+    HERO_ASIDE_PX = 260         # where the hero waits while it stands: left of it, on screen
+    RUN_INSET_PX = 300          # the walk: from this far inside the cut's left edge to the hero this far inside its right
+
+    def setup(self, level):
+        import numpy as np
+        from scipy import ndimage as nd
+
+        self.error, self.stand, self.runs, self.text = "", {}, {}, ""
+        self.cfg = surfaces.config()
+        try:
+            self.rect, cls, cell = lay_snow_ground(level)
+        except FileNotFoundError as missing:
+            self.error = f"art missing: {missing}"
+            return
+        clear = clear_of_sprites(level, self.rect, cls.shape, cell)
+        self.points = {}
+        for name, k in self.SPOTS:                    # the cell deepest inside its class
+            dist = nd.distance_transform_edt((cls == k) & clear)
+            r, c = np.unravel_index(int(np.argmax(dist)), dist.shape)
+            self.points[name] = (int(self.rect.left + (c + 0.5) * cell), int(self.rect.top + (r + 0.5) * cell),
+                                 float(dist[r, c] * cell))
+        self.queue = [("stand",) + case for case in self.CASES] + [("run",) + case for case in self.CASES]
+        self.case, self.phase, self.monster = None, "next", None
+        surfaces.enabled = True
+
+    def _put(self, body, x, y):
+        body.hitbox.midbottom = (int(x), int(y))
+        body.plant_sprite_on_hitbox()
+        body.velocity.update(0, 0)
+        body.direction.update(0, 0)
+
+    def _spawn(self, level, name, x, y, held):
+        remove_enemies(level)
+        hero = level.player
+        hx, hy = hero.hitbox.midbottom
+        monster = spawn_at(level, name, x - hx, y - hy)
+        if held:
+            monster.combat_update = lambda *a, **k: None     # no AI: it stands
+        return monster
+
+    def tick(self, level, dt):
+        import footprints
+        import hit_core
+        from Support import ground_feet
+
+        if self.error:
+            self.lines = [self.error]
+            return
+        group = level.layout_manager.visible_sprites
+        if not getattr(group.backend, "supports_prints", False):
+            self.error = "no GPU print support (CPU backend: run windowed)"
+            return
+        hero = level.player
+        if self.phase == "next":
+            if not self.queue:
+                remove_enemies(level)
+                self.monster = None
+                self.lines = [self.text]
+                return
+            self.case = self.queue.pop(0)
+            kind, name, cls = self.case
+            x, y, room = self.points[cls]
+            if kind == "stand":                       # the hero waits beside it, clear of the read
+                self._put(hero, x - self.HERO_ASIDE_PX, y)
+                self.monster = self._spawn(level, name, x, y, held=True)
+                self.frames, self.phase = 0, "settle"
+            else:                                     # the whole cut is this class: it walks across, at the hero
+                surfaces.clear_surfaces()
+                surfaces.set_surface(self.rect, cls)
+                y = self.rect.centery
+                self.start = (self.rect.left + self.RUN_INSET_PX, y)
+                self._put(hero, self.rect.right - self.RUN_INSET_PX, y)
+                self.monster = self._spawn(level, name, self.start[0], y, held=False)
+                self.steps, self.last, self.passes, self.phase = [], None, 0, "run"
+        elif self.phase == "settle":
+            self.frames += 1
+            m = self.monster
+            if self.frames >= self.SETTLE_FRAMES and abs(sinking.sink_px(m) - sinking.goal(m)) < 1e-6:
+                win_w, win_h = group.backend.get_size()
+                rect = m.rect.inflate(16, 16).move(-group.offset.x, -group.offset.y).clip((0, 0, win_w, win_h))
+                self.capture_rect = rect
+                figure = m.image.get_bounding_rect()   # this frame's figure, where an unsunk body is drawn
+                self.state = {"sink": sinking.sink_px(m), "state": m.ground_state is not None,
+                              "cut": sinking.sprite_cut(m), "shape": hit_core.shape_of(m),
+                              "ground_y": ground_feet(m)[1], "top0": m.rect.top + figure.top,
+                              "bottom0": m.rect.top + figure.bottom - 1, "figure_h": figure.height}
+                footprints.capture_bodies_request = tuple(rect)
+                self.phase = "capture"
+        elif self.phase == "capture" and footprints.capture_bodies_result is not None:
+            bare, drawn, offset = footprints.capture_bodies_result
+            footprints.capture_bodies_result = None
+            self.stand[self.case[1:]] = self._measure(drawn, bare, offset)
+            self.text = self._summary()
+            self.phase = "next"
+        elif self.phase == "run":
+            self._run(level)
+        kind, name, cls = self.case
+        m = self.monster
+        self.lines = [f"{kind} {name} on {cls}  sink {sinking.sink_px(m):.1f}  speed x{sinking.speed_mul(m):.2f}",
+                      self.text]
+
+    def _run(self, level):
+        import conditions
+
+        kind, name, cls = self.case
+        m, hero = self.monster, level.player
+        x, y = m.hitbox.midbottom
+        if self.last is not None and math.hypot(x - self.last[0], y - self.last[1]) < 50:
+            target = m.speed * conditions.ground_speed_mul(m)
+            ramped = abs(target - m.velocity.length()) <= self.cfg["tests"]["speed_ramp_within"] * target
+            if m.status == "move" and ramped and surfaces.material_at(x, y) == cls:
+                self.steps.append(math.hypot(x - self.last[0], y - self.last[1]))
+        self.last = (x, y)
+        if hero.hitbox.midbottom[0] - x < self.TURN_BACK_PX:
+            self._put(m, *self.start)
+            self.last = None
+            self.passes += 1
+        if len(self.steps) >= self.cfg["tests"]["speed_frames"]:
+            mul = self.cfg["materials"][cls].get("speed_mul", 1.0) if m.sinks else 1.0
+            self.runs[(name, cls)] = {"got": sum(self.steps) / len(self.steps), "want": m.speed * mul,
+                                      "mul": sinking.speed_mul(m), "sink": sinking.sink_px(m),
+                                      "passes": self.passes}
+            self.text = self._summary()
+            self.phase = "next"
+
+    def _measure(self, drawn, bare, offset):
+        """Rows of what was drawn of it against the frame it showed and against its hit shape."""
+        import numpy as np
+
+        s = self.state
+        him = np.any(drawn[..., :3] != bare[..., :3], axis=2)
+        rows, cols = np.nonzero(him)
+        if not len(rows):
+            return dict(s, error="nothing drawn")
+        wy = rows + self.capture_rect.y + offset[1]
+        wx = cols + self.capture_rect.x + offset[0]
+        shape = s["shape"]
+        hit = np.zeros((shape.rect.h, shape.rect.w), bool)
+        hy, hx = np.nonzero(pygame.surfarray.array2d(shape.mask.to_surface(setcolor=(255, 255, 255, 255),
+                                                                           unsetcolor=(0, 0, 0, 0))).T)
+        hit[hy, hx] = True
+        iy, ix = (wy - shape.rect.y).astype(int), (wx - shape.rect.x).astype(int)
+        inside = (iy >= 0) & (iy < hit.shape[0]) & (ix >= 0) & (ix < hit.shape[1])
+        on_hit = np.zeros(len(wy), bool)
+        on_hit[inside] = hit[iy[inside], ix[inside]]
+        hit_rows = np.nonzero(hit.any(axis=1))[0] + shape.rect.y
+        dump = os.environ.get("PRCH_PRINTS_DUMP")
+        if dump:                                      # drawn, and it (white) over its hit shape (blue)
+            os.makedirs(dump, exist_ok=True)
+            view = np.zeros(drawn.shape[:2] + (3,), np.uint8)
+            sy = np.arange(drawn.shape[0])[:, None] + int(self.capture_rect.y + offset[1]) - shape.rect.y
+            sx = np.arange(drawn.shape[1])[None, :] + int(self.capture_rect.x + offset[0]) - shape.rect.x
+            ok = (sy >= 0) & (sy < hit.shape[0]) & (sx >= 0) & (sx < hit.shape[1])
+            view[..., 2] = np.where(ok, hit[np.clip(sy, 0, hit.shape[0] - 1), np.clip(sx, 0, hit.shape[1] - 1)], 0) * 160
+            view[him] = (255, 255, 255)
+            tag = "_".join(self.case[1:])
+            for kind, img in (("drawn", drawn[..., :3]), ("him", view)):
+                pygame.image.save(pygame.surfarray.make_surface(np.ascontiguousarray(img.swapaxes(0, 1))),
+                                  os.path.join(dump, f"snow_monsters_{tag}_{kind}.png"))
+        return {"sink": s["sink"], "state": s["state"], "cut": s["cut"], "figure_h": s["figure_h"],
+                "top_moved": int(wy.min() - s["top0"]), "bottom_moved": int(wy.max() - s["bottom0"]),
+                "under_ground": int((wy >= s["ground_y"]).sum()), "bottom_to_ground": int(wy.max() - s["ground_y"]),
+                "top": int(wy.min() - hit_rows.min()), "bottom": int(wy.max() - hit_rows.max()),
+                "drawn_off_hit": float(1.0 - on_hit.mean()), "drawn_px": int(len(wy))}
+
+    def _summary(self):
+        parts = []
+        for (name, cls), r in self.stand.items():
+            if "error" in r:
+                parts.append(f"{name} on {cls}: {r['error']}")
+                continue
+            parts.append(f"{name} on {cls}: sink {r['sink']:.1f} (figure {r['figure_h']} px, cut {r['cut']}), top "
+                         f"moved {r['top_moved']:+d}, bottom moved {r['bottom_moved']:+d}, {r['under_ground']} px under "
+                         f"the ground point, drawn-hit top {r['top']:+d} bottom {r['bottom']:+d}, off hit "
+                         f"{100 * r['drawn_off_hit']:.1f}%")
+        for (name, cls), r in self.runs.items():
+            parts.append(f"{name} walks {cls}: {r['got']:.2f} px/frame (want {r['want']:.2f}), speed x{r['mul']:.2f}, "
+                         f"sink {r['sink']:.1f}")
+        return "; ".join(parts)
+
+    def decide(self, level):
+        if self.error:
+            return "fail", self.error
+        if self.queue or self.phase != "next" or any("error" in r for r in self.stand.values()):
+            return "fail", "not finished: " + self._summary()
+        from Settings import VIEW_ELEVATION_DEG
+
+        mats, tol = self.cfg["materials"], self.cfg["tests"]["spacing_tol"]
+        cos = math.cos(math.radians(VIEW_ELEVATION_DEG))
+        bad = []
+        dry = self.stand[(self.SINKER, "water")]
+        for (name, cls), r in self.stand.items():
+            frac = mats[cls].get("sink_frac", 0.0) if name == self.SINKER else 0.0
+            want = frac * r["figure_h"]                # px down the screen: sink_frac of its figure
+            if abs(r["sink"] * cos - want) > 1:
+                bad.append(f"{name} {cls} sink x cos {r['sink'] * cos:.1f}, want {want:.1f}")
+            if abs(r["top_moved"] - r["sink"] * cos) > 1:
+                bad.append(f"{name} {cls} top moved {r['top_moved']:+d}, want {r['sink'] * cos:+.1f}")
+            if frac > 0 and (r["under_ground"] or abs(r["bottom_to_ground"] + 1) > 1):
+                bad.append(f"{name} {cls} not cut at the ground: {r['under_ground']} px under, lowest row "
+                           f"{r['bottom_to_ground']:+d} from it")
+            if frac == 0 and abs(r["bottom_moved"]) > 1:
+                bad.append(f"{name} {cls} bottom moved {r['bottom_moved']:+d}")
+            if name == self.SINKER:
+                for edge in ("top", "bottom"):
+                    if abs(r[edge] - dry[edge]) > 1:
+                        bad.append(f"{name} {cls} drawn-hit {edge} {r[edge]:+d} vs water {dry[edge]:+d}")
+            if name == self.FLOATER and r["state"]:
+                bad.append(f"{name} has a ground state")
+        for (name, cls), r in self.runs.items():
+            if abs(r["got"] - r["want"]) > tol * r["want"]:
+                bad.append(f"{name} walks {cls} {r['got']:.2f} vs {r['want']:.2f}")
+        return ("fail" if bad else "pass"), self._summary() + (" | " + "; ".join(bad) if bad else "")
+
+    def teardown(self, level):
+        remove_enemies(level)
+        clear_test_ground(level)
+
+
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
-                   PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk, SnowLand)
+                   PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk, SnowLand, SnowMonsters)
 
 
 # --- conditions ------------------------------------------------------------------------------------

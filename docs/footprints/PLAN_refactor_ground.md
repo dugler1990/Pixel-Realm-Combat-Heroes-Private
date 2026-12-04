@@ -154,6 +154,9 @@ the files that touch the changed code, 2.5 min; the full run, 15 min, at step 0 
   `footprints.land`); a NOTES log line per step. Line counts per module at the end.
 
 ## Then: deep snow step 5 (sprite monsters), for Douglas first
+**Done 2026-12-04** (PLAN_deep_snow.md step 5): Douglas chose (c); `warrior_03` sinks, `ice_ghost` does not.
+As built: the hit shape goes through `CombatUnit.hit_shape` -> `sinking.sunk_shape`, not `hit_core.shape_of`
+(hit_core takes no game imports); who sinks is `"sinks"` in `monster_data`, per monster, not per class.
 - **Decision:** a sprite's ground point. The contact pass uses `hitbox.midbottom` (`footprints.py:285`);
   `mesh_ground_feet` would give the mask's midbottom (raccoon has no anchor, `combat_unit.py:108-111`), which
   moves every animation frame; the leap crater centres on `hit_core.foot_shape` (`leap_slam.py:314-317`)
