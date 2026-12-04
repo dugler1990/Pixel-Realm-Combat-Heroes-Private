@@ -116,7 +116,7 @@ fail on main's code (3 known, 6 in abilities / co-op / remote player, run there 
 
 **3.4 Scene and look.** Built 2026-12-04: `mesh_wounds` headless PASS; full headless run as the baseline
 (`knockback_mass`, `plate_stops` FAIL, known; 5 PASS; 10 probes). `draw_equipment.py --broken` draws him.
-The user's look is open: the sword sticks out level from the hanging hand and crosses his thighs from the
+The user's look 2026-12-04 (four-panel picture, healthy against broken): not too bad, will need tweaks, move on. Seen: the sword sticks out level from the hanging hand and crosses his thighs from the
 front; hanging arms close against the hips; locked legs slide.
 - `mesh_wounds` in `Code/test_suite_driver.py` (the branch's, ported): full plate and a sword; weapon arm
   hangs, one leg locks, then the other; passes on the rules' numbers and on the pose key naming the three

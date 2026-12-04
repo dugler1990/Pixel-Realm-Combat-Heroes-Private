@@ -171,8 +171,8 @@ Each step ships alone and gets its own plan first.
 2. Skeleton file for the barb + one pose per tick on today's packs: draw, pieces, grip as a finger override, hit
    shapes, capsules, prints, arrows, then the origin rule. Check: R13, plus the test suite.
    Plan: `PLAN_mesh_pose_step2.md`. Done 2026-12-04 (2.1-2.5; numbers in `PROCESS_mesh_pose.md`).
-3. Wounds on the pose and on roles. Plan: `PLAN_mesh_pose_step3.md`. Done 2026-12-04; the user's look open.
-4. Weapons as attachments.
+3. Wounds on the pose and on roles. Plan: `PLAN_mesh_pose_step3.md`. Done 2026-12-04; the user's look: not too bad, tweaks later.
+4. Weapons as attachments. Plan: `PLAN_mesh_pose_step4.md` (for the user's check).
 5. Two-handed: run-time left-arm IK. First an offline reach check on the sweep.
 6. Crossfade (move library phase 4).
 7. File split (R12).

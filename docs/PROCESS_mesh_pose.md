@@ -120,6 +120,12 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Current plan: `PLAN_mesh_pose_step2.md`. Bra
   (body, frame, grip, broken limbs); `wounds.py` and hooks; scene `mesh_wounds`. Checks: 28 tests in the four
   wound / roles files; wider set 527 pass, 9 fail and the same 9 fail on main's code; headless suite as the
   baseline plus `mesh_wounds` PASS; windowed `mesh_wounds` PASS (health lost 26). Not done: the user's look.
+- 2026-12-04 step 3, the user's look (four-panel picture: healthy, sword arm, both legs, all four): not too
+  bad, will need tweaks, move on.
+- 2026-12-04 step 4 planned (`docs/PLAN_mesh_pose_step4.md`, waits for the user's check). Measured for it:
+  all 13 `barb_weapons` packs have every vertex weighted 1.0 to `bone_16`; moved into grip space with the
+  grip runs' numbers (`outfits/<outfit>/grip/grip.json` `matrix_world_rest`, `grip_point_model`) and placed
+  back by hand x socket, 13 x 285 frames: worst 1.2e-07 against today's vertices (scratch script, float32).
 
 ## Tried and dropped
 
