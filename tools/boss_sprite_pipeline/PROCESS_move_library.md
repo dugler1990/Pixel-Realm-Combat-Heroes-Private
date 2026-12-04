@@ -113,7 +113,7 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   "Knees never straight" (anim-suite `PLAN_rigging_unfinished.md` §2).
 - 2026-12-03 kinref + kinref_geo on the move clips (anim-suite NOTES_retarget_options.md Method, scripts unchanged):
   66 clips = session B's 36 snapped R2 pinned + 9 R3a raw + session A's 18 snapped (N 6) unpinned + 3 guard takes.
-  Prep (`kimodo/kinref_prep.py`: `source.build` + `to_bvh.write` on files instead of index.json; worst source check 0.08 cm
+  Prep (`kimodo/kinref_prep.py`, removed 2026-12-04, now `rigging.bake.kinref`: `source.build` + `to_bvh.write` on files instead of index.json; worst source check 0.08 cm
   head) -> `pod_sync/20261203_kinref_moves/in/` (target `tgt_barb.bvh`, `barb.npz` from `20261129_kinref_all/in`, rig v1
   as then). Pod A40: kin 28 s, 66 / 0 failed -> `pod_sync/20261203_kinref_ours_moves/`; geo (in_geo: 22k targets
   `20261129_kinref_geo/in22`) 209 s, all whole -> `pod_sync/20261203_kinref_geo_moves/`. Keyed (back.py): snapshots

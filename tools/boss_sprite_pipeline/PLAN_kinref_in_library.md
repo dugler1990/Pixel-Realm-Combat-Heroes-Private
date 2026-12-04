@@ -12,8 +12,8 @@ Written 2026-12-03, rewritten the same day after two reviews (Sonnet; Opus xhigh
   `bake/one.py` also got `--template`, `--off`, `--set` (one setting for one bake).
 - Kick tweak numbers (6 kicks, share 0 / 0.5 / 1): thigh lift and lean at share 1 equal the stick's; knee and foot the
   same at every share; shins into trunk 0. Share and default: his eye (videos `snap_tests/20261203_b/videos/*_tweak.mp4`).
-- Step 3 waits for his ok: remove `gpu_box/kinref_pod.sh`, the kinref branch of `gpu_box/meshret_go.sh` (broken now:
-  its files moved to `rigging/pod/kinref/`), `kimodo/kinref_prep.py`.
+- Step 3 done 2026-12-04 (his ok): removed `gpu_box/kinref_pod.sh` (its paper demo test not kept), the kinref branch of
+  `gpu_box/meshret_go.sh`, `kimodo/kinref_prep.py`. Kick tweak: both shares kept; he likes 1.0, default stays 0.5.
 
 ## Goal
 1. Clean-up: kinref, the mapping we keep, moves out of the trial scripts and into the rigging library as a template,
