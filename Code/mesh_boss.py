@@ -296,6 +296,7 @@ class MeshBossPack:
         self.capsule_radii = np.zeros(0, dtype=np.float64)
         self._posed_ends_cache: dict = {}
         self.skeleton = None                             # skeleton.py: parents and rest pose, when the pack has the file
+        self.roles = None                                # roles.py: limbs and hands by role, when it has that file
         if self.skinned:
             skin_path = os.path.join(root, "skin.npz")
             data = np.load(skin_path)
@@ -308,6 +309,8 @@ class MeshBossPack:
             self.skin_mats = data["skin_mats"]          # [frames, bones, 4, 4]
             self.bone_names = [str(n) for n in data["bone_names"]] if "bone_names" in data.files else None
             self.skeleton = self._load_skeleton(root)
+            from roles import Roles
+            self.roles = Roles.beside(root, self.skeleton)
             self.ranges = json.loads(str(data["ranges"]))
             self.fps = float(data["fps"])
             # The point the model is placed by (the draw, the hit shapes and the capsules all subtract it). The

@@ -1,4 +1,4 @@
-# Mesh pose step 3: wounds on the pose and on roles (plan, 2026-12-04, for the user's check)
+# Mesh pose step 3: wounds on the pose and on roles (plan, 2026-12-04; user 2026-12-04: yes to all)
 
 Goal: a broken limb is one override on the hero's one pose. His body, worn pieces, held weapon and hit shapes
 all show it, because they all read that pose. Limbs are named by role, never by bone number.
@@ -45,9 +45,9 @@ commits behind main; its last own commit is "WIP, saved in the 2026-12-03 sweep,
   `hip`, `knee`, `ankle`, `foot`. It is not in the repo and the game reads none of it (the grip tool reads
   it and writes bone names into `grip.json`).
 
-## Decisions (proposed; the user answers)
+## Decisions (user 2026-12-04: yes to all six)
 
-| # | Question | Proposed |
+| # | Question | Answer |
 |---|---|---|
 | W1 | How the branch's work comes in | not by merging the branch. `wounds.py`, its tests and its notes are copied onto `feat/weapons`; the hooks and the scene are ported by hand; `wound_pose.py` and `bone_override` are not taken. `feat/mesh-wounds` is left alone until you say what happens to it |
 | W2 | Which arm stops the swing | the arm whose hand holds the weapon (`grip.json`'s hand, looked up in the roles). Bare hands: his right arm |
@@ -60,7 +60,9 @@ commits behind main; its last own commit is "WIP, saved in the 2026-12-03 sweep,
 
 Each sub-step is one commit and leaves the game working.
 
-**3.1 Roles file in the game.**
+**3.1 Roles file in the game.** Built 2026-12-04. As built: the source file names the upper arm `elbow` and the
+thigh `hip`; `tests/test_roles.py` 5 pass (limbs 6 / 6 / 4 / 4 bones, 28 bones' sides equal `regions.json`'s,
+13 grips in `arm_r`'s hand).
 - `Graphics/Meshes/<body>/roles.json`: the skeleton's stamp, and by role: each limb's first bone (`arm_l`,
   `arm_r`: the upper arm; `leg_l`, `leg_r`: the thigh), each hand, the root. Bone names, not numbers.
 - A limb's other bones are not listed: they are every bone under its first bone in the skeleton's parents
