@@ -6,7 +6,7 @@ reruns detection for that keyword only, one part per GPU, and replaces that keyw
 you drew by hand and every other keyword's objects are kept. Then reload the review page. Each rerun is logged in
 <work>/review/reruns.jsonl. The review page itself is not changed: the panel switches it to its "_reload" chunk,
 rewrites the saved state, and switches it back, so the page re-reads it."""
-import json, os, sys, threading, time, traceback, urllib.request
+import json, os, re, sys, threading, time, traceback, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config import POD_DIR, REVIEW_PORT, REVIEW_SCALE, PANEL_PORT, MIN_BOX, MAX_BOX, VIEW, level_path, load_level, setting
@@ -70,7 +70,7 @@ def rerun(kw, changes):
         say(f"rerun {kw}: settings saved to {level_path()}")
         pod.put(level_path(), f"{POD_DIR}/level.json")
         tag = "".join(c if c.isalnum() else "_" for c in kw)
-        g = int(pod.run("nvidia-smi -L | wc -l").strip().splitlines()[-1])   # one part per GPU, any count
+        g = int(re.findall(r"GPUS(\d+)ZZ", pod.run("echo GPUS$(nvidia-smi -L | wc -l)ZZ"))[-1])   # one part per GPU, any count
         outs = [f"{POD_DIR}/work/rerun_{tag}_{i}.json" for i in range(g)]
         logs = [f"{POD_DIR}/rerun_{tag}_{i}.log" for i in range(g)]
         pod.run(f"rm -f {POD_DIR}/work/rerun_{tag}_*.json {POD_DIR}/rerun_{tag}_*.log; cd /workspace && . vlm/bin/activate && "
