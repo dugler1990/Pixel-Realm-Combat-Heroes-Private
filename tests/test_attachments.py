@@ -1,5 +1,9 @@
 """Weapons as rigid attachments (docs/PLAN_mesh_pose_step4.md): the shape in grip space (Graphics/Meshes/weapons)
-and the barb's grip for it (Graphics/Meshes/barb/grips), on the real packs, numbers only. No GL."""
+and the barb's grip for it (Graphics/Meshes/barb/grips), on the real packs, numbers only. No GL.
+
+Until 4.3 these 13 weapons were packs skinned to his hand with his whole animation inside (barb_weapons/). The
+conversion was checked against them before they went, 13 weapons x 285 frames: every vertex 1.19e-07, his bones
+0.0, weapon hit points 1.19e-07, normals within 1 degree, capsule ends 1e-7 (docs/PROCESS_mesh_pose.md)."""
 from __future__ import annotations
 
 import json
@@ -32,7 +36,6 @@ from player_mesh import PlayerMesh  # noqa: E402
 
 MESHES = REPO_ROOT / "Graphics" / "Meshes"
 WEAPONS = sorted(p.parent.name for p in (MESHES / "weapons").glob("*/pack.json"))
-OLD = "barb_weapons"               # the packs skinned to his hand, with his animation inside (until 4.3)
 
 
 @pytest.fixture(scope="module")
@@ -251,71 +254,3 @@ def test_the_draw_gives_the_weapon_its_slot_and_everything_shares_the_one_pose_r
     assert mesh.draw(backend, (10, 10))
     assert slots_drawn() == [0, 0, slot]
     assert not [n for n, _ in calls if n in ("glTexImage2D", "glTexSubImage2D")]      # the same row, already filled
-
-
-# --- against the packs skinned to his hand (removed with them in 4.3) ----------------------------------------
-
-def test_the_pose_and_the_hit_points_with_the_new_weapon_are_todays_on_every_frame(barb):
-    """Today: the weapon is a skinned pack on bone_16 and the pose has his bones only. Bones equal; a weapon
-    point is the same vertex placed the same (the two clouds pick their own points, so by vertex)."""
-    import mesh_points
-    if not (MESHES / OLD).is_dir():
-        pytest.skip(f"{OLD} is gone")
-    slots = len(barb.bone_names)
-    worst_bone = worst_point = 0.0
-    for weapon in WEAPONS:
-        old, new = MeshBossPack.get(f"{OLD}/{weapon}"), MeshBossPack.get(f"weapons/{weapon}")
-        grip = grips.grip_for(barb, new.name)
-        part = mesh_points.piece_cloud(new, barb)
-        was = np.asarray(old.rest_pos, dtype=np.float64)[part.vertex]
-        hand = old.bone_names.index(socket_of(grip)["hand"])
-        for frame in range(len(barb.skin_mats)):
-            before, pose = hero_pose(barb, frame, old.grip), hero_pose(barb, frame, grip)
-            assert before.mats.shape == (slots, 4, 4)
-            worst_bone = max(worst_bone, float(np.abs(pose.mats[:slots] - before.mats).max()))
-            m = np.asarray(before.mats[hand], dtype=np.float64)
-            today = was @ m[:3, :3].T + m[:3, 3] - np.asarray(barb.pivot, dtype=np.float64)
-            worst_point = max(worst_point, float(np.abs(part.posed(pose) - today).max()))
-    print(f"\n{len(WEAPONS)} weapons x {len(barb.skin_mats)} frames: bones {worst_bone:.2e}, weapon hit points {worst_point:.2e}")
-    assert worst_bone == 0.0 and worst_point < 1e-6
-
-
-@pytest.mark.parametrize("weapon", WEAPONS)
-def test_hand_x_socket_x_shape_is_todays_weapon_on_every_frame(barb, weapon):
-    if not (MESHES / OLD / weapon / "skin.npz").is_file():
-        pytest.skip(f"{OLD}/{weapon} is gone")
-    old, new = MeshBossPack.get(f"{OLD}/{weapon}"), MeshBossPack.get(f"weapons/{weapon}")
-    grip = grips.grip_for(barb, f"weapons/{weapon}")
-    hand = socket_of(grip)
-    bone = barb.bone_names.index(hand["hand"])
-    assert np.array_equal(np.asarray(old.skin_mats), np.asarray(barb.skin_mats))
-    was = np.asarray(old.rest_pos, dtype=np.float32)
-    now = np.asarray(new.rest_pos, dtype=np.float32)
-    assert was.shape == now.shape and np.array_equal(old.indices, new.indices) and np.array_equal(old.uv, new.uv)
-    worst = 0.0
-    for frame in range(len(barb.skin_mats)):
-        held = np.asarray(barb.skin_mats[frame, bone], dtype=np.float32)
-        slot = (held.astype(np.float64) @ hand["socket"]).astype(np.float32)        # as the pose will hold it
-        before = was @ held[:3, :3].T + held[:3, 3]
-        after = now @ slot[:3, :3].T + slot[:3, 3]
-        worst = max(worst, float(np.abs(before - after).max()))
-    print(f"\n{weapon}: {len(now)} vertices x {len(barb.skin_mats)} frames, worst {worst:.2e}")
-    assert worst < 1e-6
-    # normals: the same turn as the positions (stored as int8, so within its rounding)
-    turned = (np.asarray(new.rest_nrm, dtype=np.float64) / 127.0) @ hand["socket"][:3, :3].T
-    stored = np.asarray(old.rest_nrm, dtype=np.float64) / 127.0
-    has = np.linalg.norm(stored, axis=1) > 0
-    assert not turned[~has].any()                                 # no normal before, none now
-    cos = (turned[has] * stored[has]).sum(axis=1) / (
-        np.linalg.norm(turned[has], axis=1) * np.linalg.norm(stored[has], axis=1))
-    assert np.degrees(np.arccos(np.clip(cos, -1.0, 1.0))).max() < 1.0
-    # its capsule, and the closed fingers
-    for was_cap, now_cap in zip(old.capsules, new.capsules, strict=True):
-        assert was_cap["bone"] == bone and now_cap["bone"] == 0 and was_cap["radius"] == now_cap["radius"]
-        for end in ("a", "b"):
-            placed = hand["socket"][:3, :3] @ now_cap[end] + hand["socket"][:3, 3]
-            assert np.abs(placed - was_cap[end]).max() < 1e-7       # the run's turn is float32: square to 3e-08
-    (was_hand,) = old.grip["hands"]
-    assert was_hand["hand"] == hand["hand"] and set(was_hand["fingers"]) == set(hand["fingers"])
-    for name, closed in was_hand["fingers"].items():
-        assert np.array_equal(np.asarray(closed, dtype=np.float32), hand["fingers"][name])

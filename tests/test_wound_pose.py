@@ -31,7 +31,7 @@ from roles import LIMBS  # noqa: E402
 
 MESHES = REPO_ROOT / "Graphics" / "Meshes"
 ARMS, LEGS = ("arm_r", "arm_l"), ("leg_r", "leg_l")
-SWORD, GAUNTLET = "barb_weapons/sword", "barb_fullplate/gauntlet_r"
+SWORD, GAUNTLET = "weapons/sword", "barb_fullplate/gauntlet_r"
 
 
 @pytest.fixture(scope="module")
@@ -132,24 +132,34 @@ def test_a_broken_limb_is_its_rest_shape_under_its_parent_by_the_skeletons_paren
 
 
 def test_the_sword_and_the_gauntlet_hang_with_the_arm(barb):
-    """Worn packs are drawn and hit with the body's pose, so they need no code of their own: every sword vertex
-    and every gauntlet vertex on the arm's bones is carried by the hanging arm as one rigid piece."""
-    if not (MESHES / SWORD / "skin.npz").is_file() or not (MESHES / GAUNTLET / "skin.npz").is_file():
+    """Worn packs are drawn and hit with the body's pose, so they need no code of their own: every gauntlet
+    vertex on the arm's bones is carried by the hanging arm as one rigid piece, and so is the sword, placed by
+    its slot of the pose (the hand's matrix x the grip's socket)."""
+    import grips
+    if not (MESHES / SWORD / "shape.npz").is_file() or not (MESHES / GAUNTLET / "skin.npz").is_file():
         pytest.skip("the sword and the plate gauntlet are not installed")
     sk, roles = barb.skeleton, barb.roles
     sword, gauntlet = MeshBossPack.get(SWORD), MeshBossPack.get(GAUNTLET)
-    arm = roles.hand_limb(sword.grip["hands"][0]["hand"])
+    grip = grips.grip_for(barb, SWORD)
+    carrying = next(h for h in grip["hands"] if h["socket"] is not None)
+    arm = roles.hand_limb(carrying["hand"])
     assert arm == "arm_r"
+    shape = np.asarray(sword.rest_pos, dtype=np.float64)
     bones = set(roles.limb_bones(arm))
     first, hand = roles.first[arm], roles.hands[arm]
     finger_bones = [b for b in bones if b != hand and roles._under(sk, b, hand)]
     assert len(finger_bones) == 3
     worst, counted = 0.0, {}
     for f in range(0, len(barb.skin_mats), 7):
-        pose = hero_pose(barb, f, sword.grip, broken=(arm,))
+        pose = hero_pose(barb, f, grip, broken=(arm,))
         assert pose.key == ("barb", f, SWORD, (arm,))
         carried = np.asarray(pose.mats[first], dtype=np.float64)
-        for pack in (sword, gauntlet):
+        slot = np.asarray(pose.mats[pose.attach[SWORD]], dtype=np.float64)
+        blade = shape @ slot[:3, :3].T + slot[:3, 3]
+        rigid_slot = carried @ carrying["socket"]                       # the arm's one matrix x the socket
+        worst = max(worst, float(np.abs(blade - (shape @ rigid_slot[:3, :3].T + rigid_slot[:3, 3])).max()))
+        counted[sword.name] = (len(shape), len(shape))
+        for pack in (gauntlet,):
             joints, weights = np.asarray(pack.joints), np.asarray(pack.weights)
             on_arm = np.all(np.isin(joints, list(bones)) | (weights <= 0), axis=1)
             closed = np.any(np.isin(joints, finger_bones) & (weights > 0), axis=1)
@@ -161,7 +171,6 @@ def test_the_sword_and_the_gauntlet_hang_with_the_arm(barb):
             total = np.asarray(weights, dtype=np.float64)[rigid].sum(axis=1, keepdims=True)   # float16: 1 +- 4e-4
             worst = max(worst, float(np.abs(posed - total * (rest @ carried[:3, :3].T + carried[:3, 3])).max()))
         shoulder = place(pose.mats[first], sk.bind[first, :3, 3])
-        blade = skinned(sword, pose.mats)
         assert blade[:, 2].max() < shoulder[2]                               # the whole sword is below the shoulder
     print(f"sword and gauntlet on the hanging arm against one rigid matrix: max difference {worst:.2e} "
           f"(vertices off the fingers: {counted})")

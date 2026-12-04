@@ -1,7 +1,8 @@
 """mesh_pose.py: the hero's one pose per tick (docs/ARCHITECTURE_mesh_pose.md R4), and what reads it (the draw,
 the hit points, the capsules), checked number against number with the maths the game used before the pose: each
 pack's own stored frame, and for a held weapon a copy of every pack with the fingers closed on every frame
-(written out here as `closed`). No GL."""
+(written out here as `closed`). A held weapon is a rigid pack: the pose has one more slot for it, after his
+bones (tests/test_attachments.py checks that slot). No GL."""
 from __future__ import annotations
 
 import os
@@ -25,13 +26,34 @@ import pygame  # noqa: E402
 pygame.init()
 pygame.display.set_mode((64, 64))
 
+import grips  # noqa: E402
 from mesh_boss import MeshBossPack  # noqa: E402
-from mesh_pose import hero_pose  # noqa: E402
+from mesh_pose import attach_slot, hero_pose  # noqa: E402
 from player_mesh import PlayerMesh  # noqa: E402
 
-WEAPONS = sorted("barb_weapons/" + p.parent.name
-                 for p in (REPO_ROOT / "Graphics" / "Meshes" / "barb_weapons").glob("*/grip.json"))
+WEAPONS = sorted("weapons/" + p.stem
+                 for p in (REPO_ROOT / "Graphics" / "Meshes" / "barb" / "grips").glob("*.json"))
 SAME = 1e-6          # the pose path against the old maths: the same numbers
+
+
+def grip_of(name):
+    """The barb's grip for the weapon pack `name` (grips.py)."""
+    return grips.grip_for(MeshBossPack.get("barb"), name)
+
+
+def bones(pose):
+    """A pose's bone slots: without the slot of what he holds."""
+    return pose.mats[:attach_slot(MeshBossPack.get("barb"))]
+
+
+def held(pack, grip, body_mats):
+    """A held weapon's matrices written out: [frames, slots + 1, 4, 4], its slot = the hand's matrix x the socket."""
+    body = MeshBossPack.get("barb")
+    carrying = next(h for h in grip["hands"] if h["socket"] is not None)
+    hand = np.asarray(body_mats[:, body.bone_names.index(carrying["hand"])], dtype=np.float64)
+    out = np.zeros((len(body_mats), attach_slot(body) + 1, 4, 4), dtype=np.float32)
+    out[:, attach_slot(body)] = (hand @ carrying["socket"]).astype(np.float32)
+    return out
 
 
 def closed(pack, grip):
@@ -64,12 +86,12 @@ def test_with_each_weapon_the_pose_is_the_closed_copys_frame():
     body = MeshBossPack.get("barb")
     worst = 0.0
     for name in WEAPONS:
-        grip = MeshBossPack.get(name).grip
+        grip = grip_of(name)
         today = closed(body, grip)
         assert not np.array_equal(today, np.asarray(body.skin_mats, dtype=np.float32)), name   # the grip closes a hand
         for frame in range(len(today)):
             pose = hero_pose(body, frame, grip)
-            worst = max(worst, float(np.abs(pose.mats - today[frame]).max()))
+            worst = max(worst, float(np.abs(bones(pose) - today[frame]).max()))
             assert pose.key == ("barb", frame, name, ())
     print(f"pose against closed copies, {len(WEAPONS)} weapons x {len(today)} frames: max difference {worst:.2e}")
     assert worst <= SAME
@@ -79,7 +101,7 @@ def test_the_pose_is_a_copy_of_the_packs_frame():
     if not WEAPONS:
         pytest.skip("no barb weapon with a grip installed")
     body = MeshBossPack.get("barb")
-    grip = MeshBossPack.get(WEAPONS[0]).grip
+    grip = grip_of(WEAPONS[0])
     before = np.array(body.skin_mats[3], dtype=np.float32)
     pose = hero_pose(body, 3, grip)
     pose.mats[:] = 0.0
@@ -99,12 +121,12 @@ def test_the_mesh_players_pose_is_the_closed_copys_frame_and_is_kept_per_frame()
     assert mesh.pieces[WEAPONS[0]].pack is MeshBossPack.get(WEAPONS[0])
     held = mesh.pose()
     assert held is not bare and held.key[2] == WEAPONS[0]
-    copy = closed(body, MeshBossPack.get(WEAPONS[0]).grip)
+    copy = closed(body, grip_of(WEAPONS[0]))
     for clip in body.ranges:
         mesh.skin.set_action(clip)
         for step in (0, 1, 5):
             mesh.skin.frame = float(step)
-            assert np.abs(mesh.pose().mats - copy[mesh.skin.frame_index]).max() <= SAME
+            assert np.abs(bones(mesh.pose()) - copy[mesh.skin.frame_index]).max() <= SAME
     mesh.set_pieces([])
     assert mesh.pose().key[2] is None
 
@@ -186,7 +208,8 @@ def test_a_dressed_armed_hero_draws_from_one_pose_row_and_uploads_no_stored_fram
     def fills():
         return [a for n, a in calls if n == "glTexSubImage2D"]
 
-    slots = len(mesh.skin.pack.bone_names)
+    bone_slots = len(mesh.skin.pack.bone_names)
+    slots = bone_slots + 1                                              # his bones, then the weapon's slot
     assert mesh.draw(backend, (320, 400)) and mesh.draw(backend, (320, 400))
     draws = sum(n == "glDrawElements" for n, _ in calls)
     assert draws == 2 * (len(plate) + 2)                                # body + pieces + weapon, twice
@@ -194,8 +217,7 @@ def test_a_dressed_armed_hero_draws_from_one_pose_row_and_uploads_no_stored_fram
     assert len(fills()) == 1                                            # one pose: one upload for all of it
     sent = np.asarray(fills()[0][-1]).reshape(slots, 4, 4)
     assert np.array_equal(np.transpose(sent, (0, 2, 1)), mesh.pose().mats)   # columns of his pose's matrices
-    frame_uniforms = [a[1] for n, a in calls if n == "glUniform1i"]
-    assert set(frame_uniforms) <= {0, 1}                                # texture units and row 0, never a frame
+    assert {a[1] for n, a in calls if n == "glUniform1i" and a[0] == "u_frame"} == {0}     # row 0, never a frame
 
     mesh.skin.set_action("move")
     mesh.skin.frame = 5.0
@@ -204,18 +226,31 @@ def test_a_dressed_armed_hero_draws_from_one_pose_row_and_uploads_no_stored_fram
 
     body = mesh.skin.pack
     assert backend.draw_mesh_boss(body, 7, (320, 400), 0.0, 100.0, 45.0, (0, 0, 1), 0.3)   # by frame, as a boss
-    assert bone_textures() == [(slots * 4, 1), (slots * 4, len(body.skin_mats))]
+    assert bone_textures() == [(slots * 4, 1), (bone_slots * 4, len(body.skin_mats))]
     assert [a[1] for n, a in calls if n == "glUniform1i"][-4:] == [7, 0, 0, 1]     # frame 7, slot 0, two texture units
 
 
 # --- what reads the pose: hit points and capsules (step 2.4) -----------------------------------------------
 
+def _stored(pack):
+    """(rest_pos, joints, weights) as the pack's file holds them; a rigid pack hangs off the weapon's slot."""
+    if pack.rigid:
+        z = np.load(os.path.join(pack.root, "shape.npz"))
+        joints = np.zeros((len(z["pos"]), 4), dtype=np.int64)
+        joints[:, 0] = attach_slot(MeshBossPack.get("barb"))
+        weights = np.zeros((len(z["pos"]), 4))
+        weights[:, 0] = 1.0
+        return np.asarray(z["pos"], dtype=np.float64), joints, weights
+    z = np.load(os.path.join(pack.root, "skin.npz"))
+    return (np.asarray(z["rest_pos"], dtype=np.float64), np.asarray(z["joints"]).astype(np.int64),
+            np.asarray(z["weights"], dtype=np.float64))
+
+
 def _old_part(cloud_part, pack, keep):
     """A cloud part's points as the pack stores them: (rest [n, 4], joints [n, 4], weights [n, 4]) float64."""
-    z = np.load(os.path.join(pack.root, "skin.npz"))
+    rest, joints, weights = _stored(pack)
     vertex = cloud_part.vertex[keep]
-    rest = np.hstack([np.asarray(z["rest_pos"], dtype=np.float64)[vertex], np.ones((len(vertex), 1))])
-    return rest, np.asarray(z["joints"]).astype(np.int64)[vertex], np.asarray(z["weights"], dtype=np.float64)[vertex]
+    return np.hstack([rest[vertex], np.ones((len(vertex), 1))]), joints[vertex], weights[vertex]
 
 
 def _old_points(part, mats, pivot):
@@ -228,7 +263,8 @@ def _old_points(part, mats, pivot):
 
 def test_hit_points_of_body_plate_and_sword_are_the_old_per_pack_maths_on_every_frame():
     """Before the pose each pack was posed with its own stored copy of the motion (the body's and the armour's
-    with the fingers closed, the weapon's as stored), stacked. Now all of them read the hero's one pose."""
+    with the fingers closed), stacked; the weapon is its shape placed by the hand's matrix x the socket, written
+    out in `held`. Now all of them read the hero's one pose."""
     import mesh_points
     plate = sorted("barb_fullplate/" + p.parent.name
                    for p in (REPO_ROOT / "Graphics" / "Meshes" / "barb_fullplate").glob("*/skin.npz"))
@@ -242,12 +278,14 @@ def test_hit_points_of_body_plate_and_sword_are_the_old_per_pack_maths_on_every_
     clouds = [mesh_points.cloud(body)] + [mesh_points.piece_cloud(pack, body) for _, pack in worn]
     keeps = [mesh_points._shown_points(clouds[0], body, packs[1:])] + [slice(None)] * len(worn)
     parts = [_old_part(c, pack, keep) for c, pack, keep in zip(clouds, packs, keeps)]
-    old_mats = [closed(pack, weapon.grip) for pack in packs[:-1]] + [np.asarray(weapon.skin_mats, dtype=np.float32)]
+    grip = grip_of(WEAPONS[0])
+    fist = closed(body, grip)
+    old_mats = [closed(pack, grip) for pack in packs[:-1]] + [held(weapon, grip, fist)]
     frames = len(body.skin_mats)
     worst = 0.0
     for frame in range(frames):
         old = np.concatenate([_old_points(part, mats[frame], body.pivot) for part, mats in zip(parts, old_mats)])
-        new = cloud.posed(hero_pose(body, frame, weapon.grip))
+        new = cloud.posed(hero_pose(body, frame, grip))
         assert new.shape == old.shape
         worst = max(worst, float(np.abs(new - old).max()))
     print(f"hit points, body + {len(plate)} plate pieces + weapon, {cloud.count} points x {frames} frames: "
@@ -260,7 +298,7 @@ def test_capsule_ends_with_the_pose_are_the_closed_copys_on_every_frame():
     if not WEAPONS:
         pytest.skip("no barb weapon with a grip installed")
     body = MeshBossPack.get("barb")
-    grip = MeshBossPack.get(WEAPONS[0]).grip
+    grip = grip_of(WEAPONS[0])
     old = closed(body, grip)
     worst = 0.0
     for frame in range(len(old)):
@@ -350,9 +388,8 @@ def test_the_depth_clear_box_holds_every_vertex_of_what_he_wears_in_his_pose():
     sk = body.skeleton
 
     def part(pack):
-        z = np.load(os.path.join(pack.root, "skin.npz"))
-        return (np.hstack([np.asarray(z["rest_pos"], dtype=np.float64), np.ones((len(z["rest_pos"]), 1))]),
-                np.asarray(z["joints"]).astype(np.int64), np.asarray(z["weights"], dtype=np.float64))
+        rest, joints, weights = _stored(pack)
+        return np.hstack([rest, np.ones((len(rest), 1))]), joints, weights
 
     def room(pack, vertices, pose):
         """How far inside its own pack's box the nearest vertex is (the box of several packs holds each one's)."""
@@ -361,14 +398,15 @@ def test_the_depth_clear_box_holds_every_vertex_of_what_he_wears_in_his_pose():
         return min(float((posed - lo).min()), float((hi - posed).min()))
 
     worn = [(pack, part(pack)) for pack in [body] + [MeshBossPack.get(n) for n in plate]]
-    held = [(pack, part(pack)) for pack in (MeshBossPack.get(n) for n in WEAPONS)]
+    in_hand = [(pack, part(pack)) for pack in (MeshBossPack.get(n) for n in WEAPONS)]
+    first = grip_of(WEAPONS[0])
     frames = [(lo + hi) // 2 for lo, hi in body.ranges.values()]              # the middle of each clip
-    inside = min(room(pack, vertices, hero_pose(body, frame, held[0][0].grip))       # body and plate, a hand closed
+    inside = min(room(pack, vertices, hero_pose(body, frame, first))                 # body and plate, a hand closed
                  for frame in frames for pack, vertices in worn)
-    inside = min([inside] + [room(pack, vertices, hero_pose(body, frame, pack.grip))  # each weapon in its own grip
-                             for frame in frames for pack, vertices in held])
-    lo, hi = pose_box([p for p, _ in worn] + [held[0][0]], sk, hero_pose(body, 60, held[0][0].grip))
-    each = [pose_box([p], sk, hero_pose(body, 60, held[0][0].grip)) for p, _ in worn + held[:1]]
+    inside = min([inside] + [room(pack, vertices, hero_pose(body, frame, grip_of(pack.name)))   # each weapon in its own grip
+                             for frame in frames for pack, vertices in in_hand])
+    lo, hi = pose_box([p for p, _ in worn] + [in_hand[0][0]], sk, hero_pose(body, 60, first))
+    each = [pose_box([p], sk, hero_pose(body, 60, first)) for p, _ in worn + in_hand[:1]]
     assert np.allclose(lo, np.min([e[0] for e in each], axis=0)) and np.allclose(hi, np.max([e[1] for e in each], axis=0))
     print(f"pose box, body + {len(plate)} plate pieces + each of {len(WEAPONS)} weapons, {len(frames)} frames: "
           f"the vertex nearest a wall is {inside:.4f} inside (body {sk.height:.3f} tall)")

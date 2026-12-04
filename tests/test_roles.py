@@ -72,11 +72,12 @@ def test_sides_agree_with_the_body_regions_file(barb):
 
 
 def test_every_weapon_is_held_in_the_right_hand(barb):
-    grips = sorted((MESHES / "barb_weapons").glob("*/grip.json"))
-    assert grips
+    grips = sorted((MESHES / "barb" / "grips").glob("*.json"))
+    assert len(grips) >= 13
     for path in grips:
         for hand in json.loads(path.read_text(encoding="utf-8"))["hands"]:
-            assert barb.roles.hand_limb(hand["hand"]) == "arm_r", path.parent.name
+            assert hand["role"] == "arm_r" and hand["role"] in barb.roles.hands, path.name
+    assert barb.roles.hand_limb(barb.skeleton.names[barb.roles.hands["arm_r"]]) == "arm_r"
     assert barb.roles.hand_limb("bone_0") is None
 
 

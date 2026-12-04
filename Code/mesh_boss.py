@@ -345,14 +345,6 @@ class MeshBossPack:
         self.bbox_lo = lo
         self.bbox_hi = hi
         self.height_units = float(hi[2] - lo[2])
-        # A held weapon's closed hand (explode2/weapon_grip.py hand_grip.json): worn, it closes the wearer's
-        # fingers in his pose (mesh_pose.hero_pose: finger = hand x the grip's closed matrix).
-        grip_path = os.path.join(root, "grip.json")
-        self.grip = None
-        if os.path.isfile(grip_path):
-            with open(grip_path, encoding="utf-8") as fh:
-                self.grip = json.load(fh)
-            self.grip["id"] = name
 
     def _load_rigid(self, root):
         """A rigid pack's shape.npz as the arrays a skinned pack has: every vertex on slot 0 with weight 1 (the

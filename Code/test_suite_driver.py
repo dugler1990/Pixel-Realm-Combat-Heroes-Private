@@ -1268,7 +1268,7 @@ class SwordSwing(Scene):
     WATCH = ("the barb holds the sword in a closed hand and slashes twice each facing down, left, up, right; "
              "the swing hits with his mesh and the blade")
     SECONDS = FAST_SECONDS = 9.0
-    SWORD, PIECE = "barb_weapons_sword", "barb_weapons/sword"
+    SWORD, PIECE = "barb_weapons_sword", "weapons/sword"
     FACINGS = ("down", "left", "up", "right")
     SWINGS = 8
 
@@ -1666,7 +1666,7 @@ class MeshWounds(Scene):
              "and he slows, then the other, slower again")
     SECONDS = 9.0
     FAST_SECONDS = 4.0
-    SWORD, PIECE = "barb_weapons_sword", "barb_weapons/sword"
+    SWORD, PIECE = "barb_weapons_sword", "weapons/sword"
 
     def setup(self, level):
         import wounds

@@ -103,11 +103,16 @@ def test_every_barb_piece_and_weapon_carries_the_bodys_stamp(barb):
     import json
     stamp = barb.skeleton.stamp
     meshes = REPO_ROOT / "Graphics" / "Meshes"
-    worn = [p for d in ("barb_fullplate", "barb_weapons") for p in sorted((meshes / d).glob("*/pack.json"))]
+    worn = sorted((meshes / "barb_fullplate").glob("*/pack.json"))
     worn += [meshes / "barb_loincloth" / "pack.json", meshes / "barb_armour" / "pack.json"]
     worn = [p for p in worn if p.is_file()]
     assert worn
     assert [p.parent.name for p in worn if json.loads(p.read_text(encoding="utf-8")).get("skeleton") != stamp] == []
+    # a weapon belongs to no skeleton; his grip for it does (grips.py refuses another stamp)
+    grips = sorted((meshes / "barb" / "grips").glob("*.json"))
+    assert grips and [p.name for p in grips if json.loads(p.read_text(encoding="utf-8")).get("stamp") != stamp] == []
+    assert not [p for p in (meshes / "weapons").glob("*/pack.json")
+                if "skeleton" in json.loads(p.read_text(encoding="utf-8"))]
 
 
 def test_a_pack_on_other_bones_or_other_motion_is_not_stamped(barb):

@@ -201,11 +201,7 @@ class PlayerMesh:
     def grip(self):
         """His grip for the weapon he holds (grips.py: closed fingers, the socket), or None. One weapon: the
         first held piece that has one."""
-        for name, piece in self.pieces.items():
-            found = self._grips.get(name) or piece.pack.grip
-            if found:
-                return found
-        return None
+        return next((self._grips[name] for name in self.pieces if name in self._grips), None)
 
     def weapon_arm(self):
         """The arm (roles.py limb) whose hand holds his weapon, or None: no weapon held, or a body without roles."""

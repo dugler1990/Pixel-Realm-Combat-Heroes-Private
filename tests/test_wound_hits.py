@@ -37,7 +37,7 @@ from Player import BasePlayer  # noqa: E402
 from player_mesh import PlayerMesh  # noqa: E402
 
 SPRITE = ROOT / "Graphics" / "barb" / "down_idle" / "0.png"
-SWORD = "barb_weapons/sword"
+SWORD = "weapons/sword"
 BARB = body("barb")
 
 
@@ -135,7 +135,7 @@ def test_a_hit_without_a_pixel_uses_the_middle_of_the_sources_overlap():
 
 
 def test_the_arm_that_holds_the_weapon_stops_the_swing_and_magic_still_starts():
-    if not (ROOT / "Graphics" / "Meshes" / SWORD / "grip.json").is_file():
+    if not (ROOT / "Graphics" / "Meshes" / SWORD / "shape.npz").is_file():
         pytest.skip("the sword is not installed")
     h = hero()
     assert h.mesh_skin.weapon_arm() is None and h.weapon_arm() == "arm_r"        # bare hands: his right

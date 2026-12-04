@@ -59,7 +59,7 @@ def test_armour_fits_its_kind_and_side():
 
 
 SWORD = SimpleNamespace(item_id="barb_weapons_sword", effect_type="weapon_equip", image_path=None,
-                        effect={"weapon": "sword", "side": "r", "mesh_piece": "barb_weapons/sword"})
+                        effect={"weapon": "sword", "side": "r", "mesh_piece": "weapons/sword"})
 
 
 def test_a_weapon_fits_his_right_hand_and_is_his_weapon():
@@ -67,8 +67,8 @@ def test_a_weapon_fits_his_right_hand_and_is_his_weapon():
     assert equipment.fits("weapon", "r", SWORD) and not equipment.fits("weapon", "l", SWORD)
     assert not equipment.fits("armor", None, SWORD) and not equipment.fits("belt", None, SWORD)
     worn = [waist("simple_belt", 1), SWORD]
-    assert equipment.worn_pieces(worn) == ["barb_weapons/sword"]
-    assert equipment.held_pieces(worn) == ["barb_weapons/sword"] and equipment.held_weapon(worn) == "sword"
+    assert equipment.worn_pieces(worn) == ["weapons/sword"]
+    assert equipment.held_pieces(worn) == ["weapons/sword"] and equipment.held_weapon(worn) == "sword"
     assert equipment.held_weapon([waist("simple_belt", 1)]) is None
 
 
@@ -213,7 +213,12 @@ def test_generated_items_point_at_installed_packs_and_icons():
     for e in json.loads(ITEMS.read_text(encoding="utf-8")):
         item = SimpleNamespace(**e)
         assert equipment.wearable(item) in kinds, e["item_id"]
-        assert (REPO_ROOT / "Graphics" / "Meshes" / e["effect"]["mesh_piece"] / "skin.npz").is_file(), e["item_id"]
+        pack = REPO_ROOT / "Graphics" / "Meshes" / e["effect"]["mesh_piece"]
+        if equipment.wearable(item)[0] == "weapon":          # a rigid shape, and the barb's grip for it
+            assert (pack / "shape.npz").is_file(), e["item_id"]
+            assert (REPO_ROOT / "Graphics" / "Meshes" / "barb" / "grips" / (pack.name + ".json")).is_file(), e["item_id"]
+        else:
+            assert (pack / "skin.npz").is_file(), e["item_id"]
         assert (CODE_DIR / e["image_path"]).resolve().is_file(), e["image_path"]
 
 

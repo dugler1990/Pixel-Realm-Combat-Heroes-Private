@@ -168,7 +168,7 @@
   "positions": [],
   "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_sword.png",
   "effect": {
-   "mesh_piece": "barb_weapons/sword",
+   "mesh_piece": "weapons/sword",
    "weapon": "sword",
    "side": "r"
   },
@@ -182,7 +182,7 @@
   "positions": [],
   "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_club.png",
   "effect": {
-   "mesh_piece": "barb_weapons/club",
+   "mesh_piece": "weapons/club",
    "weapon": "club",
    "side": "r"
   },
@@ -196,7 +196,7 @@
   "positions": [],
   "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_club_b.png",
   "effect": {
-   "mesh_piece": "barb_weapons/club_b",
+   "mesh_piece": "weapons/club_b",
    "weapon": "club",
    "side": "r"
   },
@@ -210,7 +210,7 @@
   "positions": [],
   "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_club_c.png",
   "effect": {
-   "mesh_piece": "barb_weapons/club_c",
+   "mesh_piece": "weapons/club_c",
    "weapon": "club",
    "side": "r"
   },
@@ -224,7 +224,7 @@
   "positions": [],
   "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_club_d.png",
   "effect": {
-   "mesh_piece": "barb_weapons/club_d",
+   "mesh_piece": "weapons/club_d",
    "weapon": "club",
    "side": "r"
   },
@@ -238,7 +238,7 @@
   "positions": [],
   "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_falchion.png",
   "effect": {
-   "mesh_piece": "barb_weapons/falchion",
+   "mesh_piece": "weapons/falchion",
    "weapon": "sword",
    "side": "r"
   },
@@ -252,7 +252,7 @@
   "positions": [],
   "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_gladius.png",
   "effect": {
-   "mesh_piece": "barb_weapons/gladius",
+   "mesh_piece": "weapons/gladius",
    "weapon": "sword",
    "side": "r"
   },
@@ -266,7 +266,7 @@
   "positions": [],
   "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_scimitar.png",
   "effect": {
-   "mesh_piece": "barb_weapons/scimitar",
+   "mesh_piece": "weapons/scimitar",
    "weapon": "sword",
    "side": "r"
   },
@@ -280,7 +280,7 @@
   "positions": [],
   "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_cleaver.png",
   "effect": {
-   "mesh_piece": "barb_weapons/cleaver",
+   "mesh_piece": "weapons/cleaver",
    "weapon": "sword",
    "side": "r"
   },
@@ -294,7 +294,7 @@
   "positions": [],
   "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_longsword_a.png",
   "effect": {
-   "mesh_piece": "barb_weapons/longsword_a",
+   "mesh_piece": "weapons/longsword_a",
    "weapon": "sword",
    "side": "r"
   },
@@ -308,7 +308,7 @@
   "positions": [],
   "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_longsword_b.png",
   "effect": {
-   "mesh_piece": "barb_weapons/longsword_b",
+   "mesh_piece": "weapons/longsword_b",
    "weapon": "sword",
    "side": "r"
   },
@@ -322,7 +322,7 @@
   "positions": [],
   "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_greatsword_a.png",
   "effect": {
-   "mesh_piece": "barb_weapons/greatsword_a",
+   "mesh_piece": "weapons/greatsword_a",
    "weapon": "greatsword",
    "side": "r"
   },
@@ -336,7 +336,7 @@
   "positions": [],
   "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_warclub_a.png",
   "effect": {
-   "mesh_piece": "barb_weapons/warclub_a",
+   "mesh_piece": "weapons/warclub_a",
    "weapon": "warclub",
    "side": "r"
   },
