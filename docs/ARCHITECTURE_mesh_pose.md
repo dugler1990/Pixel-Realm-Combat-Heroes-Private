@@ -149,13 +149,13 @@ Nothing is deleted until its replacement is built and checked.
 | Thing | Fate | When |
 |---|---|---|
 | Outfit and weapon pipelines up to export (concept, views, TRELLIS, cut, paint, hides) | kept | - |
-| Grip solver and finger data (`weapon_grip.py`, `grip_fit.py`, `grip.json`) | kept; fingers by role, weapon placement becomes the socket transform | steps 2, 4 |
+| Grip solver and finger data (`weapon_grip.py`, `grip_fit.py`, `grip.json`) | kept; the closed fingers are an override on the pose (done, step 2: `mesh_pose.hero_pose`); weapon placement becomes the socket transform | step 4 |
 | Rigging library, anim web, clip cutter, move library plan | kept; the move library's "current pose" row is this doc | - |
-| Skinning shader | kept; reads one uploaded pose instead of a frame row | step 2 |
+| Skinning shader | kept; the hero's draws read one uploaded pose row (`render_backend._pose_row`), bosses a frame row | done 2026-12-04 |
 | Bosses on stored frames | kept (R10) | - |
-| `MeshBossPack.gripped` (full animation copies) | replaced by the finger override | step 2 |
-| `PlayerMesh.piece_frames`, `WornCloud.frames_of` / per-pack matrix stacks | replaced by the pose | step 2 |
-| Animation copies inside piece packs | unread after step 2; removed with the file split | steps 2, 7 |
+| `MeshBossPack.gripped` (full animation copies) | removed; the finger override on the pose | done 2026-12-04 |
+| `PlayerMesh.piece_frames`, `WornCloud.frames_of` / per-pack matrix stacks | removed; everything reads `PlayerMesh.pose()` | done 2026-12-04 |
+| Animation copies inside piece packs | unread by the game since step 2 (a worn pack needs the body's stamp in `pack.json`, `stamp_packs.py`); removed with the file split | step 7 |
 | `PLAN_shared_motion.md` | superseded by step 2 (kept, marked) | - |
 | `PLAN_two_handed.md` | paused; step 3 (25 re-exports) dropped, left arm by run-time IK; rewritten at step 5 | step 5 |
 | `feat/mesh-wounds` pose code (`wound_pose.py`, hard-coded chains) | redone on the pose and roles; its rules and tests (`wounds.py`, `WoundState`, tests) kept | step 3 |
@@ -170,7 +170,7 @@ Each step ships alone and gets its own plan first.
 1. This doc, checked by the user.
 2. Skeleton file for the barb + one pose per tick on today's packs: draw, pieces, grip as a finger override, hit
    shapes, capsules, prints, arrows, then the origin rule. Check: R13, plus the test suite.
-   Plan: `PLAN_mesh_pose_step2.md`.
+   Plan: `PLAN_mesh_pose_step2.md`. Done 2026-12-04 (2.1-2.5; numbers in `PROCESS_mesh_pose.md`).
 3. Wounds on the pose and on roles.
 4. Weapons as attachments.
 5. Two-handed: run-time left-arm IK. First an offline reach check on the sweep.
@@ -185,7 +185,7 @@ identical textures (the 10 fullplate `albedo.png` are byte-identical), weapon tr
 
 | # | Question | Answer |
 |---|---|---|
-| A1 | Origin (R8) | user 2026-12-03: do it properly and generally, from the skeleton. Built in step 2.5, with one look from him |
+| A1 | Origin (R8) | user 2026-12-03: do it properly and generally, from the skeleton. Built in step 2.5; his look 2026-12-04: the barb with a weapon OK |
 | A2 | `feat/footprints` (unmerged commits in `player_mesh.py`, `render_backend.py`, `mesh_points.py`) | user 2026-12-03: not a design matter, can be merged. Merge order only: before step 2.3 |
 | A3 | Wounds pose code (step 3) | open: talked through after step 2. Its rules, hooks and tests are kept; the pose patch (`wound_pose.py`, 175 lines) becomes one override step on the pose |
 | A4 | Bosses later on the same animation format (stored textures built from it at load) | not now; R10 keeps the door open |

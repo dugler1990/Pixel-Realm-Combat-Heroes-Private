@@ -159,6 +159,11 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
 - 2026-12-03: two-handed paused (`PLAN_two_handed.md` marked). Order now set by `docs/ARCHITECTURE_mesh_pose.md`:
   one pose per tick first (step 2), weapons as rigid attachments at a hand socket (step 4: a weapon made once,
   the grip per character), two-handed by run-time left-arm IK (step 5).
+- 2026-12-04: mesh pose step 2 done (`docs/PLAN_mesh_pose_step2.md`). `MeshBossPack.gripped` is gone: the worn
+  weapon's grip.json closes his fingers in his one pose (`Code/mesh_pose.py hero_pose`: finger = hand x grip,
+  the frame drawn only), read by the draw and the hit shapes. Against the old copies, 13 weapons x 285 frames:
+  0.00e+00. A weapon pack is worn only with the body's stamp in its pack.json (`stamp_packs.py barb`;
+  `export_outfit.py` writes it for new packs).
 
 ## Tried and dropped
 

@@ -121,8 +121,8 @@ none); the cloud's reach numbers are dropped with its posed points (bounded when
 - Check: a test that his idle pose's centre is within 3 % of his height of his feet position (today: 16 %);
   hit shapes move with the draw (same origin in both, one test); then your look (P4).
 
-**2.6 Docs.** `PROCESS_mesh_pose.md` log; architecture doc "what exists" table; `PROCESS_weapons.md`;
-`PLAN_move_library.md` storage row.
+**2.6 Docs.** Done 2026-12-04. `PROCESS_mesh_pose.md` log; architecture doc "what exists" table;
+`PROCESS_weapons.md`; `PLAN_move_library.md` game facts, current pose and storage rows.
 
 ## Risks
 
