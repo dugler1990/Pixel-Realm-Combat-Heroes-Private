@@ -843,6 +843,10 @@ class ReviewPage:
                 raw_size = list(opened.size)
         else:
             raw_size = [width, height]
+        # A frame attempt was generated on a window of the canvas: that window is where its raw
+        # picture sits. Drawn at the canvas corner, it was off from everything else (07/01: 391 px).
+        frame = job.get("frame") or {}
+        raw_origin = [int(v) for v in frame.get("origin", (0, 0))]
         mask = canvas_asset(self._job_dir(level_id, attempt), "locked_mask")
         has_padding = False
         if mask.is_file():
@@ -855,6 +859,7 @@ class ReviewPage:
             "width": width,
             "height": height,
             "raw_size": raw_size,
+            "raw_origin": raw_origin,
             "has_padding": has_padding,
             "settings": self._settings(level_id, attempt),
             "colour_alignment": job.get("placement_colour_alignment"),
