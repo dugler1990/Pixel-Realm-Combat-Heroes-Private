@@ -1,0 +1,23 @@
+{
+ "format": "rigid",
+ "version": 1,
+ "verts": 51772,
+ "tris": 18629,
+ "albedo": "albedo.png",
+ "bbox": [
+  [
+   -0.06262209266424179,
+   -0.013179519213736057,
+   -0.08398082107305527
+  ],
+  [
+   0.06171698123216629,
+   0.01352011226117611,
+   0.6166967153549194
+  ]
+ ],
+ "length": 0.7006775140762329,
+ "space": "grip: origin = the grip point, +Z = handle to tip, the model's own axes, real size",
+ "made_by": "weapon_attach.py barb_weapons/greatsword_a + weapon_grip.py front_back_from_front.glb on clips.blend",
+ "handle_radius": 0.007620579022150706
+}

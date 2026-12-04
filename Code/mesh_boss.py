@@ -292,12 +292,17 @@ class MeshBossPack:
             self.meta = json.load(fh)
         self.albedo_path = os.path.join(root, self.meta.get("albedo", "albedo.png"))
         self.skinned = self.meta.get("format") == "skin" and os.path.isfile(os.path.join(root, "skin.npz"))
+        # A rigid pack (a weapon: docs/ARCHITECTURE_mesh_pose.md R7): one shape in its own grip space, no bones
+        # and no frames. It is drawn and hit as skinned to one matrix, the slot its holder's pose gives it.
+        self.rigid = self.meta.get("format") == "rigid"
         self.capsules = []
         self.capsule_radii = np.zeros(0, dtype=np.float64)
         self._posed_ends_cache: dict = {}
         self.skeleton = None                             # skeleton.py: parents and rest pose, when the pack has the file
         self.roles = None                                # roles.py: limbs and hands by role, when it has that file
-        if self.skinned:
+        if self.rigid:
+            lo, hi = self._load_rigid(root)
+        elif self.skinned:
             skin_path = os.path.join(root, "skin.npz")
             data = np.load(skin_path)
             self.rest_pos = data["rest_pos"]
@@ -349,6 +354,30 @@ class MeshBossPack:
                 self.grip = json.load(fh)
             self.grip["id"] = name
 
+    def _load_rigid(self, root):
+        """A rigid pack's shape.npz as the arrays a skinned pack has: every vertex on slot 0 with weight 1 (the
+        draw and the hit points add the slot its holder's pose placed it in). Returns its box."""
+        shape_path = os.path.join(root, "shape.npz")
+        data = np.load(shape_path)
+        self.skinned = True
+        self.rest_pos = data["pos"]
+        self.rest_nrm = data["nrm"]
+        self.uv = data["uv"]
+        self.indices = data["indices"]
+        count = len(self.rest_pos)
+        self.joints = np.zeros((count, 4), dtype=np.uint16)
+        self.weights = np.zeros((count, 4), dtype=np.float16)
+        self.weights[:, 0] = 1.0
+        self.skin_mats = None
+        self.bone_names = None
+        self.ranges = {}
+        self.fps = 0.0
+        self.stored_pivot = self.pivot = np.zeros(3, dtype=np.float32)
+        if os.path.isfile(os.path.join(root, "body.json")):
+            self._load_body(root, shape_path, "shape_sha1")
+        box = np.asarray(self.meta["bbox"], dtype=np.float32)
+        return box[0], box[1]
+
     def _load_skeleton(self, root):
         """The pack's skeleton.json (skeleton.py), or None without the file. Its bones must be the pack's, in order."""
         from skeleton import Skeleton
@@ -360,7 +389,7 @@ class MeshBossPack:
             )
         return found
 
-    def _load_body(self, root, skin_path):
+    def _load_body(self, root, skin_path, sha_key="skin_sha1"):
         body_path = os.path.join(root, "body.json")
         if not os.path.isfile(body_path):
             raise FileNotFoundError(
@@ -375,7 +404,7 @@ class MeshBossPack:
                 f"expected {BODY_VERSION}"
             )
         expected = sha1_file(skin_path)
-        got = body.get("skin_sha1")
+        got = body.get(sha_key)
         if got != expected:
             raise ValueError(
                 f"body.json for {self.name!r} was baked for skin sha1 {got}, "
@@ -443,7 +472,8 @@ class MeshBoss:
     def __init__(self, name, action="idle"):
         self.pack = MeshBossPack.get(name)
         resolved = self.resolve_action(action)
-        self.action = resolved if resolved is not None else sorted(self.pack.ranges)[0]
+        # a rigid pack (a held weapon) has no clips: it plays nothing, its holder's pose places it
+        self.action = resolved if resolved is not None else next(iter(sorted(self.pack.ranges)), None)
         self.frame = 0.0
         self._uploaded = False
 

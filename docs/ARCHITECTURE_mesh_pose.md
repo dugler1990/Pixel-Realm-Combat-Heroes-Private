@@ -172,7 +172,7 @@ Each step ships alone and gets its own plan first.
    shapes, capsules, prints, arrows, then the origin rule. Check: R13, plus the test suite.
    Plan: `PLAN_mesh_pose_step2.md`. Done 2026-12-04 (2.1-2.5; numbers in `PROCESS_mesh_pose.md`).
 3. Wounds on the pose and on roles. Plan: `PLAN_mesh_pose_step3.md`. Done 2026-12-04; the user's look: not too bad, tweaks later.
-4. Weapons as attachments. Plan: `PLAN_mesh_pose_step4.md` (for the user's check).
+4. Weapons as attachments. Plan: `PLAN_mesh_pose_step4.md` (user 2026-12-05: yes to X1-X5).
 5. Two-handed: run-time left-arm IK. First an offline reach check on the sweep.
 6. Crossfade (move library phase 4).
 7. File split (R12).

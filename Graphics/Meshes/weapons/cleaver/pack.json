@@ -1,0 +1,23 @@
+{
+ "format": "rigid",
+ "version": 1,
+ "verts": 111257,
+ "tris": 41460,
+ "albedo": "albedo.png",
+ "bbox": [
+  [
+   -0.042941607534885406,
+   -0.01871293969452381,
+   -0.0540282167494297
+  ],
+  [
+   0.0439610555768013,
+   0.01868739165365696,
+   0.39614543318748474
+  ]
+ ],
+ "length": 0.45017364621162415,
+ "space": "grip: origin = the grip point, +Z = handle to tip, the model's own axes, real size",
+ "made_by": "weapon_attach.py barb_weapons/cleaver + weapon_grip.py front_back_from_front.glb on clips.blend",
+ "handle_radius": 0.011079327320265562
+}

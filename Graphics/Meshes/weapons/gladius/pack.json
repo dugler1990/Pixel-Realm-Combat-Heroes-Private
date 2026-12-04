@@ -1,0 +1,23 @@
+{
+ "format": "rigid",
+ "version": 1,
+ "verts": 131279,
+ "tris": 47376,
+ "albedo": "albedo.png",
+ "bbox": [
+  [
+   -0.04259663447737694,
+   -0.028408583253622055,
+   -0.054286446422338486
+  ],
+  [
+   0.04260217770934105,
+   0.02882971242070198,
+   0.3954205811023712
+  ]
+ ],
+ "length": 0.44970703125,
+ "space": "grip: origin = the grip point, +Z = handle to tip, the model's own axes, real size",
+ "made_by": "weapon_attach.py barb_weapons/gladius + weapon_grip.py front_back_from_front.glb on clips.blend",
+ "handle_radius": 0.012447747004995329
+}

@@ -1,4 +1,4 @@
-# Mesh pose step 4: weapons as attachments (plan, 2026-12-04, for the user's check)
+# Mesh pose step 4: weapons as attachments (plan, 2026-12-04; user 2026-12-05: yes to all five)
 
 Goal: a weapon is one rigid shape, made once, with no animation and no body bones in it. The hero's pose gets
 one more matrix per held thing: the hand's matrix x a placement (the socket). A new clip or a new character
@@ -35,9 +35,9 @@ back or hip, renaming item ids.
 - The grip (how far the fingers curl, where the handle sits in the palm) depends on the character's hand and
   the handle's radius (0.006-0.015 on the 13). The grip tool takes 22-28 s a weapon, no look needed.
 
-## Decisions (for your yes / no)
+## Decisions (user 2026-12-05: yes to all five)
 
-| # | Question | Proposed |
+| # | Question | Answer |
 |---|---|---|
 | X1 | Where a weapon lives | the shape, once: `Graphics/Meshes/weapons/<weapon>/` (shape, picture, its hit capsule; no bones, no clips, no character). Per character and weapon, one small text file: `Graphics/Meshes/<body>/grips/<weapon>.json` (the socket placement and the closed fingers, with the skeleton's stamp). A character without that file cannot hold that weapon (one warning) |
 | X2 | The 13 installed weapons | converted by a script from the packs and the grip runs' numbers, checked against today's on every frame (pass at 1e-06); no Blender, no re-export. The old `barb_weapons/*` packs are deleted in the same step, after the check |
