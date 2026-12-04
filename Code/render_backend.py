@@ -1349,7 +1349,10 @@ class GPUBackend(RenderBackend):
         texture_ids = [self._texture, self._atlas_texture]
         texture_ids.extend(st["tex"] for st in getattr(self, "_mesh_state", {}).values())
         for st in getattr(self, "_skin_state", {}).values():
-            texture_ids.extend((st["bones"],) if st.get("shared") else (st["tex"], st["bones"]))
+            texture_ids.extend(t for t in ((st["bones"],) if st.get("shared") else (st["tex"], st["bones"]))
+                               if t is not None)
+        texture_ids.extend(row[0] for row in getattr(self, "_pose_rows", {}).values())
+        self._pose_rows = {}
         if getattr(self, "_grass_atlas_texture", None) is not None:
             texture_ids.append(self._grass_atlas_texture)
         if getattr(self, "_smoke_atlas_texture", None) is not None:
@@ -1431,8 +1434,7 @@ class GPUBackend(RenderBackend):
             self._init_skin_pipeline()
         base = getattr(pack, "base", None)
         if base is not None:                     # a gripped copy (mesh_boss.MeshBossPack.gripped): only its bones differ
-            st = self._skin_state[pack.name] = dict(self._skin_pack_state(base), shared=True,
-                                                    bones=self._skin_bones_texture(pack.skin_mats))
+            st = self._skin_state[pack.name] = dict(self._skin_pack_state(base), shared=True, bones=None)
             return st
         tex = glGenTextures(1)
         glBindTexture(GL_TEXTURE_2D, tex)
@@ -1444,8 +1446,6 @@ class GPUBackend(RenderBackend):
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-
-        bones_tex = self._skin_bones_texture(pack.skin_mats)
 
         pos = np.asarray(pack.rest_pos, dtype=np.float32)
         nrm = np.asarray(pack.rest_nrm, dtype=np.float32) / 127.0
@@ -1475,9 +1475,43 @@ class GPUBackend(RenderBackend):
         glBindBuffer(GL_ARRAY_BUFFER, 0)
 
         st = self._skin_state[pack.name] = {
-            "tex": tex, "bones": bones_tex, "n_idx": int(idx.size), "vao": vao, "ebo": ebo,
+            "tex": tex, "bones": None, "n_idx": int(idx.size), "vao": vao, "ebo": ebo,
         }
         return st
+
+    def _bones_texture(self, pack, st, pose):
+        """The bone texture a skinned draw reads. With a pose (mesh_pose.Pose: a hero's body and what he wears):
+        the one-row texture holding it (row 0). Without (a boss): the pack's stored frames, one row per frame,
+        uploaded the first time the pack is drawn from them."""
+        if pose is not None:
+            return self._pose_row(pose)
+        if st["bones"] is None:
+            st["bones"] = self._skin_bones_texture(pack.skin_mats)
+        return st["bones"]
+
+    def _pose_row(self, pose):
+        """A one-row bone texture holding `pose`, 4 texels (columns) per bone slot: uploaded when the pose drawn is
+        not the one already in it (pose.key names the matrices), so a body and its pieces share one upload."""
+        mats = np.asarray(pose.mats, dtype=np.float32)
+        slots = int(mats.shape[0])
+        rows = self.__dict__.setdefault("_pose_rows", {})
+        row = rows.get(slots)
+        if row is None:
+            tex = glGenTextures(1)
+            glBindTexture(GL_TEXTURE_2D, tex)
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, slots * 4, 1, 0, GL_RGBA, GL_FLOAT, None)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+            row = rows[slots] = [tex, None]
+        if row[1] != pose.key:
+            image = np.ascontiguousarray(np.transpose(mats, (0, 2, 1)).reshape(1, slots * 4, 4))
+            glBindTexture(GL_TEXTURE_2D, row[0])
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, slots * 4, 1, GL_RGBA, GL_FLOAT, image)
+            row[1] = pose.key
+        glBindTexture(GL_TEXTURE_2D, 0)
+        return row[0]
 
     @staticmethod
     def _skin_bones_texture(skin_mats):
@@ -1864,7 +1898,7 @@ class GPUBackend(RenderBackend):
         raw = glReadPixels(x, self._height - (y + h), w, h, GL_RGBA, GL_UNSIGNED_BYTE)
         return np.flipud(np.frombuffer(raw, dtype=np.uint8).reshape(h, w, 4)).copy()
 
-    def _print_mesh(self, pack, frame_index, feet, facing_deg, scale, elevation_deg, pivot):
+    def _print_mesh(self, pack, frame_index, feet, facing_deg, scale, elevation_deg, pivot, pose=None):
         """Print mode body: `feet` in world px from the target's origin. Skinned packs only for now (the
         packed path shares one VBO/EBO across packs; bosses come later in the plan)."""
         if not getattr(pack, "skinned", False):
@@ -1881,6 +1915,7 @@ class GPUBackend(RenderBackend):
         if self._mesh_skin_shader is None:     # the print pass can run before the first colour draw
             self._init_skin_pipeline()
         st = self._skin_pack_state(pack)
+        bones = self._bones_texture(pack, st, pose)
         target = self._printing
         press, curve, texel = self._print_press
         glUseProgram(self._print_shader)
@@ -1892,11 +1927,11 @@ class GPUBackend(RenderBackend):
         glUniform1f(self._u_print["scale"], float(scale))
         glUniform1f(self._u_print["yaw"], math.radians(float(facing_deg)))
         glUniform1f(self._u_print["elev"], math.radians(float(elevation_deg)))
-        glUniform1i(self._u_print["frame"], int(frame_index))
+        glUniform1i(self._u_print["frame"], 0 if pose is not None else int(frame_index))
         glUniform1f(self._u_print["press"], press)
         glUniform1f(self._u_print["curve"], curve)
         glActiveTexture(GL_TEXTURE1)
-        glBindTexture(GL_TEXTURE_2D, st["bones"])
+        glBindTexture(GL_TEXTURE_2D, bones)
         glUniform1i(self._u_print["bones"], 1)
         glActiveTexture(GL_TEXTURE0)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, st["ebo"])
@@ -1908,17 +1943,19 @@ class GPUBackend(RenderBackend):
 
     def draw_mesh_boss(self, pack, frame_index, screen_pos, facing_deg, scale,
                        elevation_deg, light_dir, ambient, tint=(1.0, 1.0, 1.0, 1.0),
-                       pivot=None, clear_depth=True, clear_pad=0.0, triangles=None):
-        """`pivot`: draw about another pack's pivot (a worn piece about its wearer's: the packs share model
+                       pivot=None, clear_depth=True, clear_pad=0.0, triangles=None, pose=None):
+        """`pose` (mesh_pose.Pose): the bones of a skinned pack come from it and `frame_index` is not read (a
+        hero's body and everything he wears, one pose); without, from the pack's stored frame (bosses).
+        `pivot`: draw about another pack's pivot (a worn piece about its wearer's: the packs share model
         space, each has its own pivot). `clear_depth=False`: keep the depth already drawn (the wearer's), so
         body and pieces hide each other; the wearer clears once with `clear_pad`. `triangles`: (key, indices) to
         draw instead of all of a skinned pack's (the body without what its worn pieces hide, body_hides.py)."""
         if self._printing is not None:
-            return self._print_mesh(pack, frame_index, screen_pos, facing_deg, scale, elevation_deg, pivot)
+            return self._print_mesh(pack, frame_index, screen_pos, facing_deg, scale, elevation_deg, pivot, pose)
         if getattr(pack, "skinned", False):
             return self._draw_skinned_boss(
                 pack, frame_index, screen_pos, facing_deg, scale,
-                elevation_deg, light_dir, ambient, tint, pivot, clear_depth, clear_pad, triangles)
+                elevation_deg, light_dir, ambient, tint, pivot, clear_depth, clear_pad, triangles, pose)
         if getattr(self, "_mesh_shader", None) is None:
             self._init_mesh_pipeline()
         st = self._mesh_pack_state(pack)
@@ -1999,11 +2036,12 @@ class GPUBackend(RenderBackend):
 
     def _draw_skinned_boss(self, pack, frame_index, screen_pos, facing_deg, scale,
                            elevation_deg, light_dir, ambient, tint, pivot=None, clear_depth=True, clear_pad=0.0,
-                           triangles=None):
+                           triangles=None, pose=None):
         if self._mesh_skin_shader is None:
             self._init_skin_pipeline()
         st = self._skin_pack_state(pack)
         self._flush_batch()
+        bones = self._bones_texture(pack, st, pose)
         glUseProgram(self._mesh_skin_shader)
         glBindVertexArray(st["vao"])
         glUniform2f(self._u_skin["screen_size"], float(self._width), float(self._height))
@@ -2015,13 +2053,13 @@ class GPUBackend(RenderBackend):
         glUniform3f(self._u_skin["light_dir"], *[float(v) for v in light_dir])
         glUniform1f(self._u_skin["ambient"], float(ambient))
         glUniform4f(self._u_skin["tint"], *[float(v) for v in tint])
-        glUniform1i(self._u_skin["frame"], int(frame_index))
+        glUniform1i(self._u_skin["frame"], 0 if pose is not None else int(frame_index))
         self._set_clip_uniforms(self._u_skin)
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, st["tex"])
         glUniform1i(self._u_skin["tex"], 0)
         glActiveTexture(GL_TEXTURE1)
-        glBindTexture(GL_TEXTURE_2D, st["bones"])
+        glBindTexture(GL_TEXTURE_2D, bones)
         glUniform1i(self._u_skin["bones"], 1)
         glActiveTexture(GL_TEXTURE0)
         glEnable(GL_DEPTH_TEST)

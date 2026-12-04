@@ -184,7 +184,7 @@ class PlayerMesh:
         """His pose now (mesh_pose.Pose): the body's frame, the fingers closed on a held weapon. One per tick: kept
         until his frame or the weapon he holds changes (docs/ARCHITECTURE_mesh_pose.md R4)."""
         from mesh_pose import hero_pose
-        body = self.skin.pack.base or self.skin.pack       # a gripped copy's own pack
+        body = self.skin.pack
         grip = next((p.pack.grip for p in self.pieces.values() if p.pack.grip), None)
         made_for = (body.name, self.skin.frame_index, grip["id"] if grip else None)
         if made_for != self._pose_for:
@@ -194,36 +194,36 @@ class PlayerMesh:
 
     # --- worn pieces -------------------------------------------------------------------------
     # A piece (armour slot, loincloth: Graphics/Meshes/<outfit>/<slot>) is a skinned pack on the same skeleton
-    # and clips as the body, in the same model space; each pack has its own pivot (its bottom centre). So a
-    # piece is drawn about the BODY's pivot, at the body's scale, on the body's frame.
+    # as the body, in the same model space; each pack has its own pivot (its bottom centre). So a piece is drawn
+    # about the BODY's pivot, at the body's scale, with the body's pose (pose(): a held weapon closes its fingers).
     PIECE_CLEAR_PAD = 0.15        # the body clears depth this much wider: pauldrons stick out of his outline
 
     def set_pieces(self, names):
-        """The worn pieces, by pack name; packs are loaded once and kept."""
+        """The worn pieces, by pack name; packs are loaded once and kept. A piece is posed with the body's bones,
+        so one that does not carry the body's skeleton stamp (pack.json "skeleton", stamp_packs.py) is not worn."""
         from mesh_boss import MeshBoss
         cache = self._piece_cache
+        body = self.skin.pack
+        stamp = body.skeleton.stamp if body.skeleton is not None else body.meta.get("skeleton")
         for name in names:
             if name not in cache:
                 try:
-                    cache[name] = MeshBoss(name, self.skin.action)
-                except Exception as exc:                     # a missing pack: draw the rest
+                    made = MeshBoss(name, self.skin.action)
+                    if made.pack.meta.get("skeleton") != stamp:
+                        raise ValueError(f"its skeleton stamp is {made.pack.meta.get('skeleton')!r}, "
+                                         f"{body.name}'s is {stamp!r}")
+                    cache[name] = made
+                except Exception as exc:                     # a missing pack, or one on other bones: draw the rest
                     logging.getLogger(__name__).warning("piece %r not loaded: %s", name, exc)
                     cache[name] = None
         self.pieces = {name: cache[name] for name in names if cache[name] is not None}
-        # A held weapon (a pack with a grip) closes his hand: the body and the other pieces draw gripped copies.
-        from mesh_boss import MeshBossPack
-        grip = next((p.pack.grip for p in self.pieces.values() if p.pack.grip), None)
-        self.skin.pack = (self.skin.pack.base or self.skin.pack).gripped(grip)
-        for name, piece in self.pieces.items():
-            own = MeshBossPack.get(name)
-            piece.pack = own if own.grip else own.gripped(grip)
         self._update_body_hide()
 
     def _update_body_hide(self):
         """The body's triangles left to draw under the worn pieces (each piece's hides.npz)."""
         import numpy as np
         from body_hides import load_hides, visible_indices
-        body = self.skin.pack.base or self.skin.pack       # a held weapon's grip copy is '<body>@<weapon>'
+        body = self.skin.pack
         for name, piece in self.pieces.items():
             if name not in self._hides:
                 self._hides[name] = load_hides(piece.pack, body)
@@ -234,22 +234,9 @@ class PlayerMesh:
             hidden = np.unique(np.concatenate([self._hides[name] for name in worn]))
             self.body_hide = (worn, visible_indices(body, hidden))
 
-    def piece_frames(self):
-        """(name, MeshBoss, frame) of each worn piece: the body's clip and step looked up in the piece's
-        own ranges (export_outfit.py makes them from one clips blend, so today the same numbers). draw()
-        and the hit outline (Player.hit_outline) both use this."""
-        action, step = self.skin.action, int(self.skin.frame)
-        frame = self.skin.frame_index
-        out = []
-        for name, piece in self.pieces.items():
-            clip = clip_in(piece.pack.ranges, action)              # a piece without the clip: its stand-in
-            lo, hi = piece.pack.ranges[clip] if clip is not None else (frame, frame)
-            out.append((name, piece, min(lo + step, hi)))
-        return out
-
     def draw(self, backend, feet, light_dir=(-0.4, -0.5, 0.75), ambient=0.35, wearer=None):
-        """The body, then each worn piece. Skin tint on the body; each piece gets its own heat tint.
-        False when the backend has no mesh pass."""
+        """The body, then each worn piece, all with his one pose. Skin tint on the body; each piece gets its own
+        heat tint. False when the backend has no mesh pass."""
         draw = getattr(backend, "draw_mesh_boss", None)
         if draw is None:
             return False
@@ -258,13 +245,15 @@ class PlayerMesh:
         body = self.skin.pack
         yaw = self.yaw_deg()
         scale = self.height_px / max(body.height_units, 1e-6)
-        frame = self.skin.frame_index
+        frame, pose = self.skin.frame_index, self.pose()
         if not self.pieces:
-            return self.skin.draw(backend, feet, yaw, self.height_px, tint=body_tint)
+            amb = os.environ.get("PRCH_MESH_AMBIENT", "")          # as MeshBoss.draw
+            return draw(body, frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir,
+                        float(amb) if amb != "" else ambient, tint=body_tint, pose=pose)
         if not draw(body, frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
-                    tint=body_tint, clear_pad=self.PIECE_CLEAR_PAD, triangles=self.body_hide):
+                    tint=body_tint, clear_pad=self.PIECE_CLEAR_PAD, triangles=self.body_hide, pose=pose):
             return False
-        for name, piece, piece_frame in self.piece_frames():
-            draw(piece.pack, piece_frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
-                 tint=piece_tint(wearer, name), pivot=body.pivot, clear_depth=False)
+        for name, piece in self.pieces.items():
+            draw(piece.pack, frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
+                 tint=piece_tint(wearer, name), pivot=body.pivot, clear_depth=False, pose=pose)
         return True

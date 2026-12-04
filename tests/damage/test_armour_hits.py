@@ -130,7 +130,8 @@ def _truth(hero):
     pack = skin.skin.pack
     yaw = round(skin.yaw_deg()) % 360
     scale = skin.height_px / pack.height_units
-    parts = [(None, pack, skin.skin.frame_index)] + [(n, p.pack, f) for n, p, f in skin.piece_frames()]
+    parts = [(None, pack, skin.skin.frame_index)] + [(n, p.pack, skin.skin.frame_index)
+                                                     for n, p in skin.pieces.items()]
     gs, src = [], []
     for k, (_, part, frame) in enumerate(parts):
         z = np.load(os.path.join(part.root, "skin.npz"))

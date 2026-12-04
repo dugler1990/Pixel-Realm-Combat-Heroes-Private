@@ -65,16 +65,21 @@ Each sub-step is one commit and leaves the game working.
 - Check: `tests/test_mesh_pose.py`: for every frame, with and without each installed weapon's grip, the pose
   equals today's `gripped()` matrices (max difference reported; pass at 1e-06).
 
-**2.3 Draw.**
-- `draw_mesh_boss(..., pose=None)`: with a pose, the bones come from a one-row texture holding that pose
-  (uploaded when the pose's key changes; one texture per character), `u_frame` = 0. Without, as today (bosses).
+**2.3 Draw.** Built 2026-12-04.
+- `draw_mesh_boss(..., pose=None)`: with a pose, the bones come from a one-row texture holding that pose,
+  `u_frame` = 0. Without, as today (bosses). Built as one row texture per bone count, shared by the heroes
+  and filled again when the pose drawn is not the one in it (per hero per frame: one fill of 120 texels), not
+  one texture per character: no character identity or texture lifetime to manage. A pack's stored frames go
+  to the GPU only the first time it is drawn by frame, so a hero's pieces and weapon upload none.
 - `PlayerMesh.draw`: body and every piece drawn with his pose. `_print_mesh` takes it too.
 - `set_pieces`: no `gripped()` copies. `piece_frames` removed. `gripped()` stays in `mesh_boss.py` until 2.4's
   checks pass, then goes with its tests.
 - P3: a piece without the body's stamp is not worn (one warning). The stamps are written (2026-12-03:
   `stamp_packs.py barb`, 26 packs; `export_outfit.py` stamps new ones).
-- Check: bone textures made for a dressed, armed barb = 1 pose row + the packs' own (counted in a test with the
-  GL calls stubbed); test suite `sword_swing` and a dressed scene, headless; your look not needed (numbers).
+- Check: bone textures made for a dressed, armed barb = 1 pose row, none of the packs' own (counted in a test
+  with the GL calls stubbed); test suite `sword_swing` and a dressed scene, headless; your look not needed
+  (numbers).
+- Until 2.4 his hit shape is posed from the stored frames: the fingers of the weapon hand are open in it.
 
 **2.4 Hits, capsules, prints, arrows.**
 - `PointCloud.posed(pose)` and `outline(pose, ...)`: every part of a `WornCloud` posed with the one pose

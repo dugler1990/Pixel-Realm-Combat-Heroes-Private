@@ -186,7 +186,7 @@ class RecordingBackend:
         return True
 
 
-def test_a_piece_is_drawn_about_the_body_pivot_on_the_body_frame():
+def test_a_piece_is_drawn_about_the_body_pivot_with_the_body_pose():
     if not (REPO_ROOT / "Graphics" / "Meshes" / "barb_fullplate" / "chest" / "skin.npz").is_file():
         pytest.skip("barb_fullplate not installed (tools/boss_sprite_pipeline/equip_install.py)")
     from player_mesh import PlayerMesh
@@ -200,7 +200,8 @@ def test_a_piece_is_drawn_about_the_body_pivot_on_the_body_frame():
     assert m.draw(b, (100, 200))
     (body, f0, s0, kw0), (chest, f1, s1, kw1) = b.calls
     assert body == "barb" and chest == "barb_fullplate/chest"
-    assert f1 == m.pieces["barb_fullplate/chest"].pack.ranges["move"][0] + 5 and s1 == s0
+    assert s1 == s0 and kw0["pose"] is m.pose() and kw1["pose"] is kw0["pose"]      # one pose for both
+    assert kw0["pose"].key == ("barb", m.skin.pack.ranges["move"][0] + 5, None)
     assert kw0.get("clear_pad", 0) > 0 and kw1["clear_depth"] is False
     assert list(kw1["pivot"]) == list(m.skin.pack.pivot)
 

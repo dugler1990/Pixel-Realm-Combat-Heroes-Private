@@ -60,6 +60,19 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Current plan: `PLAN_mesh_pose_step2.md`. Bra
   `pack.json` only: +2 / -1 lines each.
 - 2026-12-03 footprints merge, dry run (`git merge-tree`): main <- feat/footprints conflicts in `player_mesh.py`,
   `render_backend.py`, `test_suite_driver.py`; the footprints folder had uncommitted work. Not merged; 2.3 waits.
+- 2026-12-04: footprints on main (0652e821, pushed); main merged into `feat/weapons` (4e2d75dc), no conflicts.
+- 2026-12-04 step 2.3: `draw_mesh_boss(..., pose=)`, `GPUBackend._pose_row` / `_bones_texture`, `PlayerMesh.draw`
+  body + pieces with `pose()`, print pass too; `set_pieces` makes no gripped copies and refuses a piece without
+  the body's stamp; `piece_frames` gone. Checks: `tests/test_mesh_pose.py` GL stubbed, barb + 10 plate pieces +
+  weapon drawn twice: 24 draws, bone textures made = [(120, 1)], 1 fill, the texels = the pose's matrices; a
+  new frame: 1 more fill; the body drawn by frame: its (120, 285) texture then. Pose, skeleton, equipment,
+  mesh-player, armour-hit tests: 54 pass. Test suite headless: `sword_swing` PASS (hand closed True, swings 8),
+  `stuck_arrows` ran. Full run: all PASS or PROBE except `plate_stops` FAIL (plate 15, skin 0); alone, twice,
+  PASS (plate 14, skin 1): no arrow reached the bare head in the full run; the hit code is not touched by
+  this step; not compared with a full run before the change.
+- Not checked: the footprint and snow scenes in this worktree (`prints_walk`, `prints_land`, `snow_sink`: "art
+  missing", their level art is ignored by git and only in the main folder), so the print pass with a pose has
+  run in no scene yet.
 
 ## Tried and dropped
 

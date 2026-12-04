@@ -1294,7 +1294,7 @@ class SwordSwing(Scene):
                 self.picture_frames += 1
             elif swing is not None and body is not None and swing.mask.count() > body.mask.count():
                 self.blade_frames += 1                   # the blade reaches past his body (not when it is in front)
-        closed = skin is not None and skin.skin.pack.name.endswith("@" + self.PIECE)
+        closed = skin is not None and skin.pose().key[2] == self.PIECE       # his pose holds the weapon's grip
         self.lines = [f"weapon {hero.weapon}   swing {self.swings}/{self.SWINGS}   facing {str(hero.status).split('_')[0]}",
                       f"hand {'closed' if closed else 'OPEN'}"]
 
@@ -1304,7 +1304,7 @@ class SwordSwing(Scene):
         if skin is None:
             return "fail", "no mesh hero"
         held = self.PIECE in skin.pieces
-        closed = skin.skin.pack.name.endswith("@" + self.PIECE)
+        closed = skin.pose().key[2] == self.PIECE
         not_body = self.PIECE in skin.held
         ok = (held and closed and not_body and hero.weapon == "sword" and self.swings == self.SWINGS
               and self.attack_frames and self.blade_frames and not self.picture_frames)
