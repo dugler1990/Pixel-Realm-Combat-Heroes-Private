@@ -16,6 +16,44 @@ class Pose:
         self.key = key
 
 
+def bone_reach(pack, skeleton):
+    """(centre [bone slots, 3], radius [bone slots]) of a skinned pack on `skeleton`: per bone, the bone's place
+    at rest and how far the rest shape's vertices it moves lie from it; radius -1 for a bone that moves none.
+    Measured once per pack. A slot past the skeleton's bones (the identity slot) is centred on its vertices."""
+    found = getattr(pack, "_bone_reach", None)
+    if found is None:
+        rest = np.asarray(pack.rest_pos, dtype=np.float64)
+        joints, weights = np.asarray(pack.joints), np.asarray(pack.weights)
+        slots = np.asarray(pack.skin_mats).shape[1]
+        centre, radius = np.zeros((slots, 3)), np.full(slots, -1.0)
+        for b in range(slots):
+            moved = rest[np.any((joints == b) & (weights > 0), axis=1)]
+            if len(moved):
+                centre[b] = skeleton.bind[b, :3, 3] if b < skeleton.count else moved.mean(axis=0)
+                radius[b] = np.linalg.norm(moved - centre[b], axis=1).max()
+        found = pack._bone_reach = (centre, radius)
+    return found
+
+
+def pose_box(packs, skeleton, pose):
+    """(lo, hi), the model-space box that holds the skin of every pack in `packs` (a body and what it wears, all
+    on `skeleton`) in `pose`: each bone's posed place, out to its radius (R8: the box comes from the posed
+    bones, so it holds for a pose no stored frame has). A bone only turns and moves its vertices, and a vertex
+    on several bones lies between where each would put it, so no vertex leaves the box."""
+    mats = np.asarray(pose.mats, dtype=np.float64)
+    lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
+    for pack in packs:
+        centre, radius = bone_reach(pack, skeleton)
+        used = radius >= 0
+        if not used.any():
+            continue
+        m = mats[used]
+        placed = np.einsum("bij,bj->bi", m[:, :3, :3], centre[used]) + m[:, :3, 3]
+        reach = radius[used][:, None]
+        lo, hi = np.minimum(lo, (placed - reach).min(axis=0)), np.maximum(hi, (placed + reach).max(axis=0))
+    return lo, hi
+
+
 def grip_hands(bone_names, grip):
     """The hands of a held weapon's `grip` (its pack's grip.json) that this skeleton has."""
     if grip is None or not bone_names:

@@ -106,6 +106,7 @@ class PlayerMesh:
         self.body_hide = None            # (worn set, the body's triangles left to draw), None: draw the whole body
         self._pose = None                # his pose now (mesh_pose.Pose) and what it was made for
         self._pose_for = None
+        self._clear_box = None           # (pose key, pieces, box): the box his depth is cleared in
 
     def update(self, player, dt=None):
         if dt is None or dt <= 0:
@@ -192,6 +193,21 @@ class PlayerMesh:
             self._pose_for = made_for
         return self._pose
 
+    def clear_box(self):
+        """(lo, hi) in model space holding his body and everything he wears or holds in his pose now
+        (mesh_pose.pose_box), for the draw's depth clear; None for a body without a skeleton (the pack's stored
+        box is used). Kept until his pose or his pieces change."""
+        body = self.skin.pack
+        if body.skeleton is None:
+            return None
+        pose = self.pose()
+        made_for = (pose.key, tuple(self.pieces))
+        if self._clear_box is None or self._clear_box[0] != made_for:
+            from mesh_pose import pose_box
+            packs = [body] + [piece.pack for piece in self.pieces.values()]
+            self._clear_box = (made_for, pose_box(packs, body.skeleton, pose))
+        return self._clear_box[1]
+
     # --- worn pieces -------------------------------------------------------------------------
     # A piece (armour slot, loincloth: Graphics/Meshes/<outfit>/<slot>) is a skinned pack on the same skeleton
     # as the body, in the same model space; each pack has its own pivot (its bottom centre). So a piece is drawn
@@ -246,12 +262,14 @@ class PlayerMesh:
         yaw = self.yaw_deg()
         scale = self.height_px / max(body.height_units, 1e-6)
         frame, pose = self.skin.frame_index, self.pose()
+        box = self.clear_box()
         if not self.pieces:
             amb = os.environ.get("PRCH_MESH_AMBIENT", "")          # as MeshBoss.draw
             return draw(body, frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir,
-                        float(amb) if amb != "" else ambient, tint=body_tint, pose=pose)
+                        float(amb) if amb != "" else ambient, tint=body_tint, pose=pose, clear_box=box)
         if not draw(body, frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
-                    tint=body_tint, clear_pad=self.PIECE_CLEAR_PAD, triangles=self.body_hide, pose=pose):
+                    tint=body_tint, clear_pad=self.PIECE_CLEAR_PAD, triangles=self.body_hide, pose=pose,
+                    clear_box=box):
             return False
         for name, piece in self.pieces.items():
             draw(piece.pack, frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,

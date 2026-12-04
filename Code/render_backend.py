@@ -1526,10 +1526,11 @@ class GPUBackend(RenderBackend):
         glBindTexture(GL_TEXTURE_2D, 0)
         return bones_tex
 
-    def _mesh_projected_bounds(self, pack, screen_pos, facing_deg, scale, elevation_deg):
-        """Unclamped screen box of the mesh, and whether that box leaves the window."""
-        lo = np.asarray(pack.bbox_lo, dtype=np.float64)
-        hi = np.asarray(pack.bbox_hi, dtype=np.float64)
+    def _mesh_projected_bounds(self, pack, screen_pos, facing_deg, scale, elevation_deg, box=None):
+        """Unclamped screen box of the mesh, and whether that box leaves the window. `box`: (lo, hi) in model
+        space to use instead of the pack's stored box (a hero's pose: mesh_pose.pose_box)."""
+        lo = np.asarray(pack.bbox_lo if box is None else box[0], dtype=np.float64)
+        hi = np.asarray(pack.bbox_hi if box is None else box[1], dtype=np.float64)
         corners = np.array(
             [[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])],
             dtype=np.float64,
@@ -1545,19 +1546,20 @@ class GPUBackend(RenderBackend):
         clipped = x0 < 0 or y0 < 0 or x1 > self._width or y1 > self._height
         return x0, y0, x1, y1, clipped
 
-    def _mesh_screen_rect(self, pack, screen_pos, facing_deg, scale, elevation_deg):
+    def _mesh_screen_rect(self, pack, screen_pos, facing_deg, scale, elevation_deg, box=None):
         x0, y0, x1, y1, _clipped = self._mesh_projected_bounds(
-            pack, screen_pos, facing_deg, scale, elevation_deg)
+            pack, screen_pos, facing_deg, scale, elevation_deg, box)
         x0 = max(0, x0)
         y0 = max(0, y0)
         x1 = min(self._width, x1)
         y1 = min(self._height, y1)
         return x0, y0, max(0, x1 - x0), max(0, y1 - y0)
 
-    def _scissor_depth_clear(self, pack, screen_pos, facing_deg, scale, elevation_deg, pad=0.0):
-        """Clear the depth under the mesh's screen box. `pad` grows the box by that share of its size on
-        every side: a figure that wears pieces clears once, wide enough for what sticks out of the body."""
-        x, y_top, w, h = self._mesh_screen_rect(pack, screen_pos, facing_deg, scale, elevation_deg)
+    def _scissor_depth_clear(self, pack, screen_pos, facing_deg, scale, elevation_deg, pad=0.0, box=None):
+        """Clear the depth under the mesh's screen box (`box`: see _mesh_projected_bounds). `pad` grows the box
+        by that share of its size on every side: a figure that wears pieces clears once, wide enough for what
+        sticks out of the body."""
+        x, y_top, w, h = self._mesh_screen_rect(pack, screen_pos, facing_deg, scale, elevation_deg, box)
         if w <= 0 or h <= 0:
             return
         if pad > 0:
@@ -1938,19 +1940,20 @@ class GPUBackend(RenderBackend):
 
     def draw_mesh_boss(self, pack, frame_index, screen_pos, facing_deg, scale,
                        elevation_deg, light_dir, ambient, tint=(1.0, 1.0, 1.0, 1.0),
-                       pivot=None, clear_depth=True, clear_pad=0.0, triangles=None, pose=None):
+                       pivot=None, clear_depth=True, clear_pad=0.0, triangles=None, pose=None, clear_box=None):
         """`pose` (mesh_pose.Pose): the bones of a skinned pack come from it and `frame_index` is not read (a
         hero's body and everything he wears, one pose); without, from the pack's stored frame (bosses).
         `pivot`: draw about another pack's pivot (a worn piece about its wearer's: the packs share model
         space, each has its own pivot). `clear_depth=False`: keep the depth already drawn (the wearer's), so
         body and pieces hide each other; the wearer clears once with `clear_pad`. `triangles`: (key, indices) to
-        draw instead of all of a skinned pack's (the body without what its worn pieces hide, body_hides.py)."""
+        draw instead of all of a skinned pack's (the body without what its worn pieces hide, body_hides.py).
+        `clear_box`: (lo, hi) in model space the depth is cleared in, instead of the pack's stored box."""
         if self._printing is not None:
             return self._print_mesh(pack, frame_index, screen_pos, facing_deg, scale, elevation_deg, pivot, pose)
         if getattr(pack, "skinned", False):
             return self._draw_skinned_boss(
                 pack, frame_index, screen_pos, facing_deg, scale,
-                elevation_deg, light_dir, ambient, tint, pivot, clear_depth, clear_pad, triangles, pose)
+                elevation_deg, light_dir, ambient, tint, pivot, clear_depth, clear_pad, triangles, pose, clear_box)
         if getattr(self, "_mesh_shader", None) is None:
             self._init_mesh_pipeline()
         st = self._mesh_pack_state(pack)
@@ -2031,7 +2034,7 @@ class GPUBackend(RenderBackend):
 
     def _draw_skinned_boss(self, pack, frame_index, screen_pos, facing_deg, scale,
                            elevation_deg, light_dir, ambient, tint, pivot=None, clear_depth=True, clear_pad=0.0,
-                           triangles=None, pose=None):
+                           triangles=None, pose=None, clear_box=None):
         if self._mesh_skin_shader is None:
             self._init_skin_pipeline()
         st = self._skin_pack_state(pack)
@@ -2060,7 +2063,7 @@ class GPUBackend(RenderBackend):
         glEnable(GL_DEPTH_TEST)
         glDepthFunc(GL_LEQUAL)
         if clear_depth:
-            self._scissor_depth_clear(pack, screen_pos, facing_deg, scale, elevation_deg, clear_pad)
+            self._scissor_depth_clear(pack, screen_pos, facing_deg, scale, elevation_deg, clear_pad, clear_box)
         ebo, n_idx = (st["ebo"], st["n_idx"]) if triangles is None else self._subset_ebo(pack, *triangles)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo)
         if os.environ.get("PRCH_MESH_SKIP_DRAW", "0") == "0":

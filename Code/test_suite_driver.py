@@ -2162,8 +2162,10 @@ class SnowSink(Scene):
     screen is read just before and just after the bodies in one frame, so the difference is him (shadows are
     drawn before). His drawn top and bottom rows are measured against his hit shape (swing_shape, which
     follows the sink), taken in the tick that asks: the level draws before it updates, so that is the pose
-    drawn. Their offsets on snow and deep snow must match water's (no sink) within 1 px. Then he walks the
-    deep snow for a look. R: trench option on/off."""
+    drawn. Their offsets on snow and deep snow must match water's (no sink): the top within 1 px, the bottom
+    within 2 (sunk, picture and hit shape are cut at the same snow line; on water the bottom is his sole, where
+    the hit shape hangs 1-2 px below the picture, by idle frame). Then he walks the deep snow for a look.
+    R: trench option on/off."""
 
     NAME = "snow_sink"
     WATCH = ("he stands on deep snow (shins under the snow, a band above the cut), snow (ankles), water (no "
@@ -2330,8 +2332,8 @@ class SnowSink(Scene):
             want = mats[name].get("sink_frac", 0.0) * h
             if abs(r["sink"] - want) > 1e-3:
                 bad.append(f"{name} sink {r['sink']:.2f} != {want:.2f}")
-            for edge in ("top", "bottom"):
-                if abs(r[edge] - water[edge]) > 1:
+            for edge, slack in (("top", 1), ("bottom", 2)):
+                if abs(r[edge] - water[edge]) > slack:
                     bad.append(f"{name} {edge} {r[edge]:+d} vs water {water[edge]:+d}")
             # his top moves down by sink x cos(elev) from this frame's unsunk outline
             want_shift = r["sink"] * math.cos(math.radians(VIEW_ELEVATION_DEG))

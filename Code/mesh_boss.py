@@ -310,7 +310,12 @@ class MeshBossPack:
             self.skeleton = self._load_skeleton(root)
             self.ranges = json.loads(str(data["ranges"]))
             self.fps = float(data["fps"])
-            self.pivot = np.array(data["pivot"], dtype=np.float32)
+            # The point the model is placed by (the draw, the hit shapes and the capsules all subtract it). The
+            # pack stores the middle of everything its clips reach; a pack with a skeleton stands on the
+            # skeleton's origin instead, the floor under its root bone at rest (docs/ARCHITECTURE_mesh_pose.md R8).
+            self.stored_pivot = np.array(data["pivot"], dtype=np.float32)
+            self.pivot = (self.stored_pivot if self.skeleton is None
+                          else np.array(self.skeleton.origin, dtype=np.float32))
             lo = np.array(data["bbox_lo"], np.float32)
             hi = np.array(data["bbox_hi"], np.float32)
             self._load_body(root, skin_path)

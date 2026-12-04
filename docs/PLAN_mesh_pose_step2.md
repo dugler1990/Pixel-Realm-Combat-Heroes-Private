@@ -94,7 +94,27 @@ none); the cloud's reach numbers are dropped with its posed points (bounded when
   update: `tests/test_equipment.py:189-203`, `tests/damage/test_armour_hits.py:133-140`,
   `tests/test_mesh_player.py`, `tests/damage/test_mesh_points.py:53-77`. Full `pytest`; test suite headless.
 
-**2.5 Origin (R8).**
+**2.5 Origin (R8).** Built 2026-12-04. The user's look (P4): the barb with a weapon looked OK.
+- As built: a skinned pack with a `skeleton.json` takes the skeleton's origin as its `pivot` when it loads
+  (`MeshBossPack`; the stored one stays as `stored_pivot`). Every reader already placed the model by
+  `pack.pivot` (draw, print pass, hit points, capsules, contact), so they move together and none can be missed.
+  The depth clear: `mesh_pose.pose_box` (body + every worn pack, from the posed bones), `PlayerMesh.clear_box`,
+  `draw_mesh_boss(clear_box=)`.
+- The check below was a guess and is replaced: the bounding-box centre of his idle pose is 5.7 % of his height
+  off his spot (stored pivot 20.9 %), because the stance is not symmetric and the clip sways (root up to 4.5 %).
+  Measured instead: his root bone on the first frame of idle, move, run, jump is 0.00 % off his spot (stored
+  pivot 15.3 %).
+- What changes on screen (82 px figure): he is drawn 4-5 px lower (measured in `snow_sink`: top -42 -> -37,
+  bottom -2 -> +2 from the ground feet) and shifted along the ground by up to about 9 px depending on his
+  facing (worked out from the 0.15 units between the two points, not measured), and turns on his spot. His soles now reach the ground (rest floor = ground; before he hung 2.7 % of his height
+  above it): `prints_contact` soles [35, 31] px (before [10, 8]), contact strength 0.87 (before 0.23).
+- `snow_sink`: its bottom rule is now 2 px (user 2026-12-04), the top stays 1. It failed 3 runs of 4: on
+  water his drawn bottom row is 1-2 px above his hit shape's by idle frame (0-1 before), against deep snow's
+  0. That rule compared two edges: sunk, picture and hit shape are cut at the same snow line; on water the
+  bottom is his sole, where the hit shape is fatter than the picture. After: 6 PASS of 6 (4 with water -2).
+- Open, the footprints work's: on deep snow two black hatched patches in the ground layer where his legs go
+  in. On main too, smaller. Taken for the leg prints grown with the contact (0.23 -> 0.87): not confirmed.
+  Pictures of both: scratch `sink/old_vs_new.png`, `sink/deep.png` (2026-12-04, not kept).
 - The hero draws and is hit about the skeleton's origin (floor point under the root in the rest pose) instead
   of the pack's pivot. The depth-clear box from the posed bones (each bone's radius measured once from the
   body's rest shape), not from the stored box.

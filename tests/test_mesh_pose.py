@@ -142,6 +142,8 @@ def _stub_gl(monkeypatch):
     """A GPUBackend whose GL calls are recorded, not made: (backend, calls)."""
     import itertools
     import render_backend
+    if pygame.display.get_surface() is None:          # another test file closed the window; textures load through it
+        pygame.display.set_mode((64, 64))
     calls, ids = [], itertools.count(1)
 
     def stub(name):
@@ -149,7 +151,7 @@ def _stub_gl(monkeypatch):
             calls.append((name, args))
             if name.startswith("glGen"):
                 return next(ids)
-            return 1 if name == "glGetUniformLocation" else None
+            return args[1] if name == "glGetUniformLocation" else None     # a uniform's "location" is its name
         return call
 
     for name in dir(render_backend):
@@ -292,3 +294,88 @@ def test_a_held_weapon_is_in_the_swing_cloud_and_every_part_reads_the_one_pose(m
     without = hurt.outline(pose, mesh.yaw_deg(), scale).mask.count()
     assert with_blade > without
     assert asked and all(p is pose for p in asked)
+
+
+# --- where he stands: the skeleton's origin (step 2.5, R8) -------------------------------------------------
+
+def test_a_pack_with_a_skeleton_stands_on_its_origin_and_the_root_is_over_it():
+    """The pack stores the middle of everything its clips reach as its pivot: the barb stood and turned beside
+    his spot. With a skeleton the pack's pivot is the skeleton's origin, the floor under the root bone at rest."""
+    body = MeshBossPack.get("barb")
+    sk = body.skeleton
+    assert np.allclose(body.pivot, sk.origin, atol=1e-6)
+    assert not np.allclose(body.stored_pivot, body.pivot, atol=1e-3)
+    root = (np.asarray(body.skin_mats, dtype=np.float64)[:, sk.root] @ sk.bind[sk.root])[:, :3, 3]
+    for clip in ("idle", "move", "run", "jump"):
+        first = root[body.ranges[clip][0]]
+        now = np.linalg.norm(first[:2] - body.pivot[:2]) / sk.height
+        before = np.linalg.norm(first[:2] - body.stored_pivot[:2]) / sk.height
+        print(f"{clip}: root off his spot on the first frame, share of his height: {100 * now:.2f} % (stored pivot {100 * before:.1f} %)")
+        assert now < 0.005 and before > 0.10
+    demon = MeshBossPack.get("demon")                               # no skeleton file: placed as stored
+    assert demon.skeleton is None and np.array_equal(demon.pivot, demon.stored_pivot)
+
+
+def test_the_draw_the_hit_points_and_the_capsules_are_placed_by_the_same_point(monkeypatch):
+    import mesh_points
+    from mesh_boss import projected_capsules, model_to_ground, ground_to_screen, _pose_capsule_ends
+    plate = sorted("barb_fullplate/" + p.parent.name
+                   for p in (REPO_ROOT / "Graphics" / "Meshes" / "barb_fullplate").glob("*/skin.npz"))
+    if not WEAPONS or not plate:
+        pytest.skip("barb_fullplate and a barb weapon are not installed")
+    backend, calls = _stub_gl(monkeypatch)
+    mesh = PlayerMesh("barb", 56)
+    mesh.set_pieces(plate + [WEAPONS[0]])
+    body = mesh.skin.pack
+    want = tuple(float(v) for v in body.pivot)
+    assert mesh.draw(backend, (320, 400))
+    drawn_about = [a[1:] for n, a in calls if n == "glUniform3f" and a[0] == "u_pivot"]
+    assert len(drawn_about) == len(plate) + 2 and set(drawn_about) == {want}          # body, pieces, weapon
+    cloud = mesh_points.worn_cloud(body, [(n, piece.pack) for n, piece in mesh.pieces.items()])
+    assert np.allclose(cloud.pivot, want) and np.allclose(mesh_points.cloud(body).pivot, want)
+    pose = mesh.pose()
+    xy = projected_capsules(body, 0, 30, 50.0, pose=pose)[0]
+    by_hand = ground_to_screen(model_to_ground(_pose_capsule_ends(body, pose.mats), body.pivot, 30, 50.0), 45.0)
+    assert np.allclose(xy, by_hand)
+
+
+def test_the_depth_clear_box_holds_every_vertex_of_what_he_wears_in_his_pose():
+    """mesh_pose.pose_box: from the posed bones, not from the pack's stored box, so it holds for any pose."""
+    from mesh_pose import pose_box
+    plate = sorted("barb_fullplate/" + p.parent.name
+                   for p in (REPO_ROOT / "Graphics" / "Meshes" / "barb_fullplate").glob("*/skin.npz"))
+    if not WEAPONS or not plate:
+        pytest.skip("barb_fullplate and a barb weapon are not installed")
+    body = MeshBossPack.get("barb")
+    sk = body.skeleton
+
+    def part(pack):
+        z = np.load(os.path.join(pack.root, "skin.npz"))
+        return (np.hstack([np.asarray(z["rest_pos"], dtype=np.float64), np.ones((len(z["rest_pos"]), 1))]),
+                np.asarray(z["joints"]).astype(np.int64), np.asarray(z["weights"], dtype=np.float64))
+
+    def room(pack, vertices, pose):
+        """How far inside its own pack's box the nearest vertex is (the box of several packs holds each one's)."""
+        lo, hi = pose_box([pack], sk, pose)
+        posed = _old_points(vertices, pose.mats, np.zeros(3))
+        return min(float((posed - lo).min()), float((hi - posed).min()))
+
+    worn = [(pack, part(pack)) for pack in [body] + [MeshBossPack.get(n) for n in plate]]
+    held = [(pack, part(pack)) for pack in (MeshBossPack.get(n) for n in WEAPONS)]
+    frames = [(lo + hi) // 2 for lo, hi in body.ranges.values()]              # the middle of each clip
+    inside = min(room(pack, vertices, hero_pose(body, frame, held[0][0].grip))       # body and plate, a hand closed
+                 for frame in frames for pack, vertices in worn)
+    inside = min([inside] + [room(pack, vertices, hero_pose(body, frame, pack.grip))  # each weapon in its own grip
+                             for frame in frames for pack, vertices in held])
+    lo, hi = pose_box([p for p, _ in worn] + [held[0][0]], sk, hero_pose(body, 60, held[0][0].grip))
+    each = [pose_box([p], sk, hero_pose(body, 60, held[0][0].grip)) for p, _ in worn + held[:1]]
+    assert np.allclose(lo, np.min([e[0] for e in each], axis=0)) and np.allclose(hi, np.max([e[1] for e in each], axis=0))
+    print(f"pose box, body + {len(plate)} plate pieces + each of {len(WEAPONS)} weapons, {len(frames)} frames: "
+          f"the vertex nearest a wall is {inside:.4f} inside (body {sk.height:.3f} tall)")
+    assert inside >= 0.0
+    mesh = PlayerMesh("barb", 56)
+    mesh.set_pieces(plate + [WEAPONS[0]])
+    box = mesh.clear_box()
+    assert mesh.clear_box() is box                                  # kept for the pose
+    bare = PlayerMesh("barb", 56).clear_box()
+    assert (box[1] - box[0]).prod() > (bare[1] - bare[0]).prod()   # the weapon and plate reach further

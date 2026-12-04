@@ -99,6 +99,19 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Current plan: `PLAN_mesh_pose_step2.md`. Bra
     / 2222), `prints_contact` PASS (soles [10, 8]), `prints_moves` PASS. Headless: `sword_swing` PASS; full
     run as the footprints notes' baseline (`knockback_mass`, `plate_stops` FAIL, known there; 4 PASS; 10
     probes).
+- 2026-12-04 step 2.5 (the user's look: the barb with a weapon OK): stored pivot (0.137, -0.067, -0.531),
+  origin (0.002, 0.007, -0.504). Root off his spot, first frame of idle / move / run / jump: 0.00 % of his
+  height (stored 15.3 %); attack 0.9 %, cast 2.8 %. Inside a clip the root moves: idle up to 4.5 %, attack
+  16.5 %, cast 7.4 %, jump 6.1 %, move 3.9 %, run 2.8 % (the clips' own motion). Lowest point against the floor:
+  idle +0.2..+0.7 %, cast +0.1..+1.5 %, move -2.3..+0.9 %, attack +4.8..+7.5 %, run +3.5..+10.5 %, jump
+  -2.7..+42.8 % (run and attack never touch the ground: the clips). Pose box: body + 10 plate + each of 13
+  weapons, every 3rd frame, no vertex outside (scratch `origin.py`); volume 0.98 x the stored body box on
+  average, 2.24 x at most. Tests: 12 in `tests/test_mesh_pose.py` (11 s), wider set 435 pass + the 3 known.
+  Scenes windowed: `snow_land`, `prints_land` (10.00 / 3.00 / 2001 / 2222), `prints_contact`, `prints_moves`
+  PASS; headless `sword_swing` PASS, full run as the baseline. `snow_sink` 1 PASS of 4, then 6 of 6 with its
+  bottom rule at 2 px (the plan, 2.5). The shadow now starts at his feet (before he stood beside it).
+- `tests/test_render_backend.py` in the same run as `tests/damage`: 32 fail, on main's code too (it closes
+  the window the others load textures through). The GL-stub tests here open one if it is gone.
 
 ## Tried and dropped
 
