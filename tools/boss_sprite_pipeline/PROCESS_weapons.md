@@ -4,29 +4,33 @@ Plan: PLAN_weapons.md. Branch `feat/weapons`, worktree `C:\Users\Douglas\Pixel-R
 
 ## Method that works
 
+A weapon in the game (since 2026-12-05, `docs/PLAN_mesh_pose_step4.md`) is two things:
+- `Graphics\Meshes\weapons\<weapon>\`: one rigid shape in grip space (`pack.json` format rigid, `shape.npz`,
+  `albedo.png`, `body.json`). No bones, no clips, no character: made once.
+- `Graphics\Meshes\<body>\grips\<weapon>.json`: that body's grip (the socket = where the weapon sits in the
+  hand, the closed fingers, the skeleton's stamp). Without it that body cannot hold the weapon.
+Both come from a weapon outfit's `export` and `install` (below). A new clip needs nothing done to a weapon.
+
 Blender: the Boss `.venv-bpy` (none in this worktree). From the worktree root:
 ```
 $bpy = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss\tools\boss_sprite_pipeline\.venv-bpy\Scripts\python.exe"
 $B = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss\generated"
-# grip + closed hand (~1 min with the sheet): handle = the bottom end of the drawing
+# grip + closed hand by hand (~1 min with the sheet): handle = the bottom end of the drawing
 & $bpy tools\boss_sprite_pipeline\explode2\weapon_grip.py "$B\pod_sync\20261115\out\trellis_sword\front_back_from_front.glb" "$B\bosses\barb\game_clips\clips.blend" "$B\bosses\barb\gear_test\barb_roles.json" "$B\bosses\barb\outfits\sword_a\grip" --length 0.45 --offset 0.12 --hand r --handle bottom --save-blend "$B\bosses\barb\game_clips\sword.blend"
-# pack (~50 s)
-& $bpy tools\boss_sprite_pipeline\export_mesh_runtime.py "$B\bosses\barb\game_clips\sword.blend" Graphics\Meshes\barb_weapons\sword 3500 1024 --skin --only idle,move,run,attack,cast,jump
-Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.bake_body_capsules sword --mesh-root Graphics\Meshes\barb_weapons
-# clips.json from barb's: export_outfit.clips_json(Path("Graphics/Meshes/barb_weapons/sword"), <made_by>, "barb")
-# the closed hand into the pack (the game closes his fingers while it is worn)
-Copy-Item "$B\bosses\barb\outfits\sword_a\grip\hand_grip.json" Graphics\Meshes\barb_weapons\sword\grip.json
+# an existing weapon for another body, from that body's grip run (no shape export)
+Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.weapon_attach --grip <run>\grip Graphics\Meshes\<body> <weapon>
 # look (GPU): six clips, and the slash frame by frame
-Code\sprite_venv\Scripts\python.exe tools\boss_sprite_pipeline\_checks\draw_equipment.py <out.png> --pieces barb_weapons/sword --px 64 --clips idle,move,run,attack,cast,jump
-Code\sprite_venv\Scripts\python.exe tools\boss_sprite_pipeline\_checks\draw_equipment.py <out.png> --pieces barb_weapons/sword --px 200 --strip attack
+Code\sprite_venv\Scripts\python.exe tools\boss_sprite_pipeline\_checks\draw_equipment.py <out.png> --pieces weapons/sword --px 64 --clips idle,move,run,attack,cast,jump
+Code\sprite_venv\Scripts\python.exe tools\boss_sprite_pipeline\_checks\draw_equipment.py <out.png> --pieces weapons/sword --px 200 --strip attack
 ```
 Grip code: `explode2/weapon_grip.py` (Blender steps: load, fit, close_hand, attach, sheet) + `explode2/grip_fit.py`
 (the geometry, numpy only; tests/test_grip_fit.py). Fingers: the chain curls, every finger bone the same angle, until
 a finger's skin would enter the handle or a finger past its first bone enters the palm (FIST_STEPS, FIST_MAX_BEND).
 grip.json `measures`: each finger bone's and the palm's gap to the handle surface (negative = inside).
-hand_grip.json / pack grip.json: `{"hands": [{hand, fingers, bend_deg}], made_by}` (a list: two-handed later).
+hand_grip.json: `{"hands": [{hand, fingers, bend_deg}], made_by}` (a list: two-handed later). The body's grip file
+(`weapon_attach.write_grip`) is that plus the socket from the run's grip.json, the hand named by role.
 Several grips on one sheet: `python tools\boss_sprite_pipeline\_checks\grip_sheet.py <out.png> <run>\grip ...`.
-Check: pack.json bones / frames / ranges equal the body's (30 / 285 / attack 0-31); grip.json `bend_deg`. Pictures:
+Check: `pytest tests\test_attachments.py tests\test_weapon_attach.py`; the grip file's `bend_deg`. Pictures:
 `$B\bosses\barb\outfits\sword_a\grip\GRIP_CHECK.png` (with hand close-ups), `...\sword_a\draw\` (game draw: the
 fingers there come from grip.json at draw time). One-off close-up test: `...\sword_a\grip\fist_test.py`.
 
@@ -36,10 +40,13 @@ $env:OUTFIT_DATA_ROOT = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss"; $env:
 Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.outfit barb <outfit>        # stops at each gate
 Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.outfit barb <outfit> --only grip --accept 1
 ```
-grip (clips blend, closed hand, grip/weapon.blend + hand_grip.json) -> export (packs/<weapon>/, grip.json, capsules,
-clips.json, packs/<weapon>.blend) -> install (Graphics/Meshes/<pack>/<weapon>, icon, item). ~90 s after the grip.
+grip (clips blend, closed hand, grip/weapon.blend + hand_grip.json + grip.json) -> export (packs/<weapon>/ = the rigid
+shape, packs/grips/<weapon>.json = the holder's grip, packs/<weapon>.blend) -> install (Graphics/Meshes/weapons/<weapon>,
+Graphics/Meshes/<clips_from>/grips/<weapon>.json, icon, item). Export 62 s (gladius, 2026-12-05). The item id and
+icon keep the outfit's `pack` (`barb_weapons_<weapon>`); its `mesh_piece` is `weapons/<weapon>`.
 A TRELLIS model already made: put it in `<run>/trellis/<model>_from_front.glb`; the step records it, no pod.
-install re-renders the icon: byte noise only; `git restore` it.
+install re-renders the icon (byte noise only) and moves the outfit's entry to the end of outfit_items.json:
+`git restore` both when nothing else changed.
 
 Game (step 3): item `barb_weapons_sword` (`weapon_equip` {weapon, side r, mesh_piece}, no base) made by
 `equip_install barb sword_a --items-only` (outfit `pack` barb_weapons, `weapon` sword); icon: `piece_icons.py
@@ -52,6 +59,8 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| "piece 'weapons/x' not loaded: <body> has no grip for it" | no `Graphics/Meshes/<body>/grips/x.json` | the outfit's export + install, or `weapon_attach --grip` |
+| weapon_attach: "hand_grip.json has no hands list" | a grip run from before 2026-12-03 (sword_a's) | run the grip step again (the fingers then curl the new way: a look) |
 | sword held by the blade tip, hilt forward | grip's handle = thinner end; a pommel makes the hilt end wider | `--handle bottom` (default): the end at the bottom of the drawing (user 2026-12-02) |
 | GRIP_CHECK.png shows no body | `--save-blend` deleted the body before the sheet rendered | sheet renders first, then the body goes (user 2026-12-02) |
 | sword passed through an open hand | no fist; grip point on the hand bone (inside the hand) | closed hand (D15): handle in the palm pocket, finger bones bent round it, applied at draw time |
@@ -164,6 +173,12 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   the frame drawn only), read by the draw and the hit shapes. Against the old copies, 13 weapons x 285 frames:
   0.00e+00. A weapon pack is worn only with the body's stamp in its pack.json (`stamp_packs.py barb`;
   `export_outfit.py` writes it for new packs).
+- 2026-12-05: mesh pose step 4 (`docs/PLAN_mesh_pose_step4.md`): weapons are rigid attachments. The 13 packs in
+  `Graphics/Meshes/barb_weapons` (skinned to bone_16, each with his 285 frames) converted by
+  `weapon_attach.py` to `Graphics/Meshes/weapons/<weapon>` + `Graphics/Meshes/barb/grips/<weapon>.json`, checked
+  on every frame (vertices 1.19e-07), then deleted; the 13 items point at `weapons/<weapon>`. Export / install
+  write the new files: gladius run again = the converted files, 0.0. The installed sword keeps its old fixed
+  fist (120 / 0 / 120): its fingers came from the pack, not from a new grip run.
 
 ## Tried and dropped
 

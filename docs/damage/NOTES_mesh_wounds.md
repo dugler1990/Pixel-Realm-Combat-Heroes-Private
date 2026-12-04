@@ -15,7 +15,7 @@ Mesh hero only. Four limbs by role (`Code/roles.py`: `arm_r` is his right arm), 
   arm; thigh, shin, foot = that side's leg; head, neck, chest, back, waist wound none. No pixel on the hit: the
   middle of the source rect's overlap with his hitbox. Never from the ground, temperature, stamina or the bleed.
   Log: `wound_hit region=.. side=.. limb=.. broke=.. limb_hp=..` (combat debug log).
-- Weapon arm: `BasePlayer.weapon_arm()` = the arm whose hand the held weapon's `grip.json` names
+- Weapon arm: `BasePlayer.weapon_arm()` = the arm whose hand carries the held weapon in his grip file (`Graphics/Meshes/<body>/grips/`)
   (`PlayerMesh.weapon_arm`, `roles.hand_limb`); bare hands `wounds.BARE_ARM` (`arm_r`).
   `HeldWeaponAbility.try_start` returns False when it is broken; magic still starts.
 - Move: `speed_of(self) * wounds.speed_factor()` in `BasePlayer.update`.
@@ -33,7 +33,7 @@ Mesh hero only. Four limbs by role (`Code/roles.py`: `arm_r` is his right arm), 
 - Debug, `PRCH_WOUND_DEBUG=1`, mesh hero, key-down: F9 `arm_r`, F10 `arm_l`, F11 `leg_r`, F12 `leg_l`, F13 heal
   all. (F6-F8 are benchmark toggles in Level4, F5 a full reload.)
 - Pictures: `Code\sprite_venv\Scripts\python.exe tools\boss_sprite_pipeline\_checks\draw_equipment.py <out.png>
-  --pieces barb_weapons/sword --px 200 --clips idle,move,attack --broken arm_r,leg_l`.
+  --pieces weapons/sword --px 200 --clips idle,move,attack --broken arm_r,leg_l`.
 - Tests: `pytest tests/test_roles.py tests/test_wounds.py tests/test_wound_pose.py tests/test_wound_hits.py`
   (28 pass, 12 s). Scene: from `Code`, `python test_suite.py --scenario mesh_wounds` (in the full run).
 

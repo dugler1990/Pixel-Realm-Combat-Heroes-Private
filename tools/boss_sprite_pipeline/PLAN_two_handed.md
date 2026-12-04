@@ -20,6 +20,10 @@ idle / walk, left-handed weapons, bows.
 - Every worn pack needs every body clip (`player_mesh.piece_frames`; a missing clip plays its stand-in). Worn packs
   today: barb, barb_armour, barb_fullplate x 10, barb_loincloth, barb_weapons x 13. `export_outfit` takes its clip
   list from the body's clips (`clip_names(clips_from)`): a new body clip reaches the pieces by re-exporting them.
+- 2026-12-05 (mesh pose step 4): weapons are rigid packs (`Graphics/Meshes/weapons`), the grip is a file per body
+  (`Graphics/Meshes/<body>/grips/<weapon>.json`, a list of hands: one carries the socket). For step 5 the off
+  hand is a second entry with fingers and no socket; its IK target is a point on the weapon in grip space.
+  `barb_weapons` and `MeshBossPack.gripped` below are gone.
 - Grip: `weapon_grip.py` closes one hand (`--hand r|l`); `hand_grip.json` / pack `grip.json` is a list of hands and
   `MeshBossPack.gripped` closes every hand listed. Fist matrices are relative to the hand: a left fist can be solved
   in the left hand's own pocket, away from the weapon.

@@ -49,7 +49,13 @@ back or hip, renaming item ids.
 
 Each sub-step is one commit and leaves the game working.
 
-**4.1 Rigid pack and grip file.**
+**4.1 Rigid pack and grip file.** Built 2026-12-05 (da84d989). As built: the tool is
+`tools/boss_sprite_pipeline/weapon_attach.py` (the pipeline uses the same functions, 4.4), not
+`convert_weapons.py`. The shape is float32 (the old packs' float16, moved into grip space, would be 1e-4 off):
+`weapons/` is 43 MB on disk against 40 MB, the pictures are most of it. A rigid pack loads as "skinned to one
+slot" (joints 0, weight 1), so the draw and the hit points keep one path. 13 weapons x 285 frames, every vertex:
+worst 1.19e-07; normals within 1 degree (int8); capsule ends 1e-7. Some source vertices have no normal (0):
+kept 0.
 - `tools/boss_sprite_pipeline/convert_weapons.py` (numpy and json): for each `barb_weapons/<weapon>`: writes
   `weapons/<weapon>/` (`pack.json` `format: "rigid"`, `shape.npz`: positions, normals, uv, triangles in grip
   space; the picture; the capsule in grip space; handle radius and length) and `barb/grips/<weapon>.json`
@@ -59,7 +65,13 @@ Each sub-step is one commit and leaves the game working.
 - Check (`tests/test_attachments.py`): 13 weapons x 285 frames, hand x socket x shape against today's posed
   vertices (max reported; pass at 1e-06); capsule ends the same; a grip with another stamp is refused.
 
-**4.2 The pose, the draw, the hits.**
+**4.2 The pose, the draw, the hits.** Built 2026-12-05 (72167f1a). As built: `Pose.attach` = {weapon pack:
+slot}, the slot is the first one past his bones (`mesh_pose.attach_slot`); the pose places one weapon (the
+first held piece with a grip). Shaders: `u_slot` is added to every joint (0 for a body or a worn piece).
+Found by the tests: the depth box indexed the pose by his bone count (fixed). Against the skinned packs, 13
+weapons x 285 frames: his bones 0.0, weapon hit points 1.19e-07. GPU pictures (`draw_equipment.py`, sword,
+club_b, greatsword_a, six clips x four facings, and with arm_r + leg_l broken), old pack against new: 0.2 %
+of figure pixels differ, by 1/255 (two pixels by more).
 - `hero_pose`: after the limbs and the fingers, one slot per socket in use = the hand's finished matrix x the
   socket (R4 step 5). A broken arm's weapon follows by itself. Key unchanged (the grip's id names it).
 - Draw: a rigid pack goes through the same shader and the same pose row; one number tells it which slot to
@@ -69,17 +81,42 @@ Each sub-step is one commit and leaves the game working.
   bone textures for a dressed, armed barb still = 1 pose row (GL stubbed); test suite `sword_swing`,
   `mesh_wounds`, full headless run against the baseline.
 
-**4.3 The game's data.** Items point at `weapons/<weapon>`; `barb_weapons/*` deleted; the P3 stamp check
+**4.3 The game's data.** Built 2026-12-05 (e0ef9602). No branch touched `barb_weapons/` (checked every local
+and remote branch against its merge base). `MeshBossPack.grip` removed. Test suite headless: as the baseline
+(`knockback_mass`, `plate_stops` FAIL, known; `sword_swing`, `mesh_wounds` and three more PASS); windowed
+`prints_contact`, `sword_swing`, `snow_sink` PASS (the print shader with `u_slot` on the real GPU).
+Items point at `weapons/<weapon>`; `barb_weapons/*` deleted; the P3 stamp check
 moves from the weapon pack to the grip file; `stamp_packs.py` no longer lists weapons. Check: all 13 item ids
 resolve and are held (the level 15 floor items list); `pytest`; test suite.
 
-**4.4 The pipeline.** `weapon_grip.py` writes the grip file for a character; `export_outfit.export_weapon`
+**4.4 The pipeline.** Built 2026-12-05. As built: `export_outfit.export_weapon` writes
+`<run>/packs/<weapon>/` (the rigid shape) and `<run>/packs/grips/<weapon>.json` with `weapon_attach.py`'s
+functions; `equip_install.py` copies them to `Graphics/Meshes/weapons/<weapon>/` and
+`Graphics/Meshes/<clips_from>/grips/`. `weapon_grip.py` is unchanged (its `grip.json` already holds the
+placement). The mesh exporter still wants the weapon skinned and one clip: the body's shortest (`run`, 17
+frames), thrown away. Another character: `weapon_attach --grip <his grip run> <his pack> <weapon>` writes his
+grip file alone. Check, gladius, `--only export` then `--only install`: shape, grip and capsule equal the
+converted files, difference 0.0 (`made_by` aside); 62 s (the Blender mesh export is 36 s of it), so one
+export is no faster than before (26-71 s): the gain is that it is not repeated per clip or per character.
+`tests/test_weapon_attach.py` 4 pass (a made-up weapon).
+Plan was: `weapon_grip.py` writes the grip file for a character; `export_outfit.export_weapon`
 writes the rigid shape once (no clips, no `--only`); install copies both. Check: `sword_a` run again from its
 TRELLIS model equals the converted files (socket and vertices, max difference reported); time per weapon
 against today's 26-71 s.
 
-**4.5 Docs.** `PROCESS_mesh_pose.md` log; `PROCESS_weapons.md` method and commands; architecture table rows
+**4.5 Docs.** Done 2026-12-05. `PROCESS_mesh_pose.md` log; `PROCESS_weapons.md` method and commands; architecture table rows
 (grip solver, weapons skinned to the hand); `PLAN_two_handed.md` note for step 5.
+
+## Left open
+
+- The pose places one held weapon. A second thing in the other hand (shield, second weapon) needs a second
+  slot: `Pose.attach` and the grip file already allow it, `PlayerMesh.grip()` and `attach_slot` take the first.
+- `size` in a grip file scales the weapon's draw and hit points; its capsule's radius is not scaled (nothing
+  reads a held weapon's capsule today).
+- A second mesh hero: characters are about one model unit tall whatever their size on screen, so "the same
+  true size" (X3) needs his `size` set from the two figures' pixel heights. Not built: no second mesh hero.
+- Graphics memory: a rigid pack still uploads a weight and a joint per vertex (constant for all). Part of the
+  separate cleanup job with the triangle counts.
 
 ## Risks
 

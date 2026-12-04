@@ -1,6 +1,6 @@
 # Mesh pose: process (skeleton, one pose per tick)
 
-Rules: `ARCHITECTURE_mesh_pose.md`. Current plan: `PLAN_mesh_pose_step2.md`. Branch `feat/weapons`, worktree
+Rules: `ARCHITECTURE_mesh_pose.md`. Plans: `PLAN_mesh_pose_step2.md`, `_step3.md`, `_step4.md`. Branch `feat/weapons`, worktree
 `C:\Users\Douglas\Pixel-Realm-weapons`.
 
 ## Method that works
@@ -15,8 +15,15 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Current plan: `PLAN_mesh_pose_step2.md`. Bra
   Check: `pytest tests/test_skeleton.py tests/test_mesh_pose.py` (the stamp test needs `OUTFIT_DATA_ROOT`).
 - Mark the packs on a body's skeleton (after a new skeleton file, or to check):
   `Code/sprite_venv/Scripts/python.exe -m tools.boss_sprite_pipeline.stamp_packs barb [--dry-run]`. A pack is
-  stamped only when its bones and stored motion equal the body's; the rest are listed. New pieces and weapons
-  are stamped by `export_outfit.py`.
+  stamped only when its bones and stored motion equal the body's; the rest are listed. New pieces are stamped
+  by `export_outfit.py`. A weapon has no stamp (it is on no skeleton); a body's grip file for it has.
+- A weapon (step 4): `Graphics/Meshes/weapons/<weapon>/` = one rigid shape in grip space (origin the grip
+  point, +Z handle to tip); `Graphics/Meshes/<body>/grips/<weapon>.json` = that body's socket and closed
+  fingers. In the pose: slot `attach_slot(body)` = the carrying hand's finished matrix x socket x size
+  (`mesh_pose.hero_pose`, `Pose.attach`). Made by a weapon outfit's export + install
+  (`tools/boss_sprite_pipeline/PROCESS_weapons.md`). An existing weapon for another body, from his grip run:
+  `python -m tools.boss_sprite_pipeline.weapon_attach --grip <run grip folder> <body pack folder> <weapon>`.
+  Check: `pytest tests/test_attachments.py tests/test_weapon_attach.py`.
 - Posed bone in the world = skin matrix x bind matrix, bind = armature world x `matrix_local` x its inverse.
   Local = inverse(parent's posed) x own posed. Skin = posed x inverse(bind).
 - Blend poses relative to the parent (rotation slerp per bone, root position lerp), then rebuild.
@@ -27,6 +34,8 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Current plan: `PLAN_mesh_pose_step2.md`. Bra
 | Symptom | Cause | Fix |
 |---|---|---|
 | A crossfade crumples an arm, joints open | blended the finished (world) matrices | blend relative to the parent |
+| A held weapon is drawn at his root, or the depth box raises IndexError | a rigid pack read slot 0, or the pose's slots were indexed by his bone count | the draw passes `slot=pose.attach[name]`; `pose_box` reads his bone slots only (4.2) |
+| "piece 'weapons/x' not loaded: barb has no grip for it" | no `Graphics/Meshes/<body>/grips/x.json` | `weapon_attach --grip` from that body's grip run |
 | He stands and turns beside his spot | the pack's pivot is the middle of every clip's reach (`export_mesh_runtime.py`) | origin from the skeleton (R8, step 2.5) |
 - `tests/damage/test_temperature.py::test_a_hot_plate_delays_the_ghosts_blue` fails when the tests before it
   in the same run take 20 s or more: a hit time from the real clock (28,345 ms) lands in its simulated 20,000 ms.
@@ -126,6 +135,13 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Current plan: `PLAN_mesh_pose_step2.md`. Bra
   all 13 `barb_weapons` packs have every vertex weighted 1.0 to `bone_16`; moved into grip space with the
   grip runs' numbers (`outfits/<outfit>/grip/grip.json` `matrix_world_rest`, `grip_point_model`) and placed
   back by hand x socket, 13 x 285 frames: worst 1.2e-07 against today's vertices (scratch script, float32).
+- 2026-12-05 step 4 built (4.1-4.5; user: yes to X1-X5; numbers in `PLAN_mesh_pose_step4.md`). 13 weapons
+  converted (`weapon_attach.py`, da84d989), the pose places them (72167f1a), `barb_weapons/` removed and the
+  13 items repointed (e0ef9602), pipeline export / install write the new files. Checks: against the skinned
+  packs before they went, 13 x 285 frames: vertices 1.19e-07, his bones 0.0, weapon hit points 1.19e-07; GPU
+  pictures old against new: 0.2 % of figure pixels differ by 1/255; gladius through the pipeline = the
+  converted files, 0.0; headless suite as the baseline; windowed `prints_contact`, `sword_swing`, `snow_sink`
+  PASS.
 
 ## Tried and dropped
 

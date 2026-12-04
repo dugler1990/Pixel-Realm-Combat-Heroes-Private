@@ -149,7 +149,7 @@ Nothing is deleted until its replacement is built and checked.
 | Thing | Fate | When |
 |---|---|---|
 | Outfit and weapon pipelines up to export (concept, views, TRELLIS, cut, paint, hides) | kept | - |
-| Grip solver and finger data (`weapon_grip.py`, `grip_fit.py`, `grip.json`) | kept; the closed fingers are an override on the pose (done, step 2: `mesh_pose.hero_pose`); weapon placement becomes the socket transform | step 4 |
+| Grip solver and finger data (`weapon_grip.py`, `grip_fit.py`) | kept; the closed fingers are an override on the pose (step 2: `mesh_pose.hero_pose`); the weapon's placement is the socket in `<body>/grips/<weapon>.json` (`weapon_attach.py`, `Code/grips.py`) | done 2026-12-05 |
 | Rigging library, anim web, clip cutter, move library plan | kept; the move library's "current pose" row is this doc | - |
 | Skinning shader | kept; the hero's draws read one uploaded pose row (`render_backend._pose_row`), bosses a frame row | done 2026-12-04 |
 | Bosses on stored frames | kept (R10) | - |
@@ -160,7 +160,7 @@ Nothing is deleted until its replacement is built and checked.
 | `PLAN_two_handed.md` | paused; step 3 (25 re-exports) dropped, left arm by run-time IK; rewritten at step 5 | step 5 |
 | `feat/mesh-wounds` pose code (`wound_pose.py`, hard-coded chains) | not taken; a broken limb is an override in `mesh_pose.hero_pose`, limbs from `roles.json`. Its rules and tests (`wounds.py`, `WoundState`) are on `feat/weapons` (`docs/damage/NOTES_mesh_wounds.md`) | done 2026-12-04 |
 | `tools/merge_mesh_clip.py` | still needed for bosses and old packs | - |
-| Weapons skinned to the hand, per clip | replaced by attachments | step 4 |
+| Weapons skinned to the hand, per clip (`barb_weapons/`) | removed; a weapon is a rigid pack in grip space (`Graphics/Meshes/weapons/<weapon>`), placed by one slot of the pose | done 2026-12-05 |
 
 ## Order
 
@@ -172,7 +172,7 @@ Each step ships alone and gets its own plan first.
    shapes, capsules, prints, arrows, then the origin rule. Check: R13, plus the test suite.
    Plan: `PLAN_mesh_pose_step2.md`. Done 2026-12-04 (2.1-2.5; numbers in `PROCESS_mesh_pose.md`).
 3. Wounds on the pose and on roles. Plan: `PLAN_mesh_pose_step3.md`. Done 2026-12-04; the user's look: not too bad, tweaks later.
-4. Weapons as attachments. Plan: `PLAN_mesh_pose_step4.md` (user 2026-12-05: yes to X1-X5).
+4. Weapons as attachments. Plan: `PLAN_mesh_pose_step4.md` (user 2026-12-05: yes to X1-X5). Done 2026-12-05.
 5. Two-handed: run-time left-arm IK. First an offline reach check on the sweep.
 6. Crossfade (move library phase 4).
 7. File split (R12).
