@@ -322,16 +322,16 @@ class BasePlayer(Entity):
         skin = self._drawn_skin()
         if skin is None:
             return None
-        body = skin.skin
+        body, pose = skin.skin, skin.pose()
         yaw = round(skin.yaw_deg()) % 360
-        key = (self.rect.topleft, id(self.mask), body.frame_index, yaw, skin.height_px, self.hit_points(),
+        key = (self.rect.topleft, id(self.mask), pose.key, yaw, skin.height_px, self.hit_points(),
                tuple(skin.pieces), round(sinking.sink_px(self), 1))
         if key != self._hit_rect_key:
             fx, fy = mesh_feet_world(self)
             if self.hit_points():
-                dx, dy, w, h = self._worn_cloud(skin).reach_box(body.frame_index, self._mesh_scale(skin))
+                dx, dy, w, h = self._worn_cloud(skin).reach_box(pose, self._mesh_scale(skin))
             else:
-                dx, dy, w, h, _ = body.body_bounds(yaw, skin.height_px)
+                dx, dy, w, h, _ = body.body_bounds(yaw, skin.height_px, pose=pose)
             self._hit_rect_value = pygame.Rect(int(fx + dx), int(fy + dy), int(math.ceil(w)), int(math.ceil(h)))
             self._hit_rect_key = key
         return self._hit_rect_value
@@ -349,12 +349,12 @@ class BasePlayer(Entity):
         skin = self._drawn_skin()
         if skin is None or not self.hit_points():
             return None
-        body = skin.skin
-        key = (body.frame_index, round(skin.yaw_deg()) % 360, skin.height_px, tuple(skin.pieces),
+        body, pose = skin.skin, skin.pose()
+        key = (pose.key, round(skin.yaw_deg()) % 360, skin.height_px, tuple(skin.pieces),
                self.rect.topleft, id(self.mask), round(sinking.sink_px(self), 1))
         if key != self._swing_key:
             cloud = mesh_points.worn_cloud(body.pack, [(name, piece.pack) for name, piece in skin.pieces.items()])
-            outline = cloud.outline(body.frame_index, skin.yaw_deg(), self._mesh_scale(skin),
+            outline = cloud.outline(pose, skin.yaw_deg(), self._mesh_scale(skin),
                                     clip_px=sinking.sink_px(self))
             fx, fy = mesh_feet_world(self)
             self._swing_value = hit_core.Shape(outline.mask, int(fx) + outline.dx, int(fy) + outline.dy)
@@ -372,11 +372,11 @@ class BasePlayer(Entity):
         skin = self._drawn_skin()
         if skin is None or not self.hit_points():
             return None
-        body = skin.skin
-        key = (body.frame_index, round(skin.yaw_deg()) % 360, skin.height_px, tuple(skin.pieces),
+        pose = skin.pose()
+        key = (pose.key, round(skin.yaw_deg()) % 360, skin.height_px, tuple(skin.pieces),
                self.rect.topleft, id(self.mask), round(sinking.sink_px(self), 1))
         if key != self._outline_key:
-            outline = self._worn_cloud(skin).outline(body.frame_index, skin.yaw_deg(), self._mesh_scale(skin),
+            outline = self._worn_cloud(skin).outline(pose, skin.yaw_deg(), self._mesh_scale(skin),
                                                      clip_px=sinking.sink_px(self))
             self._outline_value = (outline, mesh_feet_world(self))
             self._outline_key = key
@@ -391,7 +391,7 @@ class BasePlayer(Entity):
         if self.hit_points():
             outline, (fx, fy) = self.hit_outline()
             return hit_core.Shape(outline.mask, int(fx) + outline.dx, int(fy) + outline.dy)
-        mask, dx, dy = skin.skin.body_mask(round(skin.yaw_deg()) % 360, skin.height_px)
+        mask, dx, dy = skin.skin.body_mask(round(skin.yaw_deg()) % 360, skin.height_px, pose=skin.pose())
         fx, fy = mesh_feet_world(self)
         return hit_core.Shape(mask, int(fx + dx), int(fy + dy))
 

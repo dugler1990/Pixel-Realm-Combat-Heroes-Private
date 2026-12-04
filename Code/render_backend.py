@@ -1349,8 +1349,7 @@ class GPUBackend(RenderBackend):
         texture_ids = [self._texture, self._atlas_texture]
         texture_ids.extend(st["tex"] for st in getattr(self, "_mesh_state", {}).values())
         for st in getattr(self, "_skin_state", {}).values():
-            texture_ids.extend(t for t in ((st["bones"],) if st.get("shared") else (st["tex"], st["bones"]))
-                               if t is not None)
+            texture_ids.extend(t for t in (st["tex"], st["bones"]) if t is not None)
         texture_ids.extend(row[0] for row in getattr(self, "_pose_rows", {}).values())
         self._pose_rows = {}
         if getattr(self, "_grass_atlas_texture", None) is not None:
@@ -1432,10 +1431,6 @@ class GPUBackend(RenderBackend):
             return st
         if self._mesh_skin_shader is None:
             self._init_skin_pipeline()
-        base = getattr(pack, "base", None)
-        if base is not None:                     # a gripped copy (mesh_boss.MeshBossPack.gripped): only its bones differ
-            st = self._skin_state[pack.name] = dict(self._skin_pack_state(base), shared=True, bones=None)
-            return st
         tex = glGenTextures(1)
         glBindTexture(GL_TEXTURE_2D, tex)
         surf = pygame.image.load(pack.albedo_path).convert_alpha()

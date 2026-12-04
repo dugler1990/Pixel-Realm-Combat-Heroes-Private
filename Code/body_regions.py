@@ -83,18 +83,19 @@ def _torso(toward, facing_deg):
 
 def _projection(skin):
     """(A, B, depth A, depth B, radii, bones) of the mesh hero's capsules on screen from his feet,
-    cached on the skin per (frame, yaw, size)."""
+    cached on the skin per (pose, yaw, size)."""
     from mesh_boss import projected_capsules
 
     body = skin.skin
     pack = body.pack
     yaw = round(skin.yaw_deg()) % 360
-    key = (body.frame_index, yaw, round(skin.height_px, 3))
+    pose = skin.pose()
+    key = (pose.key, yaw, round(skin.height_px, 3))
     cached = getattr(skin, "_region_projection", None)
     if cached is not None and cached[0] == key:
         return cached[1]
     scale = skin.height_px / max(pack.height_units, 1e-6)
-    xy, depth, radii, bones = projected_capsules(pack, body.frame_index, yaw, scale)
+    xy, depth, radii, bones = projected_capsules(pack, body.frame_index, yaw, scale, pose=pose)
     value = ([tuple(p) for p in xy[0::2]], [tuple(p) for p in xy[1::2]],
              [float(d) for d in depth[0::2]], [float(d) for d in depth[1::2]],
              [float(r) for r in radii], bones)

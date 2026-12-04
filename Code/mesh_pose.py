@@ -28,7 +28,6 @@ def hero_pose(pack, frame, grip=None):
     """A hero's pose on stored frame `frame` of his body `pack`, his fingers closed on `grip` (a held weapon
     pack's .grip, or None): each finger bone's matrix is the hand's times the grip's closed matrix, so the fingers
     follow the hand through the clip. Key: (body, frame, the grip's id or None)."""
-    pack = getattr(pack, "base", None) or pack
     frame = int(frame)
     mats = np.array(pack.skin_mats[frame], dtype=np.float32)          # a copy: the pack's frame is not touched
     hands = grip_hands(pack.bone_names, grip)

@@ -81,7 +81,9 @@ Each sub-step is one commit and leaves the game working.
   (numbers).
 - Until 2.4 his hit shape is posed from the stored frames: the fingers of the weapon hand are open in it.
 
-**2.4 Hits, capsules, prints, arrows.**
+**2.4 Hits, capsules, prints, arrows.** Built 2026-12-04. `gripped()` and the packs' `base` are gone
+(`MeshBossPack`, the backend's shared state); the capsule functions take `pose=` beside the frame (bosses pass
+none); the cloud's reach numbers are dropped with its posed points (bounded when poses stop repeating).
 - `PointCloud.posed(pose)` and `outline(pose, ...)`: every part of a `WornCloud` posed with the one pose
   (`frames_of` and the per-pack stack removed; all parts index the body's bones). Caches key on `pose.key`.
 - Capsules: `_pose_capsule_ends(pack, mats)` takes matrices; the hero passes his pose's, bosses pass

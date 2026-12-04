@@ -2236,7 +2236,7 @@ class SnowSink(Scene):
 
                 skin = hero.mesh_skin                 # his top unsunk: the same frame's outline at the ground feet
                 cloud = mesh_points.worn_cloud(skin.skin.pack, [(n, p.pack) for n, p in skin.pieces.items()])
-                whole = cloud.outline(skin.skin.frame_index, skin.yaw_deg(), hero._mesh_scale(skin))
+                whole = cloud.outline(skin.pose(), skin.yaw_deg(), hero._mesh_scale(skin))
                 top0 = int(mesh_ground_feet(hero)[1]) + whole.dy + min(r.top for r in whole.mask.get_bounding_rects())
                 self.state = (sinking.sink_px(hero), sinking.goal(hero), hero.swing_shape(),   # what this frame draws
                               mesh_ground_feet(hero)[1], skin.skin.frame_index, top0)

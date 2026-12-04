@@ -189,7 +189,7 @@ identical textures (the 10 fullplate `albedo.png` are byte-identical), weapon tr
 | A2 | `feat/footprints` (unmerged commits in `player_mesh.py`, `render_backend.py`, `mesh_points.py`) | user 2026-12-03: not a design matter, can be merged. Merge order only: before step 2.3 |
 | A3 | Wounds pose code (step 3) | open: talked through after step 2. Its rules, hooks and tests are kept; the pose patch (`wound_pose.py`, 175 lines) becomes one override step on the pose |
 | A4 | Bosses later on the same animation format (stored textures built from it at load) | not now; R10 keeps the door open |
-| A5 | The barb's game clips from the kinref mapping instead of the live one | open. Proposed: after step 2, when it is a body rebuild only |
+| A5 | The barb's game clips from the kinref mapping instead of the live one | user 2026-12-04: the barb generally uses kinref, decided clip by clip (not one switch for all). Not built: after step 2, a body rebuild only |
 
 ## Not solved by this
 

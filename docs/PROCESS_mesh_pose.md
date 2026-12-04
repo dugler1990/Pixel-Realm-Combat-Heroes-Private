@@ -28,6 +28,13 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Current plan: `PLAN_mesh_pose_step2.md`. Bra
 |---|---|---|
 | A crossfade crumples an arm, joints open | blended the finished (world) matrices | blend relative to the parent |
 | He stands and turns beside his spot | the pack's pivot is the middle of every clip's reach (`export_mesh_runtime.py`) | origin from the skeleton (R8, step 2.5) |
+- `tests/damage/test_temperature.py::test_a_hot_plate_delays_the_ghosts_blue` fails when the tests before it
+  in the same run take 20 s or more: a hit time from the real clock (28,345 ms) lands in its simulated 20,000 ms.
+  Passes alone. From main, not fixed. Keep `tests/test_mesh_pose.py` fast (the all-frames check loads each
+  pack once: 20 s -> 2.4 s).
+- The footprint and snow scenes need a window (GPU print pass): headless they report "no GPU print support" or
+  crash on `CPUBackend`. Run them alone, windowed (`--hold-seconds 0`). Their level art is ignored by git:
+  link it into the worktree first (`docs/WORKTREES.md` step 2).
 
 ## Log
 
@@ -73,6 +80,25 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Current plan: `PLAN_mesh_pose_step2.md`. Bra
 - Not checked: the footprint and snow scenes in this worktree (`prints_walk`, `prints_land`, `snow_sink`: "art
   missing", their level art is ignored by git and only in the main folder), so the print pass with a pose has
   run in no scene yet.
+- 2026-12-04 step 2.4: `PointCloud.posed / outline / reach_box(pose, ...)`, `WornCloud` on the one pose (no
+  per-pack stack, no `frames_of`), capsules `_pose_capsule_ends(pack, mats)` with `pose=` on
+  `projected_capsules / capsule_screen_bounds / build_body_mask / MeshBoss.body_mask / body_bounds`;
+  `Player.hit_rect / swing_shape / hit_outline / hit_shape`, `body_regions`, `stuck_arrows`, `sinking` read
+  `skin.pose()`; `gripped()` removed. Checks:
+  - Old code against new, saved before the change (scratch `baseline.py` / `after.py`), 285 frames, no weapon:
+    body points (2,527), body + 10 plate pieces (5,028), capsule ends (56), reach boxes, projected capsules,
+    one outline's labels: max difference 0.00e+00 on each.
+  - `tests/test_mesh_pose.py`, old maths written out in the test: pose against closed copies, 13 weapons x 285
+    frames, 0.00e+00; hit points of body + plate + weapon (5,192 points x 285 frames) 5.96e-08 of a body 1.215
+    tall; capsule ends 0.00e+00. File runs in 4.5 s.
+  - pytest (pose, skeleton, equipment, mesh player, damage, body capsules, body hides, mesh contact, sinking):
+    432 pass, 3 fail, the same 3 on main's code (`test_layer_fields_are_item_properties`, 2 in
+    `test_mesh_contact`).
+  - Test suite, windowed, alone: `snow_sink` PASS (sink 20.5 / 4.9 / 0, drawn off hit 0.0 / 0.1 / 0.0 %, top
+    moved +14 / +3 / +1), `snow_land` PASS (37.0, hole 36.5, 24 grains), `prints_land` PASS (9.99 / 3.00 / 2001
+    / 2222), `prints_contact` PASS (soles [10, 8]), `prints_moves` PASS. Headless: `sword_swing` PASS; full
+    run as the footprints notes' baseline (`knockback_mass`, `plate_stops` FAIL, known there; 4 PASS; 10
+    probes).
 
 ## Tried and dropped
 

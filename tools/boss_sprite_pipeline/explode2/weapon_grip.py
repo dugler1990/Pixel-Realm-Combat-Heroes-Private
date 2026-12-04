@@ -23,7 +23,7 @@ Steps (the geometry is grip_fit.py; PLAN_weapons.md D13, D15):
 5. Measures: each finger bone's and the palm's gap to the handle surface (model units; negative = inside).
 6. Writes <out_dir>/hand_grip.json ({"hands": [{hand, fingers: bone -> the closed hand's skin matrix at rest,
    bend_deg}]}, copied into the weapon's pack as grip.json; the game puts it after the hand's matrix on every frame:
-   mesh_boss.MeshBossPack.gripped), <out_dir>/grip.json (the numbers and measures) and <out_dir>/GRIP_CHECK.png (rest
+   Code/mesh_pose.py hero_pose), <out_dir>/grip.json (the numbers and measures) and <out_dir>/GRIP_CHECK.png (rest
    and the cut pose, front / 3/4 / side and two close-ups of the hand, with the body), then --save-blend.
 Prints GRIP_OK.
 """

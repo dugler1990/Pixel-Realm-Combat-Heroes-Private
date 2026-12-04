@@ -5,10 +5,11 @@ but as deep as they are wide, so a flat chest seen from the side is a fat tube. 
 mesh's own vertices:
 
 - A few thousand of them, spread evenly (one per cell of a grid over the rest pose), with their skin
-  weights. Each animation frame is posed once, the first time it is asked for (linear blend skinning,
-  as the GPU does), and kept.
-- Worn pieces (armour, loincloth: skinned packs on the body's skeleton) get points at the body's
-  spacing and are posed about the body's pivot, as PlayerMesh.draw draws them.
+  weights. Points are posed with a pose (mesh_pose.Pose: the character's bone matrices now, the same ones the
+  draw uses), once per pose, the first time it is asked for (linear blend skinning, as the GPU does), and kept
+  under the pose's key.
+- Worn pieces (armour, loincloth, a held weapon: skinned packs on the body's skeleton) get points at the
+  body's spacing and are posed with the body's pose about the body's pivot, as PlayerMesh.draw draws them.
 - For a pose and facing: project like the camera (same pivot, yaw, scale and elevation as the draw),
   spread each point over a SPLAT x SPLAT block so the outline is solid, keep the nearest point per
   pixel. The result is the hit mask and, per pixel, the point in front there: its bone (owner) and
@@ -29,7 +30,7 @@ from Settings import VIEW_ELEVATION_DEG
 
 TARGET_POINTS = 3000
 OUTLINE_CACHE = 64
-POSED_CACHE = 128         # posed frames kept per cloud (float32)
+POSED_CACHE = 128         # poses kept posed per cloud (float32)
 # Each point covers SPLAT x SPLAT pixels so the outline is solid (2: a half-pixel rim, 3: one pixel).
 SPLAT = 2
 _SPLATS = {n: np.array([(dx, dy) for dy in range(n) for dx in range(n)], dtype=np.int32) - (n - 1) // 2
@@ -80,7 +81,7 @@ class Outline:
 
 
 class PointCloud:
-    """The thinned vertices of one skinned pack, posed per frame on demand. `cell`: the grid spacing
+    """The thinned vertices of one skinned pack, posed per pose on demand. `cell`: the grid spacing
     (default: coarsened until at most `target` points); `pivot`: what to pose about (default the
     pack's; a worn piece uses its body's)."""
 
@@ -102,9 +103,6 @@ class PointCloud:
         self._reach = {}
         self._outlines = OrderedDict()
 
-    def _mats(self, frame):
-        return np.asarray(self.pack.skin_mats[frame], dtype=np.float64)
-
     def _live(self):
         """Per weight slot, the points whose weight there is > 0 (made once)."""
         live = getattr(self, "_live_idx", None)
@@ -113,11 +111,13 @@ class PointCloud:
             self._live_idx = live
         return live
 
-    def posed(self, frame):
-        """(N, 3) points of `frame`, minus the pivot. Posed once per frame (the last POSED_CACHE kept)."""
-        p = self._posed.get(frame)
+    def posed(self, pose):
+        """(N, 3) points in `pose` (mesh_pose.Pose), minus the pivot. Posed once per pose.key (the last
+        POSED_CACHE kept)."""
+        key = pose.key
+        p = self._posed.get(key)
         if p is None:
-            mats = self._mats(frame)[:, :3, :]                    # the last row is 0 0 0 1
+            mats = np.asarray(pose.mats, dtype=np.float64)[:, :3, :]      # the last row is 0 0 0 1
             p = np.zeros((self.count, 3))
             for k, idx in enumerate(self._live()):
                 # only the points with a weight in this slot (slot 0: all; 1-3: 31%, 15%, 10% on the barb)
@@ -125,21 +125,21 @@ class PointCloud:
                     "vij,vj->vi", mats[self.joints[idx, k]], self.rest_h[idx])
             p -= self.pivot
             p = p.astype(np.float32)
-            self._posed[frame] = p
+            self._posed[key] = p
             if len(self._posed) > POSED_CACHE:
-                self._posed.popitem(last=False)
+                self._reach.pop(self._posed.popitem(last=False)[0], None)
             # how far the pose reaches: the box any facing fits in (for hit_rect)
             horiz = float(np.sqrt(p[:, 0] ** 2 + p[:, 1] ** 2).max())
-            self._reach[frame] = (horiz, float(p[:, 2].min()), float(p[:, 2].max()))
+            self._reach[key] = (horiz, float(p[:, 2].min()), float(p[:, 2].max()))
         else:
-            self._posed.move_to_end(frame)
+            self._posed.move_to_end(key)
         return p
 
-    def reach_box(self, frame, scale, elevation_deg=VIEW_ELEVATION_DEG):
-        """(dx, dy, w, h) from the feet that holds this frame's outline at any facing: cheap, a little
+    def reach_box(self, pose, scale, elevation_deg=VIEW_ELEVATION_DEG):
+        """(dx, dy, w, h) from the feet that holds this pose's outline at any facing: cheap, a little
         bigger than the outline."""
-        self.posed(frame)
-        horiz, zmin, zmax = self._reach[frame]
+        self.posed(pose)
+        horiz, zmin, zmax = self._reach[pose.key]
         e = math.radians(elevation_deg)
         r = horiz * scale + 2
         top = -zmax * scale * math.cos(e) - horiz * scale * math.sin(e) - 2
@@ -149,18 +149,18 @@ class PointCloud:
     source = None          # per point: 0 the body, k = names[k] (WornCloud); None: all body
     names = (None,)
 
-    def outline(self, frame, yaw_deg, scale, elevation_deg=VIEW_ELEVATION_DEG, clip_px=0.0):
-        """The outline of this pose. `clip_px`: points under this many px above the feet left out (sunk in
-        deep ground, not drawn: PLAN_deep_snow.md 2)."""
+    def outline(self, pose, yaw_deg, scale, elevation_deg=VIEW_ELEVATION_DEG, clip_px=0.0):
+        """The outline of `pose` (mesh_pose.Pose). `clip_px`: points under this many px above the feet left out
+        (sunk in deep ground, not drawn: PLAN_deep_snow.md 2)."""
         yaw_key = int(round(float(yaw_deg))) % 360
         clip_key = round(float(clip_px), 1)
-        key = (frame, yaw_key, round(float(scale), 4), round(float(elevation_deg), 2), clip_key)
+        key = (pose.key, yaw_key, round(float(scale), 4), round(float(elevation_deg), 2), clip_key)
         found = self._outlines.get(key)
         if found is not None:
             self._outlines.move_to_end(key)
             return found
         source = self.source if self.source is not None else np.zeros(self.count, dtype=np.int16)
-        found = _build(self.posed(frame), yaw_key, scale, elevation_deg, self.owner, source, self.names, clip_key)
+        found = _build(self.posed(pose), yaw_key, scale, elevation_deg, self.owner, source, self.names, clip_key)
         self._outlines[key] = found
         if len(self._outlines) > OUTLINE_CACHE:
             self._outlines.popitem(last=False)
@@ -231,17 +231,16 @@ def piece_cloud(piece_pack, body_pack):
 
 
 class WornCloud(PointCloud):
-    """A body and the pieces it wears as one cloud, posed in one pass. `frame` is the body's frame; each
-    piece uses the same clip and step in its own ranges (as PlayerMesh.piece_frames): the matrices of
-    every pack for its frame are stacked, and each point indexes its own pack's. Body points on skin the
-    pieces hide (body_hides.py: drawn without it) are left out, so a hit cannot land on skin that is not drawn."""
+    """A body and the pieces it wears as one cloud, posed in one pass with the body's pose: a piece is skinned
+    to the body's bones (PlayerMesh.set_pieces wears only pieces with the body's skeleton stamp), so every
+    point indexes the one pose. Body points on skin the pieces hide (body_hides.py: drawn without it) are left
+    out, so a hit cannot land on skin that is not drawn."""
 
     def __init__(self, body_pack, pieces):
         body = cloud(body_pack)
         parts = [body] + [piece_cloud(pack, body_pack) for _, pack in pieces]
         keep = [_shown_points(body, body_pack, [pack for _, pack in pieces])] + [slice(None)] * len(pieces)
         self.pack = body_pack
-        self.packs = [body_pack] + [pack for _, pack in pieces]
         self.names = (None,) + tuple(name for name, _ in pieces)
         self.cell = body.cell
         self.pivot = body.pivot
@@ -251,31 +250,10 @@ class WornCloud(PointCloud):
         self.weights = np.vstack([part.weights[k] for part, k in zip(parts, keep)])
         self.owner = np.concatenate([part.owner[k] for part, k in zip(parts, keep)])
         self.source = np.repeat(np.arange(len(parts), dtype=np.int16), counts)
-        bones = [np.asarray(pack.skin_mats).shape[1] for pack in self.packs]
-        offsets = np.cumsum([0] + bones[:-1])
-        self.joints = np.vstack([part.joints[k] + off for part, k, off in zip(parts, keep, offsets)])
+        self.joints = np.vstack([part.joints[k] for part, k in zip(parts, keep)])
         self._posed = OrderedDict()
         self._reach = {}
         self._outlines = OrderedDict()
-
-    def frames_of(self, frame):
-        """Each pack's frame for the body's `frame`: the same clip and step in its own ranges."""
-        body = self.packs[0]
-        clip = next((name for name, (lo, hi) in body.ranges.items() if lo <= frame <= hi), None)
-        out = [frame]
-        from player_mesh import clip_in
-        for pack in self.packs[1:]:
-            own = clip_in(pack.ranges, clip)                       # a piece without the clip: its stand-in
-            if own is None:
-                out.append(frame)
-            else:
-                lo, hi = pack.ranges[own]
-                out.append(min(lo + frame - body.ranges[clip][0], hi))
-        return out
-
-    def _mats(self, frame):
-        return np.concatenate([np.asarray(pack.skin_mats[f], dtype=np.float64)
-                               for pack, f in zip(self.packs, self.frames_of(frame))])
 
 
 def _shown_points(body, body_pack, piece_packs):

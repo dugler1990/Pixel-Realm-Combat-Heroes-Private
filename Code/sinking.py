@@ -142,7 +142,7 @@ def _foot_materials(body, skin, cfg):
 
     pack = skin.skin.pack
     scale = skin.height_px / max(pack.height_units, 1e-6)
-    p = mesh_points.cloud(pack).posed(skin.skin.frame_index)
+    p = mesh_points.cloud(pack).posed(skin.pose())
     z = p[:, 2] * scale
     q = p[z <= z.min() + cfg["press_height_frac"] * skin.height_px]
     yaw = math.radians(skin.yaw_deg())
