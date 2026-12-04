@@ -10,17 +10,17 @@ grip run that placed it there (explode2/weapon_grip.py: grip/grip.json, grip/han
   body's rest space; the game places the weapon with the hand's matrix x the socket), the closed fingers and
   the skeleton's stamp.
 
-Numpy and json only.
+export_outfit.py calls write_shape and write_grip for a weapon outfit. Another character holding a weapon that
+already has its shape needs only his own grip run and its grip file:
 
-    python -m tools.boss_sprite_pipeline.weapon_attach <skinned pack> <run grip folder> <body pack> [--out <Meshes>]
-    python -m tools.boss_sprite_pipeline.weapon_attach --installed barb_weapons --body barb
-        every pack in Graphics/Meshes/barb_weapons, each with its grip run in the data folder (OUTFIT_DATA_ROOT)
+    python -m tools.boss_sprite_pipeline.weapon_attach --grip <run grip folder> <body pack folder> <weapon>
+
+Numpy and json only.
 """
 from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 import sys
 from pathlib import Path
@@ -109,14 +109,17 @@ def write_shape(skinned, socket, hand_bone, out, made_by, handle_radius=None):
     return meta
 
 
-def write_grip(run, hand_grip, body_pack, weapon_pack, made_by):
-    """<body pack>/grips/<weapon>.json from a grip run's two files. `weapon_pack`: the shape's pack name
-    ("weapons/sword"). The hand that holds is named by role (the body's roles.json). Returns the path."""
+def write_grip(run, hand_grip, body_pack, weapon_pack, made_by, out=None):
+    """A character's grip file from a grip run's two files (grip.json, hand_grip.json). `body_pack`: his pack
+    folder (skeleton.json, roles.json); `weapon_pack`: the shape's pack name ("weapons/sword"). The hands are
+    named by role (his roles.json). Written to `out`, or to <body pack>/grips/<weapon>.json. Returns the path."""
     body_pack = Path(body_pack)
     skeleton = json.loads((body_pack / "skeleton.json").read_text(encoding="utf-8"))
     roles = json.loads((body_pack / "roles.json").read_text(encoding="utf-8"))
     if roles.get("stamp") != skeleton["stamp"]:
         stop(f"{body_pack}: roles.json is for skeleton {roles.get('stamp')}, not {skeleton['stamp']}")
+    if "hands" not in hand_grip:
+        stop("hand_grip.json has no hands list (an old grip run): run the grip step again")
     arm_of = {bone: arm for arm, bone in roles["hands"].items()}
     hands = []
     for h in hand_grip["hands"]:
@@ -130,7 +133,7 @@ def write_grip(run, hand_grip, body_pack, weapon_pack, made_by):
         hands.append(hand)
     if sum("socket" in h for h in hands) != 1:
         stop(f"the run's hand {run['hand_bone']} is not one of the closed hands")
-    path = body_pack / GRIPS / (weapon_pack.rsplit("/", 1)[-1] + ".json")
+    path = Path(out) if out else body_pack / GRIPS / (weapon_pack.rsplit("/", 1)[-1] + ".json")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({
         "version": VERSION, "stamp": skeleton["stamp"], "weapon": weapon_pack, "size": 1.0, "hands": hands,
@@ -138,53 +141,23 @@ def write_grip(run, hand_grip, body_pack, weapon_pack, made_by):
     return path
 
 
-def attach(skinned, run_dir, body_pack, meshes=MESHES, weapon=None):
-    """Both files for one weapon: `skinned` (its pack skinned to the holder's hand, with the closed hand in its
-    grip.json), `run_dir` (the grip run's folder: grip.json), `body_pack` (the holder's pack folder). Returns
-    (shape folder, grip file)."""
-    skinned, run_dir = Path(skinned), Path(run_dir)
-    run = json.loads((run_dir / "grip.json").read_text(encoding="utf-8"))
-    hand_grip = json.loads((skinned / "grip.json").read_text(encoding="utf-8"))
-    weapon = weapon or skinned.name
-    made_by = f"weapon_attach.py {skinned.parent.name}/{skinned.name} + {hand_grip.get('made_by', 'grip run')}"
-    shape = Path(meshes) / SHAPES / weapon
-    write_shape(skinned, socket_of(run), run["hand_bone"], shape, made_by, run.get("handle_radius"))
-    return shape, write_grip(run, hand_grip, body_pack, f"{SHAPES}/{weapon}", made_by)
-
-
-def grip_run(character, weapon, data_root):
-    """The grip run folder of an installed weapon: the character's outfit whose export made packs/<weapon>."""
-    outfits = Path(data_root) / "generated" / "bosses" / character / "outfits"
-    found = [p.parents[2] / "grip" for p in outfits.glob(f"*/packs/{weapon}/pack.json")
-             if (p.parents[2] / "grip" / "grip.json").is_file()]
-    if len(found) != 1:
-        stop(f"{weapon}: {len(found)} grip runs under {outfits} (need exactly one)")
-    return found[0]
+def read_run(run_dir):
+    """(grip.json, hand_grip.json) of a grip run folder."""
+    run_dir = Path(run_dir)
+    return (json.loads((run_dir / "grip.json").read_text(encoding="utf-8")),
+            json.loads((run_dir / "hand_grip.json").read_text(encoding="utf-8")))
 
 
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
-
-    def opt(name, default=None):
-        if name in args:
-            i = args.index(name)
-            value = args[i + 1]
-            del args[i:i + 2]
-            return value
-        return default
-
-    meshes = Path(opt("--out", MESHES))
-    installed, body = opt("--installed"), opt("--body")
-    if installed:
-        root = os.environ.get("OUTFIT_DATA_ROOT") or stop("set OUTFIT_DATA_ROOT to the data folder")
-        for pack in sorted(p.parent for p in (MESHES / installed).glob("*/skin.npz")):
-            shape, grip = attach(pack, grip_run(body, pack.name, root), MESHES / body, meshes)
-            print(f"{pack.name}: {shape.relative_to(meshes)}  {grip.relative_to(meshes)}", flush=True)
-        return
-    if len(args) != 3:
+    if len(args) != 4 or args[0] != "--grip":
         stop(__doc__)
-    shape, grip = attach(args[0], args[1], args[2], meshes)
-    print("ATTACH_OK", shape, grip, flush=True)
+    run, hand_grip = read_run(args[1])
+    weapon = f"{SHAPES}/{args[3]}"
+    if not (MESHES / weapon / "shape.npz").is_file():
+        stop(f"no shape for {weapon} in {MESHES} (a weapon outfit's export makes it)")
+    made_by = f"weapon_attach.py --grip + {hand_grip.get('made_by', 'grip run')}"
+    print("GRIP_FILE_OK", write_grip(run, hand_grip, args[2], weapon, made_by), flush=True)
 
 
 if __name__ == "__main__":
