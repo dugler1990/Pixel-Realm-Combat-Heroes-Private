@@ -129,6 +129,11 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   So kinref lowers the thigh ~3-5 deg and the lean ~4 deg; geo lowers the thigh ~8 deg more (its mesh stage keeps
   the leg off his body: suspected his thick thighs / belly, not proven).
 
+- 2026-12-04 move tree page: `move_tree/moves.json` (styles -> poses -> moves, buttons from PLAN §8 draft, status per
+  move) + `move_tree/index.html` (pose map, pad that fires the move, move list). Loops: barb kinref + kick tweak 1.0
+  frames (scratch `tw/s1.0/frames`, side view; cross front) -> `Boss/generated/bosses/anim_library/move_tree/clips/*.webp`.
+  Published (publish_files, the 2 repo files + 7 webp): claude.ai/artifact/2rJs5ERKitWGKwez5Z4B8E. Edit moves.json, republish.
+
 ## Tried and dropped
 | Tried | Result | Why dropped |
 |---|---|---|

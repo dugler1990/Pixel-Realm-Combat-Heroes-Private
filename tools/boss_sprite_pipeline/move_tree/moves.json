@@ -1,0 +1,106 @@
+{
+ "about": "Move tree: styles -> poses -> moves, and the buttons that fire them. Plan: PLAN_move_library.md §3 poses, §4 graph, §7 categories, §8 controls (D3, draft). Page: move_tree/index.html. Clip loops: Boss/generated/bosses/anim_library/move_tree/clips (barb, kinref + kick tweak 1.0).",
+ "states": {
+  "picked": "picked by him",
+  "check": "on the barb from this guard: his check",
+  "queued": "in the next pod session (C)",
+  "old": "old barb clip, not from this guard",
+  "todo": "to make"
+ },
+ "buttons": ["light", "heavy", "kick", "defend", "evade", "skill"],
+ "dirs": ["none", "forward", "back", "side"],
+ "mods": {"": "tap", "2x": "double tap", "close": "in close range"},
+ "characters": [
+  {"id": "barb", "name": "Barb", "styles": ["muaythai"]}
+ ],
+ "styles": [
+  {
+   "id": "muaythai", "name": "Muay Thai",
+   "poses": [
+    {"id": "stand", "name": "Stand", "note": "neutral, no guard"},
+    {"id": "guard", "name": "Muay Thai guard", "note": "guard #5", "img": "guard", "status": "picked"},
+    {"id": "crouch", "name": "Crouch", "note": "low in guard"},
+    {"id": "air", "name": "Airborne", "note": "jumps, flying strikes"},
+    {"id": "down", "name": "Down", "note": "front or back"}
+   ],
+   "links": [
+    {"from": "stand", "to": "guard", "name": "guard up", "status": "todo"},
+    {"from": "guard", "to": "stand", "name": "guard down", "status": "todo"},
+    {"from": "guard", "to": "crouch", "name": "drop low", "status": "todo"},
+    {"from": "crouch", "to": "guard", "name": "rise", "status": "todo"},
+    {"from": "guard", "to": "air", "name": "jump", "status": "todo"},
+    {"from": "air", "to": "guard", "name": "land", "status": "todo"},
+    {"from": "guard", "to": "down", "name": "knocked down", "status": "todo"},
+    {"from": "down", "to": "guard", "name": "get up", "status": "todo"}
+   ],
+   "moves": [
+    {"id": "idle", "name": "Guard idle", "group": "movement", "pose": "guard", "in": ["", "none", ""], "status": "picked", "note": "loop; guard #5 picked from its takes"},
+    {"id": "step_f", "name": "Step forward", "group": "movement", "pose": "guard", "in": ["", "forward", ""], "status": "todo"},
+    {"id": "step_b", "name": "Step back", "group": "movement", "pose": "guard", "in": ["", "back", ""], "status": "todo"},
+    {"id": "step_s", "name": "Step left / right", "group": "movement", "pose": "guard", "in": ["", "side", ""], "status": "todo"},
+    {"id": "shuffle", "name": "Shuffle in", "group": "movement", "pose": "guard", "in": ["", "forward", "2x"], "status": "todo"},
+    {"id": "retreat", "name": "Back out", "group": "movement", "pose": "guard", "in": ["", "back", "2x"], "status": "todo"},
+    {"id": "pivot", "name": "Pivot / circle out", "group": "movement", "pose": "guard", "in": ["", "side", "2x"], "status": "todo"},
+
+    {"id": "jab", "name": "Jab", "group": "punches", "pose": "guard", "in": ["light", "none", ""], "status": "old", "note": "old: jab_cross_v2"},
+    {"id": "step_jab", "name": "Step-in jab", "group": "punches", "pose": "guard", "in": ["light", "forward", ""], "status": "todo"},
+    {"id": "hook", "name": "Lead hook", "group": "punches", "pose": "guard", "in": ["light", "side", ""], "status": "old", "note": "old: hook"},
+    {"id": "upper_l", "name": "Lead uppercut", "group": "punches", "pose": "guard", "in": ["light", "back", ""], "status": "old", "note": "old: uppercut"},
+    {"id": "cross", "name": "Cross", "group": "punches", "pose": "guard", "in": ["heavy", "none", ""], "status": "check", "clip": "cross", "note": "whole-body guard pins, session B"},
+    {"id": "superman", "name": "Superman punch", "group": "punches", "pose": "guard", "in": ["heavy", "forward", ""], "status": "todo"},
+    {"id": "body_hook", "name": "Rear body hook", "group": "punches", "pose": "guard", "in": ["heavy", "side", ""], "status": "old", "note": "old: body_hook"},
+    {"id": "upper_r", "name": "Rear uppercut", "group": "punches", "pose": "guard", "in": ["heavy", "back", ""], "status": "todo"},
+
+    {"id": "elbow_h", "name": "Horizontal elbow", "group": "elbows & knees", "pose": "guard", "in": ["light", "none", "close"], "status": "old", "note": "old: elbow"},
+    {"id": "elbow_up", "name": "Upward elbow", "group": "elbows & knees", "pose": "guard", "in": ["heavy", "none", "close"], "status": "todo"},
+    {"id": "knee", "name": "Straight knee", "group": "elbows & knees", "pose": "guard", "in": ["kick", "none", "close"], "status": "old", "note": "old: knee"},
+    {"id": "knee_side", "name": "Side knee", "group": "elbows & knees", "pose": "guard", "in": ["kick", "side", "close"], "status": "todo"},
+
+    {"id": "roundhouse", "name": "Roundhouse", "group": "kicks", "pose": "guard", "in": ["kick", "none", ""], "status": "check", "clip": "roundhouse", "axis": {"height": ["roundhouse_low", "roundhouse_mid", "roundhouse_high"]}, "note": "height axis: low / mid / high are raw takes (no guard pins yet)"},
+    {"id": "teep", "name": "Teep", "group": "kicks", "pose": "guard", "in": ["kick", "forward", ""], "status": "old", "note": "old: front_kick"},
+    {"id": "switch", "name": "Switch kick", "group": "kicks", "pose": "guard", "in": ["kick", "side", ""], "status": "todo"},
+    {"id": "spin_back", "name": "Spinning back kick", "group": "kicks", "pose": "guard", "in": ["kick", "back", ""], "status": "todo"},
+    {"id": "head_kick", "name": "Head kick", "group": "kicks", "pose": "guard", "in": ["kick", "forward", "2x"], "status": "queued", "note": "session C: Muay Thai head kick, foot-pin cell"},
+
+    {"id": "block", "name": "Long guard block", "group": "defense", "pose": "guard", "in": ["defend", "none", ""], "status": "old", "note": "old: block_2h"},
+    {"id": "parry", "name": "Parry", "group": "defense", "pose": "guard", "in": ["defend", "forward", ""], "status": "old", "note": "old: parry"},
+    {"id": "check", "name": "Check kick", "group": "defense", "pose": "guard", "in": ["defend", "side", ""], "status": "todo"},
+    {"id": "catch", "name": "Catch kick", "group": "defense", "pose": "guard", "in": ["defend", "back", ""], "status": "todo"},
+
+    {"id": "duck", "name": "Duck", "group": "evasion", "pose": "guard", "in": ["evade", "none", ""], "status": "old", "note": "old: evade_duck"},
+    {"id": "slip", "name": "Slip left / right", "group": "evasion", "pose": "guard", "in": ["evade", "side", ""], "status": "todo"},
+    {"id": "lean", "name": "Lean back", "group": "evasion", "pose": "guard", "in": ["evade", "back", ""], "status": "old", "note": "old: evade_lean"},
+    {"id": "weave", "name": "Bob and weave", "group": "evasion", "pose": "guard", "in": ["evade", "forward", ""], "status": "todo"},
+    {"id": "roll", "name": "Side roll", "group": "evasion", "pose": "guard", "in": ["evade", "side", "2x"], "status": "check", "clip": "roll_side", "note": "whole-body guard pins, session B"},
+    {"id": "backstep", "name": "Backstep", "group": "evasion", "pose": "guard", "in": ["evade", "back", "2x"], "status": "todo"},
+
+    {"id": "flying_knee", "name": "Flying knee", "group": "skills", "pose": "guard", "in": ["skill", "forward", ""], "status": "old", "note": "old: flying_knee; a skill slot holds one move"},
+    {"id": "jump_elbow", "name": "Jumping elbow", "group": "skills", "pose": "guard", "in": ["skill", "none", ""], "status": "todo"},
+    {"id": "wheel", "name": "Wheel kick", "group": "skills", "pose": "guard", "in": ["skill", "back", ""], "status": "todo"},
+    {"id": "spin_elbow", "name": "Spinning back elbow", "group": "skills", "pose": "guard", "in": ["skill", "side", ""], "status": "todo"},
+    {"id": "jump_kick", "name": "Jumping kick", "group": "skills", "pose": "guard", "in": ["skill", "forward", "2x"], "status": "queued", "note": "session C: jumping, running jump"},
+
+    {"id": "c_move", "name": "Low step", "group": "movement", "pose": "crouch", "in": ["", "forward", ""], "status": "todo"},
+    {"id": "c_jab", "name": "Crouch jab", "group": "punches", "pose": "crouch", "in": ["light", "none", ""], "status": "todo"},
+    {"id": "c_cross", "name": "Crouch cross", "group": "punches", "pose": "crouch", "in": ["heavy", "none", ""], "status": "todo"},
+    {"id": "c_hook", "name": "Body hook", "group": "punches", "pose": "crouch", "in": ["light", "side", ""], "status": "todo"},
+    {"id": "c_upper", "name": "Rising uppercut", "group": "punches", "pose": "crouch", "in": ["heavy", "forward", ""], "status": "todo", "note": "ends in guard"},
+    {"id": "c_sweep", "name": "Low sweep", "group": "kicks", "pose": "crouch", "in": ["kick", "none", ""], "status": "todo"},
+    {"id": "c_block", "name": "Low block", "group": "defense", "pose": "crouch", "in": ["defend", "none", ""], "status": "todo"},
+    {"id": "c_roll", "name": "Low roll", "group": "evasion", "pose": "crouch", "in": ["evade", "side", ""], "status": "todo"},
+
+    {"id": "a_knee", "name": "Air knee", "group": "elbows & knees", "pose": "air", "in": ["kick", "none", ""], "status": "todo"},
+    {"id": "a_elbow", "name": "Air elbow", "group": "elbows & knees", "pose": "air", "in": ["heavy", "none", ""], "status": "todo"},
+
+    {"id": "d_up_fast", "name": "Get up fast", "group": "movement", "pose": "down", "in": ["evade", "none", ""], "status": "todo"},
+    {"id": "d_roll_up", "name": "Roll up", "group": "movement", "pose": "down", "in": ["evade", "side", ""], "status": "todo"},
+
+    {"id": "s_walk", "name": "Walk / run", "group": "movement", "pose": "stand", "in": ["", "forward", ""], "status": "old", "note": "old: walk, run"},
+    {"id": "s_idle", "name": "Idle", "group": "movement", "pose": "stand", "in": ["", "none", ""], "status": "old", "note": "old: idle"}
+   ]
+  },
+  {"id": "boxing", "name": "Boxing", "poses": [{"id": "guard", "name": "Boxing guard", "note": "guard idle in session C", "status": "queued"}], "links": [], "moves": []},
+  {"id": "shaolin", "name": "Shaolin", "poses": [{"id": "guard", "name": "Shaolin guard", "note": "guard idle in session C", "status": "queued"}], "links": [], "moves": []},
+  {"id": "sword", "name": "Sword", "poses": [{"id": "guard", "name": "Sword guard", "note": "not planned yet"}], "links": [], "moves": []}
+ ]
+}

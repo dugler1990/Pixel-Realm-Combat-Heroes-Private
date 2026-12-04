@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Move tree</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work tool with a fight-game edge: his move plan, read and played with
+   IDEA a fighting game's move list screen: stances on a ring map, a pad that fires the move
+   PICTURE the pose graph (guard in the middle, the barb in it) beside a pad and the move it fires, looping
+   COLOUR ring-corner red and blue on near-black / white; status colours for picked, check, queued, old, to make
+   TYPE Anton for names, Barlow for text
+   LAYOUT laptop: graph left, pad + preview right, move list below; phone: graph, pad, list stacked */
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf9,#110d0c);--panel:light-dark(#f1eeec,#1c1615);--ink:light-dark(#191414,#f3eeec);--dim:light-dark(#6d6461,#a39894);--line:light-dark(#d9d2cf,#3a302d);--red:#e0322b;--blue:#2f6fff;--picked:#1fa85a;--check:#2f6fff;--queued:#a259e6;--old:#8a817a;--todo:light-dark(#b8aeaa,#5b4f4b);--tile:#8a8a8e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Anton,Impact,sans-serif;font-weight:400;letter-spacing:.01em;margin:0;line-height:1.05}
+h1{font-size:clamp(34px,5vw,50px)}
+h2{font-size:26px}
+.band{padding:clamp(18px,3vw,36px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{background:linear-gradient(90deg,var(--red) 0 50%,var(--blue) 50% 100%) bottom/100% 5px no-repeat}
+.top{display:flex;flex-wrap:wrap;align-items:end;gap:14px 28px;justify-content:space-between}
+.sub{color:var(--dim);margin:6px 0 0}
+.tabs{display:flex;flex-wrap:wrap;gap:8px}
+.tab{font:600 16px Barlow,sans-serif;min-height:44px;padding:0 18px;border-radius:22px;border:1.5px solid var(--line);background:none;color:var(--ink);cursor:pointer}
+.tab[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tab small{opacity:.7;font-weight:400}
+.tally{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line);margin-top:10px;width:min(420px,100%)}
+.tally i{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;color:var(--dim);margin-top:8px}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.s-picked{background:var(--picked)}.s-check{background:var(--check)}.s-queued{background:var(--queued)}.s-old{background:var(--old)}.s-todo{border:2px dashed var(--todo)}
+.main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px;align-items:stretch}
+.fig{position:relative;min-height:440px;background:var(--panel);border-radius:14px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{paint-order:stroke;stroke:var(--panel);stroke-width:4px;fill:var(--ink);font-family:Barlow,sans-serif}
+.node{cursor:pointer}
+.node:focus{outline:none}.node:focus-visible circle.ring{stroke:var(--ink);stroke-width:3}
+.pad{background:var(--panel);border-radius:14px;padding:18px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-content:start}
+.dpad{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(3,48px);gap:4px}
+.dpad button,.btns button,.mods button{font:700 15px Barlow,sans-serif;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;cursor:pointer;min-height:44px}
+.dpad button[aria-pressed=true],.mods button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dpad .u{grid-area:1/2}.dpad .l{grid-area:2/1}.dpad .c{grid-area:2/2;border-radius:50%}.dpad .r{grid-area:2/3}.dpad .d{grid-area:3/2}
+.btns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.btns button{border-radius:24px;position:relative;padding:0 6px}
+.btns button.on{outline:3px solid var(--red);outline-offset:1px}
+.btns button .dot{position:absolute;top:6px;right:8px;margin:0}
+.mods{display:flex;flex-wrap:wrap;gap:6px;grid-column:1/-1}
+.mods button{padding:0 14px;border-radius:22px;font-weight:600}
+.hint{grid-column:1/-1;font-size:14px;color:var(--dim);margin:0}
+.show{grid-column:1/-1;display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px;align-items:start;border-top:1px solid var(--line);padding-top:16px}
+.loop{width:200px;height:200px;border-radius:12px;background:var(--tile);display:grid;place-items:center;overflow:hidden;color:#fff;font:400 22px Anton,sans-serif;text-align:center;padding:12px}
+.loop img{width:100%;height:100%;object-fit:cover;display:block}
+.show h3{font-size:30px}
+.show p{margin:6px 0 0}
+.addr{font-size:14px;color:var(--dim);overflow-wrap:anywhere}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chips button{font:600 14px Barlow,sans-serif;min-height:36px;padding:0 12px;border-radius:18px;border:1.5px solid var(--line);background:none;color:var(--ink);cursor:pointer}
+.chips button[aria-pressed=true]{background:var(--blue);color:#fff;border-color:var(--blue)}
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:22px 18px;margin-top:16px}
+.grp h3{font-size:20px;margin-bottom:8px;color:var(--dim)}
+.card{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;align-items:center;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-radius:10px;padding:5px;cursor:pointer;min-height:44px}
+.card:hover,.card.sel{background:var(--panel)}
+.card.sel{box-shadow:inset 3px 0 0 var(--red)}
+.thumb{width:52px;height:52px;border-radius:8px;background:var(--tile);overflow:hidden;display:grid;place-items:center}
+.thumb img{width:100%;height:100%;object-fit:cover}
+.thumb.todo{background:none;border:2px dashed var(--todo)}
+.thumb .dot{margin:0}
+.card b{display:block;font-weight:700;line-height:1.2}
+.card span{font-size:14px;color:var(--dim);white-space:nowrap}
+.empty{color:var(--dim);margin-top:16px}
+footer{color:var(--dim);font-size:14px}
+@media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}.fig{min-height:380px}}
+@media(max-width:520px){.pad{grid-template-columns:minmax(0,1fr)}.dpad{justify-content:center}.show{grid-template-columns:minmax(0,1fr)}.loop{width:min(100%,260px);height:auto;aspect-ratio:1}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap top">
+ <div>
+  <h1>Move tree</h1>
+  <p class="sub" id="sub">Loading the move list…</p>
+  <div class="tally" id="tally"></div>
+  <div class="legend" id="legend"></div>
+ </div>
+ <div class="tabs" id="tabs" role="tablist"></div>
+</div></header>
+
+<section class="band"><div class="wrap main">
+ <figure class="fig" id="fig" style="margin:0"><svg id="graph" role="img" aria-label="Poses of this style and the moves between them"></svg></figure>
+ <div class="pad">
+  <div class="dpad" id="dpad">
+   <button class="u" data-d="forward" aria-label="forward">↑</button>
+   <button class="l" data-d="side" aria-label="side">←</button>
+   <button class="c" data-d="none" aria-label="no direction">•</button>
+   <button class="r" data-d="side" aria-label="side">→</button>
+   <button class="d" data-d="back" aria-label="back">↓</button>
+  </div>
+  <div class="btns" id="btns"></div>
+  <div class="mods" id="mods"></div>
+  <p class="hint">Pick a pose on the map, then a direction and a button. Controls are the plan's draft (§8, D3): yours to change.</p>
+  <div class="show" id="show"></div>
+ </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+ <h2 id="listh">Moves</h2>
+ <div class="list" id="list"></div>
+</div></section>
+
+<footer class="band"><div class="wrap">Hit reactions, falls and deaths are shared by every style (PLAN §7: hit, fall, death). Clips: the barb through kinref, kick tweak 1.0. Data: <code>tools/boss_sprite_pipeline/move_tree/moves.json</code>.</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ARROW={none:'•',forward:'↑',back:'↓',side:'↔'};
+const MOD={'':'','2x':' ×2',close:' close'};
+const ORDER=['picked','check','queued','old','todo'];
+const POS={stand:[.13,.5],guard:[.5,.5],crouch:[.5,.87],air:[.5,.13],down:[.87,.5]};
+const IMG={};let D,style,pose='guard',dir='none',mod='',btn='heavy',sample=null;
+
+const inTxt=m=>{const [b,d,x]=m.in;return (b?b[0].toUpperCase()+b.slice(1):'Move')+' '+ARROW[d]+(MOD[x]||'')};
+const movesOf=p=>style.moves.filter(m=>m.pose===p);
+const find=()=>movesOf(pose).find(m=>m.in[0]===btn&&m.in[1]===dir&&m.in[2]===mod);
+const img=(name,cls)=>`<img class="${cls||''}" src="clips/${esc(name)}.webp" alt="">`;
+
+function tally(){
+ const all=style.moves.concat(style.poses.filter(p=>p.status)).concat(style.links);
+ const n={};all.forEach(m=>n[m.status||'todo']=(n[m.status||'todo']||0)+1);
+ $('tally').innerHTML=ORDER.filter(s=>n[s]).map(s=>`<i class="s-${s}" style="width:${100*n[s]/all.length}%;${s==='todo'?'border:0;background:var(--todo);opacity:.45':''}"></i>`).join('');
+ $('legend').innerHTML=ORDER.map(s=>`<span><span class="dot s-${s}"></span>${esc(D.states[s])}: ${n[s]||0}</span>`).join('');
+ const ch=D.characters.filter(c=>c.styles.includes(style.id)).map(c=>c.name);
+ $('sub').textContent=style.moves.length?`${style.moves.length} moves, ${style.links.length} pose changes`+(ch.length?` · on ${ch.join(', ')}`:''):'Not planned yet: its guard comes first.';
+}
+
+function tabs(){
+ $('tabs').innerHTML=D.styles.map(s=>`<button class="tab" role="tab" data-s="${esc(s.id)}" aria-selected="${s===style}">${esc(s.name)} <small>${s.moves.length}</small></button>`).join('');
+}
+
+function graph(){
+ const s=$('graph'),W=s.clientWidth,H=s.clientHeight;if(!W)return;
+ const narrow=W<520,R=Math.min(W,H)*(narrow?.15:.17),r=Math.min(W,H)*(narrow?.075:.08);
+ const at=p=>{const q=POS[p.id]||[.5,.5];return [q[0]*W,q[1]*H]};
+ const ps=style.poses,byId=Object.fromEntries(ps.map(p=>[p.id,p]));
+ const rad=p=>p.id==='guard'?R:r;
+ let edges='';
+ style.links.forEach(l=>{
+  const a=byId[l.from],b=byId[l.to];if(!a||!b)return;
+  const [x1,y1]=at(a),[x2,y2]=at(b),dx=x2-x1,dy=y2-y1,L=Math.hypot(dx,dy),ux=dx/L,uy=dy/L,nx=-uy*14,ny=ux*14;
+  const sx=x1+ux*(rad(a)+6)+nx,sy=y1+uy*(rad(a)+6)+ny,ex=x2-ux*(rad(b)+12)+nx,ey=y2-uy*(rad(b)+12)+ny;
+  const col=`var(--${l.status||'todo'})`,side=Math.abs(nx)>Math.abs(ny),mx=(sx+ex)/2+nx*(side?1.5:1.4),my=(sy+ey)/2+ny*1.4,anc=side?(nx>0?'start':'end'):'middle';
+  edges+=`<line x1="${sx}" y1="${sy}" x2="${ex}" y2="${ey}" stroke="${col}" stroke-width="2.5" ${l.status==='todo'?'stroke-dasharray="6 5"':''} marker-end="url(#ah-${l.status||'todo'})"/>`;
+  if(!narrow)edges+=`<text x="${mx}" y="${my+4}" font-size="13" text-anchor="${anc}">${esc(l.name)}</text>`;
+ });
+ const nodes=ps.map(p=>{
+  const [x,y]=at(p),rr=rad(p),sel=p.id===pose,n=movesOf(p.id).length,on=movesOf(p.id).filter(m=>m.clip).length;
+  const st=p.status||'todo',ringCol=sel?'var(--red)':`var(--${st})`;
+  const face=p.img?`<clipPath id="cp-${esc(p.id)}"><circle cx="${x}" cy="${y}" r="${rr-5}"/></clipPath><image href="${IMG[p.img]||''}" x="${x-rr}" y="${y-rr*1.05}" width="${rr*2}" height="${rr*2}" clip-path="url(#cp-${esc(p.id)})" preserveAspectRatio="xMidYMid slice"/>`
+   :`<circle cx="${x}" cy="${y}" r="${rr-5}" fill="var(--bg)"/><text x="${x}" y="${y+6}" font-size="${Math.round(rr*.5)}" text-anchor="middle" font-family="Anton,sans-serif">${n}</text>`;
+  const vert=p.id==='air'||p.id==='crouch',big=p.id==='guard';
+  const lx=big?x-rr*.82:vert?x+rr+10:x,ly=big?y-rr-6:vert?y-4:y+rr+20,anc=big?'end':vert?'start':'middle';
+  return `<g class="node" tabindex="0" role="button" data-p="${esc(p.id)}" aria-label="${esc(p.name)}">
+   <circle class="ring" cx="${x}" cy="${y}" r="${rr}" fill="var(--panel)" stroke="${ringCol}" stroke-width="${sel?5:3}" ${st==='todo'&&!sel?'stroke-dasharray="7 5"':''}/>${face}
+   <text x="${lx}" y="${ly}" font-size="${big?17:15}" font-weight="700" text-anchor="${anc}">${esc(p.name)}</text>
+   <text x="${lx}" y="${ly+17}" font-size="13" text-anchor="${anc}" fill="var(--dim)">${n} moves${on?`, ${on} on barb`:''}</text></g>`;
+ }).join('');
+ const marks=ORDER.map(s=>`<marker id="ah-${s}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--${s})"/></marker>`).join('');
+ s.innerHTML=`<defs>${marks}</defs>${edges}${nodes}`;
+}
+
+function pad(){
+ const here=movesOf(pose);
+ $('btns').innerHTML=D.buttons.map(b=>{const m=here.find(x=>x.in[0]===b&&x.in[1]===dir&&x.in[2]===mod);
+  return `<button data-b="${b}" class="${b===btn?'on':''}" aria-pressed="${b===btn}">${b[0].toUpperCase()+b.slice(1)}${m?`<span class="dot s-${m.status}"></span>`:''}</button>`}).join('')+
+  `<button data-b="" class="${btn===''?'on':''}" aria-pressed="${btn===''}" style="grid-column:1/-1">Direction only (move)</button>`;
+ $('mods').innerHTML=Object.entries(D.mods).map(([k,v])=>`<button data-m="${k}" aria-pressed="${k===mod}">${esc(v)}</button>`).join('');
+ document.querySelectorAll('#dpad button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.d===dir));
+ const m=find(),pz=style.poses.find(p=>p.id===pose);
+ if(!m){$('show').innerHTML=`<div class="loop" style="background:none;border:2px dashed var(--todo);color:var(--dim)">free</div><div><h3>Nothing here yet</h3><p>${esc(pz?pz.name:'')}: ${esc(btn||'move')} ${ARROW[dir]}${esc(MOD[mod])} has no move. A free slot.</p></div>`;return}
+ const ax=m.axis&&Object.entries(m.axis)[0];
+ const clip=sample||m.clip;
+ const look=clip?img(clip,'anim'):`<span>${esc(m.name)}</span>`;
+ $('show').innerHTML=`<div class="loop" style="${clip?'':m.status==='todo'?'background:none;border:2px dashed var(--todo);color:var(--dim)':`background:var(--${m.status})`}">${look}</div>
+  <div><h3>${esc(m.name)}</h3><p><span class="dot s-${m.status}"></span>${esc(D.states[m.status])}</p>
+  <p class="addr">${esc(style.id)} · ${esc(m.group)} · ${esc(inTxt(m))}</p>${m.note?`<p>${esc(m.note)}</p>`:''}
+  ${ax?`<div class="chips">${ax[1].map(c=>`<button data-c="${esc(c)}" aria-pressed="${c===sample}">${esc(ax[0])}: ${esc(c.split('_').pop())}</button>`).join('')}</div>`:''}</div>`;
+}
+
+function list(){
+ const pz=style.poses.find(p=>p.id===pose),here=movesOf(pose);
+ $('listh').textContent=pz?`From ${pz.name}`:'Moves';
+ if(!here.length){$('list').innerHTML=`<p class="empty">No moves planned from this pose yet.</p>`;return}
+ const groups=[...new Set(here.map(m=>m.group))],cur=find();
+ $('list').innerHTML=groups.map(g=>`<div class="grp"><h3>${esc(g[0].toUpperCase()+g.slice(1))}</h3>${here.filter(m=>m.group===g).map(m=>
+  `<button class="card${m===cur?' sel':''}" data-id="${esc(m.id)}"><span class="thumb${m.status==='todo'?' todo':''}">${m.clip?img(m.clip):`<span class="dot s-${m.status}"></span>`}</span><span style="white-space:normal;color:inherit"><b>${esc(m.name)}</b><span>${esc(inTxt(m))}</span></span></button>`).join('')}</div>`).join('');
+}
+
+function all(){tabs();tally();graph();pad();list()}
+function pickPose(p){pose=p;sample=null;const m=movesOf(p)[0];if(!find()&&m){[btn,dir,mod]=m.in}all()}
+
+document.addEventListener('click',e=>{
+ const t=e.target.closest('button,.node');if(!t)return;
+ if(t.dataset.s){style=D.styles.find(s=>s.id===t.dataset.s);pickPose(style.poses.some(p=>p.id==='guard')?'guard':style.poses[0].id);return}
+ if(t.dataset.p){pickPose(t.dataset.p);return}
+ if(t.dataset.d){dir=t.dataset.d;sample=null}
+ else if(t.dataset.b!==undefined){btn=t.dataset.b;sample=null}
+ else if(t.dataset.m!==undefined){mod=t.dataset.m;sample=null}
+ else if(t.dataset.c){sample=t.dataset.c}
+ else if(t.dataset.id){const m=style.moves.find(x=>x.id===t.dataset.id);[btn,dir,mod]=m.in;sample=null}
+ else return;
+ pad();list();graph();
+});
+document.addEventListener('keydown',e=>{const n=e.target.closest&&e.target.closest('.node');if(n&&(e.key==='Enter'||e.key===' ')){e.preventDefault();pickPose(n.dataset.p)}});
+const ro=new ResizeObserver(()=>graph());ro.observe($('fig'));
+
+fetch('moves.json').then(r=>r.json()).then(d=>{D=d;style=D.styles[0];all();
+ new Set(D.styles.flatMap(s=>s.poses.map(p=>p.img).filter(Boolean))).forEach(n=>fetch(`clips/${n}.webp`).then(r=>r.blob()).then(b=>{const f=new FileReader();f.onload=()=>{IMG[n]=f.result;graph()};f.readAsDataURL(b)}).catch(()=>{}))}).catch(()=>{$('sub').textContent='Could not load moves.json.'});
+}
+</script>
+</body>
+</html>
