@@ -2,7 +2,7 @@
 # POD SETUP (2x A40, RunPod PyTorch template torch 2.8 cu128, 300 GB volume on /workspace). ~10-15 min.
 # Needs the Hugging Face token in /root/.hf_token first (pod.py secret /root/.hf_token); deleted here either way.
 # Installs: ComfyUI at the 07/02 commit + Flux.1-dev, clip_l, t5xxl_fp16, ae VAE, jasperai Upscaler ControlNet (comfy venv);
-# Qwen2.5-VL-7B-Instruct with transformers 4.57.6 as on 07/02 (vlm venv). Starts one ComfyUI per GPU (8188, 8189).
+# Qwen2.5-VL-7B-Instruct with transformers 4.57.6 as on 07/02 (vlm venv). Starts one ComfyUI per GPU (8188, 8189, ...).
 # Re-running skips what is there. Log /workspace/lu/setup.log; last line SETUP_DONE or SETUP_FAILED. Versions: versions.txt
 mkdir -p /workspace/lu
 exec > /workspace/lu/setup.log 2>&1
@@ -55,12 +55,13 @@ PY
 echo "--- vlm venv" >> /workspace/lu/versions.txt; pip freeze >> /workspace/lu/versions.txt
 deactivate
 cd /workspace/comfy && . venv/bin/activate
-for g in 0 1; do
+G=$(nvidia-smi -L | wc -l)   # one ComfyUI per GPU, any count: GPU g on port 8188 + g
+for g in $(seq 0 $((G - 1))); do
   port=$((8188 + g))
   if ! curl -s -m 3 127.0.0.1:$port/system_stats >/dev/null; then
     CUDA_VISIBLE_DEVICES=$g setsid nohup python main.py --listen 127.0.0.1 --port $port > /workspace/lu/comfy_gpu$g.log 2>&1 < /dev/null &
   fi
 done
-for port in 8188 8189; do until curl -s -m 3 127.0.0.1:$port/system_stats >/dev/null; do sleep 3; done; done
+for g in $(seq 0 $((G - 1))); do until curl -s -m 3 127.0.0.1:$((8188 + g))/system_stats >/dev/null; do sleep 3; done; done
 nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader
 echo SETUP_DONE

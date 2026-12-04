@@ -2,7 +2,7 @@
     python -X utf8 review_panel.py <work folder>          -> http://127.0.0.1:PANEL_PORT/
 Per keyword (or all): what Qwen is asked, its yes/no gate question, min / max size of a find (map px; empty max = no
 limit), view (map px Qwen sees at once). "Rerun Qwen" saves the settings into the level file, sends it to the pod,
-reruns detection for that keyword only on both GPUs, and replaces that keyword's finds on the review page; objects
+reruns detection for that keyword only, one part per GPU, and replaces that keyword's finds on the review page; objects
 you drew by hand and every other keyword's objects are kept. Then reload the review page. Each rerun is logged in
 <work>/review/reruns.jsonl. The review page itself is not changed: the panel switches it to its "_reload" chunk,
 rewrites the saved state, and switches it back, so the page re-reads it."""
@@ -70,17 +70,19 @@ def rerun(kw, changes):
         say(f"rerun {kw}: settings saved to {level_path()}")
         pod.put(level_path(), f"{POD_DIR}/level.json")
         tag = "".join(c if c.isalnum() else "_" for c in kw)
-        outs = [f"{POD_DIR}/work/rerun_{tag}_{i}.json" for i in (0, 1)]
-        logs = [f"{POD_DIR}/rerun_{tag}_{i}.log" for i in (0, 1)]
-        pod.run(f"rm -f {' '.join(outs + logs)}; cd /workspace && . vlm/bin/activate && for i in 0 1; do "
+        g = int(pod.run("nvidia-smi -L | wc -l").strip().splitlines()[-1])   # one part per GPU, any count
+        outs = [f"{POD_DIR}/work/rerun_{tag}_{i}.json" for i in range(g)]
+        logs = [f"{POD_DIR}/rerun_{tag}_{i}.log" for i in range(g)]
+        pod.run(f"rm -f {POD_DIR}/work/rerun_{tag}_*.json {POD_DIR}/rerun_{tag}_*.log; cd /workspace && . vlm/bin/activate && "
+                f"for i in $(seq 0 {g - 1}); do "
                 f"(CUDA_VISIBLE_DEVICES=$i setsid nohup python3 -u {POD_DIR}/detect.py level {POD_DIR}/work/detect_image.jpg "
-                f"{POD_DIR}/keep.json {POD_DIR}/work/rerun_{tag}_$i.json $i 2 '{kw}' > {POD_DIR}/rerun_{tag}_$i.log 2>&1 < /dev/null &); done")
-        say(f"rerun {kw}: Qwen running on both GPUs")
+                f"{POD_DIR}/keep.json {POD_DIR}/work/rerun_{tag}_$i.json $i {g} '{kw}' > {POD_DIR}/rerun_{tag}_$i.log 2>&1 < /dev/null &); done")
+        say(f"rerun {kw}: Qwen running on {g} GPU(s)")
         t0 = time.time()
         while True:
             time.sleep(15)
             o = pod.run(f"for f in {' '.join(logs)}; do tail -n1 $f; done")
-            if o.count("DETECT_DONE") == 2:
+            if o.count("DETECT_DONE") == g:
                 break
             if "Error" in o or "Traceback" in o or time.time() - t0 > 3600:
                 raise RuntimeError("detection failed on the pod: " + o[-500:])

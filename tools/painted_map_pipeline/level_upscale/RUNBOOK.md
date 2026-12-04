@@ -30,7 +30,7 @@ Proof the scripts reproduce 07/02: `check_0702.py` (last run: see the log at the
 | `large` | not set | for objects bigger than a refine tile: `"bigger"` or `"shrink"`, after comparing |
 
 ## What you need
-- RunPod account; a 2x A40 pod, PyTorch template (torch 2.8, CUDA 12.8), **300 GB volume**.
+- RunPod account; an A40 pod (any GPU count: the scripts count them; 2 halves the time), PyTorch template (torch 2.8, CUDA 12.8), **300 GB volume**.
 - Hugging Face token of an account that accepted the FLUX.1-dev licence (copied to the clipboard when asked).
 - Leonardo API key in env `LEONARDO_API_KEY`. About $2.80 a level.
 - SSH key `C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Private\ppp` (the key RunPod has).
@@ -67,13 +67,14 @@ foreach ($f in "config.py","tiling.py","tiles_run.py","detect.py","finds.py","ap
 # setup finished? last line must be SETUP_DONE (and TOKEN_FILE_REMOVED yes above it)
 & $PY -X utf8 -I pod.py run "tail -4 /workspace/lu/setup.log"
 
-# 4. Pass 1 + detection on both GPUs (~1.5 h for Sunspine). Safe to start again after a crash: it resumes.
+# 4. Pass 1 + detection, one part per GPU (any count; ~1.5 h for Sunspine on 2, ~3 h on 1). Safe to start again after a crash: it resumes.
 & $PY -X utf8 -I pod.py run "setsid nohup bash /workspace/lu/pod_pass1.sh $NAME > /dev/null 2>&1 < /dev/null &"
 # progress (last line PASS1_DONE when finished, PASS1_FAILED + the line if not):
 & $PY -X utf8 -I pod.py run "tail -2 /workspace/lu/pass1.log; tail -qn1 /workspace/lu/pass1_part*.log 2>/dev/null; nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader"
 
 # 5. What the review needs (small), then start the pass-1 download in its own window (long; runs during the review).
-foreach ($f in "finds.json","detect_0.json","detect_1.json","pass1_overview_10pct.jpg") { & $PY -X utf8 -I pod.py get "/workspace/lu/work/$f" "$WK\$f" }
+$det = (& $PY -X utf8 -I pod.py run "cd /workspace/lu/work; ls detect_*.json") -split "\s+" | Where-Object { $_ -like "detect_*.json" }   # one per GPU
+foreach ($f in @("finds.json","pass1_overview_10pct.jpg") + $det) { & $PY -X utf8 -I pod.py get "/workspace/lu/work/$f" "$WK\$f" }
 & $PY -X utf8 -I pod.py get /workspace/lu/work/review_image.png $WK\review\whole_map.png
 & $PY -X utf8 -I pod.py get /workspace/lu/versions.txt $WK\versions.txt
 Start-Process powershell -ArgumentList "-NoExit","-Command","`$env:POD='$env:POD'; `$env:POD_KEY='$env:POD_KEY'; cd '$LU'; & '$PY' -X utf8 -I pod.py get /workspace/tile/out/$NAME.png '$WK\pass1.png'"
