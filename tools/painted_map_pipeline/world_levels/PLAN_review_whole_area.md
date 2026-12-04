@@ -1,6 +1,6 @@
 # Plan: review page: "whole area" toggle (the level inside the picture it was cut from)
 
-Status: 2026-12-03, built (tests, real 07 split in headless Edge; not yet looked at by the user).
+Status: 2026-12-04, reworked after the user's look: ticking no longer zooms (the level stays in place, see-through over the map); "Fit whole area" button zooms out. Lines below that say the view zooms out or the level is solid are the first build.
 Branch `feat/review-whole-area` (worktree `C:\Users\Douglas\Pixel-Realm-review-whole-area`).
 Changed from the plan: the division lines are drawn by the page from the outlines in the level
 info (crisp at any zoom), not served as an `area_lines` PNG. Same colours and widths.

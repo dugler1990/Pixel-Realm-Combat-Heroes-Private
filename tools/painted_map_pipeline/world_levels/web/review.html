@@ -181,7 +181,8 @@
     </div>
     <div class="row" style="margin-top:8px">
       <label class="row" style="margin:0" title="Thin cyan lines traced from the original (its piece of the composed map): cliffs, rivers, roads, edges. They move with the padding. If they sit on the same features in the generation, it shows what it should."><input id="showlines" type="checkbox"> original's lines</label>
-      <label class="row" style="margin:0" title="Result view: the whole picture this level was cut from, behind the level cut to its shape, with every level's outline (this one in yellow). Hold O to hide the level and see the picture alone."><input id="showarea" type="checkbox"> whole area</label>
+      <label class="row" style="margin:0" title="Result view: the whole picture this level was cut from appears behind the level, same place, same size. The level is see-through (Top layer opacity). Every level's outline is drawn, this one in yellow. Hold O to hide the level."><input id="showarea" type="checkbox"> whole area</label>
+      <button id="fitarea" title="Zoom out to the whole picture the levels were cut from, and back to this level">Fit whole area</button>
       <button id="showorig" title="Hold (or hold O): the original in place of the generation, where the padding is. Let go to flick back.">Original (hold O)</button>
     </div>
     <div id="offnote" class="err" style="display:none; margin-top:6px"></div>
@@ -411,7 +412,8 @@ function clearLayers() {
 }
 
 // The whole area (PLAN_review_whole_area.md): the picture the levels were cut from, behind the
-// level cut to its shape, with every level's outline. Result view only.
+// level, with every level's outline. Result view only. Turning it on moves nothing: the level
+// stays where it is, see-through, so it can be compared with what is under it.
 const areaOn = () => S.view === 'result' && !S.fix.open && $('showarea').checked && !!(info() && info().area);
 function areaBounds() { const a = info().area; return [[a.y, a.x], [a.y + a.height, a.x + a.width]]; }
 function pieceUrl() {
@@ -422,6 +424,13 @@ function pieceUrl() {
 map.createPane('arealines');
 map.getPane('arealines').style.zIndex = 450;
 map.getPane('arealines').style.pointerEvents = 'none';
+function areaOpacity() { return S.showingOriginal ? 0 : Number($('opacity').value); }
+function fitArea(whole) {
+  const i = info();
+  S.areaFit = whole;
+  $('fitarea').textContent = whole ? 'Fit this level' : 'Fit whole area';
+  if (i) map.fitBounds(whole && i.area ? areaBounds() : [[0, 0], [i.height, i.width]]);
+}
 function addAreaLines() {
   const i = info();
   S.layers.arealines = L.layerGroup(i.area.levels.map(l => {
@@ -429,13 +438,16 @@ function addAreaLines() {
     return L.polygon(l.points.map(([x, y]) => [y, x]), { pane: 'arealines', fill: false, interactive: false,
                                                         color: mine ? '#ffe100' : '#ffffff', weight: mine ? 4 : 2 })
       .bindTooltip(l.id, { permanent: true, direction: 'center' });
-  })).addTo(map);
+  }).concat(L.tooltip({ permanent: true, direction: 'bottom', pane: 'arealines' })
+    .setLatLng([i.area.y, i.area.x + i.area.width / 2])
+    .setContent('whole area: the picture levels ' + i.area.levels.map(l => l.id).join(', ') + ' were cut from'))).addTo(map);
 }
 
 function drawLayers(fit) {
   clearLayers();
   const i = info();
   $('showarea').disabled = !(S.view === 'result' && i && i.area);
+  $('fitarea').disabled = !areaOn();
   if (!i || i.attempt === null) { showPair(); return; }
   const full = [[0, 0], [i.height, i.width]];
   if (S.view === 'align') {
@@ -458,7 +470,7 @@ function drawLayers(fit) {
     const area = areaOn();
     if (area) S.layers.area = L.imageOverlay(`/api/level/${i.id}/image/area?v=${i.area.v}`, areaBounds()).addTo(map);
     if (i.images.result) S.layers.result = L.imageOverlay(area ? pieceUrl() : imageUrl('result'), full,
-                                                          { opacity: area && S.showingOriginal ? 0 : 1 }).addTo(map);
+                                                          { opacity: area ? areaOpacity() : 1 }).addTo(map);
     else say('No placed image for this attempt yet.');
     if ($('showsrc').checked) S.layers.sources = L.imageOverlay(sourcesUrl(), full).addTo(map);
     addOriginalLayers(full);
@@ -475,7 +487,7 @@ function drawLayers(fit) {
   }
   showPair();
   $('side').classList.toggle('blend-on', S.view === 'blend');
-  if (fit && S.view !== 'upscale') map.fitBounds(areaOn() ? areaBounds() : full);
+  if (fit && S.view !== 'upscale') { map.fitBounds(full); S.areaFit = false; $('fitarea').textContent = 'Fit whole area'; }
   $('map').classList.toggle('dragpad', S.view === 'align' && canMove());
 }
 
@@ -484,6 +496,7 @@ function stackLayers() {
   const opacity = Number($('opacity').value);
   $('opv').textContent = opacity.toFixed(2);
   $('ontop').textContent = S.top;
+  if (areaOn() && S.layers.result) S.layers.result.setOpacity(areaOpacity());
   if (!raw || !padding) { if (raw) raw.setOpacity(1); if (padding) padding.setOpacity(1); return; }
   const [over, under] = S.top === 'padding' ? [padding, raw] : [raw, padding];
   under.setOpacity(1); under.bringToBack();
@@ -1251,12 +1264,13 @@ function showOriginal(on) {
   S.showingOriginal = on;
   $('showorig').classList.toggle('on', on);
   // Whole area on: the level goes, the picture it was cut from shows through.
-  if (areaOn()) { if (S.layers.result) S.layers.result.setOpacity(on ? 0 : 1); return; }
+  if (areaOn()) { if (S.layers.result) S.layers.result.setOpacity(areaOpacity()); return; }
   if (S.layers.original) { S.layers.original.setOpacity(on ? 1 : 0); if (on) S.layers.original.bringToFront(); }
   if (S.layers.lines) S.layers.lines.bringToFront();
 }
 $('showlines').onchange = () => drawLayers(false);
-$('showarea').onchange = () => drawLayers(true);
+$('showarea').onchange = () => drawLayers(!$('showarea').checked && !!S.areaFit);
+$('fitarea').onclick = () => fitArea(!S.areaFit);
 $('showorig').onmousedown = () => showOriginal(true);
 for (const ev of ['mouseup', 'mouseleave']) $('showorig').addEventListener(ev, () => showOriginal(false));
 document.addEventListener('keydown', e => {
