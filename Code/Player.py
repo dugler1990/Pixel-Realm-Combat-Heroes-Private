@@ -18,6 +18,7 @@ from Support import frames_to_masks, mesh_feet_world
 import hit_core
 import math
 import mesh_points
+import sinking
 from Interaction import InteractionContext
 from damage_data import body
 from conditions import speed_of
@@ -324,7 +325,7 @@ class BasePlayer(Entity):
         body = skin.skin
         yaw = round(skin.yaw_deg()) % 360
         key = (self.rect.topleft, id(self.mask), body.frame_index, yaw, skin.height_px, self.hit_points(),
-               tuple(skin.pieces))
+               tuple(skin.pieces), round(sinking.sink_px(self), 1))
         if key != self._hit_rect_key:
             fx, fy = mesh_feet_world(self)
             if self.hit_points():
@@ -350,10 +351,11 @@ class BasePlayer(Entity):
             return None
         body = skin.skin
         key = (body.frame_index, round(skin.yaw_deg()) % 360, skin.height_px, tuple(skin.pieces),
-               self.rect.topleft, id(self.mask))
+               self.rect.topleft, id(self.mask), round(sinking.sink_px(self), 1))
         if key != self._swing_key:
             cloud = mesh_points.worn_cloud(body.pack, [(name, piece.pack) for name, piece in skin.pieces.items()])
-            outline = cloud.outline(body.frame_index, skin.yaw_deg(), self._mesh_scale(skin))
+            outline = cloud.outline(body.frame_index, skin.yaw_deg(), self._mesh_scale(skin),
+                                    clip_px=sinking.sink_px(self))
             fx, fy = mesh_feet_world(self)
             self._swing_value = hit_core.Shape(outline.mask, int(fx) + outline.dx, int(fy) + outline.dy)
             self._swing_key = key
@@ -372,18 +374,20 @@ class BasePlayer(Entity):
             return None
         body = skin.skin
         key = (body.frame_index, round(skin.yaw_deg()) % 360, skin.height_px, tuple(skin.pieces),
-               self.rect.topleft, id(self.mask))
+               self.rect.topleft, id(self.mask), round(sinking.sink_px(self), 1))
         if key != self._outline_key:
-            outline = self._worn_cloud(skin).outline(body.frame_index, skin.yaw_deg(), self._mesh_scale(skin))
+            outline = self._worn_cloud(skin).outline(body.frame_index, skin.yaw_deg(), self._mesh_scale(skin),
+                                                     clip_px=sinking.sink_px(self))
             self._outline_value = (outline, mesh_feet_world(self))
             self._outline_key = key
         return self._outline_value
 
     def hit_shape(self):
-        """His mesh where it is drawn (its points, or its capsules); None: hit on the sprite."""
+        """His mesh where it is drawn (its points, or its capsules); None: hit on the sprite (drawn as a
+        sprite and sunk in deep ground: the part of it above the ground, sinking.sunk_shape)."""
         skin = self._drawn_skin()
         if skin is None:
-            return None
+            return sinking.sunk_shape(self)
         if self.hit_points():
             outline, (fx, fy) = self.hit_outline()
             return hit_core.Shape(outline.mask, int(fx) + outline.dx, int(fy) + outline.dy)
@@ -779,6 +783,8 @@ class BasePlayer(Entity):
         
 
 class SpecificPlayer(BasePlayer):
+    sinks = True        # the local hero stands in the ground (sinking.py); remote puppets don't
+
     def __init__(self,
                  selected_player_info_dir,
                  pos,

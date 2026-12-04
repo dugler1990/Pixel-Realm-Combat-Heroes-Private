@@ -145,6 +145,8 @@ def test_split_run_emits_valid_nested_run(tmp_path: Path):
     child_config = load_config(entry["child_config"])
     assert Path(child_config.level_plan) == child_plan.resolve()
     assert child_config.split is None
+    # Its levels are generated with their shape as the mask.
+    assert child_config.generation.get("mask_edits") is True
 
     manifest = json.loads((child_plan.parent / "split_manifest.json").read_text(encoding="utf-8"))
     assert all(sub["tag"] == "flat" for sub in manifest["sub_levels"])

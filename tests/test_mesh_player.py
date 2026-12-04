@@ -162,6 +162,9 @@ class _Backend:
     def blit(self, img, pos, cache_key=None):
         self.blits.append(img)
 
+    def set_mesh_clip(self, *a, **k):     # every backend has it (RenderBackend's is a no-op); the camera sets it
+        pass
+
 
 def _camera(backend):
     from YsortCameraGroup import YSortCameraGroup

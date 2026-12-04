@@ -10,6 +10,8 @@ from Support import *
 import os
 from hashRect import HashableRect
 import hit_core
+import conditions
+import sinking
 from CombatStrategy import MeleeCombatStrategy,RangedCombatStrategy,MixedCombatStrategy
 import random
 import os
@@ -162,6 +164,7 @@ class CombatUnit(Entity):
         self.exp = monster_info["exp"]
         self.speed = monster_info["speed"]
         self.mass = monster_info["mass"]  # knockback_scale (Entity.py)
+        self.sinks = bool(monster_info.get("sinks", False))  # stands in deep ground and is slowed by it (sinking.py)
         # What it adds to each attack def that scales with a stat (hit_resolve): a strong monster
         # hits harder with the same attack.
         self.stats = dict(monster_info.get("stats", {}))
@@ -815,9 +818,10 @@ class CombatUnit(Entity):
 
     def hit_shape(self):
         """Mesh bosses: the posed capsule mask on the feet, the same box plant_sprite_on_hitbox
-        sets as rect. Sprite units: None, so hit_core uses self.mask at self.rect."""
+        sets as rect. Sprite units: None, so hit_core uses self.mask at self.rect; sunk in deep ground,
+        the part of it above the ground where it is drawn (sinking.sunk_shape)."""
         if self.mesh_boss is None:
-            return None
+            return sinking.sunk_shape(self)
         facing = self.get_facing_deg() if hasattr(self, "get_facing_deg") else 0.0
         mask, dx, dy = self.mesh_boss.body_mask(facing, self.mesh_height_px)
         mx, my = self.hitbox.midbottom
@@ -841,7 +845,7 @@ class CombatUnit(Entity):
                     entity_quad_tree,
                 )
         elif not self.frozen and self.status == 'move':
-            self.move(speed = self.speed,
+            self.move(speed = self.speed * conditions.ground_speed_mul(self),   # deep snow slows it (sinking.py)
                       QuadTree = QuadTree ,
                       entity_quad_tree = entity_quad_tree)
         self._update_mesh_facing(dt)

@@ -44,6 +44,18 @@ class RenderBackend:
     # Footprints print mode (GPUBackend only). Callers check this before using print_target & co.
     supports_prints = False
 
+    def set_mesh_clip(self, height_px=0.0, line_px=0.0, tint=(1.0, 1.0, 1.0)):
+        """A sunk mesh is cut at the ground (GPUBackend). No-op on backends that draw no meshes."""
+        pass
+
+    def blit_top(self, surface, dest, rows, *, cache_key=None):
+        """The top `rows` rows of `surface` at `dest` (a sprite body sunk in deep ground,
+        sinking.sprite_cut). The GPU backend crops its resident texture instead."""
+        width, height = surface.get_size()
+        rows = min(int(rows), height)
+        if width > 0 and rows > 0:
+            self.blit(surface, dest, area=(0, 0, width, rows))
+
     def draw_rect(self, color, rect, width=0):
         rect = pygame.Rect(rect)
         tmp = pygame.Surface(rect.size, pygame.SRCALPHA)
@@ -275,6 +287,7 @@ uniform float u_elev;
 
 out vec2 v_texcoord;
 out vec3 v_normal;
+out float v_h;          // true px above the ground (the sink clip)
 
 void main()
 {
@@ -295,6 +308,7 @@ void main()
     gl_Position = vec4(ndc, clamp(depth * 0.25, -0.99, 0.99), 1.0);
     v_texcoord = a_texcoord;
     v_normal = n;
+    v_h = p.z * u_scale;
 }
 """
 
@@ -302,21 +316,29 @@ _MESH_FRAGMENT_SHADER = """
 #version 330 core
 in vec2 v_texcoord;
 in vec3 v_normal;
+in float v_h;
 
 uniform sampler2D u_tex;
 uniform vec3  u_light_dir;
 uniform float u_ambient;
 uniform vec4  u_tint;
+// Sunk in snow (PLAN_deep_snow 2): nothing below u_clip_h true px is drawn; a band u_clip_line px above
+// the cut takes u_clip_tint (the snow's shadow), so it reads as snow, not a stencil. 0 = off.
+uniform float u_clip_h;
+uniform float u_clip_line;
+uniform vec3  u_clip_tint;
 
 out vec4 frag_color;
 
 void main()
 {
+    if (u_clip_h > 0.0 && v_h < u_clip_h) discard;
     vec4 base = texture(u_tex, v_texcoord);
     if (base.a < 0.01) discard;
     float lam = max(dot(normalize(v_normal), normalize(u_light_dir)), 0.0);
     float lit = u_ambient + (1.0 - u_ambient) * lam;
     frag_color = vec4(base.rgb * lit, base.a) * u_tint;
+    if (u_clip_h > 0.0 && v_h < u_clip_h + u_clip_line) frag_color.rgb *= u_clip_tint;
 }
 """
 
@@ -339,6 +361,7 @@ uniform int u_frame;
 
 out vec2 v_texcoord;
 out vec3 v_normal;
+out float v_h;          // true px above the ground (the sink clip)
 
 mat4 bone_at(int id) {
     int x = id * 4;
@@ -376,6 +399,7 @@ void main()
     gl_Position = vec4(ndc, clamp(depth * 0.25, -0.99, 0.99), 1.0);
     v_texcoord = a_texcoord;
     v_normal = n;
+    v_h = p.z * u_scale;
 }
 """
 
@@ -444,6 +468,9 @@ void main()
 """
 
 
+# Footprints: material arrays in the print shaders (index 0 = none); footprints.py reads it off the backend.
+PRINT_MAX_MATERIALS = 16
+
 # Footprints quad passes: one vertex shader that places a unit quad over `u_rect` (target px, y = row).
 _PRINT_QUAD_VERTEX_SHADER = """
 #version 330 core
@@ -463,12 +490,65 @@ uniform sampler2D u_mat;
 uniform vec2  u_mat_origin;
 uniform float u_mask_px;
 uniform ivec2 u_mat_size;
-uniform float u_thick[8];
+uniform float u_thick[""" + str(PRINT_MAX_MATERIALS) + """];
 int material_at(vec2 world)
 {
     ivec2 t = ivec2(floor((world - u_mat_origin) / u_mask_px));
     if (any(lessThan(t, ivec2(0))) || any(greaterThanEqual(t, u_mat_size))) return 0;
     return int(texelFetch(u_mat, t, 0).r * 255.0 + 0.5);
+}
+"""
+
+# Sprite bodies: one foot (ellipse on the ground, squashed by sin elev on screen) into the contact map.
+# Centre and sizes in contact texels; closeness = depth * sqrt(1 - r^2), a rounded sole. Blend MAX.
+_PRINT_FOOT_FRAGMENT_SHADER = """
+#version 330 core
+uniform vec2  u_centre;
+uniform vec2  u_dir;
+uniform vec2  u_half;      // half length (along u_dir), half width, ground texels
+uniform float u_sin_elev;
+uniform float u_depth;
+out vec4 frag_color;
+void main()
+{
+    vec2 d = gl_FragCoord.xy - u_centre;
+    d.y /= u_sin_elev;
+    vec2 q = vec2(dot(d, u_dir), dot(d, vec2(-u_dir.y, u_dir.x))) / u_half;
+    float r2 = dot(q, q);
+    if (r2 >= 1.0) discard;
+    frag_color = vec4(u_depth * sqrt(1.0 - r2), 0.0, 0.0, 1.0);
+}
+"""
+
+# Impact crater (plan addendum): a ground disc of radius R (ellipse on screen). R channel: depth
+# thickness * strength * cosine bowl; G channel: a raised ring past the rim, thickness * ring_h, ring_w * R
+# wide. Centre in model texels (one wrap copy per draw), sizes in world px. Blend MAX.
+_PRINT_CRATER_FRAGMENT_SHADER = """
+#version 330 core
+uniform vec2  u_centre;        // model texels, this copy
+uniform vec2  u_centre_world;  // world px
+uniform float u_texel;
+uniform float u_sin_elev;
+uniform float u_radius;        // ground px
+uniform float u_strength;
+uniform float u_depth_px;      // > 0: a hole this deep (true px), no ring; 0: the centre's thickness x strength
+uniform float u_ring_h;
+uniform float u_ring_w;
+""" + _PRINT_MATERIAL_GLSL + """
+out vec4 frag_color;
+void main()
+{
+    vec2 d = (gl_FragCoord.xy - u_centre) * u_texel;           // world px from the centre
+    // each pixel says only whether it takes a crater; how deep comes from the centre's material
+    if (u_thick[material_at(u_centre_world + d)] <= 0.0) discard;
+    float th = u_thick[material_at(u_centre_world)];
+    float full = u_depth_px > 0.0 ? u_depth_px : th * u_strength;
+    float ring_h = u_depth_px > 0.0 ? 0.0 : th * u_ring_h;
+    float r = length(vec2(d.x, d.y / u_sin_elev)) / u_radius;
+    float depth = r < 1.0 ? full * 0.5 * (1.0 + cos(3.14159265 * r)) : 0.0;
+    float ring = (r >= 1.0 && r < 1.0 + u_ring_w) ? ring_h * sin(3.14159265 * (r - 1.0) / u_ring_w) : 0.0;
+    if (depth <= 0.0 && ring <= 0.0) discard;
+    frag_color = vec4(depth, ring, 0.0, 1.0);
 }
 """
 
@@ -508,15 +588,17 @@ uniform float u_sin_elev;
 uniform vec3  u_light;
 uniform float u_relief;
 uniform float u_rim_r;
-uniform vec3  u_shadow[8];
-uniform vec3  u_rimtint[8];
-uniform float u_rim[8];
+uniform vec3  u_shadow[""" + str(PRINT_MAX_MATERIALS) + """];
+uniform vec3  u_rimtint[""" + str(PRINT_MAX_MATERIALS) + """];
+uniform float u_rim[""" + str(PRINT_MAX_MATERIALS) + """];
 """ + _PRINT_MATERIAL_GLSL + """
 out vec4 frag_color;
 float depth_at(ivec2 w)
 {
+    // R: dent depth; G: raised ring (impacts), counted only where nothing is dented: depth < 0 = above.
     ivec2 m = ivec2(((w.x % u_N) + u_N) % u_N, ((w.y % u_N) + u_N) % u_N);
-    return texelFetch(u_model, m, 0).r;
+    vec2 rg = texelFetch(u_model, m, 0).rg;
+    return rg.r > 0.0 ? rg.r : -rg.g;
 }
 void main()
 {
@@ -533,14 +615,14 @@ void main()
         ring += depth_at(w + ivec2(round(vec2(cos(a), sin(a)) * u_rim_r)));
     }
     ring /= 8.0;
-    if (d <= 0.0 && ring <= 0.0) discard;
+    if (d == 0.0 && ring == 0.0) discard;
     float gx = (depth_at(w + ivec2(1, 0)) - depth_at(w - ivec2(1, 0))) / (2.0 * u_texel);
     float gy = (depth_at(w + ivec2(0, 1)) - depth_at(w - ivec2(0, 1))) / (2.0 * u_texel) * u_sin_elev;
     vec3 n = normalize(vec3(gx, gy, 1.0));
     float lit = mix(1.0, max(dot(n, u_light), 0.0) / u_light.z, u_relief);
     vec3 f = vec3(lit);
     f *= mix(vec3(1.0), u_shadow[mat], clamp(d / th, 0.0, 1.0));
-    f *= mix(vec3(1.0), u_rimtint[mat], clamp(u_rim[mat] * max(ring - d, 0.0) / th, 0.0, 1.0));
+    f *= mix(vec3(1.0), u_rimtint[mat], clamp(u_rim[mat] * (max(ring - d, 0.0) + max(-d, 0.0)) / th, 0.0, 1.0));
     frag_color = vec4(clamp(f * 0.5, 0.0, 1.0), 1.0);
 }
 """
@@ -1076,12 +1158,12 @@ class GPUBackend(RenderBackend):
         self._flush_batch()
         glBlendFunc(*_DEFAULT_BLEND_FUNC)
 
-    def draw_shadow(self, image, corners, cache_key, strength):
+    def draw_shadow(self, image, corners, cache_key, strength, rows=None):
         """Draw a dark, sheared silhouette of `image` (a directional shadow) at the
         4 given screen corners (TL, TR, BR, BL). Reuses the sprite's already-resident
         atlas / large-cache texture (no re-upload); scratch-uploads only as a fallback.
         tint=(0,0,0,strength) under default alpha blend -> darkens the ground by the
-        sprite's alpha silhouette."""
+        sprite's alpha silhouette. `rows`: only the image's top rows (a body sunk in deep ground)."""
         if strength <= 0:
             return
         atlas_uv = self._atlas_uv_for(image)
@@ -1099,6 +1181,9 @@ class GPUBackend(RenderBackend):
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
             glBindTexture(GL_TEXTURE_2D, 0)
 
+        if rows is not None and rows < image.get_height():
+            u0, v0, u1, v1 = uv
+            uv = (u0, v0, u1, v0 + (v1 - v0) * max(rows, 0) / image.get_height())
         self._push_quad(texture, corners, uv, (0.0, 0.0, 0.0, float(strength)))
         if texture != self._atlas_texture:
             # non-atlas (large-cache / scratch) can't batch with atlas draws — flush now
@@ -1152,6 +1237,26 @@ class GPUBackend(RenderBackend):
             self._flush_batch()
         else:
             self._push_batch(texture, dest_rect, tex_rect)
+
+    def blit_top(self, surface, dest, rows, *, cache_key=None):
+        """The top `rows` rows of `surface` at `dest`, from its atlas / large-cache texture (no re-upload),
+        as draw_shadow(rows=) crops it."""
+        width, height = surface.get_size()
+        rows = min(int(rows), height)
+        if width == 0 or rows <= 0:
+            return
+        atlas_uv = self._atlas_uv_for(surface)
+        if atlas_uv is not None:
+            texture, (u0, v0, u1, v1) = self._atlas_texture, atlas_uv
+        elif cache_key is not None:
+            texture, (u0, v0, u1, v1) = self._resident_texture(surface, cache_key), (0.0, 0.0, 1.0, 1.0)
+        else:
+            super().blit_top(surface, dest, rows)
+            return
+        dest_x, dest_y = self._dest_topleft(dest)
+        self._push_batch(texture, (dest_x, dest_y, width, rows), (u0, v0, u1, v0 + (v1 - v0) * rows / height))
+        if texture != self._atlas_texture:
+            self._flush_batch()
 
     def _resident_texture(self, surface, cache_key, smooth=False):
         """The large-cache texture for `surface`, uploaded the first time `cache_key` is seen.
@@ -1277,7 +1382,7 @@ class GPUBackend(RenderBackend):
         u = lambda n: glGetUniformLocation(self._mesh_shader, n)  # noqa: E731
         self._u_mesh = {n: u("u_" + n) for n in
                         ("screen_size", "origin", "pivot", "scale", "yaw", "elev",
-                         "tex", "light_dir", "ambient", "tint")}
+                         "tex", "light_dir", "ambient", "tint", "clip_h", "clip_line", "clip_tint")}
         self._mesh_vao = glGenVertexArrays(1)
         self._mesh_vbo = glGenBuffers(1)
         self._mesh_ebo = glGenBuffers(1)
@@ -1314,7 +1419,8 @@ class GPUBackend(RenderBackend):
         u = lambda n: glGetUniformLocation(self._mesh_skin_shader, n)  # noqa: E731
         self._u_skin = {n: u("u_" + n) for n in
                         ("screen_size", "origin", "pivot", "scale", "yaw", "elev",
-                         "tex", "light_dir", "ambient", "tint", "bones", "frame")}
+                         "tex", "light_dir", "ambient", "tint", "bones", "frame", "clip_h", "clip_line",
+                                 "clip_tint")}
         self._skin_state = {}
 
     def _skin_pack_state(self, pack):
@@ -1437,6 +1543,7 @@ class GPUBackend(RenderBackend):
 
     # --- footprints print mode -------------------------------------------------------------------
     supports_prints = True
+    PRINT_MAX_MATERIALS = PRINT_MAX_MATERIALS
 
     def print_target(self, name, w, h):
         """An R16F texture + framebuffer `name`, w x h texels; made or resized on demand."""
@@ -1483,6 +1590,29 @@ class GPUBackend(RenderBackend):
         """For the next body: touching = within press_px of the ground; falloff exponent; world px per texel."""
         self._print_press = (float(press_px), float(curve), float(texel_px))
 
+    def print_feet(self, feet, sin_elev):
+        """Between begin_print and end_print: sprite feet, each (centre, dir, half_len, half_wid, depth),
+        centre and halves in target texels (ground), dir a unit ground vector."""
+        if not feet or self._printing is None:
+            return
+        target = self._printing
+        prog = self._print_quad_program("foot", _PRINT_FOOT_FRAGMENT_SHADER)
+        glUseProgram(prog)
+        u = lambda n: glGetUniformLocation(prog, n)  # noqa: E731
+        glUniform2f(u("u_target_size"), float(target["w"]), float(target["h"]))
+        glUniform1f(u("u_sin_elev"), float(sin_elev))
+        glBindVertexArray(self._print_quad_vao)
+        for (cx, cy), (dx, dy), hl, hw, depth in feet:
+            r = max(hl, hw)
+            glUniform4f(u("u_rect"), float(cx - r), float(cy - r * sin_elev), float(2 * r), float(2 * r * sin_elev))
+            glUniform2f(u("u_centre"), float(cx), float(cy))
+            glUniform2f(u("u_dir"), float(dx), float(dy))
+            glUniform2f(u("u_half"), float(hl), float(hw))
+            glUniform1f(u("u_depth"), float(depth))
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        glBindVertexArray(0)
+        glUseProgram(0)
+
     def end_print(self):
         glBlendEquation(GL_FUNC_ADD)
         glBlendFunc(*_DEFAULT_BLEND_FUNC)
@@ -1490,12 +1620,13 @@ class GPUBackend(RenderBackend):
         glViewport(0, 0, self._width, self._height)
         self._printing = None
 
-    def read_print_target(self, target):
-        """The texture as a (h, w) float32 array, row = world y (no flip)."""
+    def read_print_target(self, target, channel=0):
+        """One channel (0 red, 1 green) of the texture as a (h, w) float32 array, row = world y (no flip)."""
+        channel = (GL_RED, GL_GREEN)[channel]
         out = np.empty((target["h"], target["w"]), dtype=np.float32)
         glBindFramebuffer(GL_FRAMEBUFFER, target["fbo"])
         glPixelStorei(GL_PACK_ALIGNMENT, 1)
-        glReadPixels(0, 0, target["w"], target["h"], GL_RED, GL_FLOAT, out)
+        glReadPixels(0, 0, target["w"], target["h"], channel, GL_FLOAT, out)
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
         return out
 
@@ -1507,8 +1638,9 @@ class GPUBackend(RenderBackend):
         self._flush_batch()
         glBlendFunc(*_DEFAULT_BLEND_FUNC)
 
-    def print_float_target(self, name, n, internal=None):
-        """An n x n float target (R32F by default) with framebuffer; cleared to 0 when made."""
+    def print_float_target(self, name, n, channels=1):
+        """An n x n float target (R32F, or RG32F with 2 channels) with framebuffer; cleared to 0 when made."""
+        internal = GL_RG32F if channels == 2 else GL_R32F
         t = self._print_targets.get(name)
         if t is not None and t["w"] == n:
             return t
@@ -1517,7 +1649,7 @@ class GPUBackend(RenderBackend):
             glDeleteTextures([t["tex"]])
         tex = glGenTextures(1)
         glBindTexture(GL_TEXTURE_2D, tex)
-        glTexImage2D(GL_TEXTURE_2D, 0, internal or GL_R32F, n, n, 0, GL_RED, GL_FLOAT, None)
+        glTexImage2D(GL_TEXTURE_2D, 0, internal, n, n, 0, GL_RG if channels == 2 else GL_RED, GL_FLOAT, None)
         for p, v in ((GL_TEXTURE_MIN_FILTER, GL_NEAREST), (GL_TEXTURE_MAG_FILTER, GL_NEAREST),
                      (GL_TEXTURE_WRAP_S, GL_REPEAT), (GL_TEXTURE_WRAP_T, GL_REPEAT)):
             glTexParameteri(GL_TEXTURE_2D, p, v)
@@ -1598,7 +1730,7 @@ class GPUBackend(RenderBackend):
 
     @staticmethod
     def _print_material_uniforms(prog, mat):
-        """mat: {"origin", "mask_px", "size", "thick": [8]} plus, for the overlay, shadow/rimtint/rim."""
+        """mat: {"origin", "mask_px", "size", "thick": [PRINT_MAX_MATERIALS]} plus, for the overlay, shadow/rimtint/rim."""
         u = lambda n: glGetUniformLocation(prog, n)  # noqa: E731
         glActiveTexture(GL_TEXTURE1)
         glBindTexture(GL_TEXTURE_2D, mat["tex"])
@@ -1606,7 +1738,7 @@ class GPUBackend(RenderBackend):
         glUniform2f(u("u_mat_origin"), *[float(v) for v in mat["origin"]])
         glUniform1f(u("u_mask_px"), float(mat["mask_px"]))
         glUniform2i(u("u_mat_size"), *[int(v) for v in mat["size"]])
-        glUniform1fv(u("u_thick"), 8, np.asarray(mat["thick"], dtype=np.float32))
+        glUniform1fv(u("u_thick"), PRINT_MAX_MATERIALS, np.asarray(mat["thick"], dtype=np.float32))
 
     def print_model_write_a(self, model, contact, copies, contact_origin, texel, mat):
         """Method A: max the contact (x material thickness) into `model` at each copy position (texels)."""
@@ -1643,6 +1775,52 @@ class GPUBackend(RenderBackend):
         glBindFramebuffer(GL_FRAMEBUFFER, 0)
         glViewport(0, 0, self._width, self._height)
 
+    def print_craters(self, model, craters, texel, sin_elev, ring_h, ring_w, mat):
+        """Impacts into `model` (blend MAX): each (centre world px, radius ground px, strength, depth px), drawn
+        at its wrap copies. depth px > 0: a hole that deep, no ring (a buried landing)."""
+        if not craters:
+            return
+        prog = self._print_quad_program("crater", _PRINT_CRATER_FRAGMENT_SHADER)
+        self._flush_batch()
+        n = model["w"]
+        glBindFramebuffer(GL_FRAMEBUFFER, model["fbo"])
+        glViewport(0, 0, n, model["h"])
+        glDisable(GL_DEPTH_TEST)
+        glBlendEquation(GL_MAX)
+        glBlendFunc(GL_ONE, GL_ONE)
+        glUseProgram(prog)
+        u = lambda name: glGetUniformLocation(prog, name)  # noqa: E731
+        glUniform2f(u("u_target_size"), float(n), float(model["h"]))
+        glUniform1f(u("u_texel"), float(texel))
+        glUniform1f(u("u_sin_elev"), float(sin_elev))
+        glUniform1f(u("u_ring_h"), float(ring_h))
+        glUniform1f(u("u_ring_w"), float(ring_w))
+        self._print_material_uniforms(prog, mat)
+        glActiveTexture(GL_TEXTURE0)
+        glBindVertexArray(self._print_quad_vao)
+        for (wx, wy), radius, strength, depth_px in craters:
+            reach = radius * (1.0 + ring_w) / texel + 1.0           # model texels, ground; y squashed
+            cx, cy = (wx / texel) % n, (wy / texel) % n
+            glUniform2f(u("u_centre_world"), float(wx), float(wy))
+            glUniform1f(u("u_radius"), float(radius))
+            glUniform1f(u("u_strength"), float(strength))
+            glUniform1f(u("u_depth_px"), float(depth_px))
+            for ox in (-n, 0, n):                                    # a crater over the wrap edge
+                for oy in (-n, 0, n):
+                    glUniform2f(u("u_centre"), float(cx + ox), float(cy + oy))
+                    glUniform4f(u("u_rect"), float(cx + ox - reach), float(cy + oy - reach * sin_elev),
+                                float(2 * reach), float(2 * reach * sin_elev))
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        glBindVertexArray(0)
+        glUseProgram(0)
+        glActiveTexture(GL_TEXTURE1)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glActiveTexture(GL_TEXTURE0)
+        glBlendEquation(GL_FUNC_ADD)
+        glBlendFunc(*_DEFAULT_BLEND_FUNC)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0)
+        glViewport(0, 0, self._width, self._height)
+
     def print_overlay(self, model, offset, texel, sin_elev, light, relief, rim_r, mat):
         """The prints over the drawn ground: 2x multiply (0.5 = unchanged) over the whole window."""
         prog = self._print_quad_program("overlay", _PRINT_OVERLAY_FRAGMENT_SHADER)
@@ -1660,9 +1838,9 @@ class GPUBackend(RenderBackend):
         glUniform3f(u("u_light"), *[float(v) for v in light])
         glUniform1f(u("u_relief"), float(relief))
         glUniform1f(u("u_rim_r"), float(rim_r))
-        glUniform3fv(u("u_shadow"), 8, np.asarray(mat["shadow"], dtype=np.float32))
-        glUniform3fv(u("u_rimtint"), 8, np.asarray(mat["rimtint"], dtype=np.float32))
-        glUniform1fv(u("u_rim"), 8, np.asarray(mat["rim"], dtype=np.float32))
+        glUniform3fv(u("u_shadow"), self.PRINT_MAX_MATERIALS, np.asarray(mat["shadow"], dtype=np.float32))
+        glUniform3fv(u("u_rimtint"), self.PRINT_MAX_MATERIALS, np.asarray(mat["rimtint"], dtype=np.float32))
+        glUniform1fv(u("u_rim"), self.PRINT_MAX_MATERIALS, np.asarray(mat["rim"], dtype=np.float32))
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, model["tex"])
         glUniform1i(u("u_model"), 0)
@@ -1772,6 +1950,7 @@ class GPUBackend(RenderBackend):
         glUniform3f(self._u_mesh["light_dir"], *[float(v) for v in light_dir])
         glUniform1f(self._u_mesh["ambient"], float(ambient))
         glUniform4f(self._u_mesh["tint"], *[float(v) for v in tint])
+        self._set_clip_uniforms(self._u_mesh)
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, st["tex"])
         glUniform1i(self._u_mesh["tex"], 0)
@@ -1789,6 +1968,17 @@ class GPUBackend(RenderBackend):
         if BENCHMARK_RUNTIME.enabled and BENCHMARK_RUNTIME.metrics_enabled:
             BENCHMARK_RUNTIME.metrics.record_gpu_draw_call()
         return True
+
+    def set_mesh_clip(self, height_px=0.0, line_px=0.0, tint=(1.0, 1.0, 1.0)):
+        """Mesh draws after this: nothing below `height_px` true px above the ground (a body sunk in snow), a
+        `line_px` band above the cut tinted `tint`. 0 = off; the caller resets it after its draws."""
+        self._mesh_clip = (float(height_px), float(line_px), tuple(float(v) for v in tint))
+
+    def _set_clip_uniforms(self, u):
+        h, line, tint = getattr(self, "_mesh_clip", None) or (0.0, 0.0, (1.0, 1.0, 1.0))
+        glUniform1f(u["clip_h"], h)
+        glUniform1f(u["clip_line"], line)
+        glUniform3f(u["clip_tint"], *tint)
 
     _SUBSET_EBOS = 8           # index buffers kept for drawn subsets (worn sets); the oldest is freed
 
@@ -1826,6 +2016,7 @@ class GPUBackend(RenderBackend):
         glUniform1f(self._u_skin["ambient"], float(ambient))
         glUniform4f(self._u_skin["tint"], *[float(v) for v in tint])
         glUniform1i(self._u_skin["frame"], int(frame_index))
+        self._set_clip_uniforms(self._u_skin)
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, st["tex"])
         glUniform1i(self._u_skin["tex"], 0)
