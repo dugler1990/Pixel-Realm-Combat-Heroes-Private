@@ -3,6 +3,18 @@
 Written 2026-12-03, rewritten the same day after two reviews (Sonnet; Opus xhigh). Log: PROCESS_rigging.md
 (feat/anim-suite) once building starts.
 
+## Status (2026-12-03, feat/anim-suite 0f38bd73)
+- Steps 1, 2, 4 (code), 5 built. Step 1 checked: rebake from the existing results equals `kinref_moves` (66) and
+  `kinref` (7 sampled), quaternions <= 1.5e-6, root <= 1e-6 m; pod inputs equal the old ones (<= 0.0004 cm). The pod
+  run of `bake/kinref.py` is untried (needs a pod).
+- Changes from the text below: the kin/geo stage is a `bake/kinref.py` option (`--stage`), not a template setting;
+  the crossing check got shins vs trunk only (the barb's thigh tubes touch the trunk standing: 7.9 cm every frame);
+  `bake/one.py` also got `--template`, `--off`, `--set` (one setting for one bake).
+- Kick tweak numbers (6 kicks, share 0 / 0.5 / 1): thigh lift and lean at share 1 equal the stick's; knee and foot the
+  same at every share; shins into trunk 0. Share and default: his eye (videos `snap_tests/20261203_b/videos/*_tweak.mp4`).
+- Step 3 waits for his ok: remove `gpu_box/kinref_pod.sh`, the kinref branch of `gpu_box/meshret_go.sh` (broken now:
+  its files moved to `rigging/pod/kinref/`), `kimodo/kinref_prep.py`.
+
 ## Goal
 1. Clean-up: kinref, the mapping we keep, moves out of the trial scripts and into the rigging library as a template,
    working exactly as today. Other mappings stay possible (a character picks its template, as now).

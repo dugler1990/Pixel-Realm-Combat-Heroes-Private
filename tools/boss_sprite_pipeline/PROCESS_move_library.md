@@ -12,8 +12,9 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   `separated 3.0 2.0`, fixed `--seed`, 3 samples per prompt.
 - Cells: `kimodo/cells_*.json` (name, prompt, duration, samples, seed). `driver.py <cells.json> <model>` loads the
   model once (9-12 s a cell against ~80 s through the CLI, kimodo/README.md).
-- On the barb: kinref and kinref_geo (anim-suite NOTES_retarget_options.md Method; `kimodo/kinref_prep.py` for
-  clips not in index.json; launcher `MODE=ours` then `MODE=geo` on one pod; `back.py` per stage). Not `bake.one`.
+- On the barb: kinref, one command in the anim-suite worktree (feat/anim-suite, PROCESS_rigging.md "Kinematic
+  Refinement"): `rigging.bake.kinref --character barb --pod "<line>" [--stage geo] --snapshot <name> <bvh_dir> <out>`;
+  kick tweak on by default (share 0.5), `--off "kick tweak"` = kinref alone. Never plain `bake.one` (the live `human`).
 - Judge by eye on the anim web. Peak deg/frame and hip range only rank what to look at first.
 
 ## Known errors
