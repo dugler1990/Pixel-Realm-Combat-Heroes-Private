@@ -46,23 +46,67 @@ previews about 40 MB, `Graphics/barb_color_range_all_test` + `barb_connected_dis
 `.~lock.notes.txt#`. Game data that stays: `Graphics/Monsters` 409, `Graphics/Props` 181, `Graphics/Meshes` 75,
 `levels/Map8` 99 (level 8; one PNG is 82 MB, GitHub refuses files over 100 MB).
 
-Worktrees whose branch has nothing main lacks and whose folder is clean (`git rev-list --count main..<branch>` = 0,
-`git status --porcelain` empty), 2026-12-04: armour-batch, armour-hide, barb-clips, carry-throw, characters,
-damage-path (`feat/stuck-arrows`), dev-servers, entity-starts (its merge was reverted on main, d47834b5: ask),
-entity-web, entity-web-plan, footprints (an agent is working there: ask), ice-fog-combat, leo-cells, leo-level,
-level-studio-source, new-character, outfit-config, test-suite, water-shaft. 19 folders. `ideas` has 1
-uncommitted file. Not merged: anim-suite 2, chinampa 1, elemental 1, level-upscale 9, mesh-wounds 3, move-library
-12, props-mode 1, review-area-overlay 1, targeting 8, weapons 15 commits ahead.
+The worktree folders: table below.
 
 Other: `git count-objects -v` reports 2 pack `.idx` files without a `.pack` and one `tmp_obj` file in `.git`.
 Not looked into.
+
+## The worktree folders, one by one (checked 2026-12-04, read only)
+
+Each folder gets one of four actions. "Ahead" = commits main lacks. "Only here" = ignored files that are not in
+the main folder at the same path and size (venv, `__pycache__`, logs left out). The proposal is a starting
+point: git cannot tell a finished task from a paused one, so the user marks each row before anything is removed.
+
+- **Remove**: merged, clean, nothing only here. `docs/WORKTREES.md` step 6, the branch stays.
+- **Rescue, then remove**: merged and clean, but holds files that exist nowhere else. Those are moved to the
+  main folder (same path) and the backup first; folders that hard-link them keep working.
+- **Keep**: unmerged or in use.
+- **Decide**: unmerged and old, or with uncommitted work. The user picks: merge, leave, or drop.
+
+| Folder (`Pixel-Realm-...`) | Branch | Ahead | Last commit | Only here | Proposed |
+|---|---|---|---|---|---|
+| armour-batch | feat/armour-batch | 0 | 12-03 | 0 | Remove |
+| armour-hide | feat/armour-hide | 0 | 12-03 | 0 | Remove |
+| barb-clips | feat/barb-clips | 0 | 12-02 | 0 | Remove |
+| carry-throw | feat/carry-throw | 0 | 11-22 | 0 | Remove |
+| characters | docs/characters | 0 | 11-14 | 0 | Remove |
+| damage-path | feat/stuck-arrows | 0 | 11-22 | a log | Remove |
+| dev-servers | docs/dev-servers | 0 | 11-22 | 0 | Remove |
+| entity-web-plan | docs/entity-web-plan | 0 | 11-14 | 0 | Remove |
+| ice-fog-combat | feat/ice-fog-combat | 0 | 12-03 | a log | Remove |
+| leo-cells | feat/leo-cells | 0 | 12-01 | 0 | Remove |
+| level-studio-source | feat/level-studio-source | 0 | 11-30 | 0 | Remove |
+| new-character | feat/new-character | 0 | 11-15 | 0 | Remove |
+| outfit-config | feat/outfit-config | 0 | 11-14 | 0 | Remove |
+| test-suite | feat/test-suite | 0 | 12-03 | 0 | Remove |
+| water-shaft | feat/water-shaft | 0 | 12-03 | 0 | Remove |
+| entity-web | feat/entity-web | 0 | 11-21 | 12 files, 2 MB (`generated/entity_pipeline`) | Rescue, then remove |
+| leo-level | feat/leo-level | 0 | 12-03 | 28 files, 1,381 MB: the art of levels 14 and 15 (`frostreach_07_02_leo` 410, `frostreach_07_02_refined` 972). Not in the main folder. `weapons` hard-links level 15 from here | Rescue, then remove |
+| entity-starts | feat/entity-starts | 0 | 12-03 | 340 files, 87 MB (`generated/entity_pipeline`); its merge was reverted on main (d47834b5) | Decide |
+| ideas | docs/ideas | 0 | 11-09 | 0; 1 uncommitted file | Decide |
+| targeting | perf/targeting | 8 | 11-07 | 19 files, 3 MB | Decide |
+| elemental | refactor/elemental | 1 | 11-21 | a log | Decide |
+| footprints | feat/footprints | 0 | 12-04 | 204 files, 5 MB | Keep (in use) |
+| anim-suite | feat/anim-suite | 2 | 12-04 | 0 | Keep |
+| chinampa | feat/chinampa | 1 | 12-03 | 0 | Keep |
+| level-upscale | feat/level-upscale | 9 | 12-04 | 137 files, 1,128 MB (`level_upscale`) | Keep |
+| mesh-wounds | feat/mesh-wounds | 3 | 12-03 | 0 | Keep (read again at mesh pose step 3) |
+| move-library | docs/move-library | 12 | 12-04 | 0 | Keep |
+| props-mode | feat/props-mode | 1 | 12-03 | 0 | Keep |
+| review-area-overlay | fix/review-area-overlay | 1 | 12-04 | 0 | Keep |
+| weapons | feat/weapons | 16 | 12-04 | level 15 art, hard-linked from leo-level | Keep (in use) |
+| Combat-Heroes-Boss | dev_3d_boss | 0 | 12-03 | the mesh pipeline's data, 87 GB | Keep (data root) |
+| Combat-Heroes-Private | main | | | | Keep (main folder) |
+
+As proposed: 15 removed = about 46 GB, 2 more after rescue = about 10 GB, 4 for the user to decide.
+The check script: scratch, not in the repo; its method is the "Only here" definition above.
 
 ## Decisions for the user
 
 | # | Question | Proposed |
 |---|---|---|
 | D1 | Backup folder for the art, outside every repo folder | `C:\Users\Douglas\Pixel-Realm-asset-backup` (same disk: guards against a git or agent mistake, not a dead disk) |
-| D2 | Which of the 19 merged folders go | all except footprints and any he names as in use |
+| D2 | The action per worktree folder | the Proposed column of the table below; the user marks each row |
 | D3 | Rewrite history to shrink `.git` and GitHub (5.5 GB) | not now (step 5) |
 | D4 | Git LFS | no: the rule in `.gitignore` is already "art outside git" |
 
@@ -77,19 +121,22 @@ Order: 1 and 2 free the space and are quick. 3 is the repo fix. 4 and 5 are deci
   `robocopy <main>\levels <backup>\levels /E /XJ /R:1 /W:1 /NFL /NDL` (3.4 GB).
 - Check: the zip lists at least 1,193 files under the three folders (`tar -tf`); robocopy's summary shows 0 failed.
 
-**2. Remove the finished worktree folders (D2).** No commit. About 3.1 GB each; 17 folders is about 53 GB.
-For each folder the user agreed to, in this order, stopping at the first "no":
-- `git -C <folder> status --porcelain` is empty; `git rev-list --count main..<branch>` is 0.
-- Its ignored files exist elsewhere: `git -C <folder> ls-files --others --ignored --exclude-standard` (leave out
-  `__pycache__`, the `sprite_venv` junction, logs); every other file is present in the main folder at the same
-  path with the same size, or is a hard link (`fsutil hardlink list <file>` shows more than one path). A file
-  that is nowhere else: stop and tell the user (leo-level 6.9 GB, footprints 5.6, armour-hide 5.5, barb-clips
-  5.5 hold more than a checkout).
-- `git worktree remove <folder>` (no `--force`; if it refuses, stop and say why). The branch stays.
-- A junction (`Code\sprite_venv`) is removed as a link: check the main folder's `Code\sprite_venv` is still
-  there after the first removal before doing the rest.
+**2. The worktree folders (D2).** No commit. About 3.1 GB per folder removed.
+- Show the user the table (measured again); the user marks each row. Only rows marked "remove" are touched.
+- Rescue first, where the row says so: copy the "only here" files to the main folder at the same path and to
+  the backup (`robocopy`, 0 failed, then file count and bytes equal). For leo-level that is levels 14 and 15:
+  after the copy, the main folder runs both levels (ask the user to look at one).
+- Per folder, just before removal, stopping at the first "no": `git -C <folder> status --porcelain` is empty;
+  `git rev-list --count main..<branch>` is 0; no ignored file is only there (the check above, run again).
+- `cmd /c rmdir <folder>\Code\sprite_venv` (the junction, not the venv), then `git worktree remove <folder>`
+  (no `--force`; if it refuses, stop and say why). The branch stays. After the first removal, check the main
+  folder's `Code\sprite_venv` is still there before doing the rest.
+- "Decide" rows: nothing until the user says which of merge, leave, drop.
 - `docs/DEV_SERVERS.md`: update if a removed branch had a server.
 - Check: `git worktree list`; free space before and after (`Get-PSDrive C`).
+- `AGENTS.md`, under "Leave the repo as you found it", so this does not build up again: "When your branch is
+  merged to main and pushed and the user says the task is finished: ask to remove your worktree folder
+  (docs/WORKTREES.md step 6). A folder is removed only on the user's go: merged does not mean finished."
 
 **3. Untrack the ignored files.** One commit on `main`, in the main folder, with the user's go; then push.
 - Before: main folder clean, on `main`, equal to `origin/main` after a fetch. No other agent mid-merge (ask).
@@ -124,7 +171,7 @@ and untracked with a new ignore rule; deleted. Nothing is done before the user h
 per folder. Expected gain: up to about 0.7 GB more per checkout.
 
 **5. History (D3): not now.** Steps 2 and 3 fix the disk: about 95 GB of worktrees becomes about 13 folders x
-1.7 GB = 22 GB. A history rewrite (`git filter-repo`) would only shrink the one shared `.git` (5.5 GB) and the
+1.7 GB = 22 GB (with 17 removed). A history rewrite (`git filter-repo`) would only shrink the one shared `.git` (5.5 GB) and the
 GitHub repo. It changes every commit id, needs every branch rewritten in the same run, every worktree made
 again and a force push while other agents work. Look at it again when few branches are open. Until then old
 versions of the art stay recoverable from history, which is what makes step 3 safe.
