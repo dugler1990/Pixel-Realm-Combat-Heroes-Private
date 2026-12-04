@@ -112,6 +112,9 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Current plan: `PLAN_mesh_pose_step2.md`. Bra
   bottom rule at 2 px (the plan, 2.5). The shadow now starts at his feet (before he stood beside it).
 - `tests/test_render_backend.py` in the same run as `tests/damage`: 32 fail, on main's code too (it closes
   the window the others load textures through). The GL-stub tests here open one if it is gone.
+- 2026-12-04 step 3 planned (`docs/PLAN_mesh_pose_step3.md`, waits for the user's check). Read on
+  `feat/mesh-wounds` (993bac39): its `arm_r` / `leg_r` are his left limbs (bones 7-12, 20-23; `regions.json`
+  and the Boss roles: +X is his left), the weapon hand in all 13 `grip.json` is `bone_16` (right).
 
 ## Tried and dropped
 
