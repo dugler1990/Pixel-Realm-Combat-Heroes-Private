@@ -15,7 +15,7 @@ sshp() { timeout 300 ssh $O -p $P root@$H "$@"; }
 echo "pod $H:$P"
 
 sshp "mkdir -p /workspace/gpu_box /workspace/logs"
-MODE=${MODE:-demo}; SCRIPT=${SCRIPT:-meshret_pod.sh}           # SCRIPT=kinref_pod.sh: retarget option 8, step 0
+MODE=${MODE:-demo}; SCRIPT=${SCRIPT:-meshret_pod.sh}           # kinref: rigging/bake/kinref.py
 timeout 300 scp $O -P $P $G/$SCRIPT root@$H:/workspace/gpu_box/
 if [ $SCRIPT = r2et_pod.sh ]; then                                # OURS = r2et_prep.py's folder
   sshp "rm -rf /workspace/ours_r2et /workspace/out/results; mkdir -p /workspace/ours_r2et"
@@ -23,18 +23,13 @@ if [ $SCRIPT = r2et_pod.sh ]; then                                # OURS = r2et_
   timeout 1800 scp $O -P $P /tmp/ours_r2et.tar $REPO/tools/boss_sprite_pipeline/meshret_try/r2et_run.py root@$H:/workspace/
   sshp "tar --no-same-owner -xf /workspace/ours_r2et.tar -C /workspace/ours_r2et && mv /workspace/r2et_run.py /workspace/ours_r2et/ && rm /workspace/ours_r2et.tar"
   rm -f /tmp/ours_r2et.tar
-elif [ $MODE != demo ] && [ $SCRIPT = kinref_pod.sh ]; then
-  sshp "rm -rf /workspace/out/ours /workspace/out/geo /workspace/ours_kr; mkdir -p /workspace/ours_kr"   # this run only
-  T=$REPO/tools/boss_sprite_pipeline/meshret_try
-  timeout 900 scp $O -P $P $OURS/*.bvh $(ls $OURS/pairs.txt $OURS/*.npz 2>/dev/null) \
-    $T/run_kinref.py $T/kinref_mesh.py $T/run_kinref_geo.py root@$H:/workspace/ours_kr/
 elif [ $MODE = ours ]; then
   sshp "mkdir -p /workspace/ours"
   timeout 900 scp $O -P $P $OURS/*.npz $REPO/tools/boss_sprite_pipeline/meshret_try/npz_to_pkl.py \
     $REPO/tools/boss_sprite_pipeline/meshret_try/run_ours.py root@$H:/workspace/ours/
 fi
 sshp "sed -i 's/\r\$//' /workspace/gpu_box/$SCRIPT; rm -f /workspace/out/SESSION_DONE; \
-  MODE=$MODE SEQ=${SEQ:-60} MESHRET_KEYS='${KEYS:-}' MESHRET_STRIDE=${STRIDE:-30} KINREF_PAIRS='${PAIRS:-}' nohup bash /workspace/gpu_box/$SCRIPT > /workspace/out_log.txt 2>&1 < /dev/null & echo STARTED"
+  MODE=$MODE SEQ=${SEQ:-60} MESHRET_KEYS='${KEYS:-}' MESHRET_STRIDE=${STRIDE:-30} nohup bash /workspace/gpu_box/$SCRIPT > /workspace/out_log.txt 2>&1 < /dev/null & echo STARTED"
 
 D=/c/Users/Douglas/Pixel-Realm-Combat-Heroes-Boss/generated/pod_sync/$(date +%Y%m%d)_${SCRIPT%_pod.sh}_$MODE${TAG:-}; mkdir -p $D
 # every SYNC seconds (default 20): done yet? and the log's last line; the outputs are copied once, at the end

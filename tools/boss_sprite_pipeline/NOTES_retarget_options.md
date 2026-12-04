@@ -130,7 +130,8 @@ sprite_venv python, `PYB` = Boss .venv-bpy python; launcher `gpu_box/meshret_go.
 
 ## Log: option 8, Kinematic Refinement
 
-- 2026-11-29 step 0 (their data, their code): `SCRIPT=kinref_pod.sh bash gpu_box/meshret_go.sh "<ssh line>"`. Python 3.8
+- 2026-11-29 step 0 (their data, their code): `SCRIPT=kinref_pod.sh bash gpu_box/meshret_go.sh "<ssh line>"` (removed 2026-12-04:
+  install now `rigging/pod/kinref/setup.sh`, run by `rigging.bake.kinref`; their demo test not kept). Python 3.8
   (uv), torch 2.4.1 cu121, torch_geometric 2.6.1; weights in the repo (result/kin, result/geo, 19 MB each); datasets
   Google Drive folder (gdown --folder) 22 GB unpacked. Known errors: `freeglut: failed to open display` -> xvfb-run;
   kin_test / geo_test are interactive viewers (wait for keys; 30 min of pod lost): use kin_save_bvh / geo_save_bvh.
