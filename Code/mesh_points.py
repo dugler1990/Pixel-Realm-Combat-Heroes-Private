@@ -8,8 +8,9 @@ mesh's own vertices:
   weights. Points are posed with a pose (mesh_pose.Pose: the character's bone matrices now, the same ones the
   draw uses), once per pose, the first time it is asked for (linear blend skinning, as the GPU does), and kept
   under the pose's key.
-- Worn pieces (armour, loincloth, a held weapon: skinned packs on the body's skeleton) get points at the
-  body's spacing and are posed with the body's pose about the body's pivot, as PlayerMesh.draw draws them.
+- Worn pieces (armour, loincloth: skinned packs on the body's skeleton) get points at the body's spacing and
+  are posed with the body's pose about the body's pivot, as PlayerMesh.draw draws them. A held weapon (a rigid
+  pack) is posed with the one slot the pose has for it.
 - For a pose and facing: project like the camera (same pivot, yaw, scale and elevation as the draw),
   spread each point over a SPLAT x SPLAT block so the outline is solid, keep the nearest point per
   pixel. The result is the hit mask and, per pixel, the point in front there: its bone (owner) and
@@ -20,7 +21,6 @@ No game imports besides pygame masks, so it runs headless.
 from __future__ import annotations
 
 import math
-import os
 from collections import OrderedDict
 
 import numpy as np
@@ -85,11 +85,11 @@ class PointCloud:
     (default: coarsened until at most `target` points); `pivot`: what to pose about (default the
     pack's; a worn piece uses its body's)."""
 
-    def __init__(self, pack, target=TARGET_POINTS, cell=None, pivot=None):
-        data = np.load(os.path.join(pack.root, "skin.npz"))
-        rest = np.asarray(data["rest_pos"], dtype=np.float64)
-        joints = np.asarray(data["joints"]).astype(np.int64)
-        weights = np.asarray(data["weights"], dtype=np.float64)
+    def __init__(self, pack, target=TARGET_POINTS, cell=None, pivot=None, slot=0):
+        """`slot`: added to every joint: a rigid pack's (a held weapon's) slot in its holder's pose."""
+        rest = np.asarray(pack.rest_pos, dtype=np.float64)
+        joints = np.asarray(pack.joints).astype(np.int64) + int(slot)
+        weights = np.asarray(pack.weights, dtype=np.float64)
         idx, self.cell = _even_subset(rest, target, cell)
         self.pack = pack
         self.vertex = idx                # each point's vertex in the pack
@@ -220,20 +220,23 @@ def cloud(pack):
 
 
 def piece_cloud(piece_pack, body_pack):
-    """The PointCloud of a worn piece: the body's point spacing, posed about the body's pivot."""
+    """The PointCloud of a worn piece: the body's point spacing, posed about the body's pivot. A rigid piece (a
+    held weapon) reads the slot the body's pose keeps for it (mesh_pose.attach_slot)."""
     key = (piece_pack.name, body_pack.name)
     found = _CLOUDS.get(key)
     if found is None:
+        from mesh_pose import attach_slot
         body = cloud(body_pack)
-        found = PointCloud(piece_pack, cell=body.cell, pivot=body.pivot)
+        slot = attach_slot(body_pack) if getattr(piece_pack, "rigid", False) else 0
+        found = PointCloud(piece_pack, cell=body.cell, pivot=body.pivot, slot=slot)
         _CLOUDS[key] = found
     return found
 
 
 class WornCloud(PointCloud):
     """A body and the pieces it wears as one cloud, posed in one pass with the body's pose: a piece is skinned
-    to the body's bones (PlayerMesh.set_pieces wears only pieces with the body's skeleton stamp), so every
-    point indexes the one pose. Body points on skin the pieces hide (body_hides.py: drawn without it) are left
+    to the body's bones (PlayerMesh.set_pieces wears only pieces with the body's skeleton stamp) and a held
+    weapon hangs off its slot of the pose, so every point indexes the one pose. Body points on skin the pieces hide (body_hides.py: drawn without it) are left
     out, so a hit cannot land on skin that is not drawn."""
 
     def __init__(self, body_pack, pieces):

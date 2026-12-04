@@ -358,6 +358,7 @@ uniform float u_yaw;
 uniform float u_elev;
 uniform sampler2D u_bones;
 uniform int u_frame;
+uniform int u_slot;     // added to every joint: 0 for a body or a worn piece; a rigid pack's slot in the pose
 
 out vec2 v_texcoord;
 out vec3 v_normal;
@@ -375,10 +376,10 @@ mat4 bone_at(int id) {
 
 void main()
 {
-    mat4 skin = bone_at(int(a_joints.x)) * a_weights.x
-              + bone_at(int(a_joints.y)) * a_weights.y
-              + bone_at(int(a_joints.z)) * a_weights.z
-              + bone_at(int(a_joints.w)) * a_weights.w;
+    mat4 skin = bone_at(int(a_joints.x) + u_slot) * a_weights.x
+              + bone_at(int(a_joints.y) + u_slot) * a_weights.y
+              + bone_at(int(a_joints.z) + u_slot) * a_weights.z
+              + bone_at(int(a_joints.w) + u_slot) * a_weights.w;
     vec3 skinned = (skin * vec4(a_position, 1.0)).xyz;
     vec3 sn = mat3(skin) * a_normal;
 
@@ -423,6 +424,7 @@ uniform float u_yaw;
 uniform float u_elev;
 uniform sampler2D u_bones;
 uniform int u_frame;
+uniform int u_slot;     // added to every joint: 0 for a body or a worn piece; a rigid pack's slot in the pose
 
 out float v_h;
 
@@ -438,10 +440,10 @@ mat4 bone_at(int id) {
 
 void main()
 {
-    mat4 skin = bone_at(int(a_joints.x)) * a_weights.x
-              + bone_at(int(a_joints.y)) * a_weights.y
-              + bone_at(int(a_joints.z)) * a_weights.z
-              + bone_at(int(a_joints.w)) * a_weights.w;
+    mat4 skin = bone_at(int(a_joints.x) + u_slot) * a_weights.x
+              + bone_at(int(a_joints.y) + u_slot) * a_weights.y
+              + bone_at(int(a_joints.z) + u_slot) * a_weights.z
+              + bone_at(int(a_joints.w) + u_slot) * a_weights.w;
     vec3 skinned = (skin * vec4(a_position, 1.0)).xyz;
     float cy = cos(u_yaw), sy = sin(u_yaw);
     vec3 p = skinned - u_pivot;
@@ -1421,7 +1423,7 @@ class GPUBackend(RenderBackend):
         u = lambda n: glGetUniformLocation(self._mesh_skin_shader, n)  # noqa: E731
         self._u_skin = {n: u("u_" + n) for n in
                         ("screen_size", "origin", "pivot", "scale", "yaw", "elev",
-                         "tex", "light_dir", "ambient", "tint", "bones", "frame", "clip_h", "clip_line",
+                         "tex", "light_dir", "ambient", "tint", "bones", "frame", "slot", "clip_h", "clip_line",
                                  "clip_tint")}
         self._skin_state = {}
 
@@ -1895,7 +1897,7 @@ class GPUBackend(RenderBackend):
         raw = glReadPixels(x, self._height - (y + h), w, h, GL_RGBA, GL_UNSIGNED_BYTE)
         return np.flipud(np.frombuffer(raw, dtype=np.uint8).reshape(h, w, 4)).copy()
 
-    def _print_mesh(self, pack, frame_index, feet, facing_deg, scale, elevation_deg, pivot, pose=None):
+    def _print_mesh(self, pack, frame_index, feet, facing_deg, scale, elevation_deg, pivot, pose=None, slot=0):
         """Print mode body: `feet` in world px from the target's origin. Skinned packs only for now (the
         packed path shares one VBO/EBO across packs; bosses come later in the plan)."""
         if not getattr(pack, "skinned", False):
@@ -1908,7 +1910,7 @@ class GPUBackend(RenderBackend):
             u = lambda n: glGetUniformLocation(self._print_shader, n)  # noqa: E731
             self._u_print = {n: u("u_" + n) for n in
                              ("target_size", "origin", "texel", "pivot", "scale", "yaw", "elev",
-                              "bones", "frame", "press", "curve")}
+                              "bones", "frame", "slot", "press", "curve")}
         if self._mesh_skin_shader is None:     # the print pass can run before the first colour draw
             self._init_skin_pipeline()
         st = self._skin_pack_state(pack)
@@ -1925,6 +1927,7 @@ class GPUBackend(RenderBackend):
         glUniform1f(self._u_print["yaw"], math.radians(float(facing_deg)))
         glUniform1f(self._u_print["elev"], math.radians(float(elevation_deg)))
         glUniform1i(self._u_print["frame"], 0 if pose is not None else int(frame_index))
+        glUniform1i(self._u_print["slot"], int(slot))
         glUniform1f(self._u_print["press"], press)
         glUniform1f(self._u_print["curve"], curve)
         glActiveTexture(GL_TEXTURE1)
@@ -1940,20 +1943,24 @@ class GPUBackend(RenderBackend):
 
     def draw_mesh_boss(self, pack, frame_index, screen_pos, facing_deg, scale,
                        elevation_deg, light_dir, ambient, tint=(1.0, 1.0, 1.0, 1.0),
-                       pivot=None, clear_depth=True, clear_pad=0.0, triangles=None, pose=None, clear_box=None):
+                       pivot=None, clear_depth=True, clear_pad=0.0, triangles=None, pose=None, clear_box=None,
+                       slot=0):
         """`pose` (mesh_pose.Pose): the bones of a skinned pack come from it and `frame_index` is not read (a
         hero's body and everything he wears, one pose); without, from the pack's stored frame (bosses).
+        `slot`: for a rigid pack (a held weapon), the slot of `pose` that places it (pose.attach).
         `pivot`: draw about another pack's pivot (a worn piece about its wearer's: the packs share model
         space, each has its own pivot). `clear_depth=False`: keep the depth already drawn (the wearer's), so
         body and pieces hide each other; the wearer clears once with `clear_pad`. `triangles`: (key, indices) to
         draw instead of all of a skinned pack's (the body without what its worn pieces hide, body_hides.py).
         `clear_box`: (lo, hi) in model space the depth is cleared in, instead of the pack's stored box."""
         if self._printing is not None:
-            return self._print_mesh(pack, frame_index, screen_pos, facing_deg, scale, elevation_deg, pivot, pose)
+            return self._print_mesh(pack, frame_index, screen_pos, facing_deg, scale, elevation_deg, pivot, pose,
+                                    slot)
         if getattr(pack, "skinned", False):
             return self._draw_skinned_boss(
                 pack, frame_index, screen_pos, facing_deg, scale,
-                elevation_deg, light_dir, ambient, tint, pivot, clear_depth, clear_pad, triangles, pose, clear_box)
+                elevation_deg, light_dir, ambient, tint, pivot, clear_depth, clear_pad, triangles, pose, clear_box,
+                slot)
         if getattr(self, "_mesh_shader", None) is None:
             self._init_mesh_pipeline()
         st = self._mesh_pack_state(pack)
@@ -2034,7 +2041,7 @@ class GPUBackend(RenderBackend):
 
     def _draw_skinned_boss(self, pack, frame_index, screen_pos, facing_deg, scale,
                            elevation_deg, light_dir, ambient, tint, pivot=None, clear_depth=True, clear_pad=0.0,
-                           triangles=None, pose=None, clear_box=None):
+                           triangles=None, pose=None, clear_box=None, slot=0):
         if self._mesh_skin_shader is None:
             self._init_skin_pipeline()
         st = self._skin_pack_state(pack)
@@ -2052,6 +2059,7 @@ class GPUBackend(RenderBackend):
         glUniform1f(self._u_skin["ambient"], float(ambient))
         glUniform4f(self._u_skin["tint"], *[float(v) for v in tint])
         glUniform1i(self._u_skin["frame"], 0 if pose is not None else int(frame_index))
+        glUniform1i(self._u_skin["slot"], int(slot))
         self._set_clip_uniforms(self._u_skin)
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, st["tex"])

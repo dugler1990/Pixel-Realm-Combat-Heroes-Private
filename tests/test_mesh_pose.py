@@ -205,7 +205,7 @@ def test_a_dressed_armed_hero_draws_from_one_pose_row_and_uploads_no_stored_fram
     body = mesh.skin.pack
     assert backend.draw_mesh_boss(body, 7, (320, 400), 0.0, 100.0, 45.0, (0, 0, 1), 0.3)   # by frame, as a boss
     assert bone_textures() == [(slots * 4, 1), (slots * 4, len(body.skin_mats))]
-    assert [a[1] for n, a in calls if n == "glUniform1i"][-3:].count(7) == 1
+    assert [a[1] for n, a in calls if n == "glUniform1i"][-4:] == [7, 0, 0, 1]     # frame 7, slot 0, two texture units
 
 
 # --- what reads the pose: hit points and capsules (step 2.4) -----------------------------------------------

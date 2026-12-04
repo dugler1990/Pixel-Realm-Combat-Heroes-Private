@@ -102,6 +102,7 @@ class PlayerMesh:
         self.pieces = {}                 # worn pieces drawn now: pack name -> MeshBoss
         self.held = set()                # those that are held weapons (not part of his body for hits)
         self._piece_cache = {}           # every piece loaded so far (None: failed to load)
+        self._grips = {}                 # held rigid piece -> his grip for it (grips.py)
         self._hides = {}                 # piece pack name -> body triangles it hides (body_hides.py)
         self.body_hide = None            # (worn set, the body's triangles left to draw), None: draw the whole body
         self._pose = None                # his pose now (mesh_pose.Pose) and what it was made for
@@ -190,17 +191,26 @@ class PlayerMesh:
         (docs/ARCHITECTURE_mesh_pose.md R4)."""
         from mesh_pose import hero_pose
         body = self.skin.pack
-        grip = next((p.pack.grip for p in self.pieces.values() if p.pack.grip), None)
+        grip = self.grip()
         made_for = (body.name, self.skin.frame_index, grip["id"] if grip else None, self.broken)
         if made_for != self._pose_for:
             self._pose = hero_pose(body, self.skin.frame_index, grip, self.broken)
             self._pose_for = made_for
         return self._pose
 
+    def grip(self):
+        """His grip for the weapon he holds (grips.py: closed fingers, the socket), or None. One weapon: the
+        first held piece that has one."""
+        for name, piece in self.pieces.items():
+            found = self._grips.get(name) or piece.pack.grip
+            if found:
+                return found
+        return None
+
     def weapon_arm(self):
         """The arm (roles.py limb) whose hand holds his weapon, or None: no weapon held, or a body without roles."""
         roles = self.skin.pack.roles
-        grip = next((p.pack.grip for p in self.pieces.values() if p.pack.grip), None)
+        grip = self.grip()
         if roles is None or grip is None:
             return None
         return next((arm for arm in (roles.hand_limb(h["hand"]) for h in grip["hands"]) if arm), None)
@@ -224,11 +234,15 @@ class PlayerMesh:
     # A piece (armour slot, loincloth: Graphics/Meshes/<outfit>/<slot>) is a skinned pack on the same skeleton
     # as the body, in the same model space; each pack has its own pivot (its bottom centre). So a piece is drawn
     # about the BODY's pivot, at the body's scale, with the body's pose (pose(): a held weapon closes its fingers).
+    # A weapon (Graphics/Meshes/weapons/<weapon>) is a rigid pack, one shape in its own grip space: the pose has
+    # one slot for it, the hand's matrix x his grip's socket, and it is drawn with that slot alone.
     PIECE_CLEAR_PAD = 0.15        # the body clears depth this much wider: pauldrons stick out of his outline
 
     def set_pieces(self, names):
         """The worn pieces, by pack name; packs are loaded once and kept. A piece is posed with the body's bones,
-        so one that does not carry the body's skeleton stamp (pack.json "skeleton", stamp_packs.py) is not worn."""
+        so one that does not carry the body's skeleton stamp (pack.json "skeleton", stamp_packs.py) is not worn.
+        A rigid piece (a weapon) is held only when this body has a grip for it (grips.py)."""
+        import grips
         from mesh_boss import MeshBoss
         cache = self._piece_cache
         body = self.skin.pack
@@ -237,7 +251,12 @@ class PlayerMesh:
             if name not in cache:
                 try:
                     made = MeshBoss(name, self.skin.action)
-                    if made.pack.meta.get("skeleton") != stamp:
+                    if made.pack.rigid:
+                        grip = grips.grip_for(body, name)
+                        if grip is None:
+                            raise ValueError(f"{body.name} has no grip for it ({grips.path_of(body, name)})")
+                        self._grips[name] = grip
+                    elif made.pack.meta.get("skeleton") != stamp:
                         raise ValueError(f"its skeleton stamp is {made.pack.meta.get('skeleton')!r}, "
                                          f"{body.name}'s is {stamp!r}")
                     cache[name] = made
@@ -284,6 +303,11 @@ class PlayerMesh:
                     clear_box=box):
             return False
         for name, piece in self.pieces.items():
+            slot = 0
+            if piece.pack.rigid:
+                slot = pose.attach.get(name)
+                if slot is None:                      # held, but this pose places only the first weapon
+                    continue
             draw(piece.pack, frame, feet, yaw, scale, VIEW_ELEVATION_DEG, light_dir, ambient,
-                 tint=piece_tint(wearer, name), pivot=body.pivot, clear_depth=False, pose=pose)
+                 tint=piece_tint(wearer, name), pivot=body.pivot, clear_depth=False, pose=pose, slot=slot)
         return True
