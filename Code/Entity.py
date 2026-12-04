@@ -4,6 +4,7 @@ import pygame
 import os
 import math
 import collision_core
+import Settings
 from hashRect import HashableRect
 from game_logging import get_collision_mask_logger
 from Support import (
@@ -95,6 +96,9 @@ class Entity(pygame.sprite.Sprite):
     casts_shadow = True  # entities (player/enemies/friendlies) drop directional shadows
     takes_impulse = True  # False: shoves (knockback) do not move this body (can_receive_interaction)
     is_dead = False  # set once by die()
+    ground_state = None         # sinking.GroundState once the ground acts on it: sink, slow, climb (sinking.py)
+    sinks = False               # the ground acts on it (sinking.update, from the camera group's update): the local hero
+    _carry_x = _carry_y = 0.0   # the part of a px its last steps did not take (SUBPIXEL_CARRY)
     # Who hit this body last, until when (ms): one fact, written by the resolver. Read by
     # FactionPolicy.should_aggro (may a passive faction fight back) and CombatUnit (whom to prefer).
     last_attacker_team = None
@@ -435,9 +439,18 @@ class Entity(pygame.sprite.Sprite):
         self._apply_terrain_grade()
 
         # Apply velocity to position: the integer step `hitbox.x += velocity.x` takes (pygame
-        # rounds), as far as the walls let the feet go.
-        want_x, want_y = _pixel_step(self.hitbox, self.velocity.x, self.velocity.y)
+        # rounds), as far as the walls let the feet go. With SUBPIXEL_CARRY the part of a px a step
+        # did not take is added to the next (PLAN_deep_snow.md 3: a slow of 0.9 is lost to rounding
+        # otherwise); none is kept while it stands still, or it would step back and forth on 0.5.
+        carry = Settings.SUBPIXEL_CARRY
+        if not carry or (self.velocity.x == 0 and self.velocity.y == 0):
+            self._carry_x = self._carry_y = 0.0
+        move_x, move_y = self.velocity.x + self._carry_x, self.velocity.y + self._carry_y
+        want_x, want_y = _pixel_step(self.hitbox, move_x, move_y)
         took_x, took_y = self.step_against_walls(want_x, want_y, QuadTree)
+        if carry:
+            self._carry_x = move_x - took_x if took_x == want_x else 0.0
+            self._carry_y = move_y - took_y if took_y == want_y else 0.0
         # A wall that cut the step keeps only the motion it allowed: no pressing into walls,
         # no bounce.
         if took_x != want_x:
@@ -1170,7 +1183,16 @@ class Entity(pygame.sprite.Sprite):
         if sound is not None and ctx.source_kind not in ("environment", "temperature", "venom"):
             sound.play()
 
+    @property
+    def airborne(self) -> bool:
+        """Off the ground (footprints skip it): a leap slam in flight. Flyers: later (PLAN_footprints)."""
+        leap = getattr(self, "_leap_runtime", None)
+        return leap is not None and leap.get("phase") == "airborne"
+
     def cancel_displacement_abilities(self) -> None:
+        import sinking                  # here: Entity imports Support at the top, Support imports sinking
+
+        sinking.end_climb(self)         # knockback ends a climb out of the snow (PLAN_deep_snow.md 4)
         for attr in ("_dash_runtime", "_leap_runtime"):
             runtime = getattr(self, attr, None)
             if runtime is None:

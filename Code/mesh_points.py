@@ -149,23 +149,25 @@ class PointCloud:
     source = None          # per point: 0 the body, k = names[k] (WornCloud); None: all body
     names = (None,)
 
-    def outline(self, frame, yaw_deg, scale, elevation_deg=VIEW_ELEVATION_DEG):
-        """The outline of this pose."""
+    def outline(self, frame, yaw_deg, scale, elevation_deg=VIEW_ELEVATION_DEG, clip_px=0.0):
+        """The outline of this pose. `clip_px`: points under this many px above the feet left out (sunk in
+        deep ground, not drawn: PLAN_deep_snow.md 2)."""
         yaw_key = int(round(float(yaw_deg))) % 360
-        key = (frame, yaw_key, round(float(scale), 4), round(float(elevation_deg), 2))
+        clip_key = round(float(clip_px), 1)
+        key = (frame, yaw_key, round(float(scale), 4), round(float(elevation_deg), 2), clip_key)
         found = self._outlines.get(key)
         if found is not None:
             self._outlines.move_to_end(key)
             return found
         source = self.source if self.source is not None else np.zeros(self.count, dtype=np.int16)
-        found = _build(self.posed(frame), yaw_key, scale, elevation_deg, self.owner, source, self.names)
+        found = _build(self.posed(frame), yaw_key, scale, elevation_deg, self.owner, source, self.names, clip_key)
         self._outlines[key] = found
         if len(self._outlines) > OUTLINE_CACHE:
             self._outlines.popitem(last=False)
         return found
 
 
-def _build(p, yaw_deg, scale, elevation_deg, owner, source, names):
+def _build(p, yaw_deg, scale, elevation_deg, owner, source, names, clip_px=0.0):
     yaw = math.radians(yaw_deg)
     c, s = math.cos(yaw), math.sin(yaw)
     e = math.radians(elevation_deg)
@@ -178,6 +180,8 @@ def _build(p, yaw_deg, scale, elevation_deg, owner, source, names):
     x0, y0 = int(sx.min()) - 1, int(sy.min()) - 1
     w, h = int(sx.max()) - x0 + 3, int(sy.max()) - y0 + 3
     order = np.argsort(depth).astype(np.int32)               # far first: nearer writes last
+    if clip_px > 0:
+        order = order[gz[order] >= clip_px]                  # under the ground: not drawn, not hit
     base = (sy[order] - y0) * w + (sx[order] - x0)
     offsets = _SPLATS[SPLAT][:, 1] * w + _SPLATS[SPLAT][:, 0]
     keys = (base[:, None] + offsets[None, :]).ravel()        # each point's block together, far first

@@ -128,6 +128,16 @@ def foot_shape(sprite):
     return Shape(collision_core.foot_mask(foot.width, foot.height), foot.x, foot.y)
 
 
+def foot_point(sprite):
+    """Where a sprite body stands on the ground: the centre of foot_shape (hitbox.midbottom +
+    anchor_offset, the same on every animation frame); None where foot_shape is."""
+    wall_foot = getattr(sprite, "wall_foot", None)
+    hitbox = getattr(sprite, "hitbox", None)
+    if wall_foot is None or hitbox is None:
+        return None
+    return collision_core.foot_rect(hitbox, wall_foot()).center
+
+
 def ground_reach(center, foot, elevation_deg):
     """Ground distance from a blast's `center` to the nearest edge of footprint `foot`.
 

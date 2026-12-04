@@ -17,6 +17,8 @@ from Settings import (
 )
 import contact_debug
 import footprints
+import sinking
+import spray
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from Entity import Entity
@@ -364,6 +366,7 @@ class YSortCameraGroup(pygame.sprite.Group):
         if fog_debug is not None:
             fog_debug.draw(self)
 
+        spray.group = self                      # the y-sort group this frame's spray goes in
         footprints.before_ground(self, focus)
 
         if self.ground_chunks:
@@ -503,15 +506,24 @@ class YSortCameraGroup(pygame.sprite.Group):
                 # Anchor the shadow base at the frame's actual feet (lowest opaque row),
                 # not the image's bottom edge — frames whose feet sit above the edge (a
                 # lifted-foot/attack pose) would otherwise detach from their shadow.
-                yb = sprite.rect.top - self.offset.y + _feet_row(img)
-                reach = ih * slen
+                feet_row = _feet_row(img)
+                yb = sprite.rect.top - self.offset.y + feet_row
+                # Sunk in deep ground (PLAN_deep_snow.md 2): the hidden rows cast no shadow; the
+                # shadow still starts at the ground.
+                sink = sinking.sink_px(sprite)
+                cut = sinking.sprite_cut(sprite) if sink > 0 else None
+                if cut is not None:
+                    sink = cut[0]               # a sprite body: the rows it is drawn lower by
+                rows = max(feet_row - sink, 0.0) if sink > 0 else ih
+                reach = rows * slen
                 if x0 > W + reach or x0 + iw < -reach or yb > H + reach or yb - ih < -reach:
                     continue  # off-screen
                 sx = sdx * reach
                 sy = sdy * reach
                 corners = ((x0 + sx, yb + sy), (x0 + iw + sx, yb + sy), (x0 + iw, yb), (x0, yb))
-                self.backend.draw_shadow(img, corners, id(img), sstr)
+                self.backend.draw_shadow(img, corners, id(img), sstr, rows=rows if sink > 0 else None)
 
+        footprints.before_bodies(self)
         player_drawn = False
         aerial_sprites = []
         for sprite in sorted(self.sprites(), key=sprite_feet_sort_y):
@@ -530,6 +542,7 @@ class YSortCameraGroup(pygame.sprite.Group):
                     self._apply_grass_force( sprite.rect.center , 110 , 40)
         from mesh_boss import flush_body_mask_log
         flush_body_mask_log(pygame.time.get_ticks())
+        footprints.after_bodies(self)
 
         if callable(mid_fx_draw):
             mid_fx_draw()
@@ -752,9 +765,18 @@ class YSortCameraGroup(pygame.sprite.Group):
         A mesh player (`mesh_skin`, player_mesh.py) is draw-only: the mesh replaces the sprite blit
         when it draws, the sprite stays the gameplay body. Its weapon's slash picture is not drawn
         while the mesh draws (the weapon sprite itself, and its hit mask, are untouched)."""
+        draw_self = getattr(sprite, "draw_sorted", None)
+        if draw_self is not None:                   # sorted by its ground point, drawn above it (spray.py)
+            draw_self(self.backend, self.offset)
+            return
         skin = getattr(sprite, "mesh_skin", None)
         if skin is not None:
-            drew = skin.draw(self.backend, self._mesh_feet_screen(sprite), wearer=sprite)
+            # The one place a sunk body is drawn (PLAN_deep_snow.md 2): body and worn pieces cut at the ground.
+            self.backend.set_mesh_clip(*sinking.mesh_clip(sprite))
+            try:
+                drew = skin.draw(self.backend, self._mesh_feet_screen(sprite), wearer=sprite)
+            finally:
+                self.backend.set_mesh_clip()
             sprite._mesh_drew = bool(drew)
             if drew:
                 return
@@ -772,6 +794,11 @@ class YSortCameraGroup(pygame.sprite.Group):
                     self._draw_body_outline(sprite, screen_pos)
                 return
         cache_key = None if getattr(sprite, "_uncacheable_image", False) else id(sprite.image)
+        cut = sinking.sprite_cut(sprite)
+        if cut is not None:                         # a sunk sprite body (PLAN_deep_snow.md step 5): lower, cut at the ground
+            down, rows = cut
+            self.backend.blit_top(sprite.image, (offset_pos[0], offset_pos[1] + down), rows, cache_key=cache_key)
+            return
         self.backend.blit(sprite.image, offset_pos, cache_key=cache_key)
 
     def _draw_body_outline(self, sprite, screen_pos):
@@ -939,6 +966,8 @@ class YSortCameraGroup(pygame.sprite.Group):
                 QuadTree=obstacle_quad_tree,
                 entity_quad_tree=entity_quad_tree,
             )
+            if sprite.sinks:        # the ground under it, after its own update: sink, slow, climb; dead: cleared
+                sinking.update(sprite, dt)
         else:
             sprite.update(dt=dt)
 

@@ -130,7 +130,7 @@ textures of a ping-pong pair). Model passes run with blending off and only over 
 - `Code/render_backend.py` (GPUBackend): contact and model textures, print programs, model passes,
   draw modes, readback. `CPUBackend` and `StubBackend` (`:1356`, the server's) get no-ops.
 - `Code/config/footprints.json`: all numbers below.
-- Material for tests: `footprints.set_surface(rect, material)`, uploaded as a camera-local material
+- Material for tests: `surfaces.set_surface(rect, material)`, uploaded as a camera-local material
   texture. For levels (after the look): `surface.json` next to `map.tmx`, `{"default": "snow", "mask":
   "surface_mask.png"}`. No file = no prints. The mask is optional: white snow, yellow sand, brown mud,
   cyan ice, black none, `mask_px` world px per pixel, colour within `mask_tol`.
@@ -200,12 +200,59 @@ textures of a ping-pong pair). Model passes run with blending off and only over 
 7. **Look.** Scene `prints_look`: the same walk on the cut-out, with keys to switch method and draw
    live and screenshots saved. Douglas picks; what's dropped goes to Tried and dropped, with why.
 
+**Addendum 2026-12-03** (Douglas: ground types from SAM, jump landing mark, sand thrown up). Numbers
+marked *proposed* need his OK before they go into `footprints.json`.
+
+- **Ground types per level from SAM.** Kinds of one ground are materials in `footprints.json`
+  (`deep_sand` 16 px, `sand` 10, `hard_sand` 3, `stone` 0: done, scene `prints_materials`). The shader
+  takes 7 materials (arrays of 8, index 0 = none); today 7 are used, so a new kind replaces one or the
+  arrays grow.
+  - Source: a SAM ground run per chunk, same output as `export/sam3_obstacle/<chunk>/polygons.json`
+    (`class`, `prompt`, `confidence`, `points`, chunk px; tools in
+    `tools/painted_map_pipeline/collision/sam3/`). Prompts for ground (e.g. dune, packed sand,
+    riverbed) are Douglas's call; none exist yet (the sand level has obstacle polygons only).
+  - The level's `surface.json` maps class → material; obstacle classes (boulder, block, pillar) → stone
+    for free. Polygons are drawn into the material map at `mask_px`; `set_surface` rects stay as
+    overrides. This replaces "masks" in the backlog below.
+  - Not in this: getting stuck in deep snow (a movement mechanic; it can read the same map later).
+- **Jump landing = leap slam impact.** The player's jump is leap slam (`player_controller.py:43`,
+  phase `airborne`). Its landing (`_resolve_landing_aoe`, `leap_slam.py:296`) has a blast radius 40–120
+  px by charge (`:302-304`). Moved up: right after step 3, which adds the `airborne` flag it needs.
+  - Crater: a ground disc (ellipse on screen) stamped into the model at the landing feet, radius =
+    blast radius × `crater.radius_frac` (*proposed* 0.4), depth = material thickness × charge,
+    `crater.profile` cosine. The feet print inside it as usual (contact).
+  - Raised ring: height = thickness × `crater.ring_height_frac` (*proposed* 0.3), from the rim out to
+    rim × (1 + `crater.ring_width_frac`) (*proposed* 0.5). The model write blends with `GL_MAX`
+    (`render_backend.py:1618`), which can't say "only where there is no print", so the ring goes in a
+    second channel: model R32F → RG32F (R depth, G ring, both max store; 2048² = 32 MB, was 16). Ground
+    height = −G where R is 0, else R: a print in the ring still cuts it. The overlay keeps pixels with
+    G > 0 (today it discards depth ≤ 0 with no ring) and lights them as a bump. B (step 5) later does
+    real push-out; this ring is A's stand-in.
+  - Only on materials that take prints; scales with `thickness_px`, so deep sand gets a bigger mark.
+  - Meteor (`meteor_strike.py:299`) uses the same stamp.
+- **Sand in the air (puff).** At the landing, `gpu_fluid_smoke.queue_splat(world_pos, amount,
+  radius_px, rise)` (`gpu_fluid_smoke.py:425`), next to the existing `leap_impact` particles
+  (`Settings.py:228`). The dye is RGB but every splat is grey today (`:700`): add a colour argument,
+  colour per material (`materials.*.puff`, *proposed* sand (0.85, 0.75, 0.55), snow (0.95, 0.97, 1.0)).
+  `amount` and `radius_px` scale with charge (*proposed* amount 1.0 × charge, radius = crater radius).
+  The sim is made by the level (`Level4_tmxdev.py:485`, `level.fluid_smoke`); meteor already splats
+  (`meteor_strike.py:534`). Check it is made in the test arena too.
+- **Scene `prints_land`:** the hero leaps on sand, deep sand and stone →
+  - a crater at the landing deeper than any footprint, none on stone;
+  - nothing along the arc beyond `tests.leap_exclusion_foot_lengths` of take-off and landing (step 3's
+    check; the plan elsewhere says `leap_exclusion_px`, the JSON key is `leap_exclusion_foot_lengths`);
+  - ring pixels brighter than before, crater pixels darker; unprinted pixels identical;
+  - a puff splat queued with the material's colour (none on stone).
+
+**Order now:** finish step 2 (the swing foot's small dots: real, keep; test counts one print per
+stride) → step 3 → landing (crater, ring, puff, `prints_land`) → steps 4–7 → the rest below.
+
 **After the pick** (in this order, unless Douglas says otherwise):
 - B weather + packing.
 - Mesh bosses (per-pack buffers).
-- Impacts.
+- Impacts (leap slam and meteor moved up into the landing step above; other impacts here).
 - Height map, once the file is found: GPU texture, translated rect, contact h, shading.
-- `surface.json`, masks and the layout reset.
+- `surface.json` from SAM ground polygons (addendum) and the layout reset.
 - Ice scuff.
 - Then Douglas looks in a real level (Frostreach), when he asks.
 
@@ -220,7 +267,8 @@ textures of a ping-pong pair). Model passes run with blending off and only over 
 | `press_height_frac` | 0.05 | how close to the ground counts as touching, × body height |
 | `press_curve` | 2 | falloff above the ground; higher = cleaner soles, less swing smear |
 | `substep_above_px` | 12 | feet move per frame above this gets sub-steps (walking ~5) |
-| `max_substeps` | 6 | cap per body per frame |
+| `max_substeps` | 16 (was 6; 2026-12-03, his OK) | cap per body per frame |
+| `substep_spacing_px` | 4 (2026-12-03, his OK) | one sub-step every this many px: under a sole's width (~6 px), so a slide is one groove |
 | `teleport_px` | 200 | feet move per frame above this = jump cut, no sub-steps |
 | `height_px_per_step` | 0.5 | world px per height-map step (0..255); not defined anywhere today |
 | `terrain_shade_step_px` | 12 | slope sample distance for shading |
@@ -246,8 +294,11 @@ textures of a ping-pong pair). Model passes run with blending off and only over 
 | `sprite.side_offset` | 0.15 × hitbox width | left/right foot apart |
 | `sprite.min_speed_px_s` | 20 | slower leaves no new step |
 | `sprite.depth` | 1.0 | stamp closeness |
-| `crater.depth` | material thickness | crater centre depth |
-| `crater.profile` | cosine, 1 at centre → 0 at blast radius | crater shape |
+| `crater.depth` | material thickness × strength (leap: charge; meteor: 1) | crater centre depth |
+| `crater.profile` | cosine, 1 at centre → 0 at the crater radius | crater shape |
+| `crater.radius_frac` | 0.4 (2026-12-03, his OK) | crater radius = blast radius × this |
+| `crater.ring_height_frac` | 0.3 (2026-12-03, his OK) | raised ring height = thickness × this |
+| `crater.ring_width_frac` | 0.5 (2026-12-03, his OK) | ring from the crater rim out to radius × (1 + this) |
 | `mask_px`, `mask_tol` | 8, 24 (RGB distance) | surface mask resolution and colour match |
 | `cut_rect` | arena size, ≤ 4 Mpx, centred in `chunk_00_01` | test ground cut-out |
 | `tests.walk_px` | 600, starting 300 px left of centre, walking right | |
@@ -268,8 +319,8 @@ textures of a ping-pong pair). Model passes run with blending off and only over 
 
 ## Later (the drawer; ask before any)
 - Armour and boots: check how worn pieces print, and whether boots need their own sole.
-- Puffs: snow powder and sand dust at fresh prints, through the smoke sim's `queue_splat`; needs a
-  colour per puff.
+- Puffs at every fresh footprint (the landing puff moved up into the addendum; this reuses its colour
+  argument).
 - Grass flattened by the same contact or model map (the instanced grass shader reads it).
 - Feet sink into deep snow (draw offset only).
 - More things that print: dragged weapons, the dead lying in snow.
@@ -283,3 +334,5 @@ textures of a ping-pong pair). Model passes run with blending off and only over 
 - Prints vanish about 2 screens away (the camera map). Candidate D keeps them.
 - CPU and server backends: no prints. Multiplayer: each client prints what it draws.
 - Point lights don't shade the dents by direction; only the mesh light does.
+
+**Deep snow** (sink, slower, landing burial, spray): [PLAN_deep_snow.md](PLAN_deep_snow.md).
