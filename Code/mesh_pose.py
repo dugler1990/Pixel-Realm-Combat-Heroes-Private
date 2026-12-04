@@ -62,12 +62,67 @@ def grip_hands(bone_names, grip):
     return [h for h in grip["hands"] if h["hand"] in have and any(b in have for b in h["fingers"])]
 
 
-def hero_pose(pack, frame, grip=None):
-    """A hero's pose on stored frame `frame` of his body `pack`, his fingers closed on `grip` (a held weapon
-    pack's .grip, or None): each finger bone's matrix is the hand's times the grip's closed matrix, so the fingers
-    follow the hand through the clip. Key: (body, frame, the grip's id or None)."""
+DOWN = (0.0, 0.0, -1.0)            # model space: the floor is under him
+
+
+def _turn_onto(src, dst):
+    """The 3x3 turn that takes direction `src` onto direction `dst` the short way."""
+    a = np.asarray(src, dtype=np.float64)
+    b = np.asarray(dst, dtype=np.float64)
+    a, b = a / max(np.linalg.norm(a), 1e-12), b / max(np.linalg.norm(b), 1e-12)
+    axis, cos = np.cross(a, b), float(a @ b)
+    sin = float(np.linalg.norm(axis))
+    if sin < 1e-9:
+        if cos > 0.0:
+            return np.eye(3)
+        side = np.cross(a, (1.0, 0.0, 0.0) if abs(a[0]) < 0.9 else (0.0, 1.0, 0.0))   # opposite: half a turn
+        side /= np.linalg.norm(side)
+        return 2.0 * np.outer(side, side) - np.eye(3)
+    k = np.array([[0.0, -axis[2], axis[1]], [axis[2], 0.0, -axis[0]], [-axis[1], axis[0], 0.0]])
+    return np.eye(3) + k + (k @ k) * ((1.0 - cos) / (sin * sin))
+
+
+def broken_limbs(pack, broken):
+    """`broken` (limb names) as the pose takes it: the limbs the body's roles have, in roles.LIMBS order; ()
+    for a body without a roles file."""
+    from roles import LIMBS
+    if not broken or getattr(pack, "roles", None) is None:
+        return ()
+    return tuple(limb for limb in LIMBS if limb in broken and limb in pack.roles.first)
+
+
+def _break(mats, pack, limb):
+    """A broken limb in `mats` (one pose, changed in place). Its first bone takes an override relative to its
+    parent and every bone under it keeps its rest place relative to its own parent (R4 step 3), so the limb is
+    rigid in its rest shape and all its bones share one skin matrix:
+    - a leg is locked: the thigh at its rest place under the hip, which is the parent's own skin matrix;
+    - an arm hangs: that, turned about the shoulder until shoulder -> hand points at the floor."""
+    sk, roles = pack.skeleton, pack.roles
+    first = roles.first[limb]
+    parent = int(sk.parent[first])
+    held = np.array(mats[parent], dtype=np.float64) if parent >= 0 else np.eye(4)
+    hand = roles.hands.get(limb)
+    if hand is not None:
+        shoulder = held[:3, :3] @ sk.bind[first, :3, 3] + held[:3, 3]
+        wrist = held[:3, :3] @ sk.bind[hand, :3, 3] + held[:3, 3]
+        turn = np.eye(4)
+        turn[:3, :3] = _turn_onto(wrist - shoulder, DOWN)
+        turn[:3, 3] = shoulder - turn[:3, :3] @ shoulder
+        held = turn @ held
+    mats[list(roles.limb_bones(limb))] = held.astype(np.float32)
+
+
+def hero_pose(pack, frame, grip=None, broken=()):
+    """A hero's pose on stored frame `frame` of his body `pack`. In this order (R4):
+    - `broken`: his broken limbs (wounds.py; names from roles.py) hang or lock (_break);
+    - `grip` (a held weapon pack's .grip, or None): each finger bone's matrix is the hand's times the grip's
+      closed matrix, so the fingers follow the hand through the clip, and a hanging hand keeps its weapon.
+    Key: (body, frame, the grip's id or None, the broken limbs)."""
     frame = int(frame)
     mats = np.array(pack.skin_mats[frame], dtype=np.float32)          # a copy: the pack's frame is not touched
+    broken = broken_limbs(pack, broken)
+    for limb in broken:
+        _break(mats, pack, limb)
     hands = grip_hands(pack.bone_names, grip)
     if hands:
         index = {n: i for i, n in enumerate(pack.bone_names)}
@@ -76,4 +131,4 @@ def hero_pose(pack, frame, grip=None):
             for bone, closed in h["fingers"].items():
                 if bone in index:
                     mats[index[bone]] = hand @ np.asarray(closed, dtype=np.float32)
-    return Pose(mats, (pack.name, frame, grip["id"] if hands else None))
+    return Pose(mats, (pack.name, frame, grip["id"] if hands else None, broken))

@@ -201,7 +201,7 @@ def test_a_piece_is_drawn_about_the_body_pivot_with_the_body_pose():
     (body, f0, s0, kw0), (chest, f1, s1, kw1) = b.calls
     assert body == "barb" and chest == "barb_fullplate/chest"
     assert s1 == s0 and kw0["pose"] is m.pose() and kw1["pose"] is kw0["pose"]      # one pose for both
-    assert kw0["pose"].key == ("barb", m.skin.pack.ranges["move"][0] + 5, None)
+    assert kw0["pose"].key == ("barb", m.skin.pack.ranges["move"][0] + 5, None, ())
     assert kw0.get("clear_pad", 0) > 0 and kw1["clear_depth"] is False
     assert list(kw1["pivot"]) == list(m.skin.pack.pivot)
 

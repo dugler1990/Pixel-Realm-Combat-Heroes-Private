@@ -76,7 +76,13 @@ thigh `hip`; `tests/test_roles.py` 5 pass (limbs 6 / 6 / 4 / 4 bones, 28 bones' 
   share none; `limb_of` agrees with `regions.json`'s side for every arm and leg bone (28 bones); the hand in
   each of the 13 weapons' `grip.json` is `arm_r`'s.
 
-**3.2 The override on the pose.**
+**3.2 The override on the pose.** Built 2026-12-04. As built: a limb rigid in its rest shape under its parent
+is the parent's own skin matrix on every bone of the limb (leg), turned about the shoulder for an arm: no
+walk through the parents is needed (`mesh_pose._break`); the long way is written out in the test. Numbers
+(`tests/test_wound_pose.py`, 7 pass, 285 frames): bones outside the limb 0.0; hand off the line under the
+shoulder 1e-08 of his height (bound 1 %); shoulder off the collarbone 2e-08; arm length change 2e-07;
+against the parents-first build 1e-15; sword (86,743 vertices) and gauntlet (7,078 off the fingers) against
+one rigid matrix 6e-17; one pose 0.002 ms unbroken, 0.29 ms with four limbs broken, once per frame shown.
 - `hero_pose(pack, frame, grip=None, broken=())`. Order (R4): the stored frame; then each broken limb; then
   the closed fingers (they are hand x closed, so they follow a hanging hand).
 - A broken limb, from the skeleton: its first bone = its parent's posed matrix x an override relative to the

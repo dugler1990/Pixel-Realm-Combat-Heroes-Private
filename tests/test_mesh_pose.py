@@ -55,7 +55,7 @@ def test_without_a_weapon_the_pose_is_the_packs_frame():
     for frame in range(len(stored)):
         pose = hero_pose(body, frame)
         assert np.array_equal(pose.mats, stored[frame])
-        assert pose.key == ("barb", frame, None)
+        assert pose.key == ("barb", frame, None, ())
 
 
 def test_with_each_weapon_the_pose_is_the_closed_copys_frame():
@@ -70,7 +70,7 @@ def test_with_each_weapon_the_pose_is_the_closed_copys_frame():
         for frame in range(len(today)):
             pose = hero_pose(body, frame, grip)
             worst = max(worst, float(np.abs(pose.mats - today[frame]).max()))
-            assert pose.key == ("barb", frame, name)
+            assert pose.key == ("barb", frame, name, ())
     print(f"pose against closed copies, {len(WEAPONS)} weapons x {len(today)} frames: max difference {worst:.2e}")
     assert worst <= SAME
 

@@ -106,6 +106,7 @@ class PlayerMesh:
         self.body_hide = None            # (worn set, the body's triangles left to draw), None: draw the whole body
         self._pose = None                # his pose now (mesh_pose.Pose) and what it was made for
         self._pose_for = None
+        self.broken = ()                 # his broken limbs (wounds.py), read in update; the pose hangs or locks them
         self._clear_box = None           # (pose key, pieces, box): the box his depth is cleared in
 
     def update(self, player, dt=None):
@@ -115,6 +116,8 @@ class PlayerMesh:
         moved = float(getattr(player, "distance_moved", 0.0) or 0.0)
         direction = player.direction
         self.facing_deg = next_facing(self.facing_deg, direction.x, direction.y, attacking, player.status)
+        wounds = getattr(player, "wounds", None)
+        self.broken = tuple(sorted(wounds.broken)) if wounds is not None and wounds.broken else ()
         skin = self.skin
         charge = getattr(player, "_charge_runtime", None)
         leap = getattr(player, "_leap_runtime", None)
@@ -182,14 +185,15 @@ class PlayerMesh:
         return yaw_for_heading(self.facing_deg, self.forward_deg)
 
     def pose(self):
-        """His pose now (mesh_pose.Pose): the body's frame, the fingers closed on a held weapon. One per tick: kept
-        until his frame or the weapon he holds changes (docs/ARCHITECTURE_mesh_pose.md R4)."""
+        """His pose now (mesh_pose.Pose): the body's frame, his broken limbs hanging or locked, the fingers closed
+        on a held weapon. One per tick: kept until his frame, his broken limbs or the weapon he holds change
+        (docs/ARCHITECTURE_mesh_pose.md R4)."""
         from mesh_pose import hero_pose
         body = self.skin.pack
         grip = next((p.pack.grip for p in self.pieces.values() if p.pack.grip), None)
-        made_for = (body.name, self.skin.frame_index, grip["id"] if grip else None)
+        made_for = (body.name, self.skin.frame_index, grip["id"] if grip else None, self.broken)
         if made_for != self._pose_for:
-            self._pose = hero_pose(body, self.skin.frame_index, grip)
+            self._pose = hero_pose(body, self.skin.frame_index, grip, self.broken)
             self._pose_for = made_for
         return self._pose
 
