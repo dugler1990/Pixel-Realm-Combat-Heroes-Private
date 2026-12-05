@@ -72,6 +72,7 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
 | pod.py address: "no public IP / TCP 22" | ssh refused the key (stderr swallowed) | try the repo's `ppp` key; read ssh's own error first |
 | TRELLIS setup "no CUDA torch", then the run waits forever | the pod's GPU: cuInit 999 with nvidia-smi fine (host fault) | new pod, documented image |
 | a pod log line crashed the local driver (UnicodeEncodeError) | plain print to a cp1252 pipe | pod.py / outfit.py print UTF-8 (step 1) |
+| the held weapon runs through his body in idle, run and jump; hard to find in the picture (user 2026-12-05) | measured 2026-12-05, 200 px, full plate, middle frame of each clip (idle: first): share of the weapon's centre line (past the hand, to the tip) inside his bare-body capsules, sword arm not counted: sword idle 38 %, run 88 %, jump 30 %, move / attack / cast 0 %; club_b 45 / 82 / 35 %, cast 28 %. Weapon pixels his body hides: idle facing up 93 % (sword), 97 % (club_b). The weapon is fixed in the hand, so it points where the clip turns the hand. Also: the sword's blade is 2-3 px wide at 200 px. Same before step 4 (old packs: same pictures) | open: the user's call |
 
 ## Log
 
