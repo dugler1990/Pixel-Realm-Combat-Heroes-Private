@@ -228,9 +228,9 @@ class BasePlayer(Entity):
         temperature, stamina and his own bleeding never wound."""
         health_before = self.health
         super().receive_interaction(ctx)
-        if ctx.kind != "damage" or ctx.source_kind in ("environment", "temperature", "stamina", "bleed"):
-            return
         if getattr(self, "mesh_skin", None) is None or self.health >= health_before:
+            return                    # no mesh, or no health lost (a server-mode player only records the hit)
+        if ctx.kind != "damage" or ctx.source_kind in ("environment", "temperature", "stamina", "bleed"):
             return
         contact = ctx.contact
         if contact is None:
