@@ -25,14 +25,16 @@ game switching clips by what he holds (needs its own plan), crossfade (step 6).
 
 ## Cells
 
-`kimodo/cells_armed.json`: 25 cells, 95 takes, seed 12345. 5 takes for the ten he must pick from, 3 for the rest.
+`kimodo/cells_armed.json`: 28 cells, 110 takes, seed 12345. 5 takes for the thirteen he must pick from, 3 for the rest.
+Three wordings of each thing he picks (carry, guard, walk, run; user 2026-12-05). Steps and transitions: one wording,
+they are generated again from the picked guard.
 
 | Group | Cells | s |
 |---|---|---|
 | carry idles (pick one) | `armed_idle_low` (arm a little out, sword forward and down), `armed_idle_ready` (in front of the hip, forward and up), `armed_idle_shoulder` | 4 |
-| guard | `armed_guard` (right foot forward, sword at the opponent's face) | 4 |
+| guards (pick one) | `armed_guard_point` (right foot forward, sword at the opponent's face), `armed_guard_high` (sword up beside the right shoulder), `armed_guard_low` (knees bent, sword low in front) | 4 |
 | walk | `armed_walk_low`, `_ready`, `_shoulder` | 3 |
-| run | `armed_run_low` (out to the side, pointing back), `armed_run_ready` | 2.5 |
+| run | `armed_run_low` (out to the side, pointing back), `armed_run_ready`, `armed_run_up` (upright at the shoulder) | 2.5 |
 | jump | `armed_jump` | 2.5 |
 | guard steps | `armed_step_fwd`, `_back`, `_left`, `_right`, `armed_backstep` | 2 |
 | transitions | `armed_guard_up`, `armed_guard_down`, `armed_draw`, `armed_sheathe` | 2.5-3 |
@@ -45,7 +47,7 @@ Wording: "A person ... holding a sword in their right hand ...", where the sword
 
 | # | Question | Proposed |
 |---|---|---|
-| C1 | Which carry | he picks by eye from the three idles; walk and run follow that pick |
+| C1 | Which carry, which guard | he picks by eye: three carries, three guards, five takes each; walk and run follow the carry |
 | C2 | The move library's cells in the same pod | session C as written (its chat runs or hands over `r_session_c.sh`); more of its "todo" moves only if that chat writes the cells |
 | C3 | Mapping of the six game clips | new clips come on the barb by kinref; the six in game are old `ik` bakes. Replace idle, walk, run, jump, cast by the new armed ones; attack stays until it is rebaked (A5) |
 | C4 | Unarmed barb | keeps today's clips; the game picks the armed set when he holds a weapon (not built: own plan) |

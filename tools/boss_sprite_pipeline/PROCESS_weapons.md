@@ -180,7 +180,7 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   on every frame (vertices 1.19e-07), then deleted; the 13 items point at `weapons/<weapon>`. Export / install
   write the new files: gladius run again = the converted files, 0.0. The installed sword keeps its old fixed
   fist (120 / 0 / 120): its fingers came from the pack, not from a new grip run.
-- 2026-12-05: weapon inside his body measured (Known errors). Clips in game: only attack has a weapon in its prompt. Blade to forearm 99-129 deg in idle / move / run / jump / attack (a fist hold): no grip fault found. Plan for armed clips: PLAN_armed_clips.md, cells `kimodo/cells_armed.json` (25 cells, 95 takes), for his check; pod not started.
+- 2026-12-05: weapon inside his body measured (Known errors). Clips in game: only attack has a weapon in its prompt. Blade to forearm 99-129 deg in idle / move / run / jump / attack (a fist hold): no grip fault found. Plan for armed clips: PLAN_armed_clips.md, cells `kimodo/cells_armed.json` (28 cells, 110 takes), for his check; pod not started.
 
 ## Tried and dropped
 

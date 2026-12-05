@@ -21,8 +21,22 @@
   "seed": 12345
  },
  {
-  "name": "armed_guard",
+  "name": "armed_guard_point",
   "prompt": "A person stands in a sword fighting guard, right foot forward, the sword in their right hand held out in front and pointing at an opponent's face, shifting their weight lightly.",
+  "duration": "4.0",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "armed_guard_high",
+  "prompt": "A person stands in a sword fighting guard, left foot forward, the sword in their right hand held up beside their right shoulder with the blade pointing up and back, shifting their weight lightly.",
+  "duration": "4.0",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "armed_guard_low",
+  "prompt": "A person stands in a sword fighting guard, right foot forward and knees bent, the sword in their right hand held low in front of their body and pointing forward at an opponent's knees, shifting their weight lightly.",
   "duration": "4.0",
   "samples": 5,
   "seed": 12345
@@ -58,6 +72,13 @@
  {
   "name": "armed_run_ready",
   "prompt": "A person runs forward fast holding a sword in their right hand out in front of their body, the sword pointing forward, their left arm pumping.",
+  "duration": "2.5",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "armed_run_up",
+  "prompt": "A person runs forward fast holding a sword in their right hand upright in front of their right shoulder, the blade pointing up, their left arm pumping.",
   "duration": "2.5",
   "samples": 5,
   "seed": 12345
