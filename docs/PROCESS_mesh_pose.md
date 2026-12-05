@@ -142,6 +142,12 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Plans: `PLAN_mesh_pose_step2.md`, `_step3.md
   pictures old against new: 0.2 % of figure pixels differ by 1/255; gladius through the pipeline = the
   converted files, 0.0; headless suite as the baseline; windowed `prints_contact`, `sword_swing`, `snow_sink`
   PASS.
+- 2026-12-05 whole `tests` folder after step 4 (18 min): 1,621 pass, 73 fail, 7 errors. The same 28 files on
+  main's code (main folder): all but four of those fail there too. The four: two `test_temperature` (the
+  wall-clock one above), `test_headless_level::test_server_run_skips_render_but_simulates_identically` (fails
+  alone on main too; passes after `test_server_players` in one run), and
+  `test_server_players::test_server_player_records_damage_without_applying`: mine, from step 3.3 (the wound
+  hook read `ctx.source_kind` on a hit that cost no health); fixed b8ca27a8.
 
 ## Tried and dropped
 
