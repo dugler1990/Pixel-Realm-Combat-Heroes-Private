@@ -10,6 +10,11 @@ The move library's chat ("Structured animation library for character combat") do
 sends what its move families need from the pack's clip data (phases, contact, input window, start frame, chains).
 Open input M1: not received yet. This plan leaves room for it (step 4: data per pack clip) and builds none of it.
 
+Status 2026-12-06: steps 1-3 built on his go (numbers: `PROCESS_weapons.md` Log). As built: the frame bake is
+`bake_clip_frames.py`, the write `add_clip_frames.py`; strides carry `cycle` (their length measured from the feet:
+the search otherwise cut both to 12 frames); the pack holds 900 frames, 17 clips; `export_outfit.py` not changed.
+Waits on: his look at the reel (`armed_reel`), then step 4.
+
 Version 1 (d96a3134) was reviewed by two Sonnet and two Opus (high) agents. What changed: the route (frames only,
 not a pack rebuild), clip sets by style in place of a name prefix, the pieces' proof rule fixed first, the idle cut
 to a clean loop, a rule for the walk and run takes, the jump's parts corrected, every step's tests named.

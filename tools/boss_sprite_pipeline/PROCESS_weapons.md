@@ -75,6 +75,24 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
    `/workspace/kimodo_tools/poses/`): unpinned, `make_armed_pass2.py` -> `build_pose_pins.py` per cell, pinned.
    Then steps 2-5 (`take_sheets.py ... moves`).
 
+### Clips added to the barb's pack, frames only (2026-12-06, `PLAN_armed_in_game.md` steps 2-3)
+The mesh and the pack's first clips are not touched; new clips' frames are appended. From the repo, PowerShell:
+```
+$env:OUTFIT_DATA_ROOT = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss"
+$bpy = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss\tools\boss_sprite_pipeline\.venv-bpy\Scripts\python.exe"
+$g = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss\generated\bosses\barb\game_clips"
+& $bpy tools\boss_sprite_pipeline\player_clips.py $g\clips_sword_1h.blend --character barb --more      # picks: character.json clips.more
+& $bpy -u tools\boss_sprite_pipeline\bake_clip_frames.py -- $g\clips_sword_1h.blend Graphics\Meshes\barb $g\clips_sword_1h_frames.npz
+& $bpy -u tools\boss_sprite_pipeline\bake_clip_frames.py -- $g\clips.blend Graphics\Meshes\barb $g\clips_frames.npz   # the proof: the pack's own blend
+Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.add_clip_frames Graphics\Meshes\barb $g\clips_sword_1h_frames.npz $g\clips_sword_1h.json --prove $g\clips_frames.npz
+Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.bake_body_capsules barb --mesh-root Graphics\Meshes
+```
+`add_clip_frames` stops unless the proof bake equals the pack's stored six (bound 2e-07; got 0.0) and replaces a
+clip of the same name, so a changed pick is the same five commands. `--dry-run` shows the frame numbers first.
+A stride needs `cycle` [shortest, longest] in its `clips.more` entry, measured from the take's feet (Known errors).
+Look: from `Code`, `.\sprite_venv\Scripts\python.exe test_suite.py --scenario armed_reel` (window, about 80 s).
+Check: `_checks/weapon_inside.py <repo> sword` (the sword inside his body, per clip of the pack).
+
 ## Known errors
 
 | Symptom | Cause | Fix |
@@ -96,6 +114,8 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
 | `rigging.bake.kinref --pod` dies at `tar: .: file changed as we read it` with part of the clips done (2026-12-06, 59 of 72) | it waits for `DONE` in the pod's run.log; line 2 is `load model from : ... DONE`, so it packs while the run is still going. Fixed in anim-suite c601c8f9 (2026-12-06, the move library's chat): the workaround is only for an older checkout | let the pod finish (`DONE <n> failed <m>` in `/workspace/kr/logs/run.log`), `tar` `/workspace/kr/out`, unpack into `<out>/results`, run the same command without `--pod` (its rebake path) |
 | reading bone matrices from a baked blend takes over 25 min | every `frame_set` re-evaluates the 107k-vertex mesh | remove every object that is not the armature first (nothing is saved): 7,290 frames in about 1 min (`_checks/take_skin.py`) |
 | a stick joint read from the npz is the wrong joint | the BVH lists 78 joints (`Root` first), `posed_joints` has 77 | drop `Root` from the BVH's names, or use `SOMASkeleton77().bone_order_names` on the pod |
+| `player_clips.py` cuts a walk or run to 12 frames (2026-12-06, the armed takes) | its stride search takes the window that closes best, and a short window can close better than the real stride (its lower bound is 12) | give the entry `cycle`: the stride's length measured from the take's feet (a foot passing under the hips: walk_04 31-32 frames, run_03 18-22) |
+| the frame dump `PRCH_SHOT_PATH` crashes a `--headless` test suite run (`glFinish` 1282) | headless has no GL window | use it on a windowed run |
 
 ## Log
 
@@ -269,6 +289,29 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   `poses/neutral/stand.json`). Its phase 4 (game: current pose, crossfade, the pack's `clips.json` read per style /
   family, chains, input window) is not started and overlaps PLAN_armed_in_game.md and mesh pose step 6. Open, his
   call: who builds the game side.
+- 2026-12-06 `PLAN_armed_in_game.md` steps 1-3 built (his go: "piece 1"). Commits f43e4172 (pieces' proof by clip
+  name: `stamp_packs barb --dry-run` 13 proven, as before), then the clips and the reel.
+  Clips (`character.json` `clips.more`, pack names `sword_1h_*`): idle `armed_idle_low_01` f33-95 (63 frames); move
+  `armed_walk_low_04` one stride f31-61 (31 frames, loop_err 0.0179, travel 0.0335 a frame; today's move 0.021 /
+  0.0365), starts on its frame 20 (nearest the idle's first, 0.0535 against 0.0793); run `armed_run_low_03` f25-43
+  (19 frames, 0.0278, 0.0616 a frame: half of today's run, 0.129), starts on 18; jump `armed_jump_pin_03` whole
+  (75) with its timed parts; cast `armed_cast_pin_02` f2-53 (52); hit `armed_hit_pin_01` (75); steps and backstep
+  take 3 each (60). 615 frames.
+  Pack: 285 -> 900 frames, 6 -> 17 clips. Proof bake of the pack's own `clips.blend` against the stored six: 0.0.
+  After: `rest_pos`, `rest_nrm`, `uv`, `indices`, `joints`, `weights`, box, pivot, fps array-equal the pack before;
+  frames 0-284 and the six ranges equal. `body.json` rebaked (28 capsules).
+  Sword inside his body per clip of the pack, mean over the clip (worst frame), every 2nd frame: all 11 `sword_1h_*`
+  0.0 % (0.0); today's idle 23.4 (37.5), run 40.6 (87.5), attack 26.7 (92.5), jump 16.1 (92.5), cast 0.4 (5.0),
+  move 0.0.
+  Tests: 10 files on the pack, pose, hits and attachments 164 pass (two changed: `test_mesh_player.py` lists the six
+  as present in frames 0-284; `test_mesh_pose.py` compares the old per-pack maths on the frames the pieces store).
+  Whole `tests` folder: 71 failed, 7 errors, 1623 passed. In the 11 files on the hero, pack, outfits and co-op the
+  failing set is the same 24 on f43e4172 and after (run both ways). The other failing files (rigging locks 25,
+  terrain, SAM, painted map, entity, library rules) were not compared.
+  Reel: scene `armed_reel` (EXTRA), headless PASS (17 clips shown to their last frame, 0 frames outside their clip,
+  33 parts); window run PASS, one frame captured and looked at (figure 3x, clip name and frame on screen).
+  Not done from the plan's step 1: `export_outfit.py` still asks for every clip of the body for a new piece (the
+  blend holds six, so six are exported; read, not run). Waits on his look at the reel.
 
 ## Tried and dropped
 

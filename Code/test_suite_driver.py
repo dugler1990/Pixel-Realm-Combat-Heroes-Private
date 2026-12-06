@@ -3020,9 +3020,114 @@ class SnowMonsters(Scene):
         clear_test_ground(level)
 
 
+class ArmedReel(Scene):
+    """The sword clips in the barb's pack, shown one after another for a look (PLAN_armed_in_game.md step 3):
+    full plate and the sword, each `sword_1h_*` clip from the front and from his right side, then the switches
+    idle -> walk -> run -> walk -> idle, then today's six clips. Nothing in the game plays the sword clips yet:
+    while the scene runs it sets his clip and frame itself, in place of PlayerMesh.update."""
+
+    NAME = "armed_reel"
+    WATCH = "each sword clip, front then right side; then the switches; then today's six"   # short: it must fit
+    SWORD, PIECE = "barb_weapons_sword", "weapons/sword"
+    STYLE = "sword_1h_"
+    BIG = 3.0                       # the look only: his drawn size during the scene
+    FRONT, SIDE = 90.0, 0.0         # screen headings: towards the camera; to the right (his right side to the camera)
+    LOOPS = {"idle": 1, "move": 3, "run": 4}                 # times a loop is shown; every other clip plays once
+    ORDER = ("idle", "move", "run", "jump", "cast", "hit", "step_fwd", "step_back", "step_left", "step_right",
+             "backstep")
+    SIX = ("idle", "move", "run", "attack", "cast", "jump")
+    SWITCHES = (("idle", 1.5), ("move", 2.0), ("run", 2.0), ("move", 2.0), ("idle", 1.5))
+    FAST = 6.0                      # headless: this many times the pace
+
+    def _plan(self, ranges, fps):
+        """[(label, clip, heading, frames to show)]: whole plays of each clip, then the switches by time."""
+        plan = []
+        for heading, view in ((self.FRONT, "front"), (self.SIDE, "right side")):
+            for short in self.ORDER:
+                clip = self.STYLE + short
+                if clip in ranges:
+                    n = ranges[clip][1] - ranges[clip][0] + 1
+                    plan.append((f"{clip}   ({view})", clip, heading, n * self.LOOPS.get(short, 1)))
+        for short, seconds in self.SWITCHES:
+            if self.STYLE + short in ranges:
+                plan.append((f"switch: {self.STYLE + short}", self.STYLE + short, self.FRONT, int(seconds * fps)))
+        for clip in self.SIX:
+            if clip in ranges:
+                n = ranges[clip][1] - ranges[clip][0] + 1
+                plan.append((f"today's {clip}   (front)", clip, self.FRONT, n * self.LOOPS.get(clip, 1)))
+        return plan
+
+    def setup(self, level):
+        wear(level, FULL_PLATE + (self.SWORD,))
+        hero = level.player
+        self.skin = skin = getattr(hero, "mesh_skin", None)
+        self.plan, self.at, self.frame, self.last_shown = [], 0, 0.0, False
+        self.shown, self.outside, self.missing = {}, 0, []
+        if skin is None:
+            return
+        pack = skin.skin.pack
+        self.fps = float(pack.fps)
+        self.missing = [self.STYLE + c for c in self.ORDER if self.STYLE + c not in pack.ranges]
+        self.plan = self._plan(pack.ranges, self.fps)
+        total = sum(n for *_, n in self.plan) / self.fps
+        ticks = 2 * len(self.plan) / 30.0                    # each part: a tick on its last frame, a tick to move on
+        type(self).SECONDS, type(self).FAST_SECONDS = total + ticks + 1.0, total / self.FAST + ticks + 1.0
+        self.height_px, skin.height_px = skin.height_px, skin.height_px * self.BIG
+        skin.update = self._pose_him                         # in place of PlayerMesh.update, until teardown
+
+    def _pose_him(self, player, dt=None):
+        """Called by Player.update: the reel's clip and frame, not the one his state would pick."""
+        if self.at >= len(self.plan):
+            return
+        _, clip, heading, _ = self.plan[self.at]
+        m = self.skin.skin
+        m.set_action(clip)
+        lo, hi = m.pack.ranges[clip]
+        m.frame = float(int(self.frame) % (hi - lo + 1))
+        self.skin.facing_deg = heading
+        self.skin.broken = ()
+        self.outside += not (lo <= m.frame_index <= hi)
+        self.shown[clip] = max(self.shown.get(clip, 0), int(m.frame) + 1)
+
+    def tick(self, level, dt):
+        hero = level.player
+        hero.direction.update(0, 0)
+        if self.at < len(self.plan):
+            label, clip, _, frames = self.plan[self.at]
+            if self.last_shown:                              # its last frame was on screen: the next part
+                self.at, self.frame, self.last_shown = self.at + 1, 0.0, False
+                return
+            step = dt * self.fps * (self.FAST if RUNTIME.fast_mode else 1.0)
+            self.frame = min(self.frame + step, frames - 1.0)    # never past the part's last frame, at any pace
+            self.last_shown = self.frame >= frames - 1.0
+            lo, hi = self.skin.skin.pack.ranges[clip]
+            self.lines = [f"{self.at + 1}/{len(self.plan)}   {label}",
+                          f"frame {int(self.frame) % (hi - lo + 1) + 1} of {hi - lo + 1}"]
+
+    def decide(self, level):
+        if self.skin is None:
+            return "fail", "no mesh hero"
+        ranges = self.skin.skin.pack.ranges
+        want = {clip for _, clip, _, _ in self.plan}
+        short = sorted(c for c in want if self.shown.get(c, 0) < ranges[c][1] - ranges[c][0] + 1)
+        held = self.PIECE in self.skin.pieces
+        ok = held and not self.missing and not short and not self.outside and self.at >= len(self.plan)
+        return ("pass" if ok else "fail"), (
+            f"sword held {held}; {len(want)} clips shown to their last frame"
+            + (f", not to the end: {short}" if short else "")
+            + (f"; not in the pack: {self.missing}" if self.missing else "")
+            + f"; frames shown outside their clip {self.outside}; reel parts {self.at}/{len(self.plan)}")
+
+    def teardown(self, level):
+        if self.skin is not None:
+            self.skin.__dict__.pop("update", None)           # PlayerMesh.update again
+            self.skin.height_px = self.height_px
+
+
 # Named only. A full combat run does not dig a hole or open the fog circle.
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
-                   PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk, SnowLand, SnowMonsters, Wave, IceFog)
+                   PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk, SnowLand, SnowMonsters, Wave, IceFog,
+                   ArmedReel)
 
 
 # --- conditions ------------------------------------------------------------------------------------
