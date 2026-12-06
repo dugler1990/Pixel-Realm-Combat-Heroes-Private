@@ -1,7 +1,8 @@
 # Ice fog
 
 A fog region that traps the hero: leaving it puts him back at the far side until he escapes.
-Plan, steps, choices: `docs/PLAN_ice_fog.md`. In one level: Frostreach Expanse (level 10), wrap only.
+Plan, steps, choices: `docs/PLAN_ice_fog.md`. In one level: Frostreach Expanse (level 10), with
+the wind puzzle.
 
 Code: `Code/ice_fog/`. Tests: `tests/test_ice_fog_*.py`, fixtures `tests/fixtures/ice_fog/`.
 Wind lines: `Code/dialogue/content/wind_whispers.json`. `Code/ice_lost_fog.py`: old alias,
@@ -19,11 +20,22 @@ Suite scene (black arena), from `Code`, with the venv's python:
 
 ```
 python test_suite.py --scenario ice_fog
-python test_suite.py --scenario ice_fog --headless
+python test_suite.py --scenario ice_fog_escape
+python test_suite.py --scenario ice_fog_wrong
+python test_suite.py --scenario ice_fog --scenario ice_fog_escape --scenario ice_fog_wrong --headless
 ```
 
-Wrap only: yellow circle `r` 240 around the hero, fluid fog, heavy snow, pinned wind, one
-`ice_ghost`. Headless pass: `wraps >= 1`. Headless has no fog (CPU renderer).
+In a cmd window add `> "%TEMP%\ice_fog.log" 2>&1`: a click in the window freezes a game that
+prints to it (see Known errors).
+
+- `ice_fog`: wrap only. Yellow circle `r` 240 around the hero, fluid fog, heavy snow, pinned wind,
+  one `ice_ghost`. Headless pass: `wraps >= 1`.
+- `ice_fog_escape`: the puzzle (`ordeal_puzzle.json`: N, E, N), no ghost. Window: he plays it;
+  the overlay line shows `steps=`, `next=`, `resets=`, `escaped=`. Headless: a script walks the
+  answer from the centre. Pass: escaped 1, resets 0, wraps 2, none after the escape, outside.
+- `ice_fog_wrong`: same, the script walks N then S. Pass: resets >= 1, escaped 0, still trapped.
+
+Headless has no fog (CPU renderer).
 
 Real level (not the suite), from `Code`. Loads the Expanse: about 4.5 minutes headless.
 
@@ -77,6 +89,10 @@ Every rule a region can vary on is a field. Defaults in `config.py` `FogOrdealCo
 | `whisper_on_enter` | `fog_enter` | line when trapped |
 | `whisper_on_step`, `whisper_on_reset`, `whisper_on_escape` | none | lines on a right step, a reset, an escape |
 | `fog_after_escape` | false | true: the fluid fog stays after an escape that does not re-arm |
+| `wind_clue` | false | while trapped, the wind blows the way of the next right step |
+| `wind_clue_intensity` | none: the weather's own | wind strength held while the clue is on |
+| `clue_route` | none: the first route | the route the clue follows |
+| `fog_wind_scale` | none: 0.04, calm fog | how hard the wind pushes the fog |
 | `escape_destinations` | none | read into `EscapeRoute.layout` and `tile`; nothing uses them |
 
 Escape by a task: the level calls `FogOrdeal.complete_escape()`.
@@ -93,6 +109,10 @@ Escape by a task: the level calls `FogOrdeal.complete_escape()`.
   water. Open, plan step 5.
 - Two regions in view at once both recolour the one fluid; the second `detach` restores the fog
   look, not the fluid's own. Keep one region per view.
+- Game window frozen from the start, 0 CPU (2026-12-06, 10 minutes): the cmd window was in
+  Select mode (title starts "Seleccionar"). A click in a cmd window blocks every print to it;
+  the game stops on its first print (`render_backend.py`, `[GL] VENDOR=`). Esc in the cmd window
+  frees it; sending the output to a file avoids it.
 - System Python has no `websocket`: `Main2` will not start. Use `Code\sprite_venv`.
 
 ## Log
@@ -107,6 +127,11 @@ Escape by a task: the level calls `FogOrdeal.complete_escape()`.
 - 2026-12-06: plan step 3, regions from `fog_regions.json`, level hooks, `ice_fog_walk` rewritten.
   pytest level_regions: 5 passed (40 fog tests in all). Expanse headless: PASS, wraps=1, 275 s.
   Region: centre (3682, 3781), r 600, trap 300, picked blind. Window not checked.
+
+- 2026-12-06: Douglas ran `ice_fog` in a window: works.
+- 2026-12-06: plan step 4, the wind puzzle; scenes `ice_fog_escape`, `ice_fog_wrong`; six whisper
+  lines; the Expanse region has the puzzle. pytest fog files: 45 passed. Three scenes headless:
+  PASS. Wind and fog direction on screen not seen.
 
 ## Tried and dropped
 

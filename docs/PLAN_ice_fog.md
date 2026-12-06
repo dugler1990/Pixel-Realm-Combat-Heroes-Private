@@ -1,6 +1,7 @@
 # Plan: ice fog into a level
 
-Status: steps 0-3 done 2026-12-06 (step 3 headless only). Steps 4-6 not built. Reviewed by three agents (read-only).
+Status: steps 0-4 done 2026-12-06. Douglas saw scene `ice_fog` in a window ("works"). Steps 3
+and 4 are checked headless only. Steps 5-6 not built. Reviewed by three agents (read-only).
 Douglas, 2026-12-06: the plan is on the right track; every open decision may go either way, so make
 a reasonable choice and keep it open: a choice is a field of the region's config, not a rule in code.
 Sprint item: `docs/PLAN_sprint_next.md` §3. Notes of the first pass: `Code/NOTES_ice_fog_test_plan.md`.
@@ -128,12 +129,26 @@ One commit per step. Process doc kept as the work goes: `Code/NOTES_ice_fog_test
    Open: two regions in view at once would both recolour the one fluid. One region per view.
    Left for Douglas: walk it. Same command without `--headless` puts him at the centre; or level
    10 from the menu and walk east.
-4. **The puzzle.** The first region's config: a sequence read by heading, hints, a release. The
-   wind clue: the runtime holds the wind while he is trapped and the fog streams with it. Progress
-   and reset shown.
-   Done when: two headless scenes. Right answer: one `escaped`, no `teleported` after it, hero
-   farther than `r`, `tangled` False. Wrong answer: `sequence_reset` at least 1, no `escaped`,
-   wraps at least 1. Then Douglas plays it in a window.
+4. **The puzzle.** DONE 2026-12-06, headless only; not played in a window.
+   The clue: while he is trapped the runtime holds the wind toward the next right step
+   (`wind_clue`), at `wind_clue_intensity`, and the fog is pushed by it (`fog_wind_scale`). A
+   right step turns the wind and says `fog_step`; a wrong one sends the wind back to the first
+   step and says `fog_reset`; hints at set wrap counts; a release after a count; the weather gets
+   its own wind back on escape. `FogOrdeal.next_step()`.
+   Numbers, Claude's, in `tests/fixtures/ice_fog/ordeal_puzzle.json` and the Expanse region:
+   sequence N, E, N; hints at 3 and 6 wraps; release at 10 wraps; `wind_clue_intensity` 8.0 (the
+   suite's pinned wind, `Settings.DEBUG_PIN_WIND_INTENSITY`); `fog_wind_scale` 0.10 (the fluid's
+   own default; fog alone uses 0.04). Six whisper lines written by Claude in
+   `dialogue/content/wind_whispers.json`.
+   Check: pytest, all five fog files: 45 passed. `python test_suite.py --scenario ice_fog
+   --scenario ice_fog_escape --scenario ice_fog_wrong --headless`: all PASS. Escape: escaped 1,
+   resets 0, wraps 2, wraps after escape 0, tangled False, outside True. Wrong: escaped 0, resets
+   1, wraps 2, tangled True, outside False. The Expanse file loads with every whisper line found.
+   Not checked: which way the wind and the fog visibly move on screen. `runtime.WIND_TOWARD`
+   (E 0, S 90, W 180, N 270 degrees) is read from `Weather.calculate_wind_force` and the fluid's
+   use of it, not seen. The snow overlay shows left or right only.
+   Left for Douglas: `python test_suite.py --scenario ice_fog_escape` in a window. Is the wind
+   readable in the fog, and does it point the way the debug line `next=` says?
 5. **Hide the jump.** The wrap ring inside full fog, a short white-out over the cut, enemies per
    the choice below. Unknowns to settle here: a dash, charge or leap across the jump; swimming; the
    mesh hero; stuck arrows; carried things.
@@ -146,8 +161,8 @@ One commit per step. Process doc kept as the work goes: `Code/NOTES_ice_fog_test
 
 Numbers. Built so far: none new. `inset` 8 and `cooldown_ms` 250 are the old defaults; every new
 field defaults to off (`None` or `False`). Step 3 set the first region's `r` 600 and `trap_radius` 300
-(Claude's, in its `fog_regions.json`). Steps 4-6 need values for: its sequence, `hints` counts, `release_after_wraps`,
-white-out time, fog wind scale. Each goes in the region's config file and is listed here with its
+(Claude's, in its `fog_regions.json`). Step 4 set its sequence, hints, release and wind
+values (listed in step 4). Steps 5-6 need values for: white-out time, fog density at the ring. Each goes in the region's config file and is listed here with its
 value when its step is built.
 
 ## Choices
@@ -157,7 +172,7 @@ region can choose differently. Fields: `Code/NOTES_ice_fog_test_plan.md`, "Regio
 
 | | Choice for the first region | How it stays open | Built |
 |---|---|---|---|
-| A. Escape | Direction sequence read by heading; hints; a release after a count of wraps | `escape_sequences`, `step_by`, `pads` + `pad_order`, `complete_escape()` for a task, `release_after_wraps`, `hints`: any mix per region | rules yes (step 1); clue step 4 |
+| A. Escape | Direction sequence read by heading (N, E, N); the wind is the clue; hints; a release after 10 wraps | `escape_sequences`, `step_by`, `pads` + `pad_order`, `complete_escape()` for a task, `release_after_wraps`, `hints`, `wind_clue`: any mix per region | yes (steps 1, 4) |
 | B. Hiding the jump | Ring inside full fog and a short white-out | fields named in step 5 | no |
 | C. Enemies | The fog's own ghosts stay inside and do not wrap; enemies from outside lose him | field named in step 5 | no |
 | D. Shape and size | Circle; centre and radius in the layout's `fog_regions.json` | one entry per region, any size | yes (step 3) |
