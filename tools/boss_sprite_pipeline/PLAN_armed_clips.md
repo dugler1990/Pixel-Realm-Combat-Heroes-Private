@@ -12,8 +12,10 @@ Status 2026-12-06: steps 1-4 done (pass 1 and session C generated, pod stopped b
 Step 5, his picks 2026-12-06: carry = the row `armed_idle_low`, guard = the row `armed_guard_point` -> pose files
 `sword_1h/carry.json`, `sword_1h/guard.json` (take and frame in each file). The two are 2.6 deg apart: his call whether
 they are one stance (then `armed_guard_up` / `_down` drop out). Two-handed guard and `neutral/stand` not picked.
-Step 6 written, not run (Kimodo is not installed here): `kimodo/build_pose_pins.py`, `make_armed_pass2.py`,
-`r_armed_pass2.sh`. Waits on: his go for the second pod sitting.
+Steps 6-8 done 2026-12-06 in the same pod sitting (his go; carry and guard kept as two files, used as one stance:
+`armed_guard_up` / `_down` dropped, 10 cells; `neutral/stand` taken by the same rule): pinned ends 0.0 deg off the
+poses, sheets MOVES_steps / MOVES_others drawn, not snapped (nothing to correct). Waits on: his eye on the sheets and
+his pick of one take per move; then step 9 (into the game: A5's route, own plan).
 
 ## Facts (read 2026-12-05)
 

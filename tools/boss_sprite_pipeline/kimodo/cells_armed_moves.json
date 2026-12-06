@@ -54,24 +54,6 @@
   "end_pose": "sword_1h/guard"
  },
  {
-  "name": "armed_guard_up",
-  "prompt": "A person standing with a sword hanging low in their right hand raises it into a sword fighting guard, the sword pointing forward.",
-  "duration": "2.5",
-  "samples": 3,
-  "seed": 12345,
-  "start_pose": "sword_1h/carry",
-  "end_pose": "sword_1h/guard"
- },
- {
-  "name": "armed_guard_down",
-  "prompt": "A person in a sword fighting guard lowers the sword in their right hand to hang low at their right side, then stands idle.",
-  "duration": "2.5",
-  "samples": 3,
-  "seed": 12345,
-  "start_pose": "sword_1h/guard",
-  "end_pose": "sword_1h/carry"
- },
- {
   "name": "armed_draw",
   "prompt": "A person standing idle reaches across with their right hand, draws a sword from a scabbard at their left hip and brings it up into a sword fighting guard.",
   "duration": "3.0",

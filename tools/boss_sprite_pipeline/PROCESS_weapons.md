@@ -70,6 +70,10 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
    <out dir> sheets` (`probe`: heading and root of each take against the game idle). The take's frames replace the
    loaded pack's `skin_mats` / `ranges` in memory; travel is taken out (root x, y held). Weapon yellow, hidden part
    pink; per take the share of the weapon's centre line inside his body capsules (sword arm not counted).
+6. Moves between picked poses (pass 2): poses in `anim_library/poses/<style>/<pose>.json` (one frame of a take, the
+   Muay Thai guard file's fields); cells with `start_pose` / `end_pose`; on the pod `bash r_armed_pass2.sh` (poses in
+   `/workspace/kimodo_tools/poses/`): unpinned, `make_armed_pass2.py` -> `build_pose_pins.py` per cell, pinned.
+   Then steps 2-5 (`take_sheets.py ... moves`).
 
 ## Known errors
 
@@ -224,8 +228,23 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   RightArm 17: nearly one pose. Carry against `stand_neutral_00`: mean 8.8, RightArm 74, RightLeg 65.
   Pass 2 tools written: `kimodo/build_pose_pins.py` (a pose on the first frame, another on the last, or one end
   free), `make_armed_pass2.py`, `r_armed_pass2.sh`. Checked here without Kimodo, the placing only: the carry placed
-  on its own take and frame 7e-09 m off; on a walk's last frame rigid (4e-07 m), height kept. Pin files themselves
-  not yet made (needs the pod).
+  on its own take and frame 7e-09 m off; on a walk's last frame rigid (4e-07 m), height kept.
+- 2026-12-06 armed pass 2, same pod (his go; the two as one stance: `armed_guard_up` / `_down` dropped; `neutral/stand`
+  = `stand_neutral_01` frame 59 by the same rule, takes 2.2-2.8 deg apart). `r_armed_pass2.sh`: 10 cells unpinned (32
+  takes, 1 min), 10 pin files, 10 cells pinned (32 takes, 1 min), 0 failed -> `pod_sync/20261206_armed_pass2/runs/`
+  (`armed_cons/`, `cells_armed_moves_pin.json`, `pass2.log`). Kinref kin 64 / 0 failed -> `pod_sync/20261206_kinref_armed_pass2/`
+  (baked, snapshot `armed_pass2`; pose check FAIL 7 of 64: cast 2, jump 3, hit_pin 2; local bake 64 takes about 50 min).
+  Ends against the picked pose, stick, median of the takes, mean over joints (worst joint), unpinned -> pinned:
+  jump 6.7 (116) -> 0.0; step_fwd 8.7 (130) -> 0.0; step_back 2.4 (25) -> 0.0; step_left 6.2 (84) -> 0.0; step_right
+  6.0 (82) -> 0.0; backstep 2.7 (23) -> 0.0; draw start 6.6 (86) / end 3.0 (29) -> 0.0 / 0.0; sheathe 7.5 / 8.5 -> 0.0;
+  cast 8.9 (85) -> 0.0; hit end 5.6 (90) -> 0.0 (start free). A different pose on each end works (draw, sheathe).
+  Motion kept: peak deg / frame unpinned / pinned 77-197 / 85-206 (draw 15 / 98: the unpinned draw barely moves);
+  travel within 0.1 m of the unpinned take on every cell.
+  Sword inside his body, pinned takes on the barb, mean over the take (worst frame): 15 steps 0 % (0); jump 0-1 (0-15);
+  draw 0-6 (10-65); sheathe 0-1 (10-12); cast 0-10 (0-75); hit 0 (0). Draw and sheathe start / end on the plain stand,
+  where the fist holds the sword as in today's idle.
+  Sheets -> `anim_library/poses/_candidates/sword/` MOVES_steps.png, MOVES_others.png, `inside_body_moves.txt`
+  (`take_sheets.py ... moves`). Not seen by his eye yet. Not snapped (`pose_snap.py`): pinned ends are already 0.0.
 
 ## Tried and dropped
 

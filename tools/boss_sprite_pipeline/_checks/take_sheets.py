@@ -1,6 +1,9 @@
 """Generated takes on the barb with a weapon, drawn by the game's renderer, for the pose pick (PLAN_armed_clips.md step 4).
 The sheets at the foot of this file are pass 1's (kimodo/cells_armed.json). Needs take_skin.py's npz.
-argv: repo, skin npz (take_skin.py), cells json, out dir, mode (probe | sheets)."""
+argv: repo, skin npz (take_skin.py), cells json, out dir, mode:
+  probe   heading and root of each take against the game idle
+  sheets  pass 1 (kimodo/cells_armed.json): pick sheets for the carry, the guard, two hands; strips of walk and run
+  moves   pass 2 (kimodo/cells_armed_moves.json): strips of every pinned take, first to last frame"""
 import glob, json, os, sys
 import numpy as np
 import pygame
@@ -132,11 +135,12 @@ def pick_sheet(path, title, fig, groups, takes, ref=True, views=((90.0, "front")
 def strip_sheet(path, title, fig, groups, takes, heading=45.0, cols=6):
     """One row per take: frames spread over the clip, one view."""
     left, top = 300, 70
-    o = Image.new("RGB", (left + cw * cols + 10, top + ch * len(groups) * takes), (28, 28, 30)); d = ImageDraw.Draw(o)
+    count = (lambda g: takes[g]) if isinstance(takes, dict) else (lambda g: takes)
+    o = Image.new("RGB", (left + cw * cols + 10, top + ch * sum(count(g) for g in groups)), (28, 28, 30)); d = ImageDraw.Draw(o)
     d.text((20, 10), title, fill="white", font=big)
     n = 0
     for g in groups:
-        for t in range(takes):
+        for t in range(count(g)):
             clip = f"{g}_{t:02d}"; lo, hi = ranges[clip]; y = top + n * ch; n += 1
             for c, k in enumerate(np.linspace(0, hi - lo, cols).astype(int)):
                 o.paste(Image.fromarray(fig.draw(clip, int(k), heading)), (left + c * cw, y))
@@ -151,6 +155,17 @@ def strip_sheet(path, title, fig, groups, takes, heading=45.0, cols=6):
 
 os.makedirs(out, exist_ok=True)
 sword = Fig("sword")
+if mode == "moves":
+    n = {c + "_pin": cells[c]["samples"] for c in cells}
+    steps = [g for g in n if "step" in g]; rest = [g for g in n if g not in steps]
+    note = "pinned takes, first to last frame (front-right view; travel taken out; yellow = the sword, pink = hidden)"
+    strip_sheet(os.path.join(out, "MOVES_steps.png"), "Armed steps, guard to guard: " + note, sword, steps, n, cols=7)
+    strip_sheet(os.path.join(out, "MOVES_others.png"), "Armed jump, draw, sheathe, cast, hit: " + note, sword, rest, n, cols=7)
+    with open(os.path.join(out, "inside_body_moves.txt"), "w") as f:
+        f.write("sheet, number, take, -, weapon inside his body % (mean over the take), worst frame %\n")
+        for row in report:
+            f.write(", ".join(str(x) for x in row) + "\n")
+    print("REPORT", len(report)); sys.exit()
 pick_sheet(os.path.join(out, "PICK_1_carry.png"), "Pick the CARRY pose (his armed idle): sword, full plate", sword,
            ["armed_idle_low", "armed_idle_ready", "armed_idle_shoulder"], 5)
 pick_sheet(os.path.join(out, "PICK_2_guard.png"), "Pick the SWORD GUARD (fighting stance): sword, full plate", sword,
