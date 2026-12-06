@@ -42,10 +42,16 @@ def finds(lv, detections):
     return len(boxes), merged
 
 
-def group(objects, map_w, map_h, pad):
-    """Objects -> refine tiles (TILE x TILE): each tile centred on a group whose boxes (+ pad each side) fit EDGE_MARGIN
-    inside it. pad = MASK_MARGIN for detector boxes (07/02), 0 for approved outlines (they include the margin)."""
-    inner = TILE - 2 * EDGE_MARGIN
+def side_for(scale):
+    """Map px a refine tile covers at a draw scale: TILE / scale (drawn at TILE). 1 -> TILE, as 07/02."""
+    return round(TILE / scale)
+
+
+def group(objects, map_w, map_h, pad, side=TILE):
+    """Objects -> refine tiles (side x side map px): each tile centred on a group whose boxes (+ pad each side) fit the
+    edge margin inside it (EDGE_MARGIN drawn px, so EDGE_MARGIN * side / TILE map px). pad = MASK_MARGIN for detector
+    boxes (07/02), 0 for approved outlines (they include the margin). side = side_for(draw scale); TILE = 07/02."""
+    inner = side - 2 * EDGE_MARGIN * side / TILE
     todo, tiles = list(objects), []
     while todo:
         g = [todo.pop(0)]
@@ -58,31 +64,28 @@ def group(objects, map_w, map_h, pad):
                 if n[2] - n[0] + 2 * pad <= inner and n[3] - n[1] + 2 * pad <= inner:
                     g.append(o); todo.remove(o); u = n; grew = True
                     break
-        x = min(max(round((u[0] + u[2]) / 2 - TILE / 2), 0), map_w - TILE)
-        y = min(max(round((u[1] + u[3]) / 2 - TILE / 2), 0), map_h - TILE)
-        tiles.append({"name": f"t{len(tiles):03d}", "x": x, "y": y, "w": TILE, "h": TILE, "objects": g})
+        x = min(max(round((u[0] + u[2]) / 2 - side / 2), 0), map_w - side)
+        y = min(max(round((u[1] + u[3]) / 2 - side / 2), 0), map_h - side)
+        tiles.append({"name": f"t{len(tiles):03d}", "x": x, "y": y, "w": side, "h": side, "objects": g})
     return tiles
 
 
-def fits(box, pad=0):
-    return max(box[2] - box[0], box[3] - box[1]) + 2 * pad <= TILE - 2 * EDGE_MARGIN
+def fits(box, pad=0, side=TILE):
+    return max(box[2] - box[0], box[3] - box[1]) + 2 * pad <= side - 2 * EDGE_MARGIN * side / TILE
 
 
-def large_tile(name, obj, map_w, map_h):
-    """A refine tile of its own for an object too big for a TILE tile: the box + EDGE_MARGIN each side, sides rounded
-    up to LARGE_ROUND, centred on the object, inside the map."""
+def large_tile(name, obj, map_w, map_h, scale=1):
+    """A refine tile of its own for an object too big for a normal tile: drawn size = (box x scale) + EDGE_MARGIN each
+    side, sides rounded up to LARGE_ROUND (no bigger than the map x scale); map size = drawn / scale; centred on the
+    object, inside the map. scale 1: drawn = map size (07/02's rule). dw, dh = the drawn size."""
     b = obj["box"]
-    w = min(-(-(b[2] - b[0] + 2 * EDGE_MARGIN) // LARGE_ROUND) * LARGE_ROUND, map_w // LARGE_ROUND * LARGE_ROUND)
-    h = min(-(-(b[3] - b[1] + 2 * EDGE_MARGIN) // LARGE_ROUND) * LARGE_ROUND, map_h // LARGE_ROUND * LARGE_ROUND)
+    dw = min(-(-((b[2] - b[0]) * scale + 2 * EDGE_MARGIN) // LARGE_ROUND) * LARGE_ROUND, int(map_w * scale) // LARGE_ROUND * LARGE_ROUND)
+    dh = min(-(-((b[3] - b[1]) * scale + 2 * EDGE_MARGIN) // LARGE_ROUND) * LARGE_ROUND, int(map_h * scale) // LARGE_ROUND * LARGE_ROUND)
+    dw, dh = int(dw), int(dh)
+    w, h = min(round(dw / scale), map_w), min(round(dh / scale), map_h)
     x = min(max(round((b[0] + b[2]) / 2 - w / 2), 0), map_w - w)
     y = min(max(round((b[1] + b[3]) / 2 - h / 2), 0), map_h - h)
-    return {"name": name, "x": x, "y": y, "w": w, "h": h, "large": True, "objects": [obj]}
-
-
-def shrink_size(w, h):
-    """Size a large tile is shrunk to for the "shrink" way: longer side TILE, sides multiples of 16 (Flux)."""
-    s = TILE / max(w, h)
-    return max(16, round(w * s / 16) * 16), max(16, round(h * s / 16) * 16)
+    return {"name": name, "x": x, "y": y, "w": w, "h": h, "dw": dw, "dh": dh, "large": True, "objects": [obj]}
 
 
 def review_item(obj, scale, map_wh=None, pad=0):
@@ -100,10 +103,10 @@ def review_item(obj, scale, map_wh=None, pad=0):
 
 
 def cut(full, tiles, folder):
-    """Cut each tile from pass 1 into folder/<name>.png; a large tile also as <name>s.png, shrunk (the "shrink" way)."""
+    """Cut each tile from pass 1 into folder/<name>.png, enlarged / shrunk to its drawn size (dw x dh) if it has one
+    that differs (draw scale other than 1)."""
     os.makedirs(folder, exist_ok=True)
     for t in tiles:
         im = full.crop((t["x"], t["y"], t["x"] + t["w"], t["y"] + t["h"]))
-        im.save(os.path.join(folder, t["name"] + ".png"))
-        if t.get("large"):
-            im.resize(shrink_size(t["w"], t["h"]), Image.LANCZOS).save(os.path.join(folder, t["name"] + "s.png"))
+        d = (t.get("dw", t["w"]), t.get("dh", t["h"]))
+        (im.resize(d, Image.LANCZOS) if d != im.size else im).save(os.path.join(folder, t["name"] + ".png"))

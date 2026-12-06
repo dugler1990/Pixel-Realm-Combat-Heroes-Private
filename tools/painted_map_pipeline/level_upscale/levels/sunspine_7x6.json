@@ -20,7 +20,8 @@
    "min_box": 100,
    "max_box": null,
    "view": 12000,
-   "join": true
+   "join": true,
+   "pad": 0
   },
   "sphinx": {
    "ask": "sphinx (a stone statue of a lying lion with a human head)",

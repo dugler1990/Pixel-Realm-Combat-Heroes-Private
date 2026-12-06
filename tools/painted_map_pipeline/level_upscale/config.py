@@ -20,10 +20,17 @@ VIEW = 1408                          # "view": map px Qwen sees at once (07/02: 
 MASK_MARGIN, MASK_FEATHER = 20, 12   # px added around each box; Gaussian blur of the mask edge
 EDGE_MARGIN = 128                    # an object must sit at least this far inside its refine tile
 REVIEW_EDGE = 64                     # 07/02 only: an approved outline had to sit this far inside an existing tile
-LARGE_ROUND = 64                     # a large refine tile's sides are rounded up to a multiple of this
-# Regenerate = "B2" (approved 2026-12-02): img2img of the pass-1 tile, held by the jasperai ControlNet on that same tile.
-DENOISE, CN_STRENGTH = 0.7, 0.5
-STEPS, GUIDANCE, SEED, SAMPLER, SCHEDULER = 28, 3.5, 5227, "euler", "simple"
+LARGE_ROUND = 64                     # a large refine tile's drawn sides are rounded up to a multiple of this
+# Redraw recipes: name -> the workflow (workflows.py, a ComfyUI graph) and its settings. Another model or other settings
+# = another recipe here (+ its workflow); a keyword picks one with its "recipe" setting (default DEFAULT_RECIPE).
+# "b2" (approved 2026-12-02): img2img of the pass-1 tile, held by the jasperai ControlNet on that same tile.
+RECIPES = {
+    "b2": {"workflow": "flux_jasperai_img2img", "denoise": 0.7, "cn_strength": 0.5, "steps": 28, "guidance": 3.5,
+           "seed": 5227, "sampler": "euler", "scheduler": "simple"},
+}
+DEFAULT_RECIPE = "b2"
+# Draw scale: how big an item is drawn compared with the map (keyword setting "draw_scale", default 1 = as 07/02).
+# 2 = its area is cut at half a tile, enlarged to TILE, drawn, shrunk back at paste; below 1 = drawn smaller.
 # ---- review page (the user's, used unchanged) ----
 SAM_REVIEW_DIR = "C:/Users/Douglas/sam3local-review-page"
 SAM_REVIEW_COMMIT = "609b97e"        # branch feat/review-page; 07/02 ran on b590d40, this adds remove / bring back in main
@@ -73,8 +80,10 @@ def build_prompt(lv, yes):
 
 
 def setting(lv, label, key):
-    """A keyword's own setting, else the default above (min_box, max_box, view, join, pad)."""
-    return lv["objects"][label].get(key, {"min_box": MIN_BOX, "max_box": MAX_BOX, "view": VIEW, "join": False, "pad": 0}[key])
+    """A keyword's own setting, else the default above (min_box, max_box, view, join, pad, recipe, draw_scale).
+    A label that is not a keyword of the level (e.g. "area", a hand-drawn area) has only the defaults."""
+    return lv["objects"].get(label, {}).get(key, {"min_box": MIN_BOX, "max_box": MAX_BOX, "view": VIEW, "join": False, "pad": 0,
+                                                  "recipe": DEFAULT_RECIPE, "draw_scale": 1}[key])
 
 
 def view_grid(w, h, view):

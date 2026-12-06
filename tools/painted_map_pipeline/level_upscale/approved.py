@@ -1,33 +1,55 @@
-"""APPROVED PLAN, ON THE POD (or this PC; PIL only): your approval (the review page's Export main) -> refine tiles.
-    python3 approved.py <polygons.json from Export main> <pass-1 map PNG> <work folder>
-Each approved outline (review image px x REVIEW_SCALE = map px) is an object. Objects that fit a TILE tile are grouped
-into TILE tiles (07/02's grouping, the outline already holds the paste margin); an object too big for one gets a large
-refine tile of its own (tiling.large_tile), cut twice: full size (<name>.png, the "bigger" way) and shrunk to TILE
-(<name>s.png, the "shrink" way). Writes <work>/plan_approved.json and the tiles into <work>/tiles/.
-Nothing here chooses objects: only the exported file does."""
+"""A RUN'S TILES, ON THE POD (or this PC; PIL only): the items sent in a run -> refine tiles.
+    python3 approved.py <run>/items.json <pass-1 map PNG> <run folder>
+items.json (runs.py writes it): {"items": [{"id", "label", "outline" (map px), "recipe", "draw_scale"}, ...]}.
+Items with the same recipe and draw scale are grouped into tiles (07/02's grouping; at draw scale s a tile covers
+TILE / s map px and is drawn at TILE); an item too big for one gets a large tile of its own (tiling.large_tile).
+Writes <run>/plan.json (tiles: name, x, y, w, h = map px; dw, dh = drawn px; recipe; draw_scale; objects) and the tiles,
+already at their drawn size, into <run>/tiles/. Nothing here chooses items: only items.json does."""
 import json, os, sys
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from config import REVIEW_SCALE, load_level
-from tiling import group, fits, large_tile, cut
+from config import TILE, load_level
+from tiling import group, fits, large_tile, cut, side_for
 
 Image.MAX_IMAGE_PIXELS = None
-MAP_W, MAP_H = load_level()["map_px"]
-export, pass1, work = sys.argv[1], os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3])
-objs = []
-for p in json.load(open(export))["polygons"]:
-    pts = [[x * REVIEW_SCALE, y * REVIEW_SCALE] for x, y in p["points"]]
-    xs, ys = [q[0] for q in pts], [q[1] for q in pts]
-    objs.append({"label": p.get("class"), "box": [round(min(xs)), round(min(ys)), round(max(xs)), round(max(ys))],
-                 "outline": [[round(x, 1), round(y, 1)] for x, y in pts], "drawn_by_hand": bool(p.get("drawn"))})
-objs.sort(key=lambda o: (o["box"][1], o["box"][0]))
-small = [o for o in objs if fits(o["box"])]
-tiles = group(small, MAP_W, MAP_H, pad=0)
-tiles += [large_tile(f"L{k:03d}", o, MAP_W, MAP_H) for k, o in enumerate(o for o in objs if not fits(o["box"]))]
-full = Image.open(pass1).convert("RGB"); assert full.size == (MAP_W, MAP_H), full.size
-cut(full, tiles, os.path.join(work, "tiles"))
-json.dump({"pass1": pass1, "tiles": tiles}, open(os.path.join(work, "plan_approved.json"), "w"), indent=1)
-big = [t for t in tiles if t.get("large")]
-print(f"approved objects: {len(objs)} -> {len(tiles) - len(big)} refine tiles + {len(big)} large "
-      f"{[(t['objects'][0]['label'], t['w'], t['h']) for t in big]}")
-print("APPROVED_DONE", flush=True)
+
+
+def plan_tiles(items, map_w, map_h):
+    """Items -> tiles. Sorted top to bottom as 07/02; one (recipe, draw scale) after another in order of first use;
+    names t000... and L000... over the whole run."""
+    objs = []
+    for it in items:
+        xs, ys = [q[0] for q in it["outline"]], [q[1] for q in it["outline"]]
+        objs.append({"id": it["id"], "label": it["label"], "box": [round(min(xs)), round(min(ys)), round(max(xs)), round(max(ys))],
+                     "outline": [[round(x, 1), round(y, 1)] for x, y in it["outline"]], "recipe": it["recipe"],
+                     "draw_scale": it["draw_scale"], "drawn_by_hand": bool(it.get("drawn_by_hand"))})
+    objs.sort(key=lambda o: (o["box"][1], o["box"][0]))
+    ways = list(dict.fromkeys((o["recipe"], o["draw_scale"]) for o in objs))
+    small, large = [], []
+    for recipe, s in ways:
+        mine = [o for o in objs if (o["recipe"], o["draw_scale"]) == (recipe, s)]
+        side = side_for(s)
+        for t in group([o for o in mine if fits(o["box"], side=side)], map_w, map_h, pad=0, side=side):
+            small.append({**t, "dw": TILE, "dh": TILE, "recipe": recipe, "draw_scale": s})
+        for o in mine:
+            if not fits(o["box"], side=side):
+                large.append({**large_tile("L", o, map_w, map_h, scale=s), "recipe": recipe, "draw_scale": s})
+    for k, t in enumerate(small):
+        t["name"] = f"t{k:03d}"
+    for k, t in enumerate(large):
+        t["name"] = f"L{k:03d}"
+    return small + large
+
+
+if __name__ == "__main__":
+    map_w, map_h = load_level()["map_px"]
+    items_path, pass1, run = sys.argv[1], os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3])
+    items = json.load(open(items_path))["items"]
+    tiles = plan_tiles(items, map_w, map_h)
+    full = Image.open(pass1).convert("RGB"); assert full.size == (map_w, map_h), full.size
+    cut(full, tiles, os.path.join(run, "tiles"))
+    json.dump({"pass1": pass1, "tiles": tiles}, open(os.path.join(run, "plan.json"), "w"), indent=1)
+    big = [t for t in tiles if t.get("large")]
+    print(f"items: {len(items)} -> {len(tiles) - len(big)} tiles + {len(big)} large "
+          f"{[(t['objects'][0]['label'], t['dw'], t['dh']) for t in big]}")
+    print("APPROVED_DONE", flush=True)

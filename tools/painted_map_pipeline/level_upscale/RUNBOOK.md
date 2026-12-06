@@ -13,10 +13,10 @@ Proof the scripts reproduce 07/02: `check_0702.py` (last run: see the log at the
 5. **You review** on your review page, the pod still on: take out wrong finds, draw missing ones. A keyword finds too
    little or too much: change its settings in the settings panel (wording, gate question, min / max size, view) and
    **Rerun Qwen** for that keyword. Then Export main.
-6. **Regenerate only what you approved** (pod): refine tiles around your outlines; img2img 0.7 of pass 1 + jasperai 0.5
-   + a prompt from Qwen's yes/no checklist. An object too big for a 1408 tile gets its own large tile, done two ways
-   ("bigger" and "shrink"); you pick one per keyword after comparing.
-7. **Paste**: only your outlines go into pass 1; everything else stays pass 1 pixel for pixel.
+6. **Redraw only what you approved** (pod), as a run (runs/NNN): refine tiles around your outlines, each with its
+   keyword's recipe (`b2`: img2img 0.7 of pass 1 + jasperai 0.5) and draw scale (1), + a prompt from Qwen's yes/no
+   checklist. An object too big for a tile gets its own large tile. Each run's redraws are versions in results.json.
+7. **Paste**: each item's chosen version (choices.json) inside its outline; everything else stays pass 1 pixel for pixel.
 8. **Publish** as a new playable level with the player spawn.
 
 ## Keyword settings (level file, per object; the settings panel writes them)
@@ -27,7 +27,8 @@ Proof the scripts reproduce 07/02: `check_0702.py` (last run: see the log at the
 | `min_box` | 100 | finds with a side under this (map px) are dropped |
 | `max_box` | none | finds with a side over this are dropped (07/02 ran with 900) |
 | `view` | 1408 | map px Qwen sees at once; bigger sees big objects whole (and small ones less well) |
-| `large` | not set | for objects bigger than a refine tile: `"bigger"` or `"shrink"`, after comparing |
+| `recipe` | `b2` | how its objects are redrawn: a name in config.py `RECIPES` (workflow + settings) |
+| `draw_scale` | 1 | how big its objects are drawn vs the map: 2 = cut at half a tile, drawn at a full tile, shrunk back |
 
 ## What you need
 - RunPod account; an A40 pod (any GPU count: the scripts count them; 2 halves the time), PyTorch template (torch 2.8, CUDA 12.8), **300 GB volume**.
@@ -62,7 +63,7 @@ $env:POD_DIRECT = "<IP>:<PORT>"
 & $PY -X utf8 -I pod.py put pod_setup.sh /workspace/lu/pod_setup.sh
 & $PY -X utf8 -I pod.py run "setsid nohup bash /workspace/lu/pod_setup.sh > /dev/null 2>&1 < /dev/null &"
 # while setup runs (~15 min), upload the rest:
-foreach ($f in "config.py","tiling.py","tiles_run.py","detect.py","finds.py","approved.py","prompts.py","refine.py","pod_pass1.sh","pod_objects.sh") { & $PY -X utf8 -I pod.py put $f /workspace/lu/$f }
+foreach ($f in "config.py","tiling.py","tiles_run.py","detect.py","finds.py","approved.py","prompts.py","refine.py","workflows.py","pod_pass1.sh","pod_objects.sh") { & $PY -X utf8 -I pod.py put $f /workspace/lu/$f }
 & $PY -X utf8 -I pod.py put $env:LEVEL /workspace/lu/level.json
 & $PY -X utf8 -I pod.py put $WK\keep.json /workspace/lu/keep.json
 & $PY -X utf8 -I pod.py put (Get-ChildItem $WK\leonardo\leo_x4_raw.*).FullName /workspace/lu/in/input.png
@@ -87,20 +88,21 @@ Start-Process powershell -ArgumentList "-NoExit","-Command","`$env:POD='$env:POD
 #    Settings panel: change a keyword's settings, Rerun Qwen (pod, ~1-5 min), RELOAD the review page; repeat as needed.
 #    Done: Export main on the review page.
 
-# 7. Regenerate what you approved (pod, ~15 min)
-& $PY -X utf8 -I pod.py put $WK\review\publish\whole_map\polygons.json /workspace/lu/work/polygons.json
+# 7. Redraw what you approved (pod, ~15 min on 2 GPUs): the export becomes a run (runs/NNN), only it goes to the pod
+$RUN = (& $PY -X utf8 -I runs.py export $WK) -replace "RUN ", ""
+& $PY -X utf8 -I pod.py put $WK\runs\$RUN\items.json /workspace/lu/runs/$RUN/items.json
 & $PY -X utf8 -I pod.py put $env:LEVEL /workspace/lu/level.json
-& $PY -X utf8 -I pod.py run "setsid nohup bash /workspace/lu/pod_objects.sh $NAME > /dev/null 2>&1 < /dev/null &"
-& $PY -X utf8 -I pod.py run "tail -3 /workspace/lu/objects.log"        # wait for OBJECTS_DONE
-& $PY -X utf8 -I pod.py get /workspace/lu/work/refined.tar $WK\refined.tar
+& $PY -X utf8 -I pod.py run "setsid nohup bash /workspace/lu/pod_objects.sh $NAME $RUN > /dev/null 2>&1 < /dev/null &"
+& $PY -X utf8 -I pod.py run "tail -3 /workspace/lu/objects_$RUN.log"   # wait for OBJECTS_DONE
+& $PY -X utf8 -I pod.py get /workspace/lu/runs/$RUN/refined.tar $WK\runs\$RUN\refined.tar
+cd $WK\runs\$RUN; tar -xf refined.tar; cd $LU
+& $PY -X utf8 -I runs.py import $WK $RUN                               # its redraws become versions in results.json
 # the pass-1 download window must say GOT ... (not MISMATCH) before you stop the pod
 ```
 **Stop the pod now** (RunPod page). The volume keeps everything if you stop, not terminate.
 ```powershell
-cd $WK; tar -xf refined.tar; cd $LU
-# 8. Paste. LOOK: $WK\map_q95.jpg and the BEFORE_AFTER pictures next to it.
-#    If it stops about large objects: compare $WK\map_LARGE_*_bigger_vs_shrink.jpg (left bigger, right shrink),
-#    set "large": "bigger" or "shrink" for that keyword in the level file, run paste again.
+# 8. Paste: each item its chosen version ($WK\choices.json; not listed = its latest), or pass 1.
+#    LOOK: $WK\map_q95.jpg and the BEFORE_AFTER pictures next to it.
 & $PY -X utf8 -I paste.py $WK $WK\pass1.png $WK\map
 # 9. Publish into the game as a new level (checkout in the level file's publish.repo; ~15 min). Then in that checkout
 #    add levels/Frostreach/<slug>/ to .gitignore and commit Code/LevelSelection.py, Code/level_layouts.py, the card.
@@ -121,8 +123,10 @@ cd $WK; tar -xf refined.tar; cd $LU
 ## Files
 | File | Where | Does |
 |---|---|---|
-| `config.py` | both | process settings (07/02 values), keyword defaults, level file, grids, prompt, label rule |
-| `tiling.py` | both | merging finds, refine tiles (normal and large), review outlines |
+| `config.py` | both | process settings (07/02 values), redraw recipes, keyword defaults, level file, grids, prompt, label rule |
+| `tiling.py` | both | merging finds, refine tiles (normal and large, any draw scale), review outlines |
+| `runs.py` | PC | runs (what goes to the pod), results.json (versions), choices |
+| `workflows.py` | pod | recipe -> ComfyUI graph |
 | `levels/*.json` | both | one per level: original, map size, land, keywords, checklist, prompt words, spawn, publish |
 | `leonardo.py`, `land_tiles.py` | PC | steps 1-2 |
 | `pod.py` | PC | run / put / get / secret through RunPod's SSH proxy |
@@ -130,15 +134,15 @@ cd $WK; tar -xf refined.tar; cd $LU
 | `pod_pass1.sh` | pod | pass 1, detection image, detection, finds |
 | `tiles_run.py`, `detect.py`, `finds.py` | pod | pass 1 (draw per GPU, blend); Qwen detection; finds |
 | `review.py` (+ `review_prefill.py`), `review_panel.py` | PC | finds on the review page; settings panel with Rerun Qwen |
-| `pod_objects.sh` | pod | approved plan, prompts, regenerate |
-| `approved.py`, `prompts.py`, `refine.py` | pod | refine tiles from your outlines; prompts; regenerate |
+| `pod_objects.sh` | pod | one run: tiles, prompts, redraw |
+| `approved.py`, `prompts.py`, `refine.py` | pod | a run's tiles (per recipe and draw scale); prompts; redraw |
 | `paste.py`, `publish.py` | PC | steps 7-8 |
 | `check_0702.py` | PC | proves the scripts reproduce 07/02 |
 
 ## Not covered
 - Signposts, boats, paths: not regenerated on 07/02 (the polish did not improve them); add them as keywords to try.
 - Detection and regeneration were tuned on ice objects only; a new level's keywords are untested until its review.
-- Large objects: both ways are untested until the first level that has one.
+- Draw scale other than 1: untested on the pod (PLAN_result_tab.md step 5).
 - Determinism: same inputs, same pinned versions -> same results was seen on 07/02 for one GPU; two GPUs giving the
   same tile as one was not measured. A rerun of one keyword asks Qwen about that keyword alone, which can differ from
   the first run that asked about all keywords of the same view together.
@@ -153,3 +157,7 @@ cd $WK; tar -xf refined.tar; cd $LU
   approved tiles from 07/02's export, large tile geometry). Panel's page update tested on the real review page with
   07/02's finds (keyword replaced, hand-drawn kept, other keywords kept).
   Not yet run: the pod scripts, `leonardo.py` (costs), `publish.py`, Rerun Qwen end to end (needs the pod).
+- 2026-12-06: runs, recipes, draw scale, results/choices (PLAN_result_tab.md step 1); the bigger/shrink pair removed.
+  `check_0702.py`: CHECK_PASSED (07/02's plan imported as a run, all chosen -> level 15 pixel for pixel). Sunspine:
+  new tiles from the export = the pod's plan (37); paste all new = the old paste with "bigger" pixel for pixel; all
+  pass 1 = pass 1. Sunspine's first redraw is run 001.
