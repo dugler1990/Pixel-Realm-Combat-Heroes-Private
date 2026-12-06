@@ -255,6 +255,10 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   0.96-0.98; step_right 0.89-0.97; backstep 0.95-0.97; step_left 1, 2: 0.85). The two that move the other foot first stay
   narrow: step_fwd 3 (0.61), step_left 3 (0.64): the two he liked. Open: steps again with the trailing foot first in
   the wording (next pod sitting); draw / sheathe need the sword to leave the hand in game (not built).
+- 2026-12-06 plan for the picks in the game written for his check: `PLAN_armed_in_game.md` (decisions G1-G11).
+  Measured for it: kinref frames keep every bone on its rest place under its parent (8.0e-07 / 1.9e-07 of his
+  height, pass 1 / 2; bound 1e-05; today's pack 7.8e-07). Picked jump, stick: hips lowest f24, feet off the ground
+  f31-f47, top f39 (0.44 m). Picked cast: left hand over 0.5 m/s f2-f53, highest f24. Nothing built.
 
 ## Tried and dropped
 

@@ -19,6 +19,7 @@ his pick of one take per move; then step 9 (into the game: A5's route, own plan)
 His eye 2026-12-06 (PROCESS_weapons.md Log): to try: step_fwd 3, step_back 3, step_left 3, step_right 3, backstep 3,
 jump 4, cast 1 or 3, hit 2. Failed: draw, sheathe. Steps over-wide when the travel-side foot goes first (13 of 15):
 again with the trailing foot first. Open: steps redo (pod), the picks seen moving (step 9's plan).
+Step 9's plan: `PLAN_armed_in_game.md` (2026-12-06, for his check).
 
 ## Facts (read 2026-12-05)
 
