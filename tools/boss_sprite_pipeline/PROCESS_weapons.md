@@ -216,7 +216,16 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   The wording did not set the pose: on the stick at frame 59, takes 0-2, all three carry idles and all three guards
   are one wide stance (feet 0.46-0.78 of his height apart; `stand_neutral` 0.21-0.24) with the sword hand out to the
   side (0.27-0.51 of his height from the hips) and above them (+0.00 to +0.20; `stand_neutral` -0.10). No relaxed
-  carry among them. Waits on his eye: the picks.
+  carry among them.
+- 2026-12-06 his picks: carry = the row `armed_idle_low`, guard = the row `armed_guard_point`. The five takes of a row
+  are 2.3-3.6 deg apart at frame 59 (mean over joints, hips left out), so the take nearest the other four, frame 59:
+  `armed_idle_low_01`, `armed_guard_point_02` -> `Boss/generated/bosses/anim_library/poses/sword_1h/carry.json`,
+  `guard.json` (the Muay Thai guard file's fields). Carry against guard: mean 2.6 deg, most LeftArm 24, LeftHand 19,
+  RightArm 17: nearly one pose. Carry against `stand_neutral_00`: mean 8.8, RightArm 74, RightLeg 65.
+  Pass 2 tools written: `kimodo/build_pose_pins.py` (a pose on the first frame, another on the last, or one end
+  free), `make_armed_pass2.py`, `r_armed_pass2.sh`. Checked here without Kimodo, the placing only: the carry placed
+  on its own take and frame 7e-09 m off; on a walk's last frame rigid (4e-07 m), height kept. Pin files themselves
+  not yet made (needs the pod).
 
 ## Tried and dropped
 

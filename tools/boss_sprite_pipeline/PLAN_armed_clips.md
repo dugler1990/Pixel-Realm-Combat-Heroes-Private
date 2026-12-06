@@ -8,7 +8,12 @@ Not in this plan: attacks from the sword guard (after the guard is picked, in th
 game switching clips by what he holds (own plan), crossfade (step 6).
 
 Status 2026-12-06: steps 1-4 done (pass 1 and session C generated, pod stopped by him, sheets drawn); numbers in
-`PROCESS_weapons.md` Log. Waits on step 5, his picks. Found: the six wordings gave one wide stance, no relaxed carry.
+`PROCESS_weapons.md` Log. Found: the six wordings gave one wide stance, no relaxed carry.
+Step 5, his picks 2026-12-06: carry = the row `armed_idle_low`, guard = the row `armed_guard_point` -> pose files
+`sword_1h/carry.json`, `sword_1h/guard.json` (take and frame in each file). The two are 2.6 deg apart: his call whether
+they are one stance (then `armed_guard_up` / `_down` drop out). Two-handed guard and `neutral/stand` not picked.
+Step 6 written, not run (Kimodo is not installed here): `kimodo/build_pose_pins.py`, `make_armed_pass2.py`,
+`r_armed_pass2.sh`. Waits on: his go for the second pod sitting.
 
 ## Facts (read 2026-12-05)
 
