@@ -1,7 +1,7 @@
 # Ice fog
 
 A fog region that traps the hero: leaving it puts him back at the far side until he escapes.
-Plan, steps, choices: `docs/PLAN_ice_fog.md`. Not in any level yet (plan step 3).
+Plan, steps, choices: `docs/PLAN_ice_fog.md`. In one level: Frostreach Expanse (level 10), wrap only.
 
 Code: `Code/ice_fog/`. Tests: `tests/test_ice_fog_*.py`, fixtures `tests/fixtures/ice_fog/`.
 Wind lines: `Code/dialogue/content/wind_whispers.json`. `Code/ice_lost_fog.py`: old alias,
@@ -25,6 +25,19 @@ python test_suite.py --scenario ice_fog --headless
 Wrap only: yellow circle `r` 240 around the hero, fluid fog, heavy snow, pinned wind, one
 `ice_ghost`. Headless pass: `wraps >= 1`. Headless has no fog (CPU renderer).
 
+Real level (not the suite), from `Code`. Loads the Expanse: about 4.5 minutes headless.
+
+```
+python rts_validation.py --scenario ice_fog_walk --layout-dir ../levels/Frostreach/expanse
+python rts_validation.py --scenario ice_fog_walk --layout-dir ../levels/Frostreach/expanse --headless
+```
+
+Puts the hero at the centre of the layout's first fog region, heavy snow, pinned wind. Headless
+pass: trapped at the centre, then put past the rim, `wraps >= 1` and he is inside again.
+
+A region in a layout: `fog_regions.json` in the layout folder, `{"regions": [ {...} ]}`, each
+entry a region config with its `circle` in world px.
+
 Fog look tuner (GPU window): `python -m ice_fog.fluid_fog_tuner`. M opens the panel, Up/Down
 select, Left/Right change, Space refill, Backspace clear, P print, Esc quit.
 
@@ -38,6 +51,8 @@ move, 1 wrap, 2 sequence, 3 pads, Esc quit.
 - `runtime.py` `FogRegion(level, config, walkable=None)`: applies the events to a level. `tick(now_ms)`
   every frame, `close()` when the region is dropped. Moves the hero (`move_hero`), pushes whispers,
   turns the fluid fog on while the region is in view.
+- `level_regions.py`: reads the layout's `fog_regions.json`. `Level4_tmxdev.start_map` calls
+  `rebuild` last (old regions closed, new built); the level's unpaused frame calls `tick`.
 - `fluid_fog.py` `FogFluidDrip`: splats into `level.fluid_smoke`. `attach` recolours the one fluid
   that meteor smoke also uses; `detach` gives it back.
 - `config.py`: one JSON per region.
@@ -73,8 +88,11 @@ Escape by a task: the level calls `FogOrdeal.complete_escape()`.
 - Suite gives no result on a busy machine (2026-12-06: none after 280 s). Likely cause, not
   measured: `test_suite_driver.py` reads a frame time above 1.0 as milliseconds, so frames slower
   than 1 s stall scene time. Run again when the machine is free.
-- `rts_validation_driver.py` `ice_fog_walk` is stale: it waits on `level.ice_fog_teleport_count`,
-  which nothing writes. Replaced in plan step 3.
+- No landing check in a level: `WalkGridCache miss for footprint (58, 37)`. The walk grid has no
+  entry for the hero's footprint, so `walkable` is None and a wrap can land him in a wall or
+  water. Open, plan step 5.
+- Two regions in view at once both recolour the one fluid; the second `detach` restores the fog
+  look, not the fluid's own. Keep one region per view.
 - System Python has no `websocket`: `Main2` will not start. Use `Code\sprite_venv`.
 
 ## Log
@@ -86,6 +104,10 @@ Escape by a task: the level calls `FogOrdeal.complete_escape()`.
 - 2026-12-06: plan step 2, `FogRegion`; scene `ice_fog` runs on it. pytest runtime: 6 passed.
   `test_suite.py --scenario ice_fog --headless`: PASS (wraps=1), 4 s. Window not checked.
 
+- 2026-12-06: plan step 3, regions from `fog_regions.json`, level hooks, `ice_fog_walk` rewritten.
+  pytest level_regions: 5 passed (40 fog tests in all). Expanse headless: PASS, wraps=1, 275 s.
+  Region: centre (3682, 3781), r 600, trap 300, picked blind. Window not checked.
+
 ## Tried and dropped
 
 - A separate pocket level and `start_map` neighbour swaps: set aside 2026-11-21 for the same-map
@@ -93,3 +115,6 @@ Escape by a task: the level calls `FogOrdeal.complete_escape()`.
 - Sequence steps read by the side of the circle he left by: built 2026-11-21, kept as
   `step_by: side`, no longer the default. After a wrap he stands at the far rim, so the next side
   is not the way he walks; unreadable in fog.
+- Region as a Tiled object layer (plan draft, 2026-12-06): not built. `expanse/map.tmx` is
+  generated, a hand-made layer would be lost; an unknown layer name also becomes solid walls
+  (`tmx_layer_roles.py`). Side file `fog_regions.json` instead.

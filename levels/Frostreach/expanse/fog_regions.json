@@ -1,0 +1,9 @@
+{
+  "regions": [
+    {
+      "circle": {"cx": 3682, "cy": 3781, "r": 600},
+      "trap_radius": 300,
+      "whisper_on_enter": "fog_enter"
+    }
+  ]
+}

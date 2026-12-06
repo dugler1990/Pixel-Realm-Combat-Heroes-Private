@@ -1,0 +1,59 @@
+"""The fog regions of a layout: `<layout folder>/fog_regions.json`.
+
+    {"regions": [ {"circle": {"cx": 0, "cy": 0, "r": 0}, ...region config fields... } ]}
+
+Circle in world px. Fields: Code/NOTES_ice_fog_test_plan.md, "Region config". A side file, not a
+Tiled layer: the painted maps are generated, and a hand-made layer would not survive that.
+
+The level calls rebuild() at the end of start_map and tick() every unpaused frame.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Callable, Iterable, List, Optional
+
+from ice_fog.config import FogOrdealConfig, ordeal_config_from_dict
+from ice_fog.runtime import FogRegion
+
+FILE_NAME = "fog_regions.json"
+
+
+def load_region_configs(layout_dir) -> List[FogOrdealConfig]:
+    """The layout's region configs. No file: no regions."""
+    if not layout_dir:
+        return []
+    path = Path(layout_dir) / FILE_NAME
+    if not path.is_file():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return [ordeal_config_from_dict(entry) for entry in data.get("regions") or []]
+
+
+def hero_walkable(level) -> Optional[Callable[[float, float], bool]]:
+    """walkable(x, y) from the layout's walk grid for the hero's footprint. None: no grid."""
+    cache = getattr(getattr(level, "layout_manager", None), "walk_grid_cache", None)
+    hitbox = getattr(getattr(level, "player", None), "hitbox", None)
+    if cache is None or hitbox is None:
+        return None
+    grid = cache.get(hitbox.width, hitbox.height)
+    if grid is None:
+        return None
+    return lambda x, y: grid.is_walkable(*grid.world_to_cell(x, y))
+
+
+def rebuild(level, layout_dir, old: Iterable[FogRegion] = ()) -> List[FogRegion]:
+    """Close the regions of the layout that is going, build those of the layout that is here."""
+    for region in old or ():
+        region.close()
+    configs = load_region_configs(layout_dir)
+    if not configs:
+        return []
+    walkable = hero_walkable(level)
+    return [FogRegion(level, config, walkable=walkable) for config in configs]
+
+
+def tick(regions: Iterable[FogRegion], now_ms: int) -> None:
+    for region in regions or ():
+        region.tick(now_ms)

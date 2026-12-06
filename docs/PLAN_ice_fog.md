@@ -1,6 +1,6 @@
 # Plan: ice fog into a level
 
-Status: steps 0-2 done 2026-12-06. Steps 3-6 not built. Reviewed by three agents (read-only).
+Status: steps 0-3 done 2026-12-06 (step 3 headless only). Steps 4-6 not built. Reviewed by three agents (read-only).
 Douglas, 2026-12-06: the plan is on the right track; every open decision may go either way, so make
 a reasonable choice and keep it open: a choice is a field of the region's config, not a rule in code.
 Sprint item: `docs/PLAN_sprint_next.md` §3. Notes of the first pass: `Code/NOTES_ice_fog_test_plan.md`.
@@ -107,14 +107,27 @@ One commit per step. Process doc kept as the work goes: `Code/NOTES_ice_fog_test
    `IceFog` now runs on it.
    Check: `pytest tests/test_ice_fog_runtime.py`: 6 passed. `python test_suite.py --scenario
    ice_fog --headless`: PASS (wraps=1). Not checked: the scene in a window (fog look on GPU).
-3. **Into a level, wrap only.** A Tiled object on `levels/Frostreach/expanse` (level 10) marks the
-   region and names its config file; a new layer role; the handler stores the region on the layout
-   manager; the level builds the `FogRegion` at the end of `start_map`, which also replaces the old
-   one, and ticks it at `Level4_tmxdev.py:2433` (not while paused). `walkable` from the walk grid
-   (`navigation/walk_grid.py`). `ice_fog_walk` is replaced by a scenario on that layout.
-   Done when: pytest for object-to-config; headless on the layout: circle centre equals the object
-   centre, hero pushed past the rim wraps at least once, a layout change leaves no region. Then
-   Douglas walks it in a window.
+3. **Into a level, wrap only.** DONE 2026-12-06, headless only; not walked in a window.
+   Changed from the draft: the region is declared in `fog_regions.json` in the layout folder, not
+   as a Tiled object. `levels/Frostreach/expanse/map.tmx` is generated (object ids up to 153173);
+   a hand-made layer would not survive that. No change to `tmx_layer_roles.py` or the layout
+   manager. `Code/ice_fog/level_regions.py`: `rebuild` at the end of `Level4_tmxdev.start_map`
+   (closes the old regions), `tick` in the unpaused branch beside `_tick_dialogue`.
+   `ice_fog_walk` rewritten: it uses the layout's own region.
+   First region, `levels/Frostreach/expanse/fog_regions.json`: centre (3682, 3781), `r` 600,
+   `trap_radius` 300. Picked blind by Claude: 1400 px east of the hero's start (2282, 3781); the
+   ground there was not looked at. Douglas moves it.
+   Check: `pytest tests/test_ice_fog_level_regions.py`: 5 passed (file to regions, no file, no
+   circle is an error, a layout change closes the old regions and gives the fluid back).
+   `python rts_validation.py --scenario ice_fog_walk --layout-dir ../levels/Frostreach/expanse
+   --headless`: PASS, wraps=1, hero inside after the wrap; 275 s, nearly all map load. Suite
+   `ice_fog` and `arrows_stop` headless: PASS after the level change.
+   Open: the landing check is off in the level. The walk grid has no entry for the hero's
+   footprint (`WalkGridCache miss for footprint (58, 37)`), so `walkable` is None and he lands
+   where the maths says. Settled in step 5.
+   Open: two regions in view at once would both recolour the one fluid. One region per view.
+   Left for Douglas: walk it. Same command without `--headless` puts him at the centre; or level
+   10 from the menu and walk east.
 4. **The puzzle.** The first region's config: a sequence read by heading, hints, a release. The
    wind clue: the runtime holds the wind while he is trapped and the fog streams with it. Progress
    and reset shown.
@@ -132,8 +145,8 @@ One commit per step. Process doc kept as the work goes: `Code/NOTES_ice_fog_test
    Done when: window only, Douglas's eye; headless checks `ice_fog_debug` is None outside the suite.
 
 Numbers. Built so far: none new. `inset` 8 and `cooldown_ms` 250 are the old defaults; every new
-field defaults to off (`None` or `False`). Steps 3-6 need values for: the first region's
-`trap_radius`, its ring and fog radius, its sequence, `hints` counts, `release_after_wraps`,
+field defaults to off (`None` or `False`). Step 3 set the first region's `r` 600 and `trap_radius` 300
+(Claude's, in its `fog_regions.json`). Steps 4-6 need values for: its sequence, `hints` counts, `release_after_wraps`,
 white-out time, fog wind scale. Each goes in the region's config file and is listed here with its
 value when its step is built.
 
@@ -147,12 +160,12 @@ region can choose differently. Fields: `Code/NOTES_ice_fog_test_plan.md`, "Regio
 | A. Escape | Direction sequence read by heading; hints; a release after a count of wraps | `escape_sequences`, `step_by`, `pads` + `pad_order`, `complete_escape()` for a task, `release_after_wraps`, `hints`: any mix per region | rules yes (step 1); clue step 4 |
 | B. Hiding the jump | Ring inside full fog and a short white-out | fields named in step 5 | no |
 | C. Enemies | The fog's own ghosts stay inside and do not wrap; enemies from outside lose him | field named in step 5 | no |
-| D. Shape and size | Circle; centre and radius from the Tiled object | one object per region, any size | step 3 |
-| E. Where | `levels/Frostreach/expanse` (level 10, "Frostreach Expanse"); the spot is picked in step 3 | any layout: it is an object on the map | step 3 |
+| D. Shape and size | Circle; centre and radius in the layout's `fog_regions.json` | one entry per region, any size | yes (step 3) |
+| E. Where | `levels/Frostreach/expanse` (level 10, "Frostreach Expanse"), 1400 px east of the start | any layout: a `fog_regions.json` in its folder | yes (step 3) |
 | F. Start and after | Trapped at an inner radius; after an escape, never again | `trap_radius` (None: the whole circle), `retrap` | yes (step 1) |
 | G. CPU renderer | No fog there | none | n/a |
 | H. What it is for | A hazard on the way | `escape_destinations` kept for a guarded exit, unused | no |
-| I. Death or layout change while trapped | The region is rebuilt with the layout: he comes back untrapped where the level puts him | none yet | step 3 |
+| I. Death or layout change while trapped | The region is rebuilt with the layout: he comes back untrapped where the level puts him | none yet | layout change yes (step 3); death not tested |
 | J. Strange things | Whisper on each step, reset and escape; fog thins per right step; own footprints met again | `whisper_on_step`, `whisper_on_reset`, `whisper_on_escape`, `hints`, `fog_after_escape` | fields yes; lines and the rest step 6 |
 
 ## Out of this plan

@@ -64,6 +64,7 @@ from tmx_layout_manager import LayoutManager
 from benchmark_runtime import BENCHMARK_RUNTIME
 from rts_validation_runtime import RTS_VALIDATION_RUNTIME
 from test_suite_runtime import TEST_SUITE_RUNTIME
+from ice_fog import level_regions as fog_level_regions
 from Interaction import InteractionContext, InteractionResolver
 from damage_data import attack_of
 from dialogue.session import DialogueSession
@@ -552,6 +553,11 @@ class Level4:
             if self.layout_manager.lighting:
                 self.layout_manager.lighting.set_backend(self.backend)
             self._bind_layout_heightmap()
+
+        # The layout's fog regions (fog_regions.json in its folder). Last: they need the hero, the
+        # walk grid and the fluid. A layout change comes back through here and replaces them.
+        self.fog_regions = fog_level_regions.rebuild(
+            self, getattr(self.layout_manager, "tmx_folder", ""), getattr(self, "fog_regions", ()))
 
     def _bind_layout_heightmap(self):
         from terrain_height import try_load_chunk_00_01, world_scale_for_layout
@@ -2431,6 +2437,7 @@ class Level4:
                 
         else:
             self._tick_dialogue(dt_real)
+            fog_level_regions.tick(getattr(self, "fog_regions", ()), pygame.time.get_ticks())
 
             if self.layout_manager.daytime_layout:
                 if self.game_settings:
