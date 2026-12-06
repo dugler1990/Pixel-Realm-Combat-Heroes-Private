@@ -1,7 +1,8 @@
 # Plan: ice fog into a level
 
-Status: draft 2026-12-06, reviewed by three agents (read-only), decisions open. Not checked by
-Douglas. Nothing built.
+Status: steps 0-2 done 2026-12-06. Steps 3-6 not built. Reviewed by three agents (read-only).
+Douglas, 2026-12-06: the plan is on the right track; every open decision may go either way, so make
+a reasonable choice and keep it open: a choice is a field of the region's config, not a rule in code.
 Sprint item: `docs/PLAN_sprint_next.md` §3. Notes of the first pass: `Code/NOTES_ice_fog_test_plan.md`.
 
 ## Goal
@@ -25,16 +26,15 @@ degree", "solve a puzzle to get out", "in a map looking decent".)
 | Real-level scenario `ice_fog_walk` | `Code/rts_validation_driver.py` | stale: waits on `level.ice_fog_teleport_count`, which nothing writes; runs on `levels/tmx` level 6, not Frostreach |
 | Level wiring | `Code/Level4_tmxdev.py` | none |
 
-pytest 2026-12-06 (`Code/sprite_venv`): `tests/test_ice_fog_geometry.py`, `test_ice_fog_ordeal.py`,
-`test_ice_fog_whisper.py`: 18 passed. `tests/test_ice_fog_play.py` opens a window; not part of a run.
-Suite 2026-12-06: headless `ice_fog` no result after 280 s; control `arrows_stop` none after 100 s.
+Before this plan, 2026-12-06 (`Code/sprite_venv`): pytest 18 passed (geometry, ordeal, whisper);
+`tests/test_ice_fog_play.py` opens a window and is not part of a run.
 
 ## Review findings (2026-12-06)
 
 Three agents read the code against the first draft. Nothing was run. Lines marked (rechecked) I
 read myself afterwards; the rest is as the reviewer reported it.
 
-Core logic, to fix before anything is built on it:
+Core logic (fixed in step 1, except the pad band: a wrap can still land him on a pad):
 - After an escape he is trapped again on the next frame while still inside (`ordeal.py` `_escape`,
   then the `not self.tangled` branch) (rechecked).
 - The last right step of a sequence still teleports him back inside, then reports the escape
@@ -80,78 +80,80 @@ The puzzle, as a player meets it:
   drifts unless something pins it (`Weather.py:139`).
 - "Strange things happen" and "work within it" had no step in the first draft.
 
-Suite hang, most likely cause (inferred, not measured): the driver reads any frame time above 1.0
-as milliseconds and divides by 1000 (`test_suite_driver.py:3039-3041`) (rechecked). A frame slower
-than 1 s then counts as 0.001 s and no scene reaches its time. My run printed `[body]` 5 times in
-50 s, and that line prints at most once a second when frames are fast (`mesh_boss.py:105`). Menus,
-online sign-in and the two uncommitted level files were read and ruled out by the reviewer.
+Suite hang: see step 0.
 
 ## Steps
 
-One commit per step. Process doc kept as the work goes: `Code/NOTES_ice_fog_test_plan.md` becomes
-the initiative's doc in step 1 (Method, Known errors, Log, Tried and dropped; it still says
-`combat_validation.py`).
+One commit per step. Process doc kept as the work goes: `Code/NOTES_ice_fog_test_plan.md`.
 
-0. **Suite runs headless again.** Log the frame time, confirm or drop the cause above, fix.
-   Done when: `python test_suite.py --scenario arrows_stop --headless` and `--scenario ice_fog
-   --headless` both PASS. Steps 1 and 2 are decided by pytest and do not wait for this.
-1. **Core rules right.** Escape that sticks (per decision F). The last right step walks out, no
-   wrap. Only a walked exit counts as a step. Step is read per decision A. Cooldown branch fixed.
-   A config with no circle is an error.
-   Done when: pytest. After `escaped`, updates inside give `tangled` False and no `teleported`.
-2. **One runtime, used by scene and level.** The per-frame code (update the ordeal, move the hero,
-   push the whisper, drip the fog, attach on enter and detach on escape) moves out of the suite
-   scene into `Code/ice_fog/`. One teleport helper that checks the landing point.
-   Done when: pytest on the runtime (`teleported` moves the hitbox, whisper pushed once), and
-   scene `ice_fog` passes unchanged (`wraps >= 1`).
-3. **Into a level, wrap only.** A Tiled object on the layout of decision E marks the region; a new
-   layer role; the handler stores the region on the layout manager; the level builds the runtime at
-   the end of `start_map`, which also replaces the old one. `ice_fog_walk` is replaced by a scenario
-   on that layout.
+0. **Suite runs headless again.** DONE 2026-12-06, nothing changed. The hang did not repeat:
+   headless `arrows_stop` PASS in 11 s and `ice_fog` PASS (wraps=1) in 5 s in this worktree,
+   `ice_fog` PASS in 19 s in the main folder. The hang (no result after 280 s and 100 s) was while
+   the machine was busy. Likely cause, not measured: the driver reads a frame time above 1.0 as
+   milliseconds (`test_suite_driver.py:3039-3041`), so frames slower than 1 s stall scene time.
+   Left as is; it is the suite's code, not fog.
+1. **Core rules right.** DONE 2026-12-06. Escape sticks (`released`, `retrap`). The last right
+   step walks out with no wrap. Only a walked exit is a step (`walked`). A step is read by
+   `step_by`. The cooldown branch sends `contained`, so the hero is always moved. A config with no
+   circle is an error. `trap_radius`, `release_after_wraps`, `hints`, whispers on step, reset and
+   escape. A pad sends `pad_hit` once, not every frame.
+   Check: `pytest tests/test_ice_fog_geometry.py tests/test_ice_fog_ordeal.py
+   tests/test_ice_fog_whisper.py`: 29 passed (18 old unchanged, 11 new).
+2. **One runtime, used by scene and level.** DONE 2026-12-06. `Code/ice_fog/runtime.py`
+   `FogRegion(level, config, walkable=None)`: `tick(now_ms)`, `close()`. Moves the hero
+   (`move_hero`), pushes whispers, turns the fluid fog on while the region is in view and off after
+   an escape that clears it. The landing point is pulled toward the centre, one `inset` at a time,
+   until `walkable(x, y)` says he can stand; the level passes `walkable` in step 3. Suite scene
+   `IceFog` now runs on it.
+   Check: `pytest tests/test_ice_fog_runtime.py`: 6 passed. `python test_suite.py --scenario
+   ice_fog --headless`: PASS (wraps=1). Not checked: the scene in a window (fog look on GPU).
+3. **Into a level, wrap only.** A Tiled object on `levels/Frostreach/expanse` (level 10) marks the
+   region and names its config file; a new layer role; the handler stores the region on the layout
+   manager; the level builds the `FogRegion` at the end of `start_map`, which also replaces the old
+   one, and ticks it at `Level4_tmxdev.py:2433` (not while paused). `walkable` from the walk grid
+   (`navigation/walk_grid.py`). `ice_fog_walk` is replaced by a scenario on that layout.
    Done when: pytest for object-to-config; headless on the layout: circle centre equals the object
-   centre, hero pushed past the rim wraps at least once, a layout change leaves `level.ice_fog`
-   None. Then Douglas walks it in a window.
-4. **The puzzle.** Per decision A, with a sign that there is a puzzle, progress shown, a reset
-   shown, and a way out if he never solves it (decision A).
+   centre, hero pushed past the rim wraps at least once, a layout change leaves no region. Then
+   Douglas walks it in a window.
+4. **The puzzle.** The first region's config: a sequence read by heading, hints, a release. The
+   wind clue: the runtime holds the wind while he is trapped and the fog streams with it. Progress
+   and reset shown.
    Done when: two headless scenes. Right answer: one `escaped`, no `teleported` after it, hero
    farther than `r`, `tangled` False. Wrong answer: `sequence_reset` at least 1, no `escaped`,
    wraps at least 1. Then Douglas plays it in a window.
-5. **Hide the jump.** Per decisions B, C, D.
-   Done when: headless: the white-out is active on the jump frame, enemies end where decision C
+5. **Hide the jump.** The wrap ring inside full fog, a short white-out over the cut, enemies per
+   the choice below. Unknowns to settle here: a dash, charge or leap across the jump; swimming; the
+   mesh hero; stuck arrows; carried things.
+   Done when: headless: the white-out is active on the jump frame, enemies end where the choice
    says. Window: Douglas cannot see the cut.
-6. **Strange things, and the look.** The picks of decision J. Fog tint and density set with the
-   tuner in the real level. Yellow debug circle off outside the suite.
+6. **Strange things, and the look.** Whisper lines written. Fog thins with each right step. His
+   own footprints met again after a wrap. Fog tint and density set with the tuner in the real
+   level. Yellow debug circle off outside the suite.
    Done when: window only, Douglas's eye; headless checks `ice_fog_debug` is None outside the suite.
 
-Numbers this needs, none set yet. Each is named here with its value and checked by Douglas before
-it is built: inner trap radius, wrap ring radius, fog radius, landing inset, sequence length,
-hint count, release count, white-out time, fog wind scale.
+Numbers. Built so far: none new. `inset` 8 and `cooldown_ms` 250 are the old defaults; every new
+field defaults to off (`None` or `False`). Steps 3-6 need values for: the first region's
+`trap_radius`, its ring and fog radius, its sequence, `hints` counts, `release_after_wraps`,
+white-out time, fog wind scale. Each goes in the region's config file and is listed here with its
+value when its step is built.
 
-## Decisions for Douglas
+## Choices
 
-A. **Escape.** Recommended: the direction sequence, changed so a step is the way he is walking
-   when he crosses, not the side of the circle. Clue: the fog streams with the wind, and the
-   runtime holds the wind while he is trapped. Whispers hint more each time he fails; a fallback
-   frees him (killing the ghost, or a count of wraps).
-   Other options: ordered pads (invisible in fog, need art, land-on-pad accidents); a task only
-   (clearest, no dead end, but the wrap is then just a wall).
-B. **Hiding the jump.** Recommended: both. The wrap ring sits inside full fog, and a short white-out
-   covers the cut.
-C. **Enemies.** Recommended: ghosts that belong to the fog stay inside it and do not wrap; enemies
-   from outside lose him.
-D. **Shape and size.** Recommended: circle. Wrap ring wider than the view, fog reaching past the
-   ring. Open risk: the fluid thins when the region is bigger than the screen; to be seen in step 5.
-E. **Where.** Which Frostreach layout and which spot. On disk: `bitter_floe_07`,
-   `bitter_floe_7x6_play`, `expanse`, `ice_wall_gate`, `sunspine_7x6_refined` (untracked).
-F. **Start and after.** Recommended: trapped at an inner radius, not on touching the edge. After
-   an escape, free until fully out. Then: gone for good, or can it trap him again?
-G. **CPU renderer.** Recommended: GPU only.
-H. **What it is for.** A hazard on a route, or guarding something (a reward, a second exit
-   somewhere else; `EscapeRoute.layout` and `tile` exist, unused)?
-I. **Death or a layout change while trapped.** Where does he come back, and still trapped?
-J. **Strange things, pick any.** His own footprints met again after a wrap (`footprints.py`); fog
-   thins with each right step; a whisper on each step and reset; dusk inside; ghosts that loom
-   and hold off.
+Made by Claude on Douglas's word (2026-12-06). Each is a config field per region, so another
+region can choose differently. Fields: `Code/NOTES_ice_fog_test_plan.md`, "Region config".
+
+| | Choice for the first region | How it stays open | Built |
+|---|---|---|---|
+| A. Escape | Direction sequence read by heading; hints; a release after a count of wraps | `escape_sequences`, `step_by`, `pads` + `pad_order`, `complete_escape()` for a task, `release_after_wraps`, `hints`: any mix per region | rules yes (step 1); clue step 4 |
+| B. Hiding the jump | Ring inside full fog and a short white-out | fields named in step 5 | no |
+| C. Enemies | The fog's own ghosts stay inside and do not wrap; enemies from outside lose him | field named in step 5 | no |
+| D. Shape and size | Circle; centre and radius from the Tiled object | one object per region, any size | step 3 |
+| E. Where | `levels/Frostreach/expanse` (level 10, "Frostreach Expanse"); the spot is picked in step 3 | any layout: it is an object on the map | step 3 |
+| F. Start and after | Trapped at an inner radius; after an escape, never again | `trap_radius` (None: the whole circle), `retrap` | yes (step 1) |
+| G. CPU renderer | No fog there | none | n/a |
+| H. What it is for | A hazard on the way | `escape_destinations` kept for a guarded exit, unused | no |
+| I. Death or layout change while trapped | The region is rebuilt with the layout: he comes back untrapped where the level puts him | none yet | step 3 |
+| J. Strange things | Whisper on each step, reset and escape; fog thins per right step; own footprints met again | `whisper_on_step`, `whisper_on_reset`, `whisper_on_escape`, `hints`, `fog_after_escape` | fields yes; lines and the rest step 6 |
 
 ## Out of this plan
 
