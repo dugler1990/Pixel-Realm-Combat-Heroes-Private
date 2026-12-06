@@ -138,7 +138,7 @@ def _truth(hero):
         rest = np.hstack([np.asarray(z["rest_pos"], dtype=np.float64), np.ones((len(z["rest_pos"]), 1))])
         joints = np.asarray(z["joints"]).astype(np.int64)
         weights = np.asarray(z["weights"], dtype=np.float64)
-        mats = np.asarray(part.skin_mats[frame], dtype=np.float64)
+        mats = np.asarray(skin.pose().mats, dtype=np.float64)      # a piece is posed by its wearer's pose
         posed = sum(weights[:, i:i + 1] * np.einsum("vij,vj->vi", mats[joints[:, i]], rest)[:, :3] for i in range(4))
         gs.append(model_to_ground(posed, pack.pivot, yaw, scale))
         src.append(np.full(len(posed), k))

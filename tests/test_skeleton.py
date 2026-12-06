@@ -117,11 +117,21 @@ def test_every_barb_piece_and_weapon_carries_the_bodys_stamp(barb):
 
 def test_a_pack_on_other_bones_or_other_motion_is_not_stamped(barb):
     from tools.boss_sprite_pipeline.stamp_packs import same_skeleton
-    body = {"bone_names": np.array(barb.bone_names), "skin_mats": np.asarray(barb.skin_mats), "ranges": "{}"}
+    import json
+    six = {c: barb.ranges[c] for c in ("attack", "cast", "idle", "jump", "move", "run")}
+    last = max(hi for _, hi in six.values())
+    body = {"bone_names": np.array(barb.bone_names), "skin_mats": np.asarray(barb.skin_mats)[:last + 1],
+            "ranges": json.dumps(six)}
     assert same_skeleton(body, dict(body)) == (True, "")
+    assert same_skeleton(body, dict(body, ranges="{}"))[1] == "no clips"
+    # the body may hold clips a piece does not: the piece's own clips are what is compared
+    more = np.concatenate([body["skin_mats"], body["skin_mats"][:5] + np.float32(1.0)])
+    bigger = dict(body, skin_mats=more, ranges=json.dumps({**six, "extra": [last + 1, last + 5]}))
+    assert same_skeleton(bigger, dict(body)) == (True, "")
+    assert same_skeleton(body, bigger)[1] == "clip extra is not the body's"
     other = dict(body, bone_names=np.array(barb.bone_names[::-1]))
     assert same_skeleton(body, other)[1] == "other bones"
-    moved = dict(body, skin_mats=np.asarray(barb.skin_mats) + np.float32(1e-3))
+    moved = dict(body, skin_mats=body["skin_mats"] + np.float32(1e-3))
     assert same_skeleton(body, moved)[0] is False
-    shorter = dict(body, skin_mats=np.asarray(barb.skin_mats)[:-1])
+    shorter = dict(body, skin_mats=body["skin_mats"][:-1])
     assert same_skeleton(body, shorter)[0] is False

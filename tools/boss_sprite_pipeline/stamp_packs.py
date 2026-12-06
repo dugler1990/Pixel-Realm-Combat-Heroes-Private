@@ -4,8 +4,9 @@
     python -m tools.boss_sprite_pipeline.stamp_packs <body pack> [--mesh-root Graphics/Meshes] [--dry-run]
 
 A worn piece or weapon is drawn and hit with its wearer's pose, so it must be skinned to the wearer's bones. A pack
-gets the stamp only when that is proven: its bone names are the body's, in order, and its stored motion equals
-the body's on every frame (pieces are exported from the body's armature and clips, so the copies are identical).
+gets the stamp only when that is proven: its bone names are the body's, in order, and every clip it stores is a
+clip of the body's with the same frames (pieces are exported from the body's armature and clips, so the copies are
+identical). The body may hold clips a piece does not: a piece is drawn with its wearer's pose, never its own frames.
 Every other skinned pack under the mesh root is listed and left alone. Numpy only; no skin.npz is changed.
 """
 from __future__ import annotations
@@ -31,11 +32,19 @@ def same_skeleton(body: dict, pack: dict) -> tuple[bool, str]:
     if "bone_names" not in pack or [str(n) for n in pack["bone_names"]] != [str(n) for n in body["bone_names"]]:
         return False, "other bones"
     a, b = np.asarray(body["skin_mats"]), np.asarray(pack["skin_mats"])
-    if a.shape != b.shape:
-        return False, f"motion {b.shape[0]} frames x {b.shape[1]} bones, the body's {a.shape[0]} x {a.shape[1]}"
-    if str(pack["ranges"]) != str(body["ranges"]) and json.loads(str(pack["ranges"])) != json.loads(str(body["ranges"])):
-        return False, "other clip ranges"
-    worst = float(np.abs(a - b).max())
+    if a.shape[1:] != b.shape[1:]:
+        return False, f"motion on {b.shape[1]} bones, the body's {a.shape[1]}"
+    mine, his = json.loads(str(pack["ranges"])), json.loads(str(body["ranges"]))
+    if not mine:
+        return False, "no clips"
+    worst = 0.0
+    for clip, (lo, hi) in sorted(mine.items()):
+        if clip not in his:
+            return False, f"clip {clip} is not the body's"
+        blo, bhi = his[clip]
+        if hi - lo != bhi - blo or hi >= len(b) or bhi >= len(a):
+            return False, f"clip {clip}: {hi - lo + 1} frames at {lo} (of {len(b)}), the body's {bhi - blo + 1}"
+        worst = max(worst, float(np.abs(a[blo:bhi + 1] - b[lo:hi + 1]).max()))
     return (True, "") if worst == 0.0 else (False, f"motion differs from the body's (max {worst:.2e})")
 
 
