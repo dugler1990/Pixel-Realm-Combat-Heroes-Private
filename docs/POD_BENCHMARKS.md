@@ -37,3 +37,6 @@ benchmark. Processes: one row per run, appended, never rewritten (only `note` ma
 | R0002 | 2026-12-04 | XFER | get Sunspine pass1.png | | direct | 373 MB | 25 s | 0.067 s | 1.00 | ok | | | | |
 | R0003 | 2026-12-06 | LEO.WHOLE | 07/01 | API | | 1 call | | | | ok | 2.79 | | frostreach_frame_07_01_leo/leonardo_whole/leonardo.json | studio button; time not logged |
 | R0004 | 2026-12-06 | XFER | put 07/01 Leonardo input | | proxy | 40.5 MB | | | | failed | | h1vpa3cvjlga7i | | x2; pod was off ("container not found", hidden by pod.py's "FAILED piece 0"); proxy used without asking for the direct line |
+| R0005 | 2026-12-06 | POD.IDLE | pod up until setup started | 1 x A40 | | 10 min | 10 min | | | ok | | bt6zexaanh5urh | | pod created 10:55 UTC, setup started 11:05: waiting on the HF token in the clipboard, then the direct-line failure (R0006) |
+| R0006 | 2026-12-06 | XFER | put scripts (first contact, direct) | | direct | <1 MB | | | | failed | | bt6zexaanh5urh | | pod.py's direct mkdir / md5sum ssh calls had no StrictHostKeyChecking=accept-new: a new pod's host key refused them (exit 255). Fixed in pod.py |
+| R0007 | 2026-12-06 | XFER | put 07/01 Leonardo input | | direct | 40.5 MB | 4.7 s | 0.116 s | 1.73 | ok | | bt6zexaanh5urh | | over 1.25: ~2 s fixed per file (mkdir + md5sum ssh round trips) on a small file; not the line's speed |

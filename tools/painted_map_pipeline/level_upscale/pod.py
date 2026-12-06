@@ -36,14 +36,14 @@ def direct():
 def scp(src, dst, remote):
     host, port = direct()
     if remote == "put":
-        subprocess.run(["ssh", "-i", os.environ["POD_KEY"], "-p", port, "-o", "BatchMode=yes", host, f"mkdir -p \"$(dirname '{dst}')\""], check=True)
+        subprocess.run(["ssh", "-i", os.environ["POD_KEY"], "-p", port, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", host, f"mkdir -p \"$(dirname '{dst}')\""], check=True)
         a, b = src, f"{host}:{dst}"
     else:
         os.makedirs(os.path.dirname(os.path.abspath(dst)), exist_ok=True)
         a, b = f"{host}:{src}", dst
     subprocess.run(["scp", "-q", "-i", os.environ["POD_KEY"], "-P", port, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", a, b], check=True)
     rpath, lpath = (dst, src) if remote == "put" else (src, dst)
-    o = subprocess.run(["ssh", "-i", os.environ["POD_KEY"], "-p", port, "-o", "BatchMode=yes", host, f"md5sum '{rpath}'"],
+    o = subprocess.run(["ssh", "-i", os.environ["POD_KEY"], "-p", port, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", host, f"md5sum '{rpath}'"],
                        capture_output=True, text=True).stdout
     ok = o[:32] == hashlib.md5(open(lpath, "rb").read()).hexdigest()
     print(("PUT" if remote == "put" else "GOT") if ok else "MISMATCH", lpath, os.path.getsize(lpath))

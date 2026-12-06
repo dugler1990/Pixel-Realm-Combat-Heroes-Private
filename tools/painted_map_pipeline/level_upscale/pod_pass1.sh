@@ -1,6 +1,7 @@
 #!/bin/bash
 # POD, PART 1: pass 1 and object detection, both GPUs busy, no waiting on this PC.
-#   bash /workspace/lu/pod_pass1.sh <name>        (start it with setsid nohup, see RUNBOOK.md)
+#   bash /workspace/lu/pod_pass1.sh <name> [pass1_only]   (start it with setsid nohup, see RUNBOOK.md; pass1_only: stop
+#   after pass 1 and its overview, no detection)
 # Needs: pod_setup.sh done; /workspace/lu/{*.py, level.json, keep.json, in/input.png} uploaded.
 # 1 pass 1, one part per GPU (any count) -> blend -> /workspace/tile/out/<name>.png
 # 2 detection image (half, q90) + review image (quarter) -> free ComfyUI's GPU memory -> Qwen, one part per GPU -> finds.json
@@ -36,6 +37,7 @@ Image.MAX_IMAGE_PIXELS = None
 im = Image.open("$W/review_image.png"); im.resize((im.width * 4 // 10, im.height * 4 // 10), Image.LANCZOS).save("$W/pass1_overview_10pct.jpg", quality=90)
 PY
 deactivate
+if [ "$2" = "pass1_only" ]; then md5sum $P1; echo PASS1_DONE; exit 0; fi   # no detection (setup ran pass1_only)
 echo "== $(date -u +%T) detection"
 if [ "$(ls $W/detect_*.json 2>/dev/null | wc -l)" != "$G" ]; then
   rm -f $W/detect_*.json
