@@ -1,6 +1,6 @@
 # Water look
 
-Still hole on the test-suite arena floor. Swimming stays parked.
+Still hole on the test-suite arena floor. Swimming: `Code/PLAN_swimming.md` (branch feat/swimming).
 
 ## Method
 
@@ -33,6 +33,7 @@ Headless geometry:
 - 2026-11-19: key 4 left as the sloped box. Key 5 dropped each corner straight down and cut the ground around the part that hangs outside the diamond. That read inverted, with a step on the top-right corner.
 - 2026-11-19: water_hole `GRASS = False` and `HOUR = 14`. Driver applies them once. Clock pin lives on Weather. Camera no longer checks for the hole.
 - 2026-11-21: key 5 mouth is key 4's diamond. Corners still drop straight down, 0.70 of the half-height. Ground covers anything outside the diamond. Near wall is hidden.
+- 2026-12-06: swimming planned, `PLAN_swimming.md`. Survey: water does nothing yet (no sink, slow, block); V unbound; running costs no stamina. Decisions and values in the plan.
 
 ## Tried and dropped
 
