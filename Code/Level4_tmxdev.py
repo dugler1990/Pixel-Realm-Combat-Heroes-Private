@@ -318,6 +318,34 @@ class Level4:
                 )
         return default
 
+    FLOOR_ITEMS_PATH = '../Graphics/Standard_Items/floor_items.json'
+    FLOOR_ITEMS_PER_ROW = 6
+    FLOOR_ITEMS_STEP = 90         # px between items (an icon is TILESIZE / 2 = 75): all on screen at the start
+    FLOOR_ITEMS_GAP = 100         # px from the spawn to the first column, so he does not pick them up at once
+
+    def _lay_floor_items(self):
+        """Items laid on the ground beside the player's spawn, per level (floor_items.json: level number -> item
+        ids), to pick up and try (walked over: picked up): a grid to the right of the spawn, centred on it."""
+        if not os.path.isfile(self.FLOOR_ITEMS_PATH):
+            return
+        with open(self.FLOOR_ITEMS_PATH, encoding='utf-8') as fh:
+            by_level = json.load(fh)
+        level = LAYOUT_TO_LEVEL.get(self.layouts_dir, self.level_number)
+        ids = by_level.get(str(level)) or []
+        mapping = getattr(self.item_spawner, 'item_mapping', None) or {}
+        x0, y0 = self._player_spawn()
+        rows = (len(ids) + self.FLOOR_ITEMS_PER_ROW - 1) // self.FLOOR_ITEMS_PER_ROW
+        x0 += self.FLOOR_ITEMS_GAP
+        y0 -= (rows - 1) * self.FLOOR_ITEMS_STEP / 2
+        for n, item_id in enumerate(ids):
+            cfg = mapping.get(item_id)
+            if cfg is None:
+                _game_flow_log.warning("floor item %r: not in the item list", item_id)
+                continue
+            row, col = divmod(n, self.FLOOR_ITEMS_PER_ROW)
+            pos = [x0 + col * self.FLOOR_ITEMS_STEP, y0 + row * self.FLOOR_ITEMS_STEP]
+            self.layout_manager.add_item_visual(self.item_spawner.create_item(copy.deepcopy(cfg), pos))
+
     def start_map(self,
                   input_manager,
                   selected_player_info_dir,
@@ -469,6 +497,8 @@ class Level4:
         self.layout_manager.set_player(self.player)
         self.attackable_sprites.add(self.player)
         self._seed_start_equipment()
+        if not restart:
+            self._lay_floor_items()
         # Level-authored climate when the layout specifies one (tmx 'climate_name'
         # property surfaces as layout_manager.climate_name), else the Settings default.
         self.weather = Weather(climate_by_name(getattr(self.layout_manager, 'climate_name', None)))

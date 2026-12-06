@@ -1092,8 +1092,9 @@ class PrintsWalk(Scene):
         centres = sorted(float((xs[0] + c) * texel) for _, _, c in prints)
         gaps = np.diff(centres) if len(centres) > 1 else np.array([])
         skin = level.player.mesh_skin
-        lo, hi = skin.skin.pack.ranges["move"]
-        step = (hi - lo + 1) * skin.px_per_frame / 2.0
+        walk = skin.clip_for("move")                  # the clip his walk plays (his weapon's style may give another)
+        lo, hi = skin.skin.pack.ranges[walk]
+        step = (hi - lo + 1) * skin.stride_px[walk] / 2.0
         median_gap = float(np.median(gaps)) if gaps.size else 0.0
         spacing_ok = gaps.size > 0 and abs(median_gap - step) <= self.tests["spacing_tol"] * step
         stone, _, _ = crop(self.ax + x0s + tol, self.ax + self.tests["walk_start_dx"] + self.tests["walk_px"],
@@ -1268,7 +1269,7 @@ class SwordSwing(Scene):
     WATCH = ("the barb holds the sword in a closed hand and slashes twice each facing down, left, up, right; "
              "the swing hits with his mesh and the blade")
     SECONDS = FAST_SECONDS = 9.0
-    SWORD, PIECE = "barb_weapons_sword", "barb_weapons/sword"
+    SWORD, PIECE = "barb_weapons_sword", "weapons/sword"
     FACINGS = ("down", "left", "up", "right")
     SWINGS = 8
 
@@ -1285,7 +1286,7 @@ class SwordSwing(Scene):
             if hero.action_controller.try_use_slot(hero, "weapon"):
                 self.swings += 1
             self.next_at = self.t + 1.0
-        if skin is not None and skin.skin.action == "attack":
+        if skin is not None and skin.skin.action == skin.clip_for("attack"):
             self.attack_frames += 1
             attack = getattr(level, "current_attack", None)
             body = hero.hit_shape()
@@ -1294,7 +1295,7 @@ class SwordSwing(Scene):
                 self.picture_frames += 1
             elif swing is not None and body is not None and swing.mask.count() > body.mask.count():
                 self.blade_frames += 1                   # the blade reaches past his body (not when it is in front)
-        closed = skin is not None and skin.skin.pack.name.endswith("@" + self.PIECE)
+        closed = skin is not None and skin.pose().key[2] == self.PIECE       # his pose holds the weapon's grip
         self.lines = [f"weapon {hero.weapon}   swing {self.swings}/{self.SWINGS}   facing {str(hero.status).split('_')[0]}",
                       f"hand {'closed' if closed else 'OPEN'}"]
 
@@ -1304,7 +1305,7 @@ class SwordSwing(Scene):
         if skin is None:
             return "fail", "no mesh hero"
         held = self.PIECE in skin.pieces
-        closed = skin.skin.pack.name.endswith("@" + self.PIECE)
+        closed = skin.pose().key[2] == self.PIECE
         not_body = self.PIECE in skin.held
         ok = (held and closed and not_body and hero.weapon == "sword" and self.swings == self.SWINGS
               and self.attack_frames and self.blade_frames and not self.picture_frames)
@@ -1656,8 +1657,74 @@ class IceFog(Scene):
         self.ghost = None
 
 
+class MeshWounds(Scene):
+    """Wounds on the mesh hero (docs/PLAN_mesh_pose_step3.md): in full plate with the sword he walks down; the
+    arm that holds the sword breaks (it hangs, no swing), then each leg (locked, slower), and the breaks bleed.
+    The limbs are named by role; the pose he is drawn and hit with carries them."""
+
+    NAME = "mesh_wounds"
+    WATCH = ("full plate and sword, walking down: the sword arm hangs with the sword (no swing), one leg locks "
+             "and he slows, then the other, slower again")
+    SECONDS = 9.0
+    FAST_SECONDS = 4.0
+    SWORD, PIECE = "barb_weapons_sword", "weapons/sword"
+
+    def setup(self, level):
+        import wounds
+        wear(level, FULL_PLATE + (self.SWORD,))
+        hero = level.player
+        hero.wounds.heal_all()
+        self.recovery = hero.health_recovery
+        hero.health_recovery = lambda: None          # regen is 1 hp a frame: it would hide the bleed
+        hero.health = hero.stats["health"]
+        self.start_health = hero.health
+        self.limb_hp = wounds.LIMB_HP
+        self.seen = {}
+        level.input_manager.current_key_states[pygame.K_DOWN] = True
+
+    def tick(self, level, dt):
+        hero = level.player
+        hurt = hero.wounds
+        limit = self.FAST_SECONDS if RUNTIME.fast_mode else self.SECONDS
+        now = pygame.time.get_ticks()
+        arm = hero.weapon_arm()
+        if self.t >= limit * 0.08 and "arm" not in self.seen:
+            hurt.hit(arm, self.limb_hp, now)
+            swung = hero.action_controller.try_use_slot(hero, "weapon")
+            self.seen["arm"] = (arm, hurt.can_swing(arm), bool(swung), hurt.speed_factor())
+        if self.t >= limit * 0.35 and "one" not in self.seen:
+            hurt.hit("leg_r", self.limb_hp, now)
+            self.seen["one"] = hurt.speed_factor()
+        if self.t >= limit * 0.65 and "two" not in self.seen:
+            hurt.hit("leg_l", self.limb_hp, now)
+            self.seen["two"] = hurt.speed_factor()
+        self.lines = [f"broken {' '.join(sorted(hurt.broken)) or 'none'}   weapon arm {arm}",
+                      f"speed x{hurt.speed_factor():.2f}   swing {'yes' if hurt.can_swing(arm) else 'no'}"
+                      f"   health {hero.health:.0f}"]
+
+    def decide(self, level):
+        hero = level.player
+        skin = getattr(hero, "mesh_skin", None)
+        if skin is None:
+            return "fail", "no mesh hero"
+        key = skin.pose().key
+        lost = self.start_health - hero.health
+        arm = self.seen.get("arm")
+        ok = (arm == ("arm_r", False, False, 1.0) and self.seen.get("one") == 0.6 and self.seen.get("two") == 0.35
+              and key[2] == self.PIECE and key[3] == ("arm_r", "leg_r", "leg_l") and lost > 0)
+        return ("pass" if ok else "fail"), (
+            f"arm (which, can swing, swung, speed) {arm}, one leg x{self.seen.get('one')}, two x{self.seen.get('two')}, "
+            f"pose holds {key[2]} with broken {key[3]}, health lost {lost:.0f}")
+
+    def teardown(self, level):
+        hero = level.player
+        hero.health_recovery = self.recovery
+        hero.wounds.heal_all()
+        level.input_manager.current_key_states[pygame.K_DOWN] = False
+
+
 SCENARIOS = (KnockbackMass, ArrowsStop, PlateShove, ArrowsWhereDrawn, PointsVsCapsules, PlateStops,
-             Haste, Fire, Ice, IceNaked, Desert, Lava, Holy, Venom, StuckArrows, SwordSwing)
+             Haste, Fire, Ice, IceNaked, Desert, Lava, Holy, Venom, StuckArrows, SwordSwing, MeshWounds)
 class PrintsMaterials(Scene):
     """Footprints: one walk over strips of deep sand, sand, hard sand and stone (test_ground.material_strips).
     Only thickness differs between the sands, so print depth must follow it."""
@@ -2163,8 +2230,9 @@ class SnowSink(Scene):
     drawn before). His drawn top and bottom rows are measured against his hit shape (swing_shape, which
     follows the sink), taken in the tick that asks: the level draws before it updates, so that is the pose
     drawn. Their offsets on snow and deep snow must match stone's (no sink: laid over the middle of the water,
-    which is deep since PLAN_swimming.md) within 1 px. Then he walks the deep snow for a look. R: trench
-    option on/off."""
+    which is deep since PLAN_swimming.md): the top within 1 px, the bottom within 2 (sunk, picture and hit shape
+    are cut at the same snow line; with no sink the bottom is his sole, where the hit shape hangs 1-2 px below
+    the picture, by idle frame). Then he walks the deep snow for a look. R: trench option on/off."""
 
     NAME = "snow_sink"
     WATCH = ("he stands on deep snow (shins under the snow, a band above the cut), snow (ankles), stone laid on "
@@ -2239,7 +2307,7 @@ class SnowSink(Scene):
 
                 skin = hero.mesh_skin                 # his top unsunk: the same frame's outline at the ground feet
                 cloud = mesh_points.worn_cloud(skin.skin.pack, [(n, p.pack) for n, p in skin.pieces.items()])
-                whole = cloud.outline(skin.skin.frame_index, skin.yaw_deg(), hero._mesh_scale(skin))
+                whole = cloud.outline(skin.pose(), skin.yaw_deg(), hero._mesh_scale(skin))
                 top0 = int(mesh_ground_feet(hero)[1]) + whole.dy + min(r.top for r in whole.mask.get_bounding_rects())
                 self.state = (sinking.sink_px(hero), sinking.goal(hero), hero.swing_shape(),   # what this frame draws
                               mesh_ground_feet(hero)[1], skin.skin.frame_index, top0)
@@ -2333,8 +2401,8 @@ class SnowSink(Scene):
             want = mats[name].get("sink_frac", 0.0) * h
             if abs(r["sink"] - want) > 1e-3:
                 bad.append(f"{name} sink {r['sink']:.2f} != {want:.2f}")
-            for edge in ("top", "bottom"):
-                if abs(r[edge] - dry[edge]) > 1:
+            for edge, slack in (("top", 1), ("bottom", 2)):
+                if abs(r[edge] - dry[edge]) > slack:
                     bad.append(f"{name} {edge} {r[edge]:+d} vs stone {dry[edge]:+d}")
             # his top moves down by sink x cos(elev) from this frame's unsunk outline
             want_shift = r["sink"] * math.cos(math.radians(VIEW_ELEVATION_DEG))
@@ -2960,6 +3028,204 @@ class SnowMonsters(Scene):
     def teardown(self, level):
         remove_enemies(level)
         clear_test_ground(level)
+
+
+class ArmedReel(Scene):
+    """The sword clips in the barb's pack, shown one after another for a look (PLAN_armed_in_game.md step 3):
+    full plate and the sword, each `sword_1h_*` clip from the front and from his right side, then the switches
+    idle -> walk -> run -> walk -> idle, then today's six clips. Nothing in the game plays the sword clips yet:
+    while the scene runs it sets his clip and frame itself, in place of PlayerMesh.update."""
+
+    NAME = "armed_reel"
+    WATCH = "each sword clip, front then right side; then the switches; then today's six"   # short: it must fit
+    SWORD, PIECE = "barb_weapons_sword", "weapons/sword"
+    STYLE = "sword_1h_"
+    BIG = 3.0                       # the look only: his drawn size during the scene
+    FRONT, SIDE = 90.0, 0.0         # screen headings: towards the camera; to the right (his right side to the camera)
+    LOOPS = {"idle": 1, "move": 3, "run": 4}                 # times a loop is shown; every other clip plays once
+    ORDER = ("idle", "move", "run", "jump", "cast", "hit", "step_fwd", "step_back", "step_left", "step_right",
+             "backstep")
+    SIX = ("idle", "move", "run", "attack", "cast", "jump")
+    SWITCHES = (("idle", 1.5), ("move", 2.0), ("run", 2.0), ("move", 2.0), ("idle", 1.5))
+    FAST = 6.0                      # headless: this many times the pace
+
+    def _plan(self, ranges, fps):
+        """[(label, clip, heading, frames to show)]: whole plays of each clip, then the switches by time."""
+        plan = []
+        for heading, view in ((self.FRONT, "front"), (self.SIDE, "right side")):
+            for short in self.ORDER:
+                clip = self.STYLE + short
+                if clip in ranges:
+                    n = ranges[clip][1] - ranges[clip][0] + 1
+                    plan.append((f"{clip}   ({view})", clip, heading, n * self.LOOPS.get(short, 1)))
+        for short, seconds in self.SWITCHES:
+            if self.STYLE + short in ranges:
+                plan.append((f"switch: {self.STYLE + short}", self.STYLE + short, self.FRONT, int(seconds * fps)))
+        for clip in self.SIX:
+            if clip in ranges:
+                n = ranges[clip][1] - ranges[clip][0] + 1
+                plan.append((f"today's {clip}   (front)", clip, self.FRONT, n * self.LOOPS.get(clip, 1)))
+        return plan
+
+    def setup(self, level):
+        wear(level, FULL_PLATE + (self.SWORD,))
+        hero = level.player
+        self.skin = skin = getattr(hero, "mesh_skin", None)
+        self.plan, self.at, self.frame, self.last_shown = [], 0, 0.0, False
+        self.shown, self.outside, self.missing = {}, 0, []
+        if skin is None:
+            return
+        pack = skin.skin.pack
+        self.fps = float(pack.fps)
+        self.missing = [self.STYLE + c for c in self.ORDER if self.STYLE + c not in pack.ranges]
+        self.plan = self._plan(pack.ranges, self.fps)
+        total = sum(n for *_, n in self.plan) / self.fps
+        ticks = 2 * len(self.plan) / 30.0                    # each part: a tick on its last frame, a tick to move on
+        type(self).SECONDS, type(self).FAST_SECONDS = total + ticks + 1.0, total / self.FAST + ticks + 1.0
+        self.height_px, skin.height_px = skin.height_px, skin.height_px * self.BIG
+        skin.update = self._pose_him                         # in place of PlayerMesh.update, until teardown
+
+    def _pose_him(self, player, dt=None):
+        """Called by Player.update: the reel's clip and frame, not the one his state would pick."""
+        if self.at >= len(self.plan):
+            return
+        _, clip, heading, _ = self.plan[self.at]
+        m = self.skin.skin
+        m.set_action(clip)
+        lo, hi = m.pack.ranges[clip]
+        m.frame = float(int(self.frame) % (hi - lo + 1))
+        self.skin.facing_deg = heading
+        self.skin.broken = ()
+        self.outside += not (lo <= m.frame_index <= hi)
+        self.shown[clip] = max(self.shown.get(clip, 0), int(m.frame) + 1)
+
+    def tick(self, level, dt):
+        hero = level.player
+        hero.direction.update(0, 0)
+        if self.at < len(self.plan):
+            label, clip, _, frames = self.plan[self.at]
+            if self.last_shown:                              # its last frame was on screen: the next part
+                self.at, self.frame, self.last_shown = self.at + 1, 0.0, False
+                return
+            step = dt * self.fps * (self.FAST if RUNTIME.fast_mode else 1.0)
+            self.frame = min(self.frame + step, frames - 1.0)    # never past the part's last frame, at any pace
+            self.last_shown = self.frame >= frames - 1.0
+            lo, hi = self.skin.skin.pack.ranges[clip]
+            self.lines = [f"{self.at + 1}/{len(self.plan)}   {label}",
+                          f"frame {int(self.frame) % (hi - lo + 1) + 1} of {hi - lo + 1}"]
+
+    def decide(self, level):
+        if self.skin is None:
+            return "fail", "no mesh hero"
+        ranges = self.skin.skin.pack.ranges
+        want = {clip for _, clip, _, _ in self.plan}
+        short = sorted(c for c in want if self.shown.get(c, 0) < ranges[c][1] - ranges[c][0] + 1)
+        held = self.PIECE in self.skin.pieces
+        ok = held and not self.missing and not short and not self.outside and self.at >= len(self.plan)
+        return ("pass" if ok else "fail"), (
+            f"sword held {held}; {len(want)} clips shown to their last frame"
+            + (f", not to the end: {short}" if short else "")
+            + (f"; not in the pack: {self.missing}" if self.missing else "")
+            + f"; frames shown outside their clip {self.outside}; reel parts {self.at}/{len(self.plan)}")
+
+    def teardown(self, level):
+        if self.skin is not None:
+            self.skin.__dict__.pop("update", None)           # PlayerMesh.update again
+            self.skin.height_px = self.height_px
+
+
+class ArmedPlay(Scene):
+    """The game plays the sword clips (PLAN_armed_in_game.md step 4): full plate and the sword, and the hero's own
+    update picks every clip. He stands, walks, runs, leaps (a full charge) and casts: each shows the clip his
+    weapon's style gives that state (clips.json "sets"); the swing shows today's attack. Game size, game speeds."""
+
+    NAME = "armed_play"
+    WATCH = "sword in hand: he stands, walks, runs, leaps, casts with the sword clips; the swing is today's"
+    SWORD, PIECE = "barb_weapons_sword", "weapons/sword"
+    # (what he does, seconds or None: until it is over, the state it shows)
+    STEPS = (("stand", 3.0, "idle"), ("walk right", 3.0, "move"), ("run right", 2.0, "run"),
+             ("walk left", 3.0, "move"), ("run left", 2.0, "run"), ("stand", 1.5, "idle"),
+             ("leap right", None, "jump"), ("stand", 1.5, "idle"), ("leap left", None, "jump"), ("stand", 1.5, "idle"),
+             ("cast", 1.0, "cast"), ("cast", 1.0, "cast"), ("swing", 1.0, "attack"), ("swing", 1.0, "attack"),
+             ("stand", 2.0, "idle"))
+    LEAP_SECONDS = 2.5              # room in the scene's length for one charged leap (charge, flight)
+    KEYS = {"right": pygame.K_RIGHT, "left": pygame.K_LEFT}
+
+    def setup(self, level):
+        wear(level, FULL_PLATE + (self.SWORD,))
+        self.skin = getattr(level.player, "mesh_skin", None)
+        total = sum(sec or self.LEAP_SECONDS for _, sec, _ in self.STEPS) + 1.0
+        type(self).SECONDS = type(self).FAST_SECONDS = total     # game time: the same length headless
+        self.at, self.t0, self.begun = 0, 0.0, False
+        self.shown = {}             # step -> ticks its state's clip was on screen
+        self.seen, self.outside, self.updated = set(), 0, False
+        self.error = ""
+
+    def tick(self, level, dt):
+        hero, skin = level.player, self.skin
+        keys = level.input_manager.current_key_states
+        for key in self.KEYS.values():
+            keys[key] = False
+        hero.running = False
+        if skin is None or self.error:
+            return
+        m = skin.skin
+        lo, hi = m.pack.ranges[m.action]
+        if self.updated:                                         # his own update has run with the sword on
+            self.seen.add(m.action)
+            self.outside += not (lo <= m.frame_index <= hi)
+        self.updated = True
+        if self.at >= len(self.STEPS):
+            self.lines = [f"done   {m.action}"]
+            return
+        what, seconds, role = self.STEPS[self.at]
+        act, _, way = what.partition(" ")
+        since = self.t - self.t0
+        self.shown[self.at] = self.shown.get(self.at, 0) + (m.action == skin.clip_for(role))
+        over = seconds is not None and since >= seconds
+        if act in ("walk", "run"):
+            keys[self.KEYS[way]] = not over
+            hero.running = act == "run" and not over
+        elif act == "leap":
+            leap = hero.action_controller.evasion_abilities.get("leap_slam")
+            if leap is None:
+                self.error = "the hero has no leap_slam"
+                return
+            if not self.begun:                                   # hold the charge: it launches itself when full
+                hero.direction.update(0, 0)
+                self.begun = leap.on_press(hero, hero.action_controller._context(), direction=way)
+            else:
+                over = hero._charge_runtime is None and hero._leap_runtime is None
+        elif act in ("cast", "swing") and not self.begun and not hero.attacking:
+            hero.status = "down"
+            self.begun = hero.action_controller.try_use_slot(hero, "magic" if act == "cast" else "weapon")
+        self.lines = [f"{self.at + 1}/{len(self.STEPS)}   {what}", f"clip {m.action}   frame {int(m.frame) + 1} of {hi - lo + 1}"]
+        if over:
+            self.at, self.t0, self.begun = self.at + 1, self.t, False
+
+    def decide(self, level):
+        if self.skin is None:
+            return "fail", "no mesh hero"
+        if self.error:
+            return "fail", self.error
+        skin = self.skin
+        held = self.PIECE in skin.pieces
+        want = {skin.clip_for(role) for _, _, role in self.STEPS}
+        never = [f"{i + 1} {self.STEPS[i][0]}" for i in range(len(self.STEPS)) if not self.shown.get(i)]
+        ok = (held and skin.style() == "sword_1h" and self.at >= len(self.STEPS) and not never
+              and self.seen == want and not self.outside)
+        return ("pass" if ok else "fail"), (
+            f"sword held {held}, style {skin.style()}; steps {self.at}/{len(self.STEPS)}"
+            + (f", their clip never shown: {never}" if never else ", each showed its clip")
+            + f"; clips shown {sorted(self.seen)}"
+            + (f", expected {sorted(want)}" if self.seen != want else "")
+            + f"; frames outside their clip {self.outside}")
+
+    def teardown(self, level):
+        keys = level.input_manager.current_key_states
+        for key in self.KEYS.values():
+            keys[key] = False
+        level.player.running = False
 
 
 # --- swimming (Code/PLAN_swimming.md) ----------------------------------------------------------------
@@ -3694,7 +3960,7 @@ class WaterFloe(_Steps):
 # Named only. A full combat run does not dig a hole or open the fog circle.
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
                    PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk, SnowLand, SnowMonsters, Wave, IceFog,
-                   RunStamina, WaterWade, WaterSwim, WaterEdges, WaterDive, WaterFloe)
+                   ArmedReel, ArmedPlay, RunStamina, WaterWade, WaterSwim, WaterEdges, WaterDive, WaterFloe)
 
 
 # --- conditions ------------------------------------------------------------------------------------
@@ -3764,6 +4030,7 @@ class TestSuiteDriver:
         hero.velocity.update(0, 0)
         hero.direction.update(0, 0)
         wear(level, ())
+        hero.wounds.heal_all()
         now = pygame.time.get_ticks()           # a fresh temperature at mild air, no sun
         level.air = level.sun = 0.0
         temperature.forget(hero, now)

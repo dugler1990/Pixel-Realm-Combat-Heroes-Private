@@ -1,0 +1,164 @@
+# Mesh pose: process (skeleton, one pose per tick)
+
+Rules: `ARCHITECTURE_mesh_pose.md`. Plans: `PLAN_mesh_pose_step2.md`, `_step3.md`, `_step4.md`. Branch `feat/weapons`, worktree
+`C:\Users\Douglas\Pixel-Realm-weapons`.
+
+## Method that works
+
+- A character's skeleton file (parents, rest matrices, stamp, origin), from the weapons worktree; the clips
+  blend is opened, never saved (~10 s):
+  ```
+  $env:OUTFIT_DATA_ROOT = "C:/Users/Douglas/Pixel-Realm-Combat-Heroes-Boss"
+  $bpy = "C:/Users/Douglas/Pixel-Realm-Combat-Heroes-Boss/tools/boss_sprite_pipeline/.venv-bpy/Scripts/python.exe"
+  & $bpy tools/boss_sprite_pipeline/export_skeleton.py Graphics/Meshes/barb --character barb
+  ```
+  Check: `pytest tests/test_skeleton.py tests/test_mesh_pose.py` (the stamp test needs `OUTFIT_DATA_ROOT`).
+- Mark the packs on a body's skeleton (after a new skeleton file, or to check):
+  `Code/sprite_venv/Scripts/python.exe -m tools.boss_sprite_pipeline.stamp_packs barb [--dry-run]`. A pack is
+  stamped only when its bones and stored motion equal the body's; the rest are listed. New pieces are stamped
+  by `export_outfit.py`. A weapon has no stamp (it is on no skeleton); a body's grip file for it has.
+- A weapon (step 4): `Graphics/Meshes/weapons/<weapon>/` = one rigid shape in grip space (origin the grip
+  point, +Z handle to tip); `Graphics/Meshes/<body>/grips/<weapon>.json` = that body's socket and closed
+  fingers. In the pose: slot `attach_slot(body)` = the carrying hand's finished matrix x socket x size
+  (`mesh_pose.hero_pose`, `Pose.attach`). Made by a weapon outfit's export + install
+  (`tools/boss_sprite_pipeline/PROCESS_weapons.md`). An existing weapon for another body, from his grip run:
+  `python -m tools.boss_sprite_pipeline.weapon_attach --grip <run grip folder> <body pack folder> <weapon>`.
+  Check: `pytest tests/test_attachments.py tests/test_weapon_attach.py`.
+- Posed bone in the world = skin matrix x bind matrix, bind = armature world x `matrix_local` x its inverse.
+  Local = inverse(parent's posed) x own posed. Skin = posed x inverse(bind).
+- Blend poses relative to the parent (rotation slerp per bone, root position lerp), then rebuild.
+- The pack's bone order = the armature's deform bones in order, then `__identity__`.
+
+## Known errors
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| A crossfade crumples an arm, joints open | blended the finished (world) matrices | blend relative to the parent |
+| A held weapon is drawn at his root, or the depth box raises IndexError | a rigid pack read slot 0, or the pose's slots were indexed by his bone count | the draw passes `slot=pose.attach[name]`; `pose_box` reads his bone slots only (4.2) |
+| "piece 'weapons/x' not loaded: barb has no grip for it" | no `Graphics/Meshes/<body>/grips/x.json` | `weapon_attach --grip` from that body's grip run |
+| He stands and turns beside his spot | the pack's pivot is the middle of every clip's reach (`export_mesh_runtime.py`) | origin from the skeleton (R8, step 2.5) |
+- `tests/damage/test_temperature.py::test_a_hot_plate_delays_the_ghosts_blue` fails when the tests before it
+  in the same run take 20 s or more: a hit time from the real clock (28,345 ms) lands in its simulated 20,000 ms.
+  Passes alone. From main, not fixed. Keep `tests/test_mesh_pose.py` fast (the all-frames check loads each
+  pack once: 20 s -> 2.4 s).
+- The footprint and snow scenes need a window (GPU print pass): headless they report "no GPU print support" or
+  crash on `CPUBackend`. Run them alone, windowed (`--hold-seconds 0`). Their level art is ignored by git:
+  link it into the worktree first (`docs/WORKTREES.md` step 2).
+
+## Log
+
+- 2026-12-03: five reviews of the direction (2 Sonnet, Opus medium / high / extra high): right direction, with
+  changes; folded into the architecture doc.
+- 2026-12-03: spike on the barb. 29 deform bones, order = the pack's. Local rotations rigid (det 1.00000, orth
+  5e-06). Non-root local positions constant over 285 frames (0.00000 of height). Skin matrices rebuilt from
+  locals: 1.8e-07 (float32). Crossfade half-way, joint opening / height: world blend idle->attack median 0.117,
+  max 0.450 (hand, bone_16); parent-relative 0.000 on all five clip pairs. Pivot (0.137, -0.067, -0.531) against
+  rest centre (0.000, 0.002), floor -0.504; per clip centre from (-0.019, 0.017) idle to (0.134, -0.212) attack.
+- 2026-12-03: which mapping the game's barb uses: `characters/barb/view/v1/clips` (live mapping, baked
+  2026-11-21; `player_clips.py` header), not `snapshots/kinref` (2026-11-29). Same clips (`walk_v1_02`,
+  `run_v1_02`); the game cuts one stride (walk f27-58, run f22-38) and removes travel.
+- 2026-12-03 step 2.1 (9d6c8344): `export_skeleton.py`, `Code/skeleton.py`, `Graphics/Meshes/barb/skeleton.json`
+  (29 bones, stamp d2281fd9771e = the rig record's, root bone_0, origin (0.002, 0.007, -0.504), height 1.004).
+  First run stopped: two parentless bones (`bone_0`, `neutral_bone`); the root now comes from the roles file.
+  `tests/test_skeleton.py` 6 pass: all 285 frames to parent-relative and back within 2e-07; bones below a root
+  keep their rest place.
+- 2026-12-03 step 2.2 (a5fbaef9): `Code/mesh_pose.py` (`Pose`, `hero_pose`), `PlayerMesh.pose()`.
+  `tests/test_mesh_pose.py` 4 pass: the pose against today's gripped copies, 13 weapons x 285 frames: max
+  difference 0.00e+00. Nothing reads the pose yet (2.3, 2.4). Mesh / equipment / damage tests (8 files +
+  tests/damage): 403 pass, 2 fail, neither from this step (`club` has no attack def in `attacks.json`: from the
+  weapons-in-game commit cebb74d1; `catches` layer field: from main). Test suite `sword_swing` headless: PASS.
+- 2026-12-03 trial (scratchpad, nothing in the repo): the game on the kinref clips by baking bones only (a
+  bones-only bake of the live clips blend reproduces the pack's `skin_mats` exactly, difference 0.0) and
+  swapping the motion into every barb pack at load. Kinref clips lack the source's first frame: cut frames one
+  earlier.
+- 2026-12-03 stamps (P3): `stamp_packs.py barb`: 26 stamped (barb, barb_armour, fullplate x 10, loincloth,
+  weapons x 13; motion equal to the body's, difference 0.0), 2 left alone (demon, demon_backup: other bones).
+  `pack.json` only: +2 / -1 lines each.
+- 2026-12-03 footprints merge, dry run (`git merge-tree`): main <- feat/footprints conflicts in `player_mesh.py`,
+  `render_backend.py`, `test_suite_driver.py`; the footprints folder had uncommitted work. Not merged; 2.3 waits.
+- 2026-12-04: footprints on main (0652e821, pushed); main merged into `feat/weapons` (4e2d75dc), no conflicts.
+- 2026-12-04 step 2.3: `draw_mesh_boss(..., pose=)`, `GPUBackend._pose_row` / `_bones_texture`, `PlayerMesh.draw`
+  body + pieces with `pose()`, print pass too; `set_pieces` makes no gripped copies and refuses a piece without
+  the body's stamp; `piece_frames` gone. Checks: `tests/test_mesh_pose.py` GL stubbed, barb + 10 plate pieces +
+  weapon drawn twice: 24 draws, bone textures made = [(120, 1)], 1 fill, the texels = the pose's matrices; a
+  new frame: 1 more fill; the body drawn by frame: its (120, 285) texture then. Pose, skeleton, equipment,
+  mesh-player, armour-hit tests: 54 pass. Test suite headless: `sword_swing` PASS (hand closed True, swings 8),
+  `stuck_arrows` ran. Full run: all PASS or PROBE except `plate_stops` FAIL (plate 15, skin 0); alone, twice,
+  PASS (plate 14, skin 1): no arrow reached the bare head in the full run; the hit code is not touched by
+  this step; not compared with a full run before the change.
+- Not checked: the footprint and snow scenes in this worktree (`prints_walk`, `prints_land`, `snow_sink`: "art
+  missing", their level art is ignored by git and only in the main folder), so the print pass with a pose has
+  run in no scene yet.
+- 2026-12-04 step 2.4: `PointCloud.posed / outline / reach_box(pose, ...)`, `WornCloud` on the one pose (no
+  per-pack stack, no `frames_of`), capsules `_pose_capsule_ends(pack, mats)` with `pose=` on
+  `projected_capsules / capsule_screen_bounds / build_body_mask / MeshBoss.body_mask / body_bounds`;
+  `Player.hit_rect / swing_shape / hit_outline / hit_shape`, `body_regions`, `stuck_arrows`, `sinking` read
+  `skin.pose()`; `gripped()` removed. Checks:
+  - Old code against new, saved before the change (scratch `baseline.py` / `after.py`), 285 frames, no weapon:
+    body points (2,527), body + 10 plate pieces (5,028), capsule ends (56), reach boxes, projected capsules,
+    one outline's labels: max difference 0.00e+00 on each.
+  - `tests/test_mesh_pose.py`, old maths written out in the test: pose against closed copies, 13 weapons x 285
+    frames, 0.00e+00; hit points of body + plate + weapon (5,192 points x 285 frames) 5.96e-08 of a body 1.215
+    tall; capsule ends 0.00e+00. File runs in 4.5 s.
+  - pytest (pose, skeleton, equipment, mesh player, damage, body capsules, body hides, mesh contact, sinking):
+    432 pass, 3 fail, the same 3 on main's code (`test_layer_fields_are_item_properties`, 2 in
+    `test_mesh_contact`).
+  - Test suite, windowed, alone: `snow_sink` PASS (sink 20.5 / 4.9 / 0, drawn off hit 0.0 / 0.1 / 0.0 %, top
+    moved +14 / +3 / +1), `snow_land` PASS (37.0, hole 36.5, 24 grains), `prints_land` PASS (9.99 / 3.00 / 2001
+    / 2222), `prints_contact` PASS (soles [10, 8]), `prints_moves` PASS. Headless: `sword_swing` PASS; full
+    run as the footprints notes' baseline (`knockback_mass`, `plate_stops` FAIL, known there; 4 PASS; 10
+    probes).
+- 2026-12-04 step 2.5 (the user's look: the barb with a weapon OK): stored pivot (0.137, -0.067, -0.531),
+  origin (0.002, 0.007, -0.504). Root off his spot, first frame of idle / move / run / jump: 0.00 % of his
+  height (stored 15.3 %); attack 0.9 %, cast 2.8 %. Inside a clip the root moves: idle up to 4.5 %, attack
+  16.5 %, cast 7.4 %, jump 6.1 %, move 3.9 %, run 2.8 % (the clips' own motion). Lowest point against the floor:
+  idle +0.2..+0.7 %, cast +0.1..+1.5 %, move -2.3..+0.9 %, attack +4.8..+7.5 %, run +3.5..+10.5 %, jump
+  -2.7..+42.8 % (run and attack never touch the ground: the clips). Pose box: body + 10 plate + each of 13
+  weapons, every 3rd frame, no vertex outside (scratch `origin.py`); volume 0.98 x the stored body box on
+  average, 2.24 x at most. Tests: 12 in `tests/test_mesh_pose.py` (11 s), wider set 435 pass + the 3 known.
+  Scenes windowed: `snow_land`, `prints_land` (10.00 / 3.00 / 2001 / 2222), `prints_contact`, `prints_moves`
+  PASS; headless `sword_swing` PASS, full run as the baseline. `snow_sink` 1 PASS of 4, then 6 of 6 with its
+  bottom rule at 2 px (the plan, 2.5). The shadow now starts at his feet (before he stood beside it).
+- `tests/test_render_backend.py` in the same run as `tests/damage`: 32 fail, on main's code too (it closes
+  the window the others load textures through). The GL-stub tests here open one if it is gone.
+- 2026-12-04 step 3 planned (`docs/PLAN_mesh_pose_step3.md`, waits for the user's check). Read on
+  `feat/mesh-wounds` (993bac39): its `arm_r` / `leg_r` are his left limbs (bones 7-12, 20-23; `regions.json`
+  and the Boss roles: +X is his left), the weapon hand in all 13 `grip.json` is `bone_16` (right).
+- 2026-12-04 step 3 built (3.1-3.5; numbers in `docs/PLAN_mesh_pose_step3.md` and
+  `docs/damage/NOTES_mesh_wounds.md`): `roles.json` + `Code/roles.py`; `hero_pose(..., broken=)`, key =
+  (body, frame, grip, broken limbs); `wounds.py` and hooks; scene `mesh_wounds`. Checks: 28 tests in the four
+  wound / roles files; wider set 527 pass, 9 fail and the same 9 fail on main's code; headless suite as the
+  baseline plus `mesh_wounds` PASS; windowed `mesh_wounds` PASS (health lost 26). Not done: the user's look.
+- 2026-12-04 step 3, the user's look (four-panel picture: healthy, sword arm, both legs, all four): not too
+  bad, will need tweaks, move on.
+- 2026-12-04 step 4 planned (`docs/PLAN_mesh_pose_step4.md`, waits for the user's check). Measured for it:
+  all 13 `barb_weapons` packs have every vertex weighted 1.0 to `bone_16`; moved into grip space with the
+  grip runs' numbers (`outfits/<outfit>/grip/grip.json` `matrix_world_rest`, `grip_point_model`) and placed
+  back by hand x socket, 13 x 285 frames: worst 1.2e-07 against today's vertices (scratch script, float32).
+- 2026-12-05 step 4 built (4.1-4.5; user: yes to X1-X5; numbers in `PLAN_mesh_pose_step4.md`). 13 weapons
+  converted (`weapon_attach.py`, da84d989), the pose places them (72167f1a), `barb_weapons/` removed and the
+  13 items repointed (e0ef9602), pipeline export / install write the new files. Checks: against the skinned
+  packs before they went, 13 x 285 frames: vertices 1.19e-07, his bones 0.0, weapon hit points 1.19e-07; GPU
+  pictures old against new: 0.2 % of figure pixels differ by 1/255; gladius through the pipeline = the
+  converted files, 0.0; headless suite as the baseline; windowed `prints_contact`, `sword_swing`, `snow_sink`
+  PASS.
+- 2026-12-05 whole `tests` folder after step 4 (18 min): 1,621 pass, 73 fail, 7 errors. The same 28 files on
+  main's code (main folder): all but four of those fail there too. The four: two `test_temperature` (the
+  wall-clock one above), `test_headless_level::test_server_run_skips_render_but_simulates_identically` (fails
+  alone on main too; passes after `test_server_players` in one run), and
+  `test_server_players::test_server_player_records_damage_without_applying`: mine, from step 3.3 (the wound
+  hook read `ctx.source_kind` on a hit that cost no health); fixed b8ca27a8.
+
+## Tried and dropped
+
+- Pieces drawn with the body's stored matrices (`PLAN_shared_motion.md`, 2026-12-03): planned, reviewed, not
+  built. Fixes pieces only; grip copies, export and blending stay. Superseded by one pose per tick.
+- Blending the stored finished matrices per bone (rotation slerp + position lerp), 2026-12-03: measured, joints
+  open up to 0.45 of his height. Needs parents and rest pose.
+- Parents and joint pivots recovered from the motion alone (no skeleton file), 2026-12-03 (review, Sonnet):
+  least squares residual 0.56 against a height of about 1.2; two bones got the same pivot. `feat/mesh-wounds`
+  does a version of this (`_nearest_parent`).
+- One shared skeleton per body type, 2026-12-03: not planned. It does not remove per-character outfit fitting
+  or clip review; a shared role vocabulary gives the portability the game code needs.
+- Merging `feat/mesh-wounds` first as the base, 2026-12-03: dropped. Its pose patch is draw-only and names barb
+  bone numbers; its rules and tests are kept and its pose part is redone in step 3.

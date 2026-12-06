@@ -2,11 +2,12 @@
 
     Code/sprite_venv/Scripts/python.exe tools/boss_sprite_pipeline/_checks/draw_equipment.py <out.png>
         [--body barb] [--pieces barb_fullplate/chest,...|all|none] [--px 260] [--clips idle,move,attack]
-        [--strip attack]
+        [--strip attack] [--broken arm_r,leg_l]
 
 Rows: the --clips (idle: first frame; the others: middle). Columns: facing down, down-left, left, up (screen
 headings 90, 135, 180, 270). --strip <clip>: instead, rows are the four headings and columns every frame of that
 clip (a swing, frame by frame). Same body pivot / scale / frame for every piece; each figure drawn on its own.
+--broken: his broken limbs (wounds.py; roles.py names), as the pose hangs or locks them.
 """
 from __future__ import annotations
 
@@ -36,6 +37,7 @@ def main():
     ap.add_argument("--px", type=int, default=260)
     ap.add_argument("--clips", default="idle,move,attack")
     ap.add_argument("--strip")
+    ap.add_argument("--broken", default="")
     a = ap.parse_args()
     if a.pieces == "all":
         pieces = sorted(os.path.relpath(p, "../Graphics/Meshes").replace("\\", "/")
@@ -50,7 +52,8 @@ def main():
     backend = create_backend(cw, ch)              # one figure at a time: no window wider than the screen
     m = PlayerMesh(a.body, a.px)
     m.set_pieces(pieces)
-    print("pieces", list(m.pieces), flush=True)
+    m.broken = tuple(limb for limb in a.broken.split(",") if limb)
+    print("pieces", list(m.pieces), "broken", m.broken, flush=True)
     if a.strip:
         m.skin.set_action(a.strip)
         lo, hi = m.skin.pack.ranges[m.skin.action]

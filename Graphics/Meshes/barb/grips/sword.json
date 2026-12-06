@@ -1,7 +1,37 @@
 {
+ "version": 1,
+ "stamp": "d2281fd9771e",
+ "weapon": "weapons/sword",
+ "size": 1.0,
  "hands": [
   {
-   "hand": "bone_16",
+   "role": "arm_r",
+   "socket": [
+    [
+     -0.23799810330748053,
+     0.8384931463279793,
+     0.49018991430255904,
+     -0.2598485928506761
+    ],
+    [
+     -0.10394459095913232,
+     0.479804749770638,
+     -0.8711962543080669,
+     -0.029697068921395203
+    ],
+    [
+     -0.9656875399591632,
+     -0.25829565551619593,
+     -0.027035798409584946,
+     -0.014369403409992147
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
    "fingers": {
     "bone_17": [
      [
@@ -89,5 +119,7 @@
    }
   }
  ],
- "made_by": "weapon_grip.py front_back_from_front.glb on clips.blend"
+ "handle_radius": 0.006685485121122283,
+ "made_by": "weapon_attach.py barb_weapons/sword + weapon_grip.py front_back_from_front.glb on clips.blend",
+ "style": "sword_1h"
 }

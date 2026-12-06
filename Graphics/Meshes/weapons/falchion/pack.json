@@ -1,0 +1,23 @@
+{
+ "format": "rigid",
+ "version": 1,
+ "verts": 123063,
+ "tris": 45305,
+ "albedo": "albedo.png",
+ "bbox": [
+  [
+   -0.042085036635398865,
+   -0.013593082316219807,
+   -0.05426834896206856
+  ],
+  [
+   0.042064864188432693,
+   0.013686460442841053,
+   0.3956952393054962
+  ]
+ ],
+ "length": 0.44996359944343567,
+ "space": "grip: origin = the grip point, +Z = handle to tip, the model's own axes, real size",
+ "made_by": "weapon_attach.py barb_weapons/falchion + weapon_grip.py front_back_from_front.glb on clips.blend",
+ "handle_radius": 0.008975214801057549
+}

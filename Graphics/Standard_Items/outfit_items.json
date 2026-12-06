@@ -168,11 +168,179 @@
   "positions": [],
   "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_sword.png",
   "effect": {
-   "mesh_piece": "barb_weapons/sword",
+   "mesh_piece": "weapons/sword",
    "weapon": "sword",
    "side": "r"
   },
   "effect_type": "weapon_equip",
   "outfit": "barb/sword_a"
+ },
+ {
+  "item_id": "barb_weapons_club",
+  "item_type": "weapon",
+  "spawn_type": "droppable",
+  "positions": [],
+  "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_club.png",
+  "effect": {
+   "mesh_piece": "weapons/club",
+   "weapon": "club",
+   "side": "r"
+  },
+  "effect_type": "weapon_equip",
+  "outfit": "barb/club_a"
+ },
+ {
+  "item_id": "barb_weapons_club_b",
+  "item_type": "weapon",
+  "spawn_type": "droppable",
+  "positions": [],
+  "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_club_b.png",
+  "effect": {
+   "mesh_piece": "weapons/club_b",
+   "weapon": "club",
+   "side": "r"
+  },
+  "effect_type": "weapon_equip",
+  "outfit": "barb/club_b"
+ },
+ {
+  "item_id": "barb_weapons_club_c",
+  "item_type": "weapon",
+  "spawn_type": "droppable",
+  "positions": [],
+  "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_club_c.png",
+  "effect": {
+   "mesh_piece": "weapons/club_c",
+   "weapon": "club",
+   "side": "r"
+  },
+  "effect_type": "weapon_equip",
+  "outfit": "barb/club_c"
+ },
+ {
+  "item_id": "barb_weapons_club_d",
+  "item_type": "weapon",
+  "spawn_type": "droppable",
+  "positions": [],
+  "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_club_d.png",
+  "effect": {
+   "mesh_piece": "weapons/club_d",
+   "weapon": "club",
+   "side": "r"
+  },
+  "effect_type": "weapon_equip",
+  "outfit": "barb/club_d"
+ },
+ {
+  "item_id": "barb_weapons_falchion",
+  "item_type": "weapon",
+  "spawn_type": "droppable",
+  "positions": [],
+  "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_falchion.png",
+  "effect": {
+   "mesh_piece": "weapons/falchion",
+   "weapon": "sword",
+   "side": "r"
+  },
+  "effect_type": "weapon_equip",
+  "outfit": "barb/sword_falchion"
+ },
+ {
+  "item_id": "barb_weapons_gladius",
+  "item_type": "weapon",
+  "spawn_type": "droppable",
+  "positions": [],
+  "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_gladius.png",
+  "effect": {
+   "mesh_piece": "weapons/gladius",
+   "weapon": "sword",
+   "side": "r"
+  },
+  "effect_type": "weapon_equip",
+  "outfit": "barb/sword_gladius"
+ },
+ {
+  "item_id": "barb_weapons_scimitar",
+  "item_type": "weapon",
+  "spawn_type": "droppable",
+  "positions": [],
+  "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_scimitar.png",
+  "effect": {
+   "mesh_piece": "weapons/scimitar",
+   "weapon": "sword",
+   "side": "r"
+  },
+  "effect_type": "weapon_equip",
+  "outfit": "barb/sword_scimitar"
+ },
+ {
+  "item_id": "barb_weapons_cleaver",
+  "item_type": "weapon",
+  "spawn_type": "droppable",
+  "positions": [],
+  "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_cleaver.png",
+  "effect": {
+   "mesh_piece": "weapons/cleaver",
+   "weapon": "sword",
+   "side": "r"
+  },
+  "effect_type": "weapon_equip",
+  "outfit": "barb/sword_cleaver"
+ },
+ {
+  "item_id": "barb_weapons_longsword_a",
+  "item_type": "weapon",
+  "spawn_type": "droppable",
+  "positions": [],
+  "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_longsword_a.png",
+  "effect": {
+   "mesh_piece": "weapons/longsword_a",
+   "weapon": "sword",
+   "side": "r"
+  },
+  "effect_type": "weapon_equip",
+  "outfit": "barb/longsword_a"
+ },
+ {
+  "item_id": "barb_weapons_longsword_b",
+  "item_type": "weapon",
+  "spawn_type": "droppable",
+  "positions": [],
+  "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_longsword_b.png",
+  "effect": {
+   "mesh_piece": "weapons/longsword_b",
+   "weapon": "sword",
+   "side": "r"
+  },
+  "effect_type": "weapon_equip",
+  "outfit": "barb/longsword_b"
+ },
+ {
+  "item_id": "barb_weapons_greatsword_a",
+  "item_type": "weapon",
+  "spawn_type": "droppable",
+  "positions": [],
+  "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_greatsword_a.png",
+  "effect": {
+   "mesh_piece": "weapons/greatsword_a",
+   "weapon": "greatsword",
+   "side": "r"
+  },
+  "effect_type": "weapon_equip",
+  "outfit": "barb/greatsword_a"
+ },
+ {
+  "item_id": "barb_weapons_warclub_a",
+  "item_type": "weapon",
+  "spawn_type": "droppable",
+  "positions": [],
+  "image_path": "../Graphics/Standard_Items/outfits/barb_weapons_warclub_a.png",
+  "effect": {
+   "mesh_piece": "weapons/warclub_a",
+   "weapon": "warclub",
+   "side": "r"
+  },
+  "effect_type": "weapon_equip",
+  "outfit": "barb/warclub_a"
  }
 ]

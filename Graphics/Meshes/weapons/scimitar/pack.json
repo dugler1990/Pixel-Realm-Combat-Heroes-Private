@@ -1,0 +1,23 @@
+{
+ "format": "rigid",
+ "version": 1,
+ "verts": 102285,
+ "tris": 35917,
+ "albedo": "albedo.png",
+ "bbox": [
+  [
+   -0.04199806600809097,
+   -0.012426977977156639,
+   -0.05394645035266876
+  ],
+  [
+   0.042015038430690765,
+   0.012477022595703602,
+   0.3970380127429962
+  ]
+ ],
+ "length": 0.45098447799682617,
+ "space": "grip: origin = the grip point, +Z = handle to tip, the model's own axes, real size",
+ "made_by": "weapon_attach.py barb_weapons/scimitar + weapon_grip.py front_back_from_front.glb on clips.blend",
+ "handle_radius": 0.007649599425004228
+}

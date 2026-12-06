@@ -64,7 +64,10 @@ def test_yaw_turns_the_model_forward_onto_the_heading(heading):
 def test_barb_pack_loads_with_its_clips(pack_name):
     mesh = PlayerMesh(pack_name, figure_px=56)
     ranges = mesh.skin.pack.ranges
-    assert set(ranges) == {"idle", "move", "run", "attack", "cast", "jump"}
+    six = {"idle", "move", "run", "attack", "cast", "jump"}
+    assert six <= set(ranges)
+    # the six sit in the pack's first frames; clips added later (add_clip_frames.py) come after them
+    assert sorted(f for c in six for f in range(ranges[c][0], ranges[c][1] + 1)) == list(range(285))
     assert mesh.px_per_frame > 0
     # His rest pose facing the camera stands as tall on screen as the sprite figure.
     from mesh_boss import project_model_points
@@ -121,6 +124,113 @@ def test_leap_springs_holds_then_lands():
     assert shown() == parts["air"]["hold"]
     mesh._jump_pose(None, {"charge_ratio": 1.0, "start_time": now - 650, "end_time": now})
     assert shown() == parts["land"]["frames"][0]
+
+
+# --- clip sets by style (PLAN_armed_in_game.md step 4): the clips he plays while he holds a one-handed weapon ----
+
+SWORD_SET = {"idle": "sword_1h_idle", "move": "sword_1h_move", "run": "sword_1h_run", "jump": "sword_1h_jump",
+             "cast": "sword_1h_cast"}
+ROLES = ("idle", "move", "run", "attack", "cast", "jump")
+
+
+def _armed(pack="barb", weapon="weapons/sword"):
+    mesh = PlayerMesh(pack, figure_px=56)
+    mesh.set_pieces([weapon])
+    return mesh
+
+
+def test_a_one_handed_weapon_plays_the_sword_set():
+    mesh = _armed()
+    assert mesh.style() == "sword_1h"
+    assert {role: mesh.clip_for(role) for role in ROLES} == {**SWORD_SET, "attack": "attack"}   # the swing: today's
+    mesh.set_pieces([])                                              # the sword put away: today's six again
+    assert mesh.style() is None and [mesh.clip_for(r) for r in ROLES] == list(ROLES)
+
+
+def test_every_one_handed_grip_names_the_style_and_the_greatsword_none():
+    import json
+    grips = {p.stem: json.loads(p.read_text(encoding="utf-8")).get("style")
+             for p in (REPO_ROOT / "Graphics" / "Meshes" / "barb" / "grips").glob("*.json")}
+    assert grips.pop("greatsword_a") is None
+    assert len(grips) == 12 and set(grips.values()) == {"sword_1h"}
+    mesh = _armed(weapon="weapons/greatsword_a")                     # held, and no style: today's six
+    assert mesh.grip() is not None and mesh.style() is None
+    assert [mesh.clip_for(r) for r in ROLES] == list(ROLES)
+
+
+def test_a_hero_without_sets_or_without_the_grip_plays_todays_clips():
+    armour = _armed("barb_armour")                                   # no grips folder, no sets (G5)
+    assert armour.sets == {} and armour.grip() is None
+    assert [armour.clip_for(r) for r in ROLES] == list(ROLES)
+    mesh = _armed()
+    mesh.sets = {}                                                   # a pack whose clips.json has no sets
+    assert [mesh.clip_for(r) for r in ROLES] == list(ROLES)
+    mesh.sets = {"sword_1h": {"idle": "sword_1h_idle"}}              # a set without a role: that role's own clip
+    assert mesh.clip_for("idle") == "sword_1h_idle" and mesh.clip_for("run") == "run"
+
+
+def _shown_in(mesh, clip):
+    lo, hi = mesh.skin.pack.ranges[clip]
+    return mesh.skin.action == clip and lo <= mesh.skin.frame_index <= hi
+
+
+def test_armed_states_show_frames_of_their_own_clip():
+    mesh = _armed()
+    v = pygame.math.Vector2
+    for _ in range(200):                                             # standing: the armed idle, looping
+        mesh.update(_fake_player(), 1 / 30)
+        assert _shown_in(mesh, "sword_1h_idle")
+    for running, clip in ((False, "sword_1h_move"), (True, "sword_1h_run")):
+        p = _fake_player(distance_moved=2.0, direction=v(1, 0), status="right", running=running)
+        for _ in range(200):
+            mesh.update(p, 1 / 30)
+            assert _shown_in(mesh, clip)
+    p = _fake_player(attacking=True, attack_time=1000, attack_kind="cast", status="down_attack")
+    for _ in range(40):                                              # past the cast's time: holds its last frame
+        mesh.update(p, 1 / 30)
+        assert _shown_in(mesh, "sword_1h_cast")
+    lo, hi = mesh.skin.pack.ranges["sword_1h_cast"]
+    assert mesh.skin.frame_index == hi
+    p = _fake_player(attacking=True, attack_time=2000, attack_kind="attack", status="down_attack")
+    mesh.update(p, 1 / 30)
+    assert _shown_in(mesh, "attack")                                 # the swing is today's clip
+
+
+def test_armed_idle_at_half_speed_and_walk_on_its_own_stride():
+    mesh = _armed()
+    for _ in range(10):
+        mesh.update(_fake_player(), 1 / 30)
+    assert mesh.skin.action == "sword_1h_idle" and mesh.skin.frame == pytest.approx(5.0)
+    stride = mesh.stride_px["sword_1h_move"]
+    assert stride > 0 and stride != mesh.stride_px["move"]
+    mesh.update(_fake_player(distance_moved=stride * 3, direction=pygame.math.Vector2(1, 0), status="right"), 1 / 30)
+    assert mesh.skin.action == "sword_1h_move" and mesh.skin.frame == pytest.approx(3.0)
+
+
+def test_armed_cast_is_stretched_over_the_attack_time():
+    mesh = _armed()
+    p = _fake_player(attacking=True, attack_time=1000, attack_kind="cast", status="down_attack")
+    mesh.update(p, 0.25)                                             # half of the sword's 500 ms
+    lo, hi = mesh.skin.pack.ranges["sword_1h_cast"]
+    assert mesh.skin.action == "sword_1h_cast" and mesh.skin.frame == pytest.approx((hi - lo + 1) / 2)
+
+
+def test_armed_leap_uses_the_armed_jumps_parts():
+    mesh = _armed()
+    parts = mesh.timing_of("jump")
+    assert parts == mesh.clip_data["sword_1h_jump"]["timing"] and parts != mesh.jump_timing
+    now = pygame.time.get_ticks()
+    shown = lambda: int(mesh.skin.frame) + 1                                   # noqa: E731
+    mesh.update(_fake_player(_charge_runtime={"charge_ratio": 1.0}), 1 / 30)
+    assert mesh.skin.action == "sword_1h_jump" and shown() == parts["crouch"]["frames"][1]
+    leap = {"charge_ratio": 1.0, "start_time": now - 300, "end_time": now + 350}
+    mesh.update(_fake_player(_leap_runtime=leap), 1 / 30)
+    assert shown() == parts["air"]["hold"]
+    mesh.update(_fake_player(_leap_runtime=dict(leap, start_time=now - 650, end_time=now)), 1 / 30)
+    assert shown() == parts["land"]["frames"][0]
+    for _ in range(40):                                              # standing: the land part plays out, then idle
+        mesh.update(_fake_player(), 1 / 30)
+    assert mesh.skin.action == "sword_1h_idle"
 
 
 def test_missing_pack_stays_a_sprite():

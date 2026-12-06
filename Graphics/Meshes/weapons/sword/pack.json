@@ -1,0 +1,23 @@
+{
+ "format": "rigid",
+ "version": 1,
+ "verts": 86743,
+ "tris": 33393,
+ "albedo": "albedo.png",
+ "bbox": [
+  [
+   -0.03409286588430405,
+   -0.018397003412246704,
+   -0.05405482277274132
+  ],
+  [
+   0.03421444445848465,
+   0.018494026735424995,
+   0.39605700969696045
+  ]
+ ],
+ "length": 0.45011183619499207,
+ "space": "grip: origin = the grip point, +Z = handle to tip, the model's own axes, real size",
+ "made_by": "weapon_attach.py barb_weapons/sword + weapon_grip.py front_back_from_front.glb on clips.blend",
+ "handle_radius": 0.006685485121122283
+}

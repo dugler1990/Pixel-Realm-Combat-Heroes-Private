@@ -130,14 +130,15 @@ def _truth(hero):
     pack = skin.skin.pack
     yaw = round(skin.yaw_deg()) % 360
     scale = skin.height_px / pack.height_units
-    parts = [(None, pack, skin.skin.frame_index)] + [(n, p.pack, f) for n, p, f in skin.piece_frames()]
+    parts = [(None, pack, skin.skin.frame_index)] + [(n, p.pack, skin.skin.frame_index)
+                                                     for n, p in skin.pieces.items()]
     gs, src = [], []
     for k, (_, part, frame) in enumerate(parts):
         z = np.load(os.path.join(part.root, "skin.npz"))
         rest = np.hstack([np.asarray(z["rest_pos"], dtype=np.float64), np.ones((len(z["rest_pos"]), 1))])
         joints = np.asarray(z["joints"]).astype(np.int64)
         weights = np.asarray(z["weights"], dtype=np.float64)
-        mats = np.asarray(part.skin_mats[frame], dtype=np.float64)
+        mats = np.asarray(skin.pose().mats, dtype=np.float64)      # a piece is posed by its wearer's pose
         posed = sum(weights[:, i:i + 1] * np.einsum("vij,vj->vi", mats[joints[:, i]], rest)[:, :3] for i in range(4))
         gs.append(model_to_ground(posed, pack.pivot, yaw, scale))
         src.append(np.full(len(posed), k))

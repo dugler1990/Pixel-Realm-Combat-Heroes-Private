@@ -1,7 +1,13 @@
 """Turn a character's mapped clips into the ones a mesh player needs: idle, move, run, attack, cast, jump.
 
-    .venv-bpy/Scripts/python.exe player_clips.py <out.blend> --character <c> [--dry-run]
+    .venv-bpy/Scripts/python.exe player_clips.py <out.blend> --character <c> [--more] [--dry-run]
     (picks and paths from outfits/<c>/character.json "clips", no defaults; --dry-run prints them and stops)
+    --more: build the clips of "clips.more" instead of the six (PLAN_armed_in_game.md): a list of
+            {name, clip, view, source, rule: as_is | stride | frames[, frames][, timing][, start_near][, cycle]},
+            cycle = the stride's length in frames [shortest, longest], measured from the take's feet; each naming
+            its own folders. Writes <out.blend> and <out>.json beside it (add_clip_frames.py puts them in the pack).
+            One source take feeds one clip (the rules edit the take's action). start_near: a stride starts on its
+            frame nearest that clip's first frame.
 
 The input is the rigging library's mapping of each clip onto his rig (anim web, 8768): <clips.view>/base.glb
 (his mesh on his rig) and <clips.view>/clips/<clip>.glb (one action each). Loaded as the library loads them
@@ -37,26 +43,39 @@ del ARGS[_i:_i + 2]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import characters  # noqa: E402
 
+MORE = "--more" in ARGS
+if MORE:
+    ARGS.remove("--more")
 CHOICE = characters.clip_choice(CHARACTER)
+RULES = {"idle": "as_is", "jump": "as_is", "move": "stride", "run": "stride", "attack": "frames", "cast": "frames"}
+if MORE:        # each entry names its own folders
+    ENTRIES = characters.clip_more(CHARACTER)
+    if len({e["clip"] for e in ENTRIES}) != len(ENTRIES) or len({e["name"] for e in ENTRIES}) != len(ENTRIES):
+        sys.exit("player_clips.py: clips.more: a name or a source take is listed twice")
+else:           # the six: one view, one source folder
+    ENTRIES = [{"name": g, "clip": CHOICE[g], "view": CHOICE["view"], "source": CHOICE["source"], "rule": RULES[g],
+                **({"frames": CHOICE[f"{g}_frames"]} if RULES[g] == "frames" else {}),
+                **({"timing": CHOICE["jump_timing"]} if g == "jump" else {})} for g in RULES]
 if "--dry-run" in ARGS:
-    print("PLAYER_CLIPS_CHOICE", json.dumps(CHOICE))
+    print("PLAYER_CLIPS_CHOICE", json.dumps(ENTRIES if MORE else CHOICE))
     sys.exit(0)
 ROOT_DIR = Path(os.environ.get("OUTFIT_DATA_ROOT") or Path(__file__).resolve().parents[2])
-VIEW = ROOT_DIR / CHOICE["view"]
-SOURCE = ROOT_DIR / CHOICE["source"]
-GAME = ("idle", "move", "run", "attack", "cast", "jump")   # game name -> CHOICE[name] is the clip
+VIEW = ROOT_DIR / ENTRIES[0]["view"]                       # base.glb: his mesh on his rig, the same in every view
+GAME = tuple(e["name"] for e in ENTRIES) if MORE else ("idle", "move", "run", "attack", "cast", "jump")
+BY_NAME = {e["name"]: e for e in ENTRIES}
 OUT = os.path.abspath(ARGS[0])
 CYCLE_MIN, CYCLE_MAX = 12, 48      # frames
 ROOT = "bone_0"
 
 
-def source_fps(clip):
+def source_fps(entry):
     """Frames per second of the clip's source BVH (its Frame Time)."""
-    with open(SOURCE / f"{clip}.bvh", encoding="utf-8") as fh:
+    bvh = ROOT_DIR / entry["source"] / f"{entry['clip']}.bvh"
+    with open(bvh, encoding="utf-8") as fh:
         for line in fh:
             if line.startswith("Frame Time:"):
                 return round(1.0 / float(line.split(":", 1)[1]))
-    sys.exit(f"player_clips.py: no Frame Time in {SOURCE / (clip + '.bvh')}")
+    sys.exit(f"player_clips.py: no Frame Time in {bvh}")
 
 
 def drop_not_exported():
@@ -67,16 +86,16 @@ def drop_not_exported():
 
 
 # --- load: base.glb, then each pick's action ---------------------------------------------------------
-rates = {CHOICE[g]: source_fps(CHOICE[g]) for g in GAME}
+rates = {e["clip"]: source_fps(e) for e in ENTRIES}
 if len(set(rates.values())) != 1:
     sys.exit(f"player_clips.py: the picks' source rates differ: {rates}")
 bpy.ops.wm.read_factory_settings(use_empty=True)   # factory 24 fps: one key per whole frame on import
 bpy.ops.import_scene.gltf(filepath=str(VIEW / "base.glb"))
 drop_not_exported()
 arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
-for clip in sorted(set(CHOICE[g] for g in GAME)):
+for clip, view in sorted({(e["clip"], e["view"]) for e in ENTRIES}):
     objs, acts_before = set(bpy.data.objects), set(bpy.data.actions)
-    bpy.ops.import_scene.gltf(filepath=str(VIEW / "clips" / f"{clip}.glb"))
+    bpy.ops.import_scene.gltf(filepath=str(ROOT_DIR / view / "clips" / f"{clip}.glb"))
     new = [a for a in bpy.data.actions if a not in acts_before]
     if len(new) != 1:
         sys.exit(f"player_clips.py: {clip}.glb gave {len(new)} actions")
@@ -156,13 +175,16 @@ def splice(action, ranges):
     action.frame_start, action.frame_end = 1, len(frames)
 
 
-def stride(name, action):
-    """One stride cycle in place: the best loop window, then the root's horizontal travel flattened."""
+def stride(name, action, cycle=None):
+    """One stride cycle in place: the best loop window, then the root's horizontal travel flattened.
+    cycle: [shortest, longest] window in frames, when the take's stride length is known (measured from its feet):
+    without it a short window that happens to close can win over the real stride."""
     H, f0 = bone_heads(action)
     R = root_world(action)
     n = len(H)
     best = None
-    for length in range(CYCLE_MIN, min(CYCLE_MAX, n - 1) + 1):
+    lo, hi = cycle or (CYCLE_MIN, CYCLE_MAX)
+    for length in range(lo, min(hi, n - 1) + 1):
         for start in range(0, n - length):
             err = float(np.abs(H[start + length] - H[start]).mean())
             if best is None or err < best[0]:
@@ -207,28 +229,47 @@ def as_is(action):
     return {"source_frames": [int(action.frame_start), int(action.frame_end)]}
 
 
+def start_near(name, action, other):
+    """Turn a stride so it starts on its frame whose pose is nearest `other`'s first frame (bone heads about the
+    root): the switch from that clip into this loop then jumps least."""
+    H, f0 = bone_heads(action)
+    target = bone_heads(other)[0][0]
+    d = np.abs(H - target).mean(axis=(1, 2))
+    k, n = int(d.argmin()), len(H)
+    print(f"{name}: starts on its frame {f0 + k} (pose {d[k]:.4f} from the other clip's first frame; "
+          f"frame {f0} was {d[0]:.4f})", flush=True)
+    if k:
+        splice(action, [[f0 + k, f0 + n - 1], [f0, f0 + k - 1]])
+    return {"start_frame_was": f0 + k, "start_pose_gap": round(float(d[k]), 5)}
+
+
 acts = bpy.data.actions
 clips = {}
 for game in GAME:
-    clip = CHOICE[game]
-    if game in ("move", "run"):
-        if game == "run" and CHOICE["run"] == CHOICE["move"]:
+    entry = BY_NAME[game]
+    clip, rule = entry["clip"], entry["rule"]
+    if rule == "stride":
+        if not MORE and game == "run" and CHOICE["run"] == CHOICE["move"]:
             sys.exit("player_clips.py: move and run are the same clip")
-        info = stride(game, acts[clip])
-    elif game in ("attack", "cast"):
-        splice(acts[clip], CHOICE[f"{game}_frames"])
-        info = {"source_frames": CHOICE[f"{game}_frames"],
+        info = stride(game, acts[clip], entry.get("cycle"))
+    elif rule == "frames":
+        splice(acts[clip], entry["frames"])
+        info = {"source_frames": entry["frames"],
                 "note": "window spliced; played once over the attack's duration"}
     else:
         info = as_is(acts[clip])
-        if game == "jump":
-            timing = CHOICE["jump_timing"]               # clip_timing parts, clip frames from 1 (player_mesh)
-            if timing["spring"]["frames"][1] != timing["air"]["hold"]:
-                sys.exit("jump_timing: the air hold must be the spring's last frame (else his pose jumps)")
-            info["timing"] = timing
+    if entry.get("timing"):
+        timing = entry["timing"]                         # clip_timing parts, clip frames from 1 (player_mesh)
+        if timing["spring"]["frames"][1] != timing["air"]["hold"]:
+            sys.exit("jump_timing: the air hold must be the spring's last frame (else his pose jumps)")
+        info["timing"] = timing
     clips[game] = {"source_action": clip, **info}
+for game in GAME:                                        # after every rule: the other clip is in its final shape
+    if BY_NAME[game].get("start_near"):
+        other = BY_NAME[BY_NAME[game]["start_near"]]["clip"]
+        clips[game].update(start_near(game, acts[BY_NAME[game]["clip"]], acts[other]))
 for game in GAME:
-    act = acts[CHOICE[game]]
+    act = acts[BY_NAME[game]["clip"]]
     act.name = game
 for a in list(acts):
     if a.name not in GAME:
@@ -241,9 +282,15 @@ for o in bpy.data.objects:
 for game in GAME:
     clips[game]["frames"] = [int(acts[game].frame_start), int(acts[game].frame_end)]
 clips["fps"] = scene.render.fps
-clips["made_by"] = (f"tools/boss_sprite_pipeline/player_clips.py --character {CHARACTER}: "
-                    f"{CHOICE['view']} (rigging library mapping), source {CHOICE['source']}")
+if MORE:
+    for game in GAME:
+        clips[game]["view"] = BY_NAME[game]["view"]
+    clips["made_by"] = f"tools/boss_sprite_pipeline/player_clips.py --character {CHARACTER} --more"
+else:
+    clips["made_by"] = (f"tools/boss_sprite_pipeline/player_clips.py --character {CHARACTER}: "
+                        f"{CHOICE['view']} (rigging library mapping), source {CHOICE['source']}")
 bpy.ops.wm.save_as_mainfile(filepath=OUT)
-with open(os.path.join(os.path.dirname(OUT), "clips.json"), "w", encoding="utf-8") as fh:
+JSON_OUT = os.path.splitext(OUT)[0] + ".json" if MORE else os.path.join(os.path.dirname(OUT), "clips.json")
+with open(JSON_OUT, "w", encoding="utf-8") as fh:
     json.dump(clips, fh, indent=2)
 print("PLAYER_CLIPS_OK", OUT, {g: clips[g]["frames"] for g in GAME}, "fps", clips["fps"], flush=True)

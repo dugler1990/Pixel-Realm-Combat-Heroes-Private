@@ -61,10 +61,11 @@ Mapping:
 - A re-map moves the clip's anim web labels to history (PROCESS_anim_web.md:58).
 Game:
 - A pack stores finished matrices per frame: `skin_mats [frames, bones, 4, 4]` (`Code/mesh_boss.py:298`).
-  Body, worn pieces, stuck arrows and hit outlines each read whole frame N of it (`player_mesh.py` piece_frames,
-  `mesh_points.py:104-105`). `set_action` jumps to frame 0 (`mesh_boss.py:420-424`): no blend between clips.
+  Since 2026-12-04 the hero's body, worn pieces, stuck arrows and hit outlines read his one pose
+  (`PlayerMesh.pose()`, `Code/mesh_pose.py`), still a whole stored frame N; bosses read frame N. `set_action` jumps to frame 0 (`mesh_boss.py:420-424`): no blend between clips.
 - The bone texture is one row per frame (`render_backend.py:1160-1167`); many cards stop at 16,384 rows.
-- Worn pieces carry their own copy of the body's matrices (same numbers, `player_mesh.py` piece_frames).
+- Worn pieces carry their own copy of the body's matrices in their files; the game no longer reads it
+  (2026-12-04: a piece is drawn and hit with the body's pose).
 - The attack clip is stretched over the attack cooldown (`player_mesh.py:97-98`), which skips `playback_fps`.
 - The player's hits come from the sprite and weapon image, not the mesh (`player_mesh.py` header). Bosses hit with
   their posed capsules; a melee hit lands where pixels touch (mask_hit_collision.plan.md, decision 1).
@@ -191,8 +192,8 @@ Generated or made in code (frozen hold, lightning jitter, shatter): per damage t
 None of this exists today (§Facts). Built in phase 3.
 | Piece | What |
 |---|---|
-| current pose | one pose per character per tick, from clip + frame (+ crossfade). Body, worn pieces, stuck arrows and hit outlines all read it instead of reading frame N themselves |
-| crossfade | only when a family starts before the last one's end, or an `interrupt` cuts in: per bone, rotation slerp and position lerp, over `crossfade_frames` |
+| current pose | one pose per character per tick, from clip + frame (+ crossfade). Body, worn pieces, stuck arrows and hit outlines all read it instead of reading frame N themselves. Rules and build order: `docs/ARCHITECTURE_mesh_pose.md` (2026-12-03). Built for the hero 2026-12-04 from clip + frame (its step 2); crossfade is its step 6 |
+| crossfade | only when a family starts before the last one's end, or an `interrupt` cuts in: per bone relative to its parent (rotation slerp; root position lerp), over `crossfade_frames`. Not on the stored finished matrices: measured 2026-12-03, joints open up to 0.45 of his height (`docs/PROCESS_mesh_pose.md`) |
 | family reader | reads the pack's `clips.json`: kind, poses, phases, contact, input_window, start_frame, root, samples |
 | chains | §4 |
 | sample pick | the nearest sample to the asked value (§5) |
@@ -200,7 +201,7 @@ None of this exists today (§Facts). Built in phase 3.
 | attack length | the family's phases, not the cooldown stretch (`player_mesh.py:97-98`); how cooldown and clip length combine: D4 |
 | root travel | recorded per family; the game moves the body, as for walk and run. Knockback stays `apply_impulse` |
 | hit -> reaction | the hit's direction, strength, body band and damage name pick the `interrupt` family and sample |
-| storage | worn pieces share the body's matrices (one copy); compact storage (rotation + position per bone); only the equipped styles' clips are loaded; the bone texture is split so none passes the card's row limit |
+| storage | worn pieces share the body's matrices (one copy: at run time since 2026-12-04, in the files at the architecture doc's step 7); compact storage (rotation + position per bone); only the equipped styles' clips are loaded; the bone texture is split so none passes the card's row limit |
 | cost | measured with `Code/benchmark_runtime.py` before and after |
 
 Controls (proposal, D3):

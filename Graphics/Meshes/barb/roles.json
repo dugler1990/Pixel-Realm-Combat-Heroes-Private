@@ -1,0 +1,17 @@
+{
+ "version": 1,
+ "stamp": "d2281fd9771e",
+ "root": "bone_0",
+ "limbs": {
+  "arm_l": "bone_7",
+  "arm_r": "bone_14",
+  "leg_l": "bone_20",
+  "leg_r": "bone_24"
+ },
+ "hands": {
+  "arm_l": "bone_9",
+  "arm_r": "bone_16"
+ },
+ "character": "barb",
+ "made_by": "tools/boss_sprite_pipeline/export_roles.py --character barb: generated/bosses/barb/gear_test/barb_roles.json"
+}
