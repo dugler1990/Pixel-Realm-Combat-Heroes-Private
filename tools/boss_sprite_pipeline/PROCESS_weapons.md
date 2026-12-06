@@ -348,6 +348,17 @@ Check: `_checks/weapon_inside.py <repo> sword` (the sword inside his body, per c
     busy machine (9 min before); the two pass when run alone.
   - Seen, not changed: every switch of clip is a jump of pose (no blend yet); the swing starts from today's
     upright attack out of the wide guard.
+- 2026-12-06 main (fc5688ca, swimming) merged into feat/weapons, cd0806c8 (his go: "resolve"), then feat/weapons
+  into main. 8 conflict spots in 4 files. `player_mesh.py`: swim states join the role / pack clip split; the
+  rules go by what the role plays as (`clip_in`: a pack without swim clips treads as it idles), the frames by
+  `clip_for`; swimming with a weapon plays main's clips (no set names a swim role). `Player.py`: swimming's
+  dive / climb out and stamina, with the broken leg's speed factor and the bleed. `snow_sink`: against stone
+  (main), bottom within 2 px (this branch). Seen, not decided by anyone: a broken leg's speed factor now also
+  slows swimming (it multiplies every `move`).
+  - Checked on the merged code: 4 hero files + `test_swimming`, `test_stamina`, `test_water_hole` 91 pass; one
+    windowed run, 10 scenes PASS (`run_stamina`, `water_wade`, `water_swim`, `water_edges`, `water_dive`,
+    `water_floe`, `snow_sink`, `armed_play`, `sword_swing`, `mesh_wounds`), no traceback in its log; whole
+    `tests` folder 71 failed, 7 errors, 1651 passed: the same 78 ids as before the merge, none new.
 
 ## Tried and dropped
 
