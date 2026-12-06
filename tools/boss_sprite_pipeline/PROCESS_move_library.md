@@ -12,6 +12,9 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   `separated 3.0 2.0`, fixed `--seed`, 3 samples per prompt.
 - Cells: `kimodo/cells_*.json` (name, prompt, duration, samples, seed). `driver.py <cells.json> <model>` loads the
   model once (9-12 s a cell against ~80 s through the CLI, kimodo/README.md).
+- One pod session = as few `driver.py` calls as possible: every cell that needs no earlier output goes in ONE cells file
+  (merge e0, e1, paths, kicks...); a second call only for cells built from the first call's takes (pass 2 pins).
+  Each call reloads the model (~105 s on an A5000).
 - On the barb: kinref, one command in the anim-suite worktree (feat/anim-suite, PROCESS_rigging.md "Kinematic
   Refinement"): `rigging.bake.kinref --character barb --pod "<line>" [--stage geo] --snapshot <name> <bvh_dir> <out>`;
   kick tweak on by default (share 0.5), `--off "kick tweak"` = kinref alone. Never plain `bake.one` (the live `human`).
@@ -25,6 +28,7 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
 | pins land on the wrong frames | `frame_indices` are absolute | build constraints for the clip's own frame count |
 | pins change nothing (16 Nov; R1 first try) | the saved constraint keeps joint rotations + root only; a joint's position is recomputed from them, so moving one joint's position is lost | pin a whole real pose (all rotations + root of one frame): `build_pins.py` |
 | anchored clips go limp | FullBody pins all joints | R2 |
+| ~2 model loads wasted, ~3.5 min pod (Session E, 2026-12-06) | r_session_e.sh called driver.py once per cells file (paths, kicks, e0, e1, e2) | merge the pass-1 cells into one file; mid-run fixed with r_session_e_rest.sh (e0 + e1 one call) |
 | barb's kicks bent, feet flexed (2026-12-03) | baked with `bake.one` = the live `human` mapping (foot placed at ~70-80 % of his leg) | put clips on the barb with kinref / kinref_geo (anim-suite NOTES_retarget_options.md Method), never `bake.one` |
 
 ## Log
