@@ -1,8 +1,10 @@
 """PUBLISH, THIS PC: the finished map -> a playable level, with the player spawn.
-    python -X utf8 -I publish.py <map PNG>
-From the level file: slug, title, spawn [x, y] (map px), publish.repo (the checkout the game is played from) and
-publish.slot (null = next free). A slug already in the game is refused (no level is ever replaced) unless
---replace is given. Same call as the level web app
+    python -X utf8 -I publish.py <map PNG> [--slug S] [--title T] [--slot ROW,COL] [--replace]
+Slug, title and menu cell (0-based row,col) from the arguments, else the level file (slug, title, publish.slot; null =
+first open cell). The Result tab's Publish picks them on a picture of the menu. Also from the level file: spawn [x, y]
+(map px), publish.repo (the checkout the game is played from). Checked before anything is built (menu.py): a slug
+already in the game or a taken cell is refused, so no level is ever replaced. --replace rebuilds the level of that slug
+in its own cell (nothing else). Same call as the level web app
 (world_levels.review_web._publish_playable, template ice_wall_gate: a bare map, ground picture only). Then writes the
 player spawn into the new map.tmx (the template has none) and checks it is on land (inside the landmass polygon, or
 in a land tile of land_keep). Takes ~15 min for a full map. Changes Code/LevelSelection.py and Code/level_layouts.py
@@ -16,6 +18,13 @@ from config import TILE, load_level, tile_names  # noqa: E402
 
 LV = load_level()
 png = Path(sys.argv[1]).resolve()
+
+
+def arg(name):
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else None
+
+
+slug, title = arg("--slug") or LV["slug"], arg("--title") or LV["title"]
 sx, sy = LV["spawn"] if isinstance(LV.get("spawn"), list) else (None, None)
 if sx is None:
     raise SystemExit("level file: spawn [x, y] not set")
@@ -28,17 +37,26 @@ else:
 if not on_land:
     raise SystemExit(f"spawn {sx},{sy} is not on land: choose another in the level file")
 repo = Path(LV["publish"]["repo"])
-slot = LV["publish"].get("slot")
-# Never replace a level by accident: a level of this slug already in the game -> stop, unless --replace is given.
-already = (repo / "levels" / "Frostreach" / LV["slug"]).exists() or \
-    f"# {LV['slug']}" in (repo / "Code" / "LevelSelection.py").read_text(encoding="utf-8")
-if already and "--replace" not in sys.argv:
-    raise SystemExit(f"level {LV['slug']} is already in the game (levels/Frostreach/{LV['slug']}): not replaced. Give the "
-                     f"level file a new slug for a new level, or run publish.py <map> --replace to replace that one.")
+import menu  # noqa: E402
+# Never replace a level by accident: a new slug and an open cell, checked before the ~15 min build.
+if "--replace" in sys.argv:
+    if not menu.slug_used(repo, slug):
+        raise SystemExit(f"--replace: {slug} is not a level of the game")
+    slot = None                                   # the level keeps its own cell
+else:
+    slot = arg("--slot") or LV["publish"].get("slot")
+    slot = tuple(int(v) for v in slot.split(",")) if isinstance(slot, str) else tuple(slot) if slot else None
+    if slot is None and not menu.slug_used(repo, slug):
+        slot = (menu.open_cells(repo) or [None])[0]
+        if slot is None:
+            raise SystemExit("the level menu is full: free a cell in Code/LevelSelection.py first")
+    why = menu.problem(repo, slug, title, slot)
+    if why:
+        raise SystemExit(f"not published: {why}")
 from tools.painted_map_pipeline.world_levels.review_web import _publish_playable  # noqa: E402
-res = _publish_playable(png, LV["slug"], LV["title"], tuple(slot) if slot else None, repo=repo)
+res = _publish_playable(png, slug, title, slot, repo=repo)
 print(json.dumps(res, indent=1, default=str))
-tmx = repo / "levels" / "Frostreach" / LV["slug"] / "map.tmx"
+tmx = repo / "levels" / "Frostreach" / slug / "map.tmx"
 text = tmx.read_text(encoding="utf-8")
 if 'name="player_spawn"' not in text:
     lid = int(re.search(r'nextlayerid="(\d+)"', text).group(1)); oid = int(re.search(r'nextobjectid="(\d+)"', text).group(1))

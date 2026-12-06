@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config import POD_DIR, REVIEW_PORT, REVIEW_SCALE, PANEL_PORT, MIN_BOX, MAX_BOX, VIEW, level_path, load_level, setting
 from tiling import finds, review_item
+import menu
 import pod
 import results_api
 import runs
@@ -180,14 +181,24 @@ def redraw(ids, recipe, draw_scale):
         status["busy"] = False
 
 
-def publish():
+def menu_view():
+    """The game's level menu for the Publish picker: cells (taken: level number, name, picture; open), and a slug and
+    card name not in the game yet to start from."""
+    lv = load_level()
+    repo = lv["publish"]["repo"]
+    rows, cols = menu.grid(repo)
+    slug, title = menu.suggest(repo, lv["slug"], lv["title"])
+    return {"rows": rows, "cols": cols, "cells": menu.cells(repo), "slug": slug, "title": title,
+            "repo": os.path.basename(os.path.normpath(repo)), "map": os.path.exists(os.path.join(WORK, "map.png"))}
+
+
+def publish(slug, title, slot):
     import subprocess
     try:
-        if not os.path.exists(os.path.join(WORK, "map.png")):
-            raise RuntimeError("no map yet: press Accept first")
-        say("publish: making the playable level (~15 min)...")
+        say(f"publish: making the playable level {slug} for menu row {slot[0] + 1}, column {slot[1] + 1} (~15 min)...")
         p = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "publish.py"),
-                            os.path.join(WORK, "map.png")], capture_output=True, text=True)
+                            os.path.join(WORK, "map.png"), "--slug", slug, "--title", title, "--slot", f"{slot[0]},{slot[1]}"],
+                           capture_output=True, text=True)
         if p.returncode:
             raise RuntimeError(p.stderr[-800:])
         say("publish: " + " | ".join(p.stdout.strip().splitlines()[-3:]))
@@ -276,6 +287,14 @@ class H(BaseHTTPRequestHandler):
             if not os.path.exists(f):
                 self.send_response(404); self.send_header("Access-Control-Allow-Origin", "*"); self.end_headers(); return
             return self.send(open(f, "rb").read(), "image/webp", "max-age=3600")   # a version's picture never changes
+        if self.path == "/api/menu":
+            return self.send(menu_view())
+        m = re.fullmatch(r"/menu_img/(\d+)_(\d+)\.png(\?.*)?", self.path)
+        if m:   # a menu card's picture, from the game repo (no-store: a publish changes it)
+            f = os.path.join(load_level()["publish"]["repo"], "Graphics", "Level", f"{m.group(1)}_{m.group(2)}.png")
+            if not os.path.exists(f):
+                self.send_response(404); self.send_header("Access-Control-Allow-Origin", "*"); self.end_headers(); return
+            return self.send(open(f, "rb").read(), "image/png")
         if self.path == "/api/level":
             lv = load_level()
             return self.send({k: {"ask": o["ask"], "gate": o["gate"], **{f: setting(lv, k, f) for f in ("min_box", "max_box", "view", "join", "pad")}}
@@ -305,8 +324,16 @@ class H(BaseHTTPRequestHandler):
                 threading.Thread(target=redraw, args=(list(body["ids"]), body.get("recipe") or None, ds), daemon=True).start()
                 return self.send({"ok": True})
             if self.path == "/api/publish":
+                lv = load_level()
+                slug, title = str(body.get("slug") or "").strip(), str(body.get("title") or "").strip()
+                slot = body.get("slot")
+                slot = (int(slot[0]), int(slot[1])) if isinstance(slot, list) and len(slot) == 2 else None
+                why = ("no map yet: press Accept first" if not os.path.exists(os.path.join(WORK, "map.png"))
+                       else menu.problem(lv["publish"]["repo"], slug, title, slot))
+                if why:
+                    return self.send({"error": why})
                 status["busy"] = True
-                threading.Thread(target=publish, daemon=True).start()
+                threading.Thread(target=publish, args=(slug, title, slot), daemon=True).start()
                 return self.send({"ok": True})
             if self.path == "/api/save":
                 save_settings(body["changes"]); say("settings saved for all keywords (no rerun)")

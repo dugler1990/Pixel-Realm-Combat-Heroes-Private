@@ -93,7 +93,9 @@ Start-Process powershell -ArgumentList "-NoExit","-Command","`$env:POD='$env:POD
 #    Each object then shows in place: click to step pass 1 / its redraws; ticks and New / Pass 1 per keyword.
 #    More: click grey (not redrawn) objects or Draw area (land that does not match), pick a recipe / draw scale if
 #    wanted, Redraw picked: only those go to the pod, as a new run; their new versions are added.
-#    Accept: paste -> $WK\map.png. Publish: the playable level (~15 min).
+#    Accept: paste -> $WK\map.png. Publish: shows the game's level menu (taken cells with their card, not pickable);
+#    click an open cell, check the slug and card name (a new slug is suggested), Publish here (~15 min).
+#    A taken cell or a slug already in the game is refused: no level is ever replaced.
 #    Stop the pod when no more redraws are wanted (Accept and Publish do not need it).
 #
 # 7-9 BY HAND (fallback, same steps):
@@ -115,7 +117,9 @@ cd $WK\runs\$RUN; tar -xf refined.tar; cd $LU
 & $PY -X utf8 -I paste.py $WK $WK\pass1.png $WK\map
 # 9. Publish into the game as a new level (checkout in the level file's publish.repo; ~15 min). Then in that checkout
 #    add levels/Frostreach/<slug>/ to .gitignore and commit Code/LevelSelection.py, Code/level_layouts.py, the card.
-& $PY -X utf8 publish.py $WK\map.png
+#    --slot ROW,COL is 0-based (row 3 column 3 of the menu = 2,2); refused if taken. --slug / --title override the
+#    level file's. --replace rebuilds an existing slug in its own cell.
+& $PY -X utf8 publish.py $WK\map.png --slug <new_slug> --title "<Card name>" --slot 2,2
 ```
 
 ## If something goes wrong
@@ -146,6 +150,7 @@ cd $WK\runs\$RUN; tar -xf refined.tar; cd $LU
 | `pod_objects.sh` | pod | one run: tiles, prompts, redraw |
 | `approved.py`, `prompts.py`, `refine.py` | pod | a run's tiles (per recipe and draw scale); prompts; redraw |
 | `paste.py`, `publish.py` | PC | steps 7-8 |
+| `menu.py` | PC | the game's level menu: open / taken cells, the no-replace checks of publish |
 | `check_0702.py` | PC | proves the scripts reproduce 07/02 |
 
 ## Not covered
@@ -173,3 +178,8 @@ cd $WK\runs\$RUN; tar -xf refined.tar; cd $LU
 - 2026-12-06: Result tab (review page 0fa05fc+) and the panel's results / choose / accept / redraw / publish.
   Checked without a pod: the tab shows Sunspine's 79 redraws in place; choose steps pass 1 -> redraw; Accept with all
   new = the step-1 map pixel for pixel. Not yet run: Redraw from the page (needs a pod), draw scale 2, Publish.
+- 2026-12-06: Publish from the page made Sunspine Refined (level 16, row 3 column 2). Then Publish got a menu picker
+  (menu.py): the page shows the 3 x 4 menu with each taken cell's card; only an open cell can be picked. publish.py and
+  the panel refuse a taken cell, a slug already in the game, a bad slug or card name, before building. Checked: the
+  menu read from the game repo (11 taken, open: row 3 column 3); each refusal from publish.py and the panel. Not run: a
+  publish through the picker (would add a level).
