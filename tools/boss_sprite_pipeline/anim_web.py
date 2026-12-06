@@ -419,7 +419,8 @@ def review_sets() -> list[dict]:
 
 def review_notes() -> dict:
     p = library() / "review_notes.json"
-    return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {"notes": {}, "poses": []}
+    notes = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+    return {"notes": {}, "poses": [], "redo": {}, **notes}
 
 
 def review_set(name: str) -> dict:
@@ -446,14 +447,22 @@ def review_set(name: str) -> dict:
             "mapped": TAGS.get(d.name, rs["character"], rs["snapshot"])["mapped"] or []})
     notes = review_notes()
     return {**{k: rs[k] for k in ("name", "title", "character", "snapshot", "base")},
-            "groups": [{"group": g, "prompt": prompts.get(g, ""), "takes": t, "note": notes["notes"].get(f"{name}/{g}", "")}
+            "groups": [{"group": g, "prompt": prompts.get(g, ""), "takes": t, "note": notes["notes"].get(f"{name}/{g}", ""),
+                        "redo": notes["redo"].get(f"{name}/{g}")}
                        for g, t in groups.items()],
             "poses": [p for p in notes["poses"] if p.get("set") == name]}
 
 
-def review_save_note(name: str, group: str, text: str = "", pose: dict | None = None) -> dict:
+def review_save_note(name: str, group: str, text: str = "", pose: dict | None = None, redo: bool | None = None) -> dict:
+    """redo: no take of this move is good enough; it is to be generated again with a new prompt (text = why)."""
     notes = review_notes()
-    if pose:
+    if redo is not None:
+        key = f"{name}/{group}"
+        if redo:
+            notes["redo"][key] = text.strip()
+        else:
+            notes["redo"].pop(key, None)
+    elif pose:
         notes["poses"] = [p for p in notes["poses"] if not (p.get("set") == name and p.get("pose") == pose.get("pose"))]
         notes["poses"].append({**pose, "set": name, "group": group})
     else:
@@ -708,7 +717,10 @@ class Handler(BaseHTTPRequestHandler):
                 if pose is not None and not (isinstance(pose, dict) and NAME.match(str(pose.get("pose", "")))
                                              and NAME.match(str(pose.get("clip", ""))) and isinstance(pose.get("frame"), int)):
                     return self._json({"error": "pose needs pose, clip, frame"}, 400)
-                return self._json(review_save_note(name, group, str(body.get("text") or ""), pose))
+                redo = body.get("redo")
+                if redo is not None and not isinstance(redo, bool):
+                    return self._json({"error": "redo is true or false"}, 400)
+                return self._json(review_save_note(name, group, str(body.get("text") or ""), pose, redo))
             if url.path == "/api/tags":
                 clip = str(body.get("clip") or "")
                 cid, ver = body.get("character") or None, body.get("version") or None

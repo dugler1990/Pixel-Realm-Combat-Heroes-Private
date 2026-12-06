@@ -37,12 +37,13 @@ footer kbd{background:#2a2a35;border:1px solid var(--line);border-radius:4px;pad
  <select id="set"></select>
  <label><input type="checkbox" id="pinned" checked> guard-pinned only</label>
  <button id="prev">← prev</button><button id="next">next →</button><button id="todo">next undecided</button>
+ <button id="none" title="No take does it: generate this move again with a new prompt (key 0)">none: redo prompt</button>
  <span id="prog"></span><span id="msg"></span>
 </header>
 <div id="move"><h1 id="gname">…</h1> <span class="p" id="prompt"></span><div class="note" id="note"></div></div>
 <div id="stage"><canvas id="view"></canvas><div id="heads"></div></div>
 <footer>
- <span><kbd>1</kbd>…<kbd>9</kbd> pick take</span><span><kbd>X</kbd> all bad</span><span><kbd>U</kbd> clear</span>
+ <span><kbd>1</kbd>…<kbd>9</kbd> pick take</span><span><kbd>0</kbd> none: redo prompt</span><span><kbd>X</kbd> all bad</span><span><kbd>U</kbd> clear</span>
  <span><kbd>B</kbd> barb bad (selected)</span><span><kbd>N</kbd> note</span><span><kbd>P</kbd> pose from this frame</span>
  <span><kbd>←</kbd><kbd>→</kbd> move</span><span><kbd>Space</kbd> pause</span><span><kbd>,</kbd><kbd>.</kbd> frame</span>
  <span id="frame"></span>
@@ -127,7 +128,7 @@ async function barbTile(take) {
   return tile;
 }
 function status(take) { return take.labels.includes("potential") ? "potential" : take.labels.includes("garbage") ? "garbage" : ""; }
-function decided(g) { return g.takes.some((x) => status(x) === "potential") || g.takes.every((x) => status(x) === "garbage"); }
+function decided(g) { return g.redo != null || g.takes.some((x) => status(x) === "potential") || g.takes.every((x) => status(x) === "garbage"); }
 function heads() {
   const g = groups[gi], n = g.takes.length;
   $("heads").style.gridTemplateColumns = `repeat(${n}, minmax(0,1fr))`;
@@ -137,13 +138,14 @@ function heads() {
       <span class="tag"><b>${i + 1}</b>${x.clip.replace(/</g, "")}${st ? `<span class="lab ${st}">${st === "potential" ? "picked" : "bad"}</span>` : ""}${mb ? `<span class="lab garbage">barb bad</span>` : ""}</span>
       <span class="row" style="top:30px">stick</span><span class="row" style="top:calc(50% + 4px)">barb</span></div>`;
   }).join("");
+  $("gname").innerHTML = g.group.replace(/</g, "") + (g.redo != null ? ` <span class="lab garbage">REDO${g.redo ? ": " + g.redo.replace(/</g, "") : ""}</span>` : "");
   const done = groups.filter(decided).length;
   $("prog").textContent = `move ${gi + 1} / ${groups.length} · decided ${done}`;
 }
 async function show(i) {
   gi = Math.max(0, Math.min(groups.length - 1, i)); sel = 0; t = 0;
   const g = groups[gi], my = ++seq;
-  $("gname").textContent = g.group; $("prompt").textContent = g.prompt; $("note").textContent = g.note ? "note: " + g.note : "";
+  $("prompt").textContent = g.prompt; $("note").textContent = g.note ? "note: " + g.note : "";
   $("msg").textContent = "loading…"; tiles = []; heads();
   const made = await Promise.all(g.takes.map(async (x) => ({ stick: await stickTile(x), barb: await barbTile(x).catch(() => null) })));
   if (my !== seq) return;
@@ -181,6 +183,13 @@ async function setStatus(take, st) {
 async function decide(fn) {
   try { await fn(); heads(); $("msg").textContent = "saved"; } catch (e) { $("msg").textContent = "not saved: " + e.message; }
 }
+async function setRedo(g, on, text = "") {
+  await post("/api/review_note", { set: data.name, group: g.group, redo: on, text }); g.redo = on ? text.trim() : null;
+}
+function redoNone(g) {   // no take is good enough: all bad, and the move goes back for a new prompt
+  const why = prompt(`None of ${g.group} works: redo with a new prompt. What was wrong? (optional)`, g.redo || ""); if (why === null) return;
+  decide(async () => { for (const x of g.takes) if (status(x) !== "garbage") await setStatus(x, "garbage"); await setRedo(g, true, why); });
+}
 function frameNow() { const s = tiles[sel]?.stick; return s ? Math.round((t % s.dur) / s.dur * (s.n - 1)) : 0; }
 
 addEventListener("keydown", (e) => {
@@ -191,7 +200,8 @@ addEventListener("keydown", (e) => {
     const i = +k - 1; sel = i;
     decide(async () => { for (const [j, x] of g.takes.entries()) { const want = j === i ? "potential" : status(x) === "potential" ? "" : status(x); if (want !== status(x)) await setStatus(x, want); } });
   } else if (k === "x") decide(async () => { for (const x of g.takes) await setStatus(x, "garbage"); });
-  else if (k === "u") decide(async () => { for (const x of g.takes) await setStatus(x, ""); });
+  else if (k === "0") redoNone(g);
+  else if (k === "u") decide(async () => { for (const x of g.takes) await setStatus(x, ""); if (g.redo != null) await setRedo(g, false); });
   else if (k === "b") {
     const x = g.takes[sel], on = !x.mapped.includes("garbage");
     decide(async () => { const j = await post("/api/tags", { clip: x.clip, character: data.character, version: data.snapshot, labels: on ? ["garbage"] : [] }); x.mapped = j.mapped || []; });
@@ -212,6 +222,7 @@ addEventListener("keydown", (e) => {
 });
 $("heads").addEventListener("click", (e) => { const c = e.target.closest(".col"); if (c) { sel = +c.dataset.i; heads(); } });
 $("prev").onclick = () => show(gi - 1);
+$("none").onclick = (e) => { e.target.blur(); if (groups[gi]) redoNone(groups[gi]); };
 $("next").onclick = () => show(gi + 1);
 $("todo").onclick = () => { const k = groups.findIndex((g, i) => i > gi && !decided(g)); show(k >= 0 ? k : groups.findIndex((g) => !decided(g))); };
 $("pinned").onchange = () => { filter(); show(0); };
