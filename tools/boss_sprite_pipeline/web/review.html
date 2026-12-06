@@ -31,9 +31,10 @@ footer kbd{background:#2a2a35;border:1px solid var(--line);border-radius:4px;pad
 #frame{min-width:8em}
 #msg{color:var(--sel)}
 .lab.kept{background:#7aa7ff;color:#000}
-#findbox{position:relative}#find{font:inherit;color:var(--ink);background:#2a2a35;border:1px solid var(--line);border-radius:6px;padding:4px 8px;width:16em}
-#found{position:absolute;top:100%;left:0;z-index:5;background:var(--panel);border:1px solid var(--line);border-radius:6px;max-height:60vh;overflow:auto;min-width:28em;display:none}
-#found div{padding:4px 10px;cursor:pointer}#found div:hover{background:#2a2a35}#found .m{color:#7aa7ff;font-weight:600}#found .d{color:var(--dim)}
+#keptp{position:fixed;top:48px;right:8px;bottom:48px;width:min(460px,90vw);z-index:5;background:var(--panel);border:1px solid var(--line);border-radius:8px;display:none;flex-direction:column}
+#keptp.on{display:flex}#keptp header{padding:8px}#find{font:inherit;color:var(--ink);background:#2a2a35;border:1px solid var(--line);border-radius:6px;padding:4px 8px;flex:1}
+#found{overflow:auto;padding:0 4px 8px}#found .k{padding:6px 8px;border-bottom:1px solid var(--line);cursor:pointer}#found .k:hover{background:#2a2a35}
+#found .m{color:#7aa7ff;font-weight:600}#found .d{color:var(--dim);font-size:12px}#found .n{margin-top:2px}#found .x{float:right;color:var(--dim);padding:0 6px}#found .x:hover{color:var(--bad)}
 dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px}
 dialog input{font:inherit;color:var(--ink);background:#2a2a35;border:1px solid var(--line);border-radius:6px;padding:4px 8px;width:24em;display:block;margin:4px 0 10px}
 </style>
@@ -44,20 +45,21 @@ dialog input{font:inherit;color:var(--ink);background:#2a2a35;border:1px solid v
  <label><input type="checkbox" id="pinned" checked> pinned only</label>
  <button id="prev">← prev</button><button id="next">next →</button><button id="todo">next undecided</button>
  <button id="none" title="No take does it: generate this move again with a new prompt (key 0)">none: redo prompt</button>
- <button id="keepb" title="Keep the selected take for another move (key K)">keep for move…</button>
- <span id="findbox"><input id="find" placeholder="kept: search moves, notes…" autocomplete="off"><div id="found"></div></span>
+ <button id="keepb" title="Keep the selected take with a note, optionally for another move (key K)">keep take…</button>
+ <button id="keptb">kept list</button>
  <span id="prog"></span><span id="msg"></span>
 </header>
+<div id="keptp"><header><input id="find" placeholder="filter: note, move, clip…" autocomplete="off"><button id="keptx">close</button></header><div id="found"></div></div>
 <dialog id="keepd"><form method="dialog">
  <div id="keept"></div>
- <label>Move (type to search)<input id="keepm" list="movelist" required></label><datalist id="movelist"></datalist>
- <label>Why / note (optional)<input id="keepn"></label>
+ <label>Note: why it's worth keeping<input id="keepn"></label>
+ <label>Also good for another move? (optional, type to search)<input id="keepm" list="movelist"></label><datalist id="movelist"></datalist>
  <button value="ok">keep</button> <button value="cancel" formnovalidate>cancel</button>
 </form></dialog>
 <div id="move"><h1 id="gname">…</h1> <span class="p" id="prompt"></span><div class="note" id="note"></div></div>
 <div id="stage"><canvas id="view"></canvas><div id="heads"></div></div>
 <footer>
- <span><kbd>1</kbd>…<kbd>9</kbd> pick take</span><span><kbd>0</kbd> none: redo prompt</span><span><kbd>K</kbd> keep for move</span><span><kbd>X</kbd> all bad</span><span><kbd>U</kbd> clear</span>
+ <span><kbd>1</kbd>…<kbd>9</kbd> pick take</span><span><kbd>0</kbd> none: redo prompt</span><span><kbd>K</kbd> keep take (note)</span><span><kbd>X</kbd> all bad</span><span><kbd>U</kbd> clear</span>
  <span><kbd>B</kbd> barb bad (selected)</span><span><kbd>N</kbd> note</span><span><kbd>P</kbd> pose from this frame</span>
  <span><kbd>←</kbd><kbd>→</kbd> move</span><span><kbd>Space</kbd> pause</span><span><kbd>,</kbd><kbd>.</kbd> frame</span>
  <span id="frame"></span>
@@ -148,12 +150,13 @@ function heads() {
   $("heads").style.gridTemplateColumns = `repeat(${n}, minmax(0,1fr))`;
   $("heads").innerHTML = g.takes.map((x, i) => {
     const st = status(x), mb = x.mapped.includes("garbage");
-    const kp = (data.kept || []).filter((k) => k.set === data.name && k.clip === x.clip).map((k) => `<span class="lab kept">→ ${k.move.replace(/</g, "")}</span>`).join("");
+    const kp = (data.kept || []).filter((k) => k.set === data.name && k.clip === x.clip).map((k) => `<span class="lab kept">${k.move ? "kept → " + k.move.replace(/</g, "") : "kept"}</span>`).join("");
     return `<div class="col${i === sel ? " sel" : ""}${st === "potential" ? " pick" : ""}" data-i="${i}">
       <span class="tag"><b>${i + 1}</b>${x.clip.replace(/</g, "")}${st ? `<span class="lab ${st}">${st === "potential" ? "picked" : "bad"}</span>` : ""}${mb ? `<span class="lab garbage">barb bad</span>` : ""}${kp}</span>
       <span class="row" style="top:30px">stick</span><span class="row" style="top:calc(50% + 4px)">barb</span></div>`;
   }).join("");
   $("gname").innerHTML = g.group.replace(/</g, "") + (g.redo != null ? ` <span class="lab garbage">REDO${g.redo ? ": " + g.redo.replace(/</g, "") : ""}</span>` : "");
+  $("keptb").textContent = `kept list (${data?.kept?.length || 0})`;
   const done = groups.filter(decided).length;
   $("prog").textContent = `move ${gi + 1} / ${groups.length} · decided ${done}`;
 }
@@ -209,10 +212,10 @@ function keepFor(g) {   // this take, kept in the roster of another move
   const x = g.takes[sel]; if (!x) return;
   const names = new Set([...(data.kept || []).map((k) => k.move), ...data.groups.map((y) => y.group)]);
   $("movelist").innerHTML = [...names].sort().map((n) => `<option value="${n.replace(/"/g, "&quot;")}">`).join("");
-  $("keept").textContent = `Keep ${x.clip} (${g.group}) for another move`; $("keepm").value = ""; $("keepn").value = "";
+  $("keept").textContent = `Keep ${x.clip} (${g.group})`; $("keepm").value = ""; $("keepn").value = "";
   playing = false; $("keepd").returnValue = ""; $("keepd").showModal();
   $("keepd").onclose = () => {
-    const move = $("keepm").value.trim(); if ($("keepd").returnValue !== "ok" || !move) { playing = true; return; }
+    const move = $("keepm").value.trim(); if ($("keepd").returnValue !== "ok") { playing = true; return; }
     playing = true;
     decide(async () => { const j = await post("/api/review_note", { set: data.name, group: g.group, keep: { clip: x.clip, move }, text: $("keepn").value }); data.kept = j.kept; });
   };
@@ -220,9 +223,12 @@ function keepFor(g) {   // this take, kept in the roster of another move
 function found() {
   const q = $("find").value.trim().toLowerCase(), box = $("found");
   const hits = (data?.kept || []).filter((k) => !q || `${k.move} ${k.note} ${k.clip} ${k.group} ${k.set}`.toLowerCase().includes(q));
-  box.innerHTML = hits.length ? hits.map((k, i) => `<div data-i="${data.kept.indexOf(k)}"><span class="m">${k.move.replace(/</g, "")}</span> · ${k.clip} <span class="d">(${k.set}) ${k.note.replace(/</g, "")}</span></div>`).join("")
-    : `<div class="d">${data?.kept?.length ? "no match" : "nothing kept yet (K on a take)"}</div>`;
-  box.style.display = "block";
+  const h = (v) => String(v || "").replace(/</g, "&lt;");
+  box.innerHTML = hits.length ? hits.map((k) => `<div class="k" data-i="${data.kept.indexOf(k)}"><span class="x" title="remove">✕</span>
+      <b>${h(k.clip)}</b> ${k.move ? `<span class="m">→ ${h(k.move)}</span>` : ""}<div class="n">${h(k.note) || '<span class="d">no note</span>'}</div>
+      <div class="d">${h(k.set)} · ${h(k.group)}</div></div>`).join("")
+    : `<div class="d" style="padding:8px">${data?.kept?.length ? "no match" : "nothing kept yet: K on a take"}</div>`;
+  $("keptb").textContent = `kept list (${data?.kept?.length || 0})`;
 }
 async function jump(k) {   // open the kept take: its set, its move, the take selected
   if (data.name !== k.set) { $("set").value = k.set; data = await (await fetch("/api/review?set=" + enc(k.set))).json(); filter(); }
@@ -265,10 +271,18 @@ addEventListener("keydown", (e) => {
 $("heads").addEventListener("click", (e) => { const c = e.target.closest(".col"); if (c) { sel = +c.dataset.i; heads(); } });
 $("prev").onclick = () => show(gi - 1);
 $("keepb").onclick = (e) => { e.target.blur(); if (groups[gi]) keepFor(groups[gi]); };
-$("find").oninput = found; $("find").onfocus = found;
-$("find").onkeydown = (e) => { if (e.key === "Escape") { $("found").style.display = "none"; $("find").blur(); } };
-$("found").addEventListener("mousedown", (e) => { const d = e.target.closest("[data-i]"); if (!d) return; e.preventDefault(); $("found").style.display = "none"; $("find").blur(); jump(data.kept[+d.dataset.i]); });
-$("find").addEventListener("blur", () => setTimeout(() => { $("found").style.display = "none"; }, 150));
+$("find").oninput = found;
+$("keptb").onclick = (e) => { e.target.blur(); $("keptp").classList.toggle("on"); found(); };
+$("keptx").onclick = () => $("keptp").classList.remove("on");
+$("find").onkeydown = (e) => { if (e.key === "Escape") { $("keptp").classList.remove("on"); $("find").blur(); } };
+$("found").addEventListener("click", async (e) => {
+  const d = e.target.closest("[data-i]"); if (!d) return; const k = data.kept[+d.dataset.i];
+  if (e.target.closest(".x")) {
+    if (!confirm(`Remove ${k.clip} from the kept list?`)) return;
+    const j = await post("/api/review_note", { set: k.set, group: k.group, keep: { clip: k.clip, move: k.move, remove: true } }); data.kept = j.kept; found(); heads(); return;
+  }
+  jump(k);
+});
 $("none").onclick = (e) => { e.target.blur(); if (groups[gi]) redoNone(groups[gi]); };
 $("next").onclick = () => show(gi + 1);
 $("todo").onclick = () => { const k = groups.findIndex((g, i) => i > gi && !decided(g)); show(k >= 0 ? k : groups.findIndex((g) => !decided(g))); };

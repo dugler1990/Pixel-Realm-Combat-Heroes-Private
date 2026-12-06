@@ -456,7 +456,7 @@ def review_set(name: str) -> dict:
 def review_save_note(name: str, group: str, text: str = "", pose: dict | None = None, redo: bool | None = None,
                      keep: dict | None = None) -> dict:
     """redo: no take of this move is good enough; it is to be generated again with a new prompt (text = why).
-    keep {clip, move, [remove]}: a take kept for another move (its roster), text = why; searchable on the page."""
+    keep {clip, [move], [remove]}: a take kept (move "" = kept as potential, else for that move's roster), text = note."""
     notes = review_notes()
     if keep is not None:
         notes["kept"] = [k for k in notes["kept"] if not (k["set"] == name and k["clip"] == keep["clip"] and k["move"] == keep["move"])]
@@ -728,9 +728,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"error": "redo is true or false"}, 400)
                 keep = body.get("keep")
                 if keep is not None:
-                    if not (isinstance(keep, dict) and NAME.match(str(keep.get("clip", ""))) and str(keep.get("move", "")).strip()):
-                        return self._json({"error": "keep needs clip, move"}, 400)
-                    keep = {"clip": keep["clip"], "move": " ".join(str(keep["move"]).split())[:80], "remove": bool(keep.get("remove"))}
+                    if not (isinstance(keep, dict) and NAME.match(str(keep.get("clip", "")))):
+                        return self._json({"error": "keep needs clip"}, 400)
+                    keep = {"clip": keep["clip"], "move": " ".join(str(keep.get("move") or "").split())[:80], "remove": bool(keep.get("remove"))}
                 return self._json(review_save_note(name, group, str(body.get("text") or ""), pose, redo, keep))
             if url.path == "/api/tags":
                 clip = str(body.get("clip") or "")
