@@ -3,54 +3,171 @@
   "name": "e_guard_up",
   "prompt": "A person standing relaxed raises his fists and settles into a Muay Thai guard.",
   "duration": "2.0",
-  "start_pose": "neutral/stand",
-  "end_pose": "muaythai/guard",
   "samples": 3,
-  "seed": 12345
+  "seed": 12345,
+  "start_pose": "neutral/stand",
+  "end_pose": "muaythai/guard"
  },
  {
   "name": "e_guard_down",
   "prompt": "A Muay Thai fighter in his guard lowers his fists and stands up relaxed.",
   "duration": "2.0",
-  "start_pose": "muaythai/guard",
-  "end_pose": "neutral/stand",
   "samples": 3,
-  "seed": 12345
+  "seed": 12345,
+  "start_pose": "muaythai/guard",
+  "end_pose": "neutral/stand"
  },
  {
-  "name": "e_step_fwd",
+  "name": "e_step_fwd_a",
   "prompt": "A Muay Thai fighter in his guard steps his front foot a short way forward, then brings his back foot up the same distance, his feet staying as far apart as at the start, then holds his guard.",
   "duration": "2.0",
-  "start_pose": "muaythai/guard",
-  "end_pose": "muaythai/guard",
   "samples": 5,
-  "seed": 12345
+  "seed": 12345,
+  "start_pose": "muaythai/guard",
+  "end_pose": "muaythai/guard"
  },
  {
-  "name": "e_step_back",
+  "name": "e_step_fwd_b",
+  "prompt": "A Muay Thai fighter in his guard brings his back foot a little forward first, then steps his front foot forward the same distance, his feet staying as far apart as at the start, then holds his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "start_pose": "muaythai/guard",
+  "end_pose": "muaythai/guard"
+ },
+ {
+  "name": "e_step_back_a",
   "prompt": "A Muay Thai fighter in his guard steps his back foot a short way back, then brings his front foot back the same distance, his feet staying as far apart as at the start, then holds his guard.",
   "duration": "2.0",
-  "start_pose": "muaythai/guard",
-  "end_pose": "muaythai/guard",
   "samples": 5,
-  "seed": 12345
+  "seed": 12345,
+  "start_pose": "muaythai/guard",
+  "end_pose": "muaythai/guard"
  },
  {
-  "name": "e_step_left",
+  "name": "e_step_back_b",
+  "prompt": "A Muay Thai fighter in his guard draws his front foot a little back first, then steps his back foot back the same distance, his feet staying as far apart as at the start, then holds his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "start_pose": "muaythai/guard",
+  "end_pose": "muaythai/guard"
+ },
+ {
+  "name": "e_step_left_a",
   "prompt": "A Muay Thai fighter in his guard steps his left foot a short way to the left, then brings his right foot over the same distance, his feet staying as far apart as at the start, then holds his guard.",
   "duration": "2.0",
-  "start_pose": "muaythai/guard",
-  "end_pose": "muaythai/guard",
   "samples": 5,
-  "seed": 12345
+  "seed": 12345,
+  "start_pose": "muaythai/guard",
+  "end_pose": "muaythai/guard"
  },
  {
-  "name": "e_step_right",
+  "name": "e_step_left_b",
+  "prompt": "A Muay Thai fighter in his guard brings his right foot a little toward his left foot first, then steps his left foot to the left the same distance, his feet staying as far apart as at the start, then holds his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "start_pose": "muaythai/guard",
+  "end_pose": "muaythai/guard"
+ },
+ {
+  "name": "e_step_right_a",
   "prompt": "A Muay Thai fighter in his guard steps his right foot a short way to the right, then brings his left foot over the same distance, his feet staying as far apart as at the start, then holds his guard.",
   "duration": "2.0",
-  "start_pose": "muaythai/guard",
-  "end_pose": "muaythai/guard",
   "samples": 5,
-  "seed": 12345
+  "seed": 12345,
+  "start_pose": "muaythai/guard",
+  "end_pose": "muaythai/guard"
+ },
+ {
+  "name": "e_step_right_b",
+  "prompt": "A Muay Thai fighter in his guard brings his left foot a little toward his right foot first, then steps his right foot to the right the same distance, his feet staying as far apart as at the start, then holds his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "start_pose": "muaythai/guard",
+  "end_pose": "muaythai/guard"
+ },
+ {
+  "name": "e_sword_step_fwd_a",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, takes a short step forward with the front foot, then brings the back foot up the same distance, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "start_pose": "sword_1h/guard",
+  "end_pose": "sword_1h/guard"
+ },
+ {
+  "name": "e_sword_step_fwd_b",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, brings the back foot a little forward first, then steps the front foot forward the same distance, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "start_pose": "sword_1h/guard",
+  "end_pose": "sword_1h/guard"
+ },
+ {
+  "name": "e_sword_step_back_a",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, takes a short step back with the back foot, then brings the front foot back the same distance, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "start_pose": "sword_1h/guard",
+  "end_pose": "sword_1h/guard"
+ },
+ {
+  "name": "e_sword_step_back_b",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, draws the front foot a little back first, then steps the back foot back the same distance, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "start_pose": "sword_1h/guard",
+  "end_pose": "sword_1h/guard"
+ },
+ {
+  "name": "e_sword_step_left_a",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, takes a short side step to their left with the left foot, then brings the right foot over the same distance, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "start_pose": "sword_1h/guard",
+  "end_pose": "sword_1h/guard"
+ },
+ {
+  "name": "e_sword_step_left_b",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, brings the right foot a little toward the left foot first, then steps the left foot to the left the same distance, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "start_pose": "sword_1h/guard",
+  "end_pose": "sword_1h/guard"
+ },
+ {
+  "name": "e_sword_step_right_a",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, takes a short side step to their right with the right foot, then brings the left foot over the same distance, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "start_pose": "sword_1h/guard",
+  "end_pose": "sword_1h/guard"
+ },
+ {
+  "name": "e_sword_step_right_b",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, brings the left foot a little toward the right foot first, then steps the right foot to the right the same distance, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "start_pose": "sword_1h/guard",
+  "end_pose": "sword_1h/guard"
+ },
+ {
+  "name": "e_sword_step_backstep_a",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, hops a short way backward on both feet, landing as far apart as at the start, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "start_pose": "sword_1h/guard",
+  "end_pose": "sword_1h/guard"
  }
 ]

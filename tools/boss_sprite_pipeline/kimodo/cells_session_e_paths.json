@@ -1,0 +1,20 @@
+[
+ {
+  "prompt": "A person runs forward fast holding a sword in their right hand low and out to their right side, the sword pointing back, their left arm pumping.",
+  "duration": "2.5",
+  "samples": 5,
+  "seed": 12345,
+  "name": "e_armed_run_low_path",
+  "ref": "armed_run_low_00",
+  "constraints": "/workspace/cons/e/e_armed_run_low_path.json"
+ },
+ {
+  "prompt": "A person walks forward at a steady pace holding a sword in their right hand low at their right side, the sword pointing forward and down, their left arm swinging naturally.",
+  "duration": "3.0",
+  "samples": 5,
+  "seed": 12345,
+  "name": "e_armed_walk_low_path",
+  "ref": "armed_walk_low_00",
+  "constraints": "/workspace/cons/e/e_armed_walk_low_path.json"
+ }
+]

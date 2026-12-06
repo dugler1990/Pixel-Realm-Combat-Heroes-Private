@@ -146,7 +146,7 @@
       ""
      ],
      "status": "check",
-     "note": "session D: d_step_fwd (3 guard-pinned takes); feet apart widest 0.84 / 0.46 / 0.53 of his height (guard 0.46): too wide?"
+     "note": "session D: d_step_fwd (3 guard-pinned takes); feet apart widest 0.84 / 0.46 / 0.53 of his height (guard 0.46): too wide?; session E retries"
     },
     {
      "id": "step_b",
@@ -159,7 +159,7 @@
       ""
      ],
      "status": "check",
-     "note": "session D: d_step_back (3 guard-pinned takes); feet apart widest 0.54 / 0.71 / 0.64 of his height (guard 0.46): too wide?"
+     "note": "session D: d_step_back (3 guard-pinned takes); feet apart widest 0.54 / 0.71 / 0.64 of his height (guard 0.46): too wide?; session E retries"
     },
     {
      "id": "step_s",
@@ -172,7 +172,7 @@
       ""
      ],
      "status": "check",
-     "note": "session D: d_step_left, d_step_right (3 guard-pinned takes); feet apart widest left 0.64 / 0.97 / 0.88, right 0.78 / 0.73 / 0.65 of his height (guard 0.46): too wide?"
+     "note": "session D: d_step_left, d_step_right (3 guard-pinned takes); feet apart widest left 0.64 / 0.97 / 0.88, right 0.78 / 0.73 / 0.65 of his height (guard 0.46): too wide?; session E retries"
     },
     {
      "id": "shuffle",
@@ -962,8 +962,8 @@
       "forward",
       ""
      ],
-     "status": "check",
-     "note": "armed_walk_low: take not picked (G1)"
+     "status": "queued",
+     "note": "armed_walk_low: travel 12-31 deg off his facing: session E, straight path pinned"
     },
     {
      "id": "s_run",
@@ -975,8 +975,8 @@
       "forward",
       "2x"
      ],
-     "status": "check",
-     "note": "armed_run_low: take not picked (G1)"
+     "status": "queued",
+     "note": "armed_run_low: travel 21-33 deg off his facing (all takes): session E, straight path pinned"
     },
     {
      "id": "s_jump",
@@ -1054,7 +1054,7 @@
       ""
      ],
      "status": "queued",
-     "note": "picked take 3; too wide in 13 of 15 takes: redo (weapons chat)"
+     "note": "too wide in 13 of 15 takes: session E, two wordings, stance width in the wording"
     },
     {
      "id": "s_step_b",
@@ -1067,7 +1067,7 @@
       ""
      ],
      "status": "queued",
-     "note": "picked take 3; redo"
+     "note": "too wide in 13 of 15 takes: session E, two wordings, stance width in the wording"
     },
     {
      "id": "s_step_s",
@@ -1080,7 +1080,7 @@
       ""
      ],
      "status": "queued",
-     "note": "picked take 3; redo"
+     "note": "too wide in 13 of 15 takes: session E, two wordings, stance width in the wording"
     },
     {
      "id": "s_backstep",
@@ -1093,7 +1093,7 @@
       ""
      ],
      "status": "queued",
-     "note": "picked take 3; redo"
+     "note": "too wide in 13 of 15 takes: session E, two wordings, stance width in the wording"
     }
    ]
   }

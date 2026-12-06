@@ -162,6 +162,16 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
 - 2026-12-06 review page (anim web /review, feat/anim-suite): sets session_d, session_c, armed_pass2, armed_pass1.
   Move tree: session D statuses, sword style (republished). Session C also ran on the weapons chat's pod the same day
   (`pod_sync/20261206_armed_and_session_c/`): run twice.
+- 2026-12-06 sword handed over by the weapons chat (it keeps the game side: pack, clip sets by style, crossfade). Poses
+  `sword_1h/carry`, `sword_1h/guard`, `neutral/stand`; snapshots `armed_pass1`, `armed_pass2` (on the review page); his
+  picks and numbers: feat/weapons `PROCESS_weapons.md` Log 2026-12-06. Tools taken over unchanged from feat/weapons
+  (git checkout, same paths): `build_pose_pins.py`, `make_armed_pass2.py`, `r_armed_pass2.sh`, `cells_armed.json`,
+  `cells_armed_moves.json`. Sword runs measured (BVH FK; facing = hips line at its mean; travel = hips first to last):
+  run_low / ready / up 20.6-33.0 deg off facing, all one side; walks -21 to +45 (theirs: runs 31-41). New
+  `build_path_pins.py`: Root2D on every frame, straight from the take's start to its end spot, heading = travel; checked
+  here with Kimodo and torch stubbed: reads 31.8 / 25.7 / 24.3 deg on run_low 00-02 (FK 31.6 / 26.1 / 24.5), pinned path
+  ends on the take's end spot. Session E rewritten: + 9 sword step cells (two wordings: a travel-side foot first, b the
+  other foot first; stance width in the wording), Muay Thai steps two wordings, sword run_low / walk_low path-pinned.
 
 ## Tried and dropped
 | Tried | Result | Why dropped |
