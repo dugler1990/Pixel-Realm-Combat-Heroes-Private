@@ -23,6 +23,11 @@ twice, swings twice; step, clip and frame on screen; about 30 s, the same headle
 his weapon's style gives its state (`clips.json` `sets`), only those clips and today's `attack` were shown, no frame
 outside its clip. `python test_suite.py --scenario armed_play`.
 
+Crossfade keys in `armed_play` and `sword_swing` (2026-12-06, `docs/PLAN_mesh_pose_step6.md`): B blend on / off;
+comma, full stop: the length of every switch (67 / 133 / 200 / 267 ms); K, L: the length into a swing or cast
+(0 / 33 / 67 / 100 / 133 ms). They work while the scene runs and while its result is held; with
+`--hold-seconds 600` the hero is on the keyboard after the script.
+
 EXTRA scene `armed_reel` (2026-12-06): the barb in full plate with the sword, three times his size, plays every
 `sword_1h_*` clip of his pack from the front and from his right side, then idle -> walk -> run -> walk -> idle,
 then today's six; clip name and frame on screen; about 80 s. The scene sets his clip itself (no game rule plays

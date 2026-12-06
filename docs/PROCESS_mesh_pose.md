@@ -27,6 +27,16 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Plans: `PLAN_mesh_pose_step2.md`, `_step3.md
 - Posed bone in the world = skin matrix x bind matrix, bind = armature world x `matrix_local` x its inverse.
   Local = inverse(parent's posed) x own posed. Skin = posed x inverse(bind).
 - Blend poses relative to the parent (rotation slerp per bone, root position lerp), then rebuild.
+- Crossfade (step 6): a switch of the hero's clip blends from the pose shown, held still, into the new clip
+  (`PlayerMesh.update`, `blend_now`; `skeleton.blend_local`; `mesh_pose.hero_pose(blend=)`, before wounds and
+  grip). Lengths, ms: `outfits/<character>/character.json` `clips.blend` {"ms": every switch, "to": {what the
+  new clip plays as: ms}}, then `python -m tools.boss_sprite_pipeline.clip_sets <character>` writes them into
+  the pack's `clips.json` `blend`. No `blend`, or no `skeleton.json` beside the pack: switches at once.
+  Walk <-> run: the new stride starts on its frame whose legs lie nearest the legs shown.
+  Look: from `Code`, `.\sprite_venv\Scripts\python.exe test_suite.py --scenario armed_play --hold-seconds 600`
+  (keys: B on / off; comma, full stop: every switch 67 / 133 / 200 / 267 ms; K, L: into a swing or cast
+  0 / 33 / 67 / 100 / 133 ms; after the 30 s script the hero is on the keyboard).
+  Check: `pytest tests/test_crossfade.py tests/test_mesh_player.py`.
 - The pack's bone order = the armature's deform bones in order, then `__identity__`.
 
 ## Known errors
@@ -179,6 +189,22 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Plans: `PLAN_mesh_pose_step2.md`, `_step3.md
     `test_mesh_player.py` 27 pass unchanged (frame bookkeeping as before).
   - Test suite headless, blend on: full run all PASS or PROBE (`knockback_mass`, `plate_stops` PASS this run; they
     were the two known FAILs: their arrow and shove counts differ run to run); `armed_play`, `armed_reel` PASS.
+- 2026-12-06 step 6.3, the look: `test_suite_driver.blend_keys` in `armed_play` and `sword_swing` (run and
+  hold): B, comma / full stop, K / L; the lengths on screen; the pack's own lengths are put back at teardown.
+  Key logic checked with a stand-in input (steps clamp at both ends, B off = no `blend`, back on = the picked
+  lengths, teardown = the file's). Windowed, blend on, one run, no traceback in its log: `armed_play`,
+  `sword_swing`, `mesh_wounds`, `snow_sink`, `water_wade`, `water_swim`, `water_edges`, `water_dive`,
+  `water_floe` PASS. `prints_walk` FAIL, "never measured": with the blend on (phase stopped) and with `blend`
+  taken out of `clips.json` for one run (phase walk): not the crossfade's; not looked into, not fixed.
+  - Whole `tests` folder after 6.3. First run died at 87 %: Windows access violation inside
+    `test_sam3_obstacle_runtime.py::test_split_trunk_canopy_masks` (one of the 78 known failures; native crash
+    this time). Second run with that test deselected, 27 min on a busy machine (75 % CPU, 4 other python
+    processes): 73 failed, 7 errors, 1687 passed. By id against the 78 before the step: 77 the same; 3 more:
+    `damage/test_temperature.py::test_a_fire_hit_...no_instant_burn` (passes alone x3 and in its folder x3),
+    `painted_map_pipeline/test_studio.py::test_grid_route_...` (its 4 s wait; passes alone x3),
+    `test_wall_collision_perf.py::test_a_hundred_walkers_...` (a timing test: median 15.9 ms against 8.3; fails
+    alone x3 at that load; it imports none of the files this step changed: `mesh_pose`, `player_mesh`,
+    `skeleton`, `test_suite_driver`).
 
 ## Tried and dropped
 

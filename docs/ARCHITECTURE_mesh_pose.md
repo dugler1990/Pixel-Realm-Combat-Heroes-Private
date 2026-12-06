@@ -174,7 +174,8 @@ Each step ships alone and gets its own plan first.
 3. Wounds on the pose and on roles. Plan: `PLAN_mesh_pose_step3.md`. Done 2026-12-04; the user's look: not too bad, tweaks later.
 4. Weapons as attachments. Plan: `PLAN_mesh_pose_step4.md` (user 2026-12-05: yes to X1-X5). Done 2026-12-05.
 5. Two-handed: run-time left-arm IK. First an offline reach check on the sweep.
-6. Crossfade (move library phase 4).
+6. Crossfade (move library phase 4). Plan: `PLAN_mesh_pose_step6.md`. Built 2026-12-06 for the hero (the pose
+   shown, held still, into the new clip); blend times per move pair and the old clip playing on: not built.
 7. File split (R12).
 
 Separate small job, any time: drop unused vertices (about two thirds of all pack vertices, review), share

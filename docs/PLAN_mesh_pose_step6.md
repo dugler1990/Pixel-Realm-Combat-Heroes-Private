@@ -1,6 +1,6 @@
 # Mesh pose step 6: crossfade (plan, 2026-12-06; user 2026-12-06: "build blending")
 
-Status: steps 1 and 2 built (numbers: `docs/PROCESS_mesh_pose.md` Log). As built, C3: the new stride starts on
+Status: steps 1-3 built; waits on his look and his pick of the lengths (step 3). Steps 1 and 2 built (numbers: `docs/PROCESS_mesh_pose.md` Log). As built, C3: the new stride starts on
 its frame whose legs lie nearest the legs shown, not on the same share of the stride (the walk and run clips are
 about 0.3 of a stride out of step); the same foot stays forward, 91 of 93 measured frames.
 

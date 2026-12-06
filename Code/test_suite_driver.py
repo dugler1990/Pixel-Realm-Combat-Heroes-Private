@@ -755,6 +755,52 @@ def pressed_once(level, key):
     return True
 
 
+# The crossfade's look (docs/PLAN_mesh_pose_step6.md step 3): keys change how long a switch of clip blends, for
+# the user's pick. The lengths the keys step through, ms (a tick is 33.3 ms): every switch; into a swing or cast.
+BLEND_STEPS = (67, 133, 200, 267)
+BLEND_SWING_STEPS = (0, 33, 67, 100, 133)
+BLEND_KEYS = "B blend on/off   , . switch length   K L swing/cast length"
+
+
+def blend_keys(level):
+    """The look's keys on the mesh hero's crossfade: B on / off, comma and full stop step the length of every
+    switch, K and L the length into a swing or cast. Returns the line that says where they stand ("" for a hero
+    that has no crossfade). What his pack's clips.json says is put back by blend_keys_off."""
+    skin = getattr(level.player, "mesh_skin", None)
+    if skin is None or not (skin.blend or hasattr(skin, "_blend_look")):
+        return ""
+    look = getattr(skin, "_blend_look", None)
+    if look is None:
+        to = skin.blend.get("to") or {}
+        look = skin._blend_look = {"file": dict(skin.blend), "on": True, "ms": skin.blend.get("ms", 0),
+                                   "swing": to.get("attack", skin.blend.get("ms", 0))}
+
+    def step(now, steps, by):
+        nearest = min(range(len(steps)), key=lambda i: abs(steps[i] - now))
+        return steps[max(0, min(len(steps) - 1, nearest + by))]
+
+    if pressed_once(level, pygame.K_b):
+        look["on"] = not look["on"]
+    for key, name, steps, by in ((pygame.K_COMMA, "ms", BLEND_STEPS, -1), (pygame.K_PERIOD, "ms", BLEND_STEPS, 1),
+                                 (pygame.K_k, "swing", BLEND_SWING_STEPS, -1),
+                                 (pygame.K_l, "swing", BLEND_SWING_STEPS, 1)):
+        if pressed_once(level, key):
+            look[name] = step(look[name], steps, by)
+    skin.blend = ({"ms": look["ms"], "to": {"attack": look["swing"], "cast": look["swing"]}} if look["on"] else {})
+    if not look["on"]:
+        return "blend OFF   (B)"
+    return f"blend ON   switch {look['ms']} ms   swing/cast {look['swing']} ms"
+
+
+def blend_keys_off(level):
+    """After a scene that took blend_keys: the hero's crossfade lengths as his pack's clips.json has them."""
+    skin = getattr(level.player, "mesh_skin", None)
+    look = getattr(skin, "_blend_look", None) if skin is not None else None
+    if look is not None:
+        skin.blend = look["file"]
+        del skin._blend_look
+
+
 def lay_snow_ground(level):
     """The deep-snow test ground (PLAN_deep_snow.md 1): the pre-cut snow level piece under the hero, its
     ground classes as a footprints mask. Returns (world rect, classes array, cell px)."""
@@ -1297,7 +1343,13 @@ class SwordSwing(Scene):
                 self.blade_frames += 1                   # the blade reaches past his body (not when it is in front)
         closed = skin is not None and skin.pose().key[2] == self.PIECE       # his pose holds the weapon's grip
         self.lines = [f"weapon {hero.weapon}   swing {self.swings}/{self.SWINGS}   facing {str(hero.status).split('_')[0]}",
-                      f"hand {'closed' if closed else 'OPEN'}"]
+                      f"hand {'closed' if closed else 'OPEN'}", blend_keys(level), BLEND_KEYS]
+
+    def on_hold(self, level, dt):
+        self.lines = [blend_keys(level), BLEND_KEYS, "the hero is yours: arrows walk, double-tap runs, space swings"]
+
+    def teardown(self, level):
+        blend_keys_off(level)
 
     def decide(self, level):
         hero = level.player
@@ -3176,8 +3228,9 @@ class ArmedPlay(Scene):
             self.seen.add(m.action)
             self.outside += not (lo <= m.frame_index <= hi)
         self.updated = True
+        blend = blend_keys(level)
         if self.at >= len(self.STEPS):
-            self.lines = [f"done   {m.action}"]
+            self.lines = [f"done   {m.action}", blend, BLEND_KEYS]
             return
         what, seconds, role = self.STEPS[self.at]
         act, _, way = what.partition(" ")
@@ -3200,7 +3253,8 @@ class ArmedPlay(Scene):
         elif act in ("cast", "swing") and not self.begun and not hero.attacking:
             hero.status = "down"
             self.begun = hero.action_controller.try_use_slot(hero, "magic" if act == "cast" else "weapon")
-        self.lines = [f"{self.at + 1}/{len(self.STEPS)}   {what}", f"clip {m.action}   frame {int(m.frame) + 1} of {hi - lo + 1}"]
+        self.lines = [f"{self.at + 1}/{len(self.STEPS)}   {what}", f"clip {m.action}   frame {int(m.frame) + 1} of {hi - lo + 1}",
+                      blend, BLEND_KEYS]
         if over:
             self.at, self.t0, self.begun = self.at + 1, self.t, False
 
@@ -3222,11 +3276,18 @@ class ArmedPlay(Scene):
             + (f", expected {sorted(want)}" if self.seen != want else "")
             + f"; frames outside their clip {self.outside}")
 
+    def on_hold(self, level, dt):
+        m = self.skin.skin if self.skin is not None else None
+        self.lines = ([f"clip {m.action}   frame {int(m.frame) + 1}"] if m is not None else []) + [
+            blend_keys(level), BLEND_KEYS,
+            "the hero is yours: arrows walk, double-tap runs, space swings, ctrl casts, hold C leaps"]
+
     def teardown(self, level):
         keys = level.input_manager.current_key_states
         for key in self.KEYS.values():
             keys[key] = False
         level.player.running = False
+        blend_keys_off(level)
 
 
 # --- swimming (Code/PLAN_swimming.md) ----------------------------------------------------------------
