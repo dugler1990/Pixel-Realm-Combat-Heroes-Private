@@ -244,7 +244,17 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   draw 0-6 (10-65); sheathe 0-1 (10-12); cast 0-10 (0-75); hit 0 (0). Draw and sheathe start / end on the plain stand,
   where the fist holds the sword as in today's idle.
   Sheets -> `anim_library/poses/_candidates/sword/` MOVES_steps.png, MOVES_others.png, `inside_body_moves.txt`
-  (`take_sheets.py ... moves`). Not seen by his eye yet. Not snapped (`pose_snap.py`): pinned ends are already 0.0.
+  (`take_sheets.py ... moves`). Not snapped (`pose_snap.py`): pinned ends are already 0.0.
+- 2026-12-06 his eye on the pass 2 strips (pinned takes, numbered 1-3 within a move; jump 1-5):
+  picks to try: step_fwd 3, step_back 3 (or 1), step_left 3, step_right 3, backstep 3, jump 4 (2 "pretty cool", 3 reads
+  as a parry: kept), cast 1 or 3 (2 bad), hit 2. Steps "not great", "hard to tell" from strips: to be tested moving.
+  step_fwd: the front foot goes first from a stance that is already wide, so he gets too wide; wants the back foot
+  first, or a tiny front step then the back foot. draw: reads as another idle. sheathe: he does nothing. Both failed.
+  Measured after (stick, pinned takes; feet apart as a share of his height, start 0.57 on all): 13 of the 15 step takes
+  move the foot on the travel side first and reach 0.83-0.98 at their widest (step_fwd 1, 2: 0.83, 0.84; step_back
+  0.96-0.98; step_right 0.89-0.97; backstep 0.95-0.97; step_left 1, 2: 0.85). The two that move the other foot first stay
+  narrow: step_fwd 3 (0.61), step_left 3 (0.64): the two he liked. Open: steps again with the trailing foot first in
+  the wording (next pod sitting); draw / sheathe need the sword to leave the hand in game (not built).
 
 ## Tried and dropped
 
