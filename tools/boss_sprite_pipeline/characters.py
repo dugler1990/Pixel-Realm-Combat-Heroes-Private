@@ -64,6 +64,25 @@ CLIP_FIELDS = ("view", "source", "idle", "move", "run", "attack", "attack_frames
                "jump_timing")
 
 
+MORE_RULES = ("as_is", "stride", "frames")
+
+
+def clip_more(character: str) -> list[dict]:
+    """player_clips.py --more: the clips beside the six (character file "clips.more"). Each entry names its own
+    folders: {name, clip, view, source, rule[, frames][, timing][, start_near]}."""
+    c = load(character)
+    more = need(c, character, "clips.more")
+    names = [e.get("name") for e in more]
+    for e in more:
+        lacks = [k for k in ("name", "clip", "view", "source", "rule") if k not in e]
+        if lacks or e["rule"] not in MORE_RULES or (e["rule"] == "frames" and "frames" not in e):
+            raise SystemExit(f"outfits/{character}/character.json clips.more {e.get('name')}: needs name, clip, view, "
+                             f"source, rule ({' / '.join(MORE_RULES)}), and frames for the frames rule")
+        if e.get("start_near") not in (None, *names):
+            raise SystemExit(f"outfits/{character}/character.json clips.more {e['name']}: start_near names no entry")
+    return more
+
+
 def clip_choice(character: str) -> dict:
     """player_clips.py's picks: the mapped clips' folder (view), the source BVH folder, a clip per game clip and the
     attack's and cast's frame ranges, the jump's timed parts (crouch, spring, air, land)."""

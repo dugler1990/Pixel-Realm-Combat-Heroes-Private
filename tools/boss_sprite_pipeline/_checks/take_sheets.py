@@ -1,6 +1,6 @@
 """Generated takes on the barb with a weapon, drawn by the game's renderer, for the pose pick (PLAN_armed_clips.md step 4).
-The sheets at the foot of this file are pass 1's (kimodo/cells_armed.json). Needs take_skin.py's npz.
-argv: repo, skin npz (take_skin.py), cells json, out dir, mode:
+The sheets at the foot of this file are pass 1's (kimodo/cells_armed.json). Needs bake_clip_frames.py's npz.
+argv: repo, skin npz (bake_clip_frames.py), cells json, out dir, mode:
   probe   heading and root of each take against the game idle
   sheets  pass 1 (kimodo/cells_armed.json): pick sheets for the carry, the guard, two hands; strips of walk and run
   moves   pass 2 (kimodo/cells_armed_moves.json): strips of every pinned take, first to last frame"""

@@ -15,6 +15,9 @@ Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.bake_body_caps
 Copy-Item $clips\clips.json Graphics\Meshes\barb\clips.json
 ```
 Check: `PlayerMesh('barb', 56)` from `Code` loads (a stale body.json raises, and the game falls back to the sprite).
+These four commands rebuild the six and the mesh, and would drop the clips added since (2026-12-06: 11 `sword_1h_*`
+clips, frames 285-899). More clips go in by frames only: `PROCESS_weapons.md` Method, "Clips added to the barb's pack".
+After a rebuild of the six, run that method again.
 
 Armour (every worn piece needs every body clip), ~8 min, `OUTFIT_BPY` = `$bpy`:
 ```

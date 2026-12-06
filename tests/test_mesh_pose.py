@@ -281,7 +281,10 @@ def test_hit_points_of_body_plate_and_sword_are_the_old_per_pack_maths_on_every_
     grip = grip_of(WEAPONS[0])
     fist = closed(body, grip)
     old_mats = [closed(pack, grip) for pack in packs[:-1]] + [held(weapon, grip, fist)]
-    frames = len(body.skin_mats)
+    # the old maths exists where every piece stores its own copy of the motion: the pack's first clips. Clips
+    # added to the body later (add_clip_frames.py) are in no piece, and are posed by the body's pose alone.
+    frames = min(len(pack.skin_mats) for pack in packs[:-1])
+    assert frames >= 285
     worst = 0.0
     for frame in range(frames):
         old = np.concatenate([_old_points(part, mats[frame], body.pivot) for part, mats in zip(parts, old_mats)])

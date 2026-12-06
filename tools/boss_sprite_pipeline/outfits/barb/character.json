@@ -80,7 +80,137 @@
      60
     ]
    }
-  }
+  },
+  "more": [
+   {
+    "name": "sword_1h_idle",
+    "clip": "armed_idle_low_01",
+    "view": "generated/pod_sync/20261206_kinref_armed/view",
+    "source": "generated/pod_sync/20261206_kinref_armed/results",
+    "rule": "frames",
+    "frames": [
+     [
+      33,
+      95
+     ]
+    ]
+   },
+   {
+    "name": "sword_1h_move",
+    "clip": "armed_walk_low_04",
+    "view": "generated/pod_sync/20261206_kinref_armed/view",
+    "source": "generated/pod_sync/20261206_kinref_armed/results",
+    "rule": "stride",
+    "start_near": "sword_1h_idle",
+    "cycle": [
+     30,
+     33
+    ]
+   },
+   {
+    "name": "sword_1h_run",
+    "clip": "armed_run_low_03",
+    "view": "generated/pod_sync/20261206_kinref_armed/view",
+    "source": "generated/pod_sync/20261206_kinref_armed/results",
+    "rule": "stride",
+    "start_near": "sword_1h_idle",
+    "cycle": [
+     18,
+     22
+    ]
+   },
+   {
+    "name": "sword_1h_jump",
+    "clip": "armed_jump_pin_03",
+    "view": "generated/pod_sync/20261206_kinref_armed_pass2/view",
+    "source": "generated/pod_sync/20261206_kinref_armed_pass2/results",
+    "rule": "as_is",
+    "timing": {
+     "crouch": {
+      "frames": [
+       13,
+       24
+      ],
+      "curve": "ease_out",
+      "power": 3
+     },
+     "spring": {
+      "frames": [
+       25,
+       32
+      ],
+      "ms": [
+       267,
+       133
+      ]
+     },
+     "air": {
+      "hold": 32
+     },
+     "land": {
+      "frames": [
+       48,
+       75
+      ]
+     }
+    }
+   },
+   {
+    "name": "sword_1h_cast",
+    "clip": "armed_cast_pin_02",
+    "view": "generated/pod_sync/20261206_kinref_armed_pass2/view",
+    "source": "generated/pod_sync/20261206_kinref_armed_pass2/results",
+    "rule": "frames",
+    "frames": [
+     [
+      2,
+      53
+     ]
+    ]
+   },
+   {
+    "name": "sword_1h_hit",
+    "clip": "armed_hit_pin_01",
+    "view": "generated/pod_sync/20261206_kinref_armed_pass2/view",
+    "source": "generated/pod_sync/20261206_kinref_armed_pass2/results",
+    "rule": "as_is"
+   },
+   {
+    "name": "sword_1h_step_fwd",
+    "clip": "armed_step_fwd_pin_02",
+    "view": "generated/pod_sync/20261206_kinref_armed_pass2/view",
+    "source": "generated/pod_sync/20261206_kinref_armed_pass2/results",
+    "rule": "as_is"
+   },
+   {
+    "name": "sword_1h_step_back",
+    "clip": "armed_step_back_pin_02",
+    "view": "generated/pod_sync/20261206_kinref_armed_pass2/view",
+    "source": "generated/pod_sync/20261206_kinref_armed_pass2/results",
+    "rule": "as_is"
+   },
+   {
+    "name": "sword_1h_step_left",
+    "clip": "armed_step_left_pin_02",
+    "view": "generated/pod_sync/20261206_kinref_armed_pass2/view",
+    "source": "generated/pod_sync/20261206_kinref_armed_pass2/results",
+    "rule": "as_is"
+   },
+   {
+    "name": "sword_1h_step_right",
+    "clip": "armed_step_right_pin_02",
+    "view": "generated/pod_sync/20261206_kinref_armed_pass2/view",
+    "source": "generated/pod_sync/20261206_kinref_armed_pass2/results",
+    "rule": "as_is"
+   },
+   {
+    "name": "sword_1h_backstep",
+    "clip": "armed_backstep_pin_02",
+    "view": "generated/pod_sync/20261206_kinref_armed_pass2/view",
+    "source": "generated/pod_sync/20261206_kinref_armed_pass2/results",
+    "rule": "as_is"
+   }
+  ]
  },
  "retarget": {
   "bind_match": true,

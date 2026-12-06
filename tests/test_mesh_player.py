@@ -64,7 +64,10 @@ def test_yaw_turns_the_model_forward_onto_the_heading(heading):
 def test_barb_pack_loads_with_its_clips(pack_name):
     mesh = PlayerMesh(pack_name, figure_px=56)
     ranges = mesh.skin.pack.ranges
-    assert set(ranges) == {"idle", "move", "run", "attack", "cast", "jump"}
+    six = {"idle", "move", "run", "attack", "cast", "jump"}
+    assert six <= set(ranges)
+    # the six sit in the pack's first frames; clips added later (add_clip_frames.py) come after them
+    assert sorted(f for c in six for f in range(ranges[c][0], ranges[c][1] + 1)) == list(range(285))
     assert mesh.px_per_frame > 0
     # His rest pose facing the camera stands as tall on screen as the sprite figure.
     from mesh_boss import project_model_points

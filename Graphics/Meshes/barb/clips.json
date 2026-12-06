@@ -109,5 +109,184 @@
     ]
   },
   "fps": 30,
-  "made_by": "tools/boss_sprite_pipeline/player_clips.py --character barb: generated/bosses/characters/barb/view/v1 (rigging library mapping), source generated/bosses/kimodo_new_blender"
+  "made_by": "tools/boss_sprite_pipeline/player_clips.py --character barb: generated/bosses/characters/barb/view/v1 (rigging library mapping), source generated/bosses/kimodo_new_blender",
+  "sword_1h_backstep": {
+    "source_action": "armed_backstep_pin_02",
+    "source_frames": [
+      1,
+      60
+    ],
+    "frames": [
+      1,
+      60
+    ],
+    "view": "generated/pod_sync/20261206_kinref_armed_pass2/view"
+  },
+  "sword_1h_cast": {
+    "source_action": "armed_cast_pin_02",
+    "source_frames": [
+      [
+        2,
+        53
+      ]
+    ],
+    "note": "window spliced; played once over the attack's duration",
+    "frames": [
+      1,
+      52
+    ],
+    "view": "generated/pod_sync/20261206_kinref_armed_pass2/view"
+  },
+  "sword_1h_hit": {
+    "source_action": "armed_hit_pin_01",
+    "source_frames": [
+      1,
+      75
+    ],
+    "frames": [
+      1,
+      75
+    ],
+    "view": "generated/pod_sync/20261206_kinref_armed_pass2/view"
+  },
+  "sword_1h_idle": {
+    "source_action": "armed_idle_low_01",
+    "source_frames": [
+      [
+        33,
+        95
+      ]
+    ],
+    "note": "window spliced; played once over the attack's duration",
+    "frames": [
+      1,
+      63
+    ],
+    "view": "generated/pod_sync/20261206_kinref_armed/view"
+  },
+  "sword_1h_jump": {
+    "source_action": "armed_jump_pin_03",
+    "source_frames": [
+      1,
+      75
+    ],
+    "timing": {
+      "crouch": {
+        "frames": [
+          13,
+          24
+        ],
+        "curve": "ease_out",
+        "power": 3
+      },
+      "spring": {
+        "frames": [
+          25,
+          32
+        ],
+        "ms": [
+          267,
+          133
+        ]
+      },
+      "air": {
+        "hold": 32
+      },
+      "land": {
+        "frames": [
+          48,
+          75
+        ]
+      }
+    },
+    "frames": [
+      1,
+      75
+    ],
+    "view": "generated/pod_sync/20261206_kinref_armed_pass2/view"
+  },
+  "sword_1h_move": {
+    "source_action": "armed_walk_low_04",
+    "source_frames": [
+      31,
+      61
+    ],
+    "loop_err": 0.01789,
+    "travel_per_frame": 0.03345,
+    "root_horizontal_left": 0.0443,
+    "note": "one stride, root travel removed; the player phases it on distance covered",
+    "start_frame_was": 20,
+    "start_pose_gap": 0.05352,
+    "frames": [
+      1,
+      31
+    ],
+    "view": "generated/pod_sync/20261206_kinref_armed/view"
+  },
+  "sword_1h_run": {
+    "source_action": "armed_run_low_03",
+    "source_frames": [
+      25,
+      43
+    ],
+    "loop_err": 0.02782,
+    "travel_per_frame": 0.0616,
+    "root_horizontal_left": 0.0282,
+    "note": "one stride, root travel removed; the player phases it on distance covered",
+    "start_frame_was": 18,
+    "start_pose_gap": 0.05007,
+    "frames": [
+      1,
+      19
+    ],
+    "view": "generated/pod_sync/20261206_kinref_armed/view"
+  },
+  "sword_1h_step_back": {
+    "source_action": "armed_step_back_pin_02",
+    "source_frames": [
+      1,
+      60
+    ],
+    "frames": [
+      1,
+      60
+    ],
+    "view": "generated/pod_sync/20261206_kinref_armed_pass2/view"
+  },
+  "sword_1h_step_fwd": {
+    "source_action": "armed_step_fwd_pin_02",
+    "source_frames": [
+      1,
+      60
+    ],
+    "frames": [
+      1,
+      60
+    ],
+    "view": "generated/pod_sync/20261206_kinref_armed_pass2/view"
+  },
+  "sword_1h_step_left": {
+    "source_action": "armed_step_left_pin_02",
+    "source_frames": [
+      1,
+      60
+    ],
+    "frames": [
+      1,
+      60
+    ],
+    "view": "generated/pod_sync/20261206_kinref_armed_pass2/view"
+  },
+  "sword_1h_step_right": {
+    "source_action": "armed_step_right_pin_02",
+    "source_frames": [
+      1,
+      60
+    ],
+    "frames": [
+      1,
+      60
+    ],
+    "view": "generated/pod_sync/20261206_kinref_armed_pass2/view"
+  }
 }

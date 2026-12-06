@@ -1,5 +1,14 @@
-"""Skin matrices of every action in a baked blend (a kinref bake's animated.blend), in a game pack's bone order (export_mesh_runtime.bake_skin's
-matrix). argv after --: blend, pack dir, out npz."""
+"""Skin matrices of every action in a blend, in a game pack's bone order: the frames a pack stores, baked from the
+armature alone (the matrix export_mesh_runtime.bake_skin writes: world x pose x rest inverse x world inverse).
+
+    .venv-bpy/Scripts/python.exe -u bake_clip_frames.py -- <blend> <pack dir> <out.npz>
+
+<blend>: a player_clips.py blend (actions = clips) or a rigging bake's animated.blend (NLA tracks = clips).
+<pack dir>: the body pack, for its skeleton.json (bone order). Prints the blend's armature world and first bone's
+rest against the pack's: both must match (same rig). Every object that is not the armature is removed first
+(nothing is saved): with the 107k-vertex mesh in the scene a frame takes seconds.
+Out: skin_mats [frames, bones + 1, 4, 4] (last slot identity), ranges (json, clips in name order), bone_names.
+Used by add_clip_frames.py (clips into a pack) and _checks/take_sheets.py (takes drawn for a pick)."""
 import json, sys
 import bpy, numpy as np
 blend, pack, out = sys.argv[sys.argv.index("--") + 1:][:3]
