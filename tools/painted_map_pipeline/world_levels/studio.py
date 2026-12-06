@@ -48,6 +48,7 @@ from ..leonardo_api import (
     _request_json,
 )
 from .compose import accept_composition, check_composition, compose_level
+from . import compose_prompts
 from .state_store import read_json
 from .config import load_config
 from .make_grid_plan import DEFAULT_CROP_MARGIN, DEFAULT_OVERLAP_BUFFER, EDGE_MULTIPLE, round_up, write_plan
@@ -647,6 +648,9 @@ class Studio:
             "attempts": attempts,
             "accepted_attempt": self._accepted_attempt(level_dir) if locked.is_file() else None,
             "prompt": box.read_text(encoding="utf-8") if box.is_file() else "",
+            # The prompt's layers (base, add-ons, the level's lines) and this level's last choice of them.
+            "library": compose_prompts.library(),
+            "layers": read_json(level_dir / "composed" / "prompt_layers.json", missing={}),
         }
 
     def _accepted_attempt(self, level_dir: Path) -> int | None:
@@ -755,7 +759,13 @@ class Studio:
         r1: bool = False,
         image: str = "",
         note: str = "",
+        layers: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        # Layers given (the Compose tab): the prompt is built from them here, so what is sent is what was shown.
+        if layers is not None:
+            layers = {"addons": [str(key) for key in layers.get("addons") or []],
+                      "level": str(layers.get("level") or "").strip()}
+            prompt = compose_prompts.build(layers["addons"], layers["level"])
         prompt = str(prompt or "").strip()
         reason = str(reason or "").strip()
         image = str(image or "").strip().strip('"')
@@ -781,6 +791,8 @@ class Studio:
         box = level_dir / "composed"
         box.mkdir(parents=True, exist_ok=True)
         (box / "prompt_box.txt").write_text(prompt + "\n", encoding="utf-8")
+        if layers is not None:
+            (box / "prompt_layers.json").write_text(json.dumps(layers, indent=2) + "\n", encoding="utf-8")
         prompt_path = box / "prompt_from_studio.txt"
         prompt_path.write_text(prompt + "\n", encoding="utf-8")
         sprite = self.repo / "image_assets" / "barbwalk" / "0.png"
@@ -1311,6 +1323,7 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
             r1=bool(body.get("r1")),
             image=str(body.get("image") or ""),
             note=str(body.get("note") or ""),
+            layers=body.get("layers") if isinstance(body.get("layers"), dict) else None,
         )
     if action == "accept":
         return studio.accept(str(body.get("run") or ""), str(body.get("level") or ""), int(body["attempt"]))
