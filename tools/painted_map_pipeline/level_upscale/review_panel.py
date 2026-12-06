@@ -13,6 +13,8 @@ from config import POD_DIR, REVIEW_PORT, REVIEW_SCALE, PANEL_PORT, MIN_BOX, MAX_
 from tiling import finds, review_item
 import pod
 import results_api
+import runs
+from config import RECIPES
 
 WORK = os.path.abspath(sys.argv[1])
 REV = os.path.join(WORK, "review")
@@ -103,6 +105,98 @@ def rerun(kw, changes):
         status["busy"] = False
 
 
+POD_SCRIPTS = ["config.py", "tiling.py", "approved.py", "prompts.py", "refine.py", "workflows.py", "pod_objects.sh"]
+
+
+def main_objects():
+    """The review page's main objects (saved state), removed ones included: the outlines that can be sent."""
+    return json.load(open(STATE, encoding="utf-8")).get("main", [])
+
+
+def candidates():
+    """Main objects (and areas drawn in the main state) that have no redraw yet."""
+    done = {it["id"] for it in runs.jload(os.path.join(WORK, "results.json"), {"items": []})["items"]}
+    lv = load_level()
+    colour = lambda lab: "#%02x%02x%02x" % tuple(lv["objects"].get(lab, {}).get("colour", [255, 255, 255]))
+    return [{"id": m["main_id"], "label": m.get("class"), "points": m["points"], "color": colour(m.get("class")),
+             "removed": bool(m.get("removed"))} for m in main_objects() if m.get("main_id") and m["main_id"] not in done]
+
+
+def redraw(ids, recipe, draw_scale):
+    """A new run with these items (main objects / areas by main_id, or redrawn items again), sent to the pod, redrawn,
+    fetched and imported; their new versions appear in the Result tab."""
+    name = os.path.basename(WORK)
+    try:
+        lv = load_level()
+        main = {m["main_id"]: m for m in main_objects() if m.get("main_id")}
+        done = {it["id"]: it for it in runs.jload(os.path.join(WORK, "results.json"), {"items": []})["items"]}
+        items = []
+        for i in ids:
+            if i in main:
+                items.append(runs.item_from_polygon(main[i], lv, recipe or None, draw_scale or None))
+            elif i in done and done[i].get("outline"):
+                it = done[i]
+                items.append({"id": i, "label": it["label"], "outline": it["outline"], "recipe": recipe or setting(lv, it["label"], "recipe"),
+                              "draw_scale": draw_scale or setting(lv, it["label"], "draw_scale"), "drawn_by_hand": False})
+        if not items:
+            raise RuntimeError("nothing to send")
+        run = runs.new_run(WORK); r = os.path.basename(run)
+        runs.jsave(os.path.join(run, "items.json"), {"items": items})
+        say(f"redraw run {r}: {len(items)} items; sending to the pod")
+        if not os.environ.get("POD"):
+            raise RuntimeError("no pod: start one, set POD / POD_KEY (and POD_DIRECT), restart the panel")
+        if "COMFY_UP" not in pod.run("curl -s -m 5 127.0.0.1:8188/system_stats >/dev/null && echo COMFY_\"\"UP"):
+            raise RuntimeError("ComfyUI is not running on the pod: run pod_setup.sh (RUNBOOK step 3)")
+        here = os.path.dirname(os.path.abspath(__file__))
+        for f in POD_SCRIPTS:
+            pod.put(os.path.join(here, f), f"{POD_DIR}/{f}")
+        pod.put(level_path(), f"{POD_DIR}/level.json")
+        if "PASS1_HERE" not in pod.run(f"[ -f /workspace/tile/out/{name}.png ] && echo PASS1_\"\"HERE"):
+            say(f"redraw run {r}: pass 1 is not on the pod; sending it (373 MB: seconds direct, ~45 min through the proxy)")
+            pod.put(os.path.join(WORK, "pass1.png"), f"/workspace/tile/out/{name}.png")
+        pod.put(os.path.join(run, "items.json"), f"{POD_DIR}/runs/{r}/items.json")
+        pod.run(f"setsid nohup bash {POD_DIR}/pod_objects.sh {name} {r} > /dev/null 2>&1 < /dev/null &")
+        t0 = time.time()
+        while True:
+            time.sleep(20)
+            o = pod.run(f"tail -n2 {POD_DIR}/objects_{r}.log; tail -n1 {POD_DIR}/refine_{r}.log 2>/dev/null")
+            if "OBJECTS_DONE" in o:
+                break
+            if "OBJECTS_FAILED" in o or time.time() - t0 > 4 * 3600:
+                raise RuntimeError("the pod run failed: " + o[-500:])
+            last = [l for l in o.strip().splitlines() if l.startswith(("DONE", "TODO", "items:"))]
+            if last:
+                say(f"redraw run {r}: {last[-1][:120]}")
+        pod.get(f"{POD_DIR}/runs/{r}/refined.tar", os.path.join(run, "refined.tar"))
+        import tarfile
+        with tarfile.open(os.path.join(run, "refined.tar")) as tf:
+            tf.extractall(run)
+        runs.import_run(WORK, r)
+        results_api.images(WORK, os.path.join(WORK, "pass1.png"), log=say)
+        say(f"redraw run {r} done: reload the Result tab")
+    except BaseException as e:
+        traceback.print_exc(); say(f"redraw FAILED: {e!r}")
+    finally:
+        status["busy"] = False
+
+
+def publish():
+    import subprocess
+    try:
+        if not os.path.exists(os.path.join(WORK, "map.png")):
+            raise RuntimeError("no map yet: press Accept first")
+        say("publish: making the playable level (~15 min)...")
+        p = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "publish.py"),
+                            os.path.join(WORK, "map.png")], capture_output=True, text=True)
+        if p.returncode:
+            raise RuntimeError(p.stderr[-800:])
+        say("publish: " + " | ".join(p.stdout.strip().splitlines()[-3:]))
+    except BaseException as e:
+        traceback.print_exc(); say(f"publish FAILED: {e!r}")
+    finally:
+        status["busy"] = False
+
+
 def make_images():
     try:
         results_api.images(WORK, os.path.join(WORK, "pass1.png"), log=say)
@@ -173,7 +267,10 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/results":
-            return self.send(results_api.view(WORK))
+            lv = load_level()
+            return self.send({**results_api.view(WORK), "candidates": candidates(), "recipes": list(RECIPES),
+                              "defaults": {k: {"recipe": setting(lv, k, "recipe"), "draw_scale": setting(lv, k, "draw_scale")} for k in lv["objects"]},
+                              "pod": bool(os.environ.get("POD")), "busy": status["busy"]})
         if self.path.startswith("/img/"):
             f = os.path.join(WORK, "result_img", os.path.basename(self.path[5:]))
             if not os.path.exists(f):
@@ -197,6 +294,19 @@ class H(BaseHTTPRequestHandler):
             if self.path == "/api/accept":
                 status["busy"] = True
                 threading.Thread(target=accept, daemon=True).start()
+                return self.send({"ok": True})
+            if self.path == "/api/redraw":
+                if body.get("recipe") and body["recipe"] not in RECIPES:
+                    return self.send({"error": "unknown recipe"})
+                ds = float(body["draw_scale"]) if body.get("draw_scale") not in (None, "") else None
+                if ds is not None and not 0.25 <= ds <= 4:
+                    return self.send({"error": "draw scale must be between 0.25 and 4"})
+                status["busy"] = True
+                threading.Thread(target=redraw, args=(list(body["ids"]), body.get("recipe") or None, ds), daemon=True).start()
+                return self.send({"ok": True})
+            if self.path == "/api/publish":
+                status["busy"] = True
+                threading.Thread(target=publish, daemon=True).start()
                 return self.send({"ok": True})
             if self.path == "/api/save":
                 save_settings(body["changes"]); say("settings saved for all keywords (no rerun)")

@@ -1,6 +1,8 @@
 # Plan: Result tab and redraw recipes (choose, add, redraw, accept in one place)
 
-Written 2026-12-05 for the user's request. Not built yet. Branch feat/level-upscale (this folder) and, for the page,
+Written 2026-12-05 for the user's request. Status 2026-12-06: steps 1-3 built and checked (RUNBOOK log); steps 4 and 6
+built, their pod parts not yet run; step 5 (draw scale on the pod) not run. Recipes live in config.py RECIPES (not a
+separate recipes.json: one place for the settings). Branch feat/level-upscale (this folder) and, for the page,
 `sam3local-review-page` branch feat/review-page (needs the user's OK again to change that repo).
 
 ## What the user asked (his words, short)

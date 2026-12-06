@@ -33,7 +33,7 @@ DEFAULT_RECIPE = "b2"
 # 2 = its area is cut at half a tile, enlarged to TILE, drawn, shrunk back at paste; below 1 = drawn smaller.
 # ---- review page (the user's, used unchanged) ----
 SAM_REVIEW_DIR = "C:/Users/Douglas/sam3local-review-page"
-SAM_REVIEW_COMMIT = "0fa05fc"        # branch feat/review-page; 07/02 ran on b590d40; adds main remove / bring back, Result tab
+SAM_REVIEW_COMMIT = "d139410"        # branch feat/review-page; 07/02 ran on b590d40; adds main remove / bring back, Result tab
 REVIEW_SCALE, REVIEW_PORT = 4, 8771  # the whole map is shown shrunk by this factor
 PANEL_PORT = 8772                    # the settings panel beside the review page (review_panel.py)
 # ---- pod ----

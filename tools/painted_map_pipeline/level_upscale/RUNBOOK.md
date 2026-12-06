@@ -87,7 +87,16 @@ Start-Process powershell -ArgumentList "-NoExit","-Command","`$env:POD='$env:POD
 #    Review page, main tab: click wrong finds out, Ctrl + click to fix a shape, New object to draw a missing one.
 #    Settings panel: change a keyword's settings, Rerun Qwen (pod, ~1-5 min), RELOAD the review page; repeat as needed.
 #    Done: Export main on the review page.
-
+#
+# 7-9 ON THE PAGE, Result tab (the panel does the pod work; POD / POD_KEY / POD_DIRECT set before review.py):
+#    Redraw all of main not done -> the pod redraws (a run, ~15 min on 2 GPUs; the log shows progress).
+#    Each object then shows in place: click to step pass 1 / its redraws; ticks and New / Pass 1 per keyword.
+#    More: click grey (not redrawn) objects or Draw area (land that does not match), pick a recipe / draw scale if
+#    wanted, Redraw picked: only those go to the pod, as a new run; their new versions are added.
+#    Accept: paste -> $WK\map.png. Publish: the playable level (~15 min).
+#    Stop the pod when no more redraws are wanted (Accept and Publish do not need it).
+#
+# 7-9 BY HAND (fallback, same steps):
 # 7. Redraw what you approved (pod, ~15 min on 2 GPUs): the export becomes a run (runs/NNN), only it goes to the pod
 $RUN = (& $PY -X utf8 -I runs.py export $WK) -replace "RUN ", ""
 & $PY -X utf8 -I pod.py put $WK\runs\$RUN\items.json /workspace/lu/runs/$RUN/items.json
@@ -161,3 +170,6 @@ cd $WK\runs\$RUN; tar -xf refined.tar; cd $LU
   `check_0702.py`: CHECK_PASSED (07/02's plan imported as a run, all chosen -> level 15 pixel for pixel). Sunspine:
   new tiles from the export = the pod's plan (37); paste all new = the old paste with "bigger" pixel for pixel; all
   pass 1 = pass 1. Sunspine's first redraw is run 001.
+- 2026-12-06: Result tab (review page 0fa05fc+) and the panel's results / choose / accept / redraw / publish.
+  Checked without a pod: the tab shows Sunspine's 79 redraws in place; choose steps pass 1 -> redraw; Accept with all
+  new = the step-1 map pixel for pixel. Not yet run: Redraw from the page (needs a pod), draw scale 2, Publish.
