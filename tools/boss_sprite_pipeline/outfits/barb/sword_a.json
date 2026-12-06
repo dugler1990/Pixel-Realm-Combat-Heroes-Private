@@ -14,5 +14,6 @@
  "view_config": "tools/painted_map_pipeline/openai.gpt-image-2.json",
  "side_config": "tools/painted_map_pipeline/openai.gpt-image-2.json",
  "weapon": "sword",
- "weapon_type": "sword"
+ "weapon_type": "sword",
+ "style": "sword_1h"
 }

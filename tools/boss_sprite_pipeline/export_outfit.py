@@ -147,7 +147,7 @@ def export_weapon(o: dict, ctx: of.Ctx) -> dict:
                               made.get("handle_radius"))
     weapon_attach.write_grip(made, hand_grip, REPO / "Graphics" / "Meshes" / o["clips_from"],
                              f"{weapon_attach.SHAPES}/{slot}", made_by,
-                             out=packs / weapon_attach.GRIPS / f"{slot}.json")
+                             out=packs / weapon_attach.GRIPS / f"{slot}.json", style=o.get("style"))
     shutil.rmtree(packs / "_skinned")
     shutil.copy(grip / "weapon.blend", packs / f"{slot}.blend")
     tris = json.loads((dst / "pack.json").read_text(encoding="utf-8"))["tris"]

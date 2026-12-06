@@ -13,6 +13,7 @@ the clips the pack keeps are not its first frames in one block.
 A clip named in <frames.npz> that the pack already holds is replaced (run again after a change of picks).
 Writes skin.npz (skin_mats, ranges; every other array as it was), pack.json (ranges, frames), clips.json (the new
 clips' entries). body.json holds skin.npz's sha1: run bake_body_capsules after this, or he loads as a sprite.
+Then clip_sets.py: it writes how the added clips play back into their clips.json entries (this replaces them).
 """
 from __future__ import annotations
 
@@ -100,7 +101,7 @@ def main(argv=None) -> None:
         data.update(change)
         indent = 1 if text.startswith("{\n ") and not text.startswith("{\n  ") else 2
         path.write_text(json.dumps(data, indent=indent) + ("\n" if text.endswith("\n") else ""), encoding="utf-8")
-    print(f"WROTE {a.pack / 'skin.npz'}: {at} frames, {len(out_ranges)} clips. Now: bake_body_capsules")
+    print(f"WROTE {a.pack / 'skin.npz'}: {at} frames, {len(out_ranges)} clips. Now: bake_body_capsules, then clip_sets")
 
 
 if __name__ == "__main__":

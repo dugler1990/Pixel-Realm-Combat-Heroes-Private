@@ -120,5 +120,6 @@
   }
  ],
  "handle_radius": 0.011079327320265562,
- "made_by": "weapon_attach.py barb_weapons/cleaver + weapon_grip.py front_back_from_front.glb on clips.blend"
+ "made_by": "weapon_attach.py barb_weapons/cleaver + weapon_grip.py front_back_from_front.glb on clips.blend",
+ "style": "sword_1h"
 }

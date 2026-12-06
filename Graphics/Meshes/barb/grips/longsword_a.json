@@ -120,5 +120,6 @@
   }
  ],
  "handle_radius": 0.0073584330175877994,
- "made_by": "weapon_attach.py barb_weapons/longsword_a + weapon_grip.py front_back_from_front.glb on clips.blend"
+ "made_by": "weapon_attach.py barb_weapons/longsword_a + weapon_grip.py front_back_from_front.glb on clips.blend",
+ "style": "sword_1h"
 }

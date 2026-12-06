@@ -17,6 +17,12 @@ Visible hold after a scene is decided: 4s. Headless hold: 0. Results: `logs/test
 
 Scenes live in `test_suite_driver.py`. A full run is `SCENARIOS`: knockback_mass, arrows_stop, plate_shove, arrows_where_drawn, points_vs_capsules. A scene a full run must not include goes in `EXTRA_SCENARIOS` and is named with `--scenario` (e.g. `water_hole`, `ice_fog`, `wave`).
 
+EXTRA scene `armed_play` (2026-12-06): the barb in full plate with the sword, game size; the game's own update
+picks every clip. He stands, walks and runs right then left, leaps right and left (a full charge each), casts
+twice, swings twice; step, clip and frame on screen; about 30 s, the same headless. Pass: each step showed the clip
+his weapon's style gives its state (`clips.json` `sets`), only those clips and today's `attack` were shown, no frame
+outside its clip. `python test_suite.py --scenario armed_play`.
+
 EXTRA scene `armed_reel` (2026-12-06): the barb in full plate with the sword, three times his size, plays every
 `sword_1h_*` clip of his pack from the front and from his right side, then idle -> walk -> run -> walk -> idle,
 then today's six; clip name and frame on screen; about 80 s. The scene sets his clip itself (no game rule plays

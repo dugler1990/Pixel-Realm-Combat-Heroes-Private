@@ -13,7 +13,10 @@ Open input M1: not received yet. This plan leaves room for it (step 4: data per 
 Status 2026-12-06: steps 1-3 built on his go (numbers: `PROCESS_weapons.md` Log). As built: the frame bake is
 `bake_clip_frames.py`, the write `add_clip_frames.py`; strides carry `cycle` (their length measured from the feet:
 the search otherwise cut both to 12 frames); the pack holds 900 frames, 17 clips; `export_outfit.py` not changed.
-Waits on: his look at the reel (`armed_reel`), then step 4.
+His look at the reel: "they look okay". Step 4 built on his go ("do 2"): as planned, plus the tool `clip_sets.py`
+(writes `sets`, the play fields and the grips' `style` from the character and outfit files) and the scene
+`armed_play` for his look. Numbers: `PROCESS_weapons.md` Log. Waits on: his look at `armed_play` (G8 cast, G9 jump,
+the run's pace can move on his word).
 
 Version 1 (d96a3134) was reviewed by two Sonnet and two Opus (high) agents. What changed: the route (frames only,
 not a pack rebuild), clip sets by style in place of a name prefix, the pieces' proof rule fixed first, the idle cut

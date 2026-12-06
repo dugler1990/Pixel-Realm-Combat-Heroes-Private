@@ -93,7 +93,11 @@
       33,
       95
      ]
-    ]
+    ],
+    "play": {
+     "speed": 0.5,
+     "loop": true
+    }
    },
    {
     "name": "sword_1h_move",
@@ -105,7 +109,10 @@
     "cycle": [
      30,
      33
-    ]
+    ],
+    "play": {
+     "loop": true
+    }
    },
    {
     "name": "sword_1h_run",
@@ -117,7 +124,10 @@
     "cycle": [
      18,
      22
-    ]
+    ],
+    "play": {
+     "loop": true
+    }
    },
    {
     "name": "sword_1h_jump",
@@ -153,6 +163,9 @@
        75
       ]
      }
+    },
+    "play": {
+     "loop": false
     }
    },
    {
@@ -166,7 +179,11 @@
       2,
       53
      ]
-    ]
+    ],
+    "play": {
+     "stretch": true,
+     "loop": false
+    }
    },
    {
     "name": "sword_1h_hit",
@@ -210,7 +227,16 @@
     "source": "generated/pod_sync/20261206_kinref_armed_pass2/results",
     "rule": "as_is"
    }
-  ]
+  ],
+  "sets": {
+   "sword_1h": {
+    "idle": "sword_1h_idle",
+    "move": "sword_1h_move",
+    "run": "sword_1h_run",
+    "jump": "sword_1h_jump",
+    "cast": "sword_1h_cast"
+   }
+  }
  },
  "retarget": {
   "bind_match": true,

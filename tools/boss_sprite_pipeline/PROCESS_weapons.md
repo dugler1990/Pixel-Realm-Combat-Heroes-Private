@@ -86,12 +86,26 @@ $g = "C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Boss\generated\bosses\barb\game
 & $bpy -u tools\boss_sprite_pipeline\bake_clip_frames.py -- $g\clips.blend Graphics\Meshes\barb $g\clips_frames.npz   # the proof: the pack's own blend
 Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.add_clip_frames Graphics\Meshes\barb $g\clips_sword_1h_frames.npz $g\clips_sword_1h.json --prove $g\clips_frames.npz
 Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.bake_body_capsules barb --mesh-root Graphics\Meshes
+Code\sprite_venv\Scripts\python.exe -m tools.boss_sprite_pipeline.clip_sets barb      # sets, play fields, grip styles
 ```
 `add_clip_frames` stops unless the proof bake equals the pack's stored six (bound 2e-07; got 0.0) and replaces a
 clip of the same name, so a changed pick is the same five commands. `--dry-run` shows the frame numbers first.
 A stride needs `cycle` [shortest, longest] in its `clips.more` entry, measured from the take's feet (Known errors).
 Look: from `Code`, `.\sprite_venv\Scripts\python.exe test_suite.py --scenario armed_reel` (window, about 80 s).
 Check: `_checks/weapon_inside.py <repo> sword` (the sword inside his body, per clip of the pack).
+
+### Which clips he plays with a weapon: clip sets by style (2026-12-06, `PLAN_armed_in_game.md` step 4)
+- His state asks for a role (idle, move, run, attack, cast, jump: `player_mesh.choose_clip`). The pack clip for a
+  role: the set of his held weapon's style gives it, else the role's own clip (`PlayerMesh.clip_for`).
+- Data, all in `outfits/barb/`: `character.json` `clips.sets` ({style: {role: pack clip}}), `clips.more[].play`
+  ({speed, loop, stretch}: how the clip plays), and each weapon outfit's `style` (`sword_a.json`: `"sword_1h"`).
+- `python -m tools.boss_sprite_pipeline.clip_sets barb [--dry-run]` writes them into the game's files: `sets` and
+  the play fields in `Graphics/Meshes/barb/clips.json`, `style` in `grips/<weapon>.json`. Json only, seconds.
+  Run it again after `add_clip_frames` (that rewrites the added clips' entries).
+- A new weapon: `style` in its outfit file; its export writes it into the grip (`weapon_attach.write_grip`).
+  No `style`: he moves as with empty hands (`greatsword_a`).
+- A new style: its clips into the pack (the section above), a set under `clips.sets`, `clip_sets`.
+- Look: from `Code`, `.\sprite_venv\Scripts\python.exe test_suite.py --scenario armed_play` (window, about 30 s).
 
 ## Known errors
 
@@ -312,6 +326,28 @@ Check: `_checks/weapon_inside.py <repo> sword` (the sword inside his body, per c
   33 parts); window run PASS, one frame captured and looked at (figure 3x, clip name and frame on screen).
   Not done from the plan's step 1: `export_outfit.py` still asks for every clip of the body for a new piece (the
   blend holds six, so six are exported; read, not run). Waits on his look at the reel.
+
+- 2026-12-06 `PLAN_armed_in_game.md` step 4 built (his go: "do 2"). The game plays the sword set: `PlayerMesh`
+  keeps role and pack clip apart (`clip_for`, `style`, `timing_of`; stride, timing, speed, loop, stretch read from
+  the pack clip's `clips.json` entry); `grips.read` returns `style`; new `clip_sets.py`; outfit field `style`.
+  Set `sword_1h`: idle, move, run, jump, cast -> `sword_1h_*`; attack stays `attack`. 12 grips `sword_1h`,
+  `greatsword_a` none; `barb_armour` has no grips and no sets: today's six.
+  - Strides at game size (figure 56 px, his speed 5 px / tick, 30 ticks / s; walk at half speed): walk 70.1 px a
+    stride, 1.07 strides / s (today's 79.0, 0.95); run 79.1 px a stride, 1.90 strides / s (today's 148.2, 1.01).
+  - `tests/test_mesh_player.py`: 7 new (set with the sword, greatsword, empty hands, `barb_armour`, a pack with no
+    sets, a set without a role, frames inside the chosen clip over 200 ticks a state, idle at half speed, walk on
+    its own stride, cast over the attack's 500 ms, the leap's parts from the armed jump); file 27 pass.
+  - Test suite: new EXTRA scene `armed_play` PASS headless and windowed (one frame captured and looked at: plate,
+    sword, `sword_1h_idle`; no error or traceback line in the window run's log). Full headless run as the baseline
+    recorded in `docs/PLAN_mesh_pose_step4.md` (`knockback_mass`, `plate_stops` FAIL, known; `sword_swing`,
+    `mesh_wounds`, `arrows_stop`, `plate_shove`, `haste` PASS; 10 probes). `armed_reel` PASS.
+  - Whole `tests` folder: 73 failed, 7 errors, 1628 passed (before, at 97719d7c: 71 / 7 / 1623). Failing ids
+    compared by name: the 78 before all still fail; 2 more, both the map pipeline's 4 s wait ("the command never
+    finished", `test_review_web.py::test_blend_colour_step_seam_pass_and_use`,
+    `test_studio.py::test_grid_route_writes_a_plan_and_does_not_snap_or_prepare`) in a run that took 22 min on a
+    busy machine (9 min before); the two pass when run alone.
+  - Seen, not changed: every switch of clip is a jump of pose (no blend yet); the swing starts from today's
+    upright attack out of the wide guard.
 
 ## Tried and dropped
 

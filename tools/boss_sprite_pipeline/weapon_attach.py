@@ -109,10 +109,11 @@ def write_shape(skinned, socket, hand_bone, out, made_by, handle_radius=None):
     return meta
 
 
-def write_grip(run, hand_grip, body_pack, weapon_pack, made_by, out=None):
+def write_grip(run, hand_grip, body_pack, weapon_pack, made_by, out=None, style=None):
     """A character's grip file from a grip run's two files (grip.json, hand_grip.json). `body_pack`: his pack
     folder (skeleton.json, roles.json); `weapon_pack`: the shape's pack name ("weapons/sword"). The hands are
-    named by role (his roles.json). Written to `out`, or to <body pack>/grips/<weapon>.json. Returns the path."""
+    named by role (his roles.json). `style`: the clip set he plays while he holds it (the weapon outfit's `style`).
+    Written to `out`, or to <body pack>/grips/<weapon>.json. Returns the path."""
     body_pack = Path(body_pack)
     skeleton = json.loads((body_pack / "skeleton.json").read_text(encoding="utf-8"))
     roles = json.loads((body_pack / "roles.json").read_text(encoding="utf-8"))
@@ -137,7 +138,8 @@ def write_grip(run, hand_grip, body_pack, weapon_pack, made_by, out=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({
         "version": VERSION, "stamp": skeleton["stamp"], "weapon": weapon_pack, "size": 1.0, "hands": hands,
-        "handle_radius": run.get("handle_radius"), "made_by": made_by}, indent=1), encoding="utf-8")
+        "handle_radius": run.get("handle_radius"), "made_by": made_by,
+        **({"style": style} if style else {})}, indent=1), encoding="utf-8")
     return path
 
 

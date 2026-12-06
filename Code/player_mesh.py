@@ -8,6 +8,13 @@ drops the shadow); the camera draws it from `player.mesh_skin` and blits the spr
 
 Pack clips (tools/boss_sprite_pipeline/player_clips.py): `idle`, `move` and `run` (one stride each, in place),
 `attack` (weapon) and `cast` (magic), `jump` (the leap). A pack without one plays the clip it stands in for.
+
+Those six names are his roles: what his state asks for (choose_clip). The pack clip that plays a role is the role's
+own, or, while he holds a weapon whose grip names a style, the one that style's clip set gives it (clips.json
+"sets": {style: {role: pack clip}}, tools/boss_sprite_pipeline/clip_sets.py; a role the set lacks keeps its own
+clip). How a clip plays is read from that pack clip's entry in clips.json: `travel_per_frame` (a stride, phased on
+the ground covered), `timing` (the leap's parts), `speed` (its pace x this), `loop`, `stretch` (played once over
+the attack's time).
 """
 from __future__ import annotations
 
@@ -89,12 +96,21 @@ class PlayerMesh:
         screen = project_model_points(rest, pack.pivot, yaw_for_heading(90.0, self.forward_deg), 1.0)
         scale = float(figure_px) / max(float(np.ptp(screen[:, 1])), 1e-6)   # screen px per model unit
         self.height_px = scale * pack.height_units               # what MeshBoss.draw takes
-        # Ground px covered per frame of each stride clip (move, run): the stride matches the ground covered.
-        self.stride_px = {name: float((clips.get(name) or {}).get("travel_per_frame", 0.0)) * scale
-                          for name in ("move", "run")}
-        self.px_per_frame = self.stride_px["move"]
+        # What clips.json says of each pack clip (travel_per_frame, timing, speed, loop, stretch).
+        self.clip_data = {name: data for name, data in clips.items() if name in pack.ranges and isinstance(data, dict)}
+        # Clip sets by style: {style: {role: pack clip}}. A clip the pack does not hold is left out, with a warning.
+        self.sets = {}
+        for style, roles in (clips.get("sets") or {}).items():
+            lost = sorted(c for c in roles.values() if c not in pack.ranges)
+            if lost:
+                logging.getLogger(__name__).warning("%s clip set %r: not in the pack: %s", pack_name, style, lost)
+            self.sets[style] = {role: c for role, c in roles.items() if c in pack.ranges}
+        # Ground px covered per frame of each stride clip: the stride matches the ground covered.
+        self.stride_px = {name: float(data.get("travel_per_frame", 0.0)) * scale
+                          for name, data in self.clip_data.items()}
+        self.px_per_frame = self.stride_px.get("move", 0.0)
         # The jump clip's timed parts (clip_timing): crouch, spring, air, land; None in an older pack (played once).
-        self.jump_timing = (clips.get("jump") or {}).get("timing")
+        self.jump_timing = (self.clip_data.get("jump") or {}).get("timing")
         self._landing = False            # the leap just ended: the jump's land part plays out while he stands
         self._spring_from = None         # the crouch frame shown at launch: the spring starts there
         self.facing_deg = 90.0
@@ -123,44 +139,68 @@ class PlayerMesh:
         charge = getattr(player, "_charge_runtime", None)
         leap = getattr(player, "_leap_runtime", None)
         jumping = charge is not None or leap is not None
-        clip = clip_in(skin.pack.ranges, choose_clip(
-            attacking, moved > 0.0, getattr(player, "attack_kind", "attack"),
-            bool(getattr(player, "running", False)), jumping))
-        if clip == "jump" and self.jump_timing:
-            self._jump_pose(charge, leap)
+        role = choose_clip(attacking, moved > 0.0, getattr(player, "attack_kind", "attack"),
+                           bool(getattr(player, "running", False)), jumping)
+        clip = self.clip_for(role)
+        data = self.clip_data.get(clip) or {}
+        if role == "jump" and data.get("timing"):
+            self._jump_pose(charge, leap, clip, data["timing"])
             return
         self._spring_from = None
-        if self._landing and clip == "idle":                       # standing after the leap: land, then idle
+        if self._landing and role == "idle":                       # standing after the leap: land, then idle
             skin.advance(dt, loop=False)
             self._landing = not skin.clip_finished
             return
         self._landing = False
-        if clip in ("attack", "cast"):
+        if role in ("attack", "cast"):
             if player.attack_time != self._attack_time:          # a new swing: from its first frame
                 self._attack_time = player.attack_time
                 skin.set_action(clip)
                 skin.frame = 0.0
-            lo, hi = skin.pack.ranges[skin.action]
-            from Settings import weapon_data
-            ms = player.attack_cooldown + weapon_data[player.weapon]["cooldown"]
-            skin.advance(dt, fps=(hi - lo + 1) / max(ms / 1000.0, 1e-3), loop=False)
+            fps = None                                           # "stretch": false: at its own pace
+            if data.get("stretch", True):                        # once over the attack's time
+                lo, hi = skin.pack.ranges[skin.action]
+                from Settings import weapon_data
+                ms = player.attack_cooldown + weapon_data[player.weapon]["cooldown"]
+                fps = (hi - lo + 1) / max(ms / 1000.0, 1e-3)
+            skin.advance(dt, fps=fps, loop=False)
             return
         skin.set_action(clip)
         stride = self.stride_px.get(clip, 0.0)
         if stride > 0:
             skin.advance_frames(moved / stride)                  # the stride matches the ground covered
         else:
-            skin.advance(dt, loop=clip != "jump")                # the jump plays once and holds its last pose
+            # A clip with no "speed" keeps the pack's pace for it (MeshBoss: the idle at half speed); a jump
+            # without timed parts plays once and holds its last pose.
+            speed = data.get("speed")
+            skin.advance(dt, fps=None if speed is None else skin.pack.fps * float(speed),
+                         loop=bool(data.get("loop", role != "jump")))
 
-    def _jump_pose(self, charge, leap):
+    def style(self):
+        """The style of the weapon he holds (his grip's "style": "sword_1h"), or None: empty hands, a weapon he has
+        no grip for, a grip without one."""
+        grip = self.grip()
+        return grip.get("style") if grip else None
+
+    def clip_for(self, role):
+        """The pack clip that plays `role` (choose_clip) now: his held weapon's style's clip for it, else the
+        role's own clip, else the one that stands in for it (CLIP_FALLBACK)."""
+        clip = (self.sets.get(self.style()) or {}).get(role)
+        return clip if clip is not None else clip_in(self.skin.pack.ranges, role)
+
+    def timing_of(self, role):
+        """The timed parts (clip_timing) of the clip that plays `role` now, or None."""
+        return (self.clip_data.get(self.clip_for(role)) or {}).get("timing")
+
+    def _jump_pose(self, charge, leap, clip="jump", parts=None):
         """The jump clip set by the leap (clip_timing parts): the crouch eases down with the charge, bottom at a full
         bar; on launch the spring plays from the crouch shown, faster the stronger the leap; the air part holds for
         the rest of the flight; at the impact the land part starts, and plays out at its own pace (update)."""
         import pygame
         from clip_timing import part_frame
         from Settings import ability_data
-        parts, skin = self.jump_timing, self.skin
-        skin.set_action("jump")
+        parts, skin = parts or self.jump_timing, self.skin
+        skin.set_action(clip)
         if charge is not None:
             frame = part_frame(parts["crouch"], charge.get("charge_ratio", 0.0))
             self._spring_from = frame

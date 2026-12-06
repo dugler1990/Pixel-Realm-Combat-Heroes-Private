@@ -189,7 +189,7 @@ identical textures (the 10 fullplate `albedo.png` are byte-identical), weapon tr
 | A2 | `feat/footprints` (unmerged commits in `player_mesh.py`, `render_backend.py`, `mesh_points.py`) | user 2026-12-03: not a design matter, can be merged. Merge order only: before step 2.3 |
 | A3 | Wounds pose code (step 3) | user 2026-12-04: yes to the step 3 plan's six answers (W1-W6). Rules, hooks and tests kept; the pose patch is one override step on the pose |
 | A4 | Bosses later on the same animation format (stored textures built from it at load) | not now; R10 keeps the door open |
-| A5 | The barb's game clips from the kinref mapping instead of the live one | user 2026-12-04: the barb generally uses kinref, decided clip by clip (not one switch for all). Not built: after step 2, a body rebuild only |
+| A5 | The barb's game clips from the kinref mapping instead of the live one | user 2026-12-04: the barb generally uses kinref, decided clip by clip (not one switch for all). Built 2026-12-06 for the one-handed weapons: 11 kinref clips added to his pack by frames only (no body rebuild), played by style (`clips.json` `sets`, `tools/boss_sprite_pipeline/PLAN_armed_in_game.md`); unarmed still plays the live six |
 
 ## Not solved by this
 

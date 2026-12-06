@@ -4,6 +4,8 @@ Graphics/Meshes/<body>/grips/<weapon>.json, written by tools/boss_sprite_pipelin
 hand on the weapon, the arm it belongs to (by role), its closed fingers, and for the hand that carries the
 weapon the socket: where the weapon's grip space sits in the body's rest space. The pose places the weapon
 with the hand's matrix x the socket (mesh_pose.hero_pose). The weapon's shape itself belongs to no character.
+"style" (optional): the clip set he plays while he holds it (player_mesh.py; written from the weapon outfit's
+`style` by tools/boss_sprite_pipeline/clip_sets.py).
 """
 import json
 import os
@@ -24,6 +26,7 @@ def path_of(body_pack, weapon):
 def read(data, body_pack, weapon, source="grip"):
     """The grip in `data` (a grip file's content) as the pose takes it:
     {"id": the weapon's pack name, "size": the weapon's size on this body,
+     "style": how he holds and moves with it ("sword_1h": his clip set of that name, player_mesh.py) or None,
      "hands": [{"role": arm, "hand": its hand bone's name, "fingers": {bone name: closed matrix},
                 "socket": 4x4 or None}]}. Refused when it is for another skeleton or another weapon."""
     skeleton, roles = body_pack.skeleton, body_pack.roles
@@ -49,7 +52,7 @@ def read(data, body_pack, weapon, source="grip"):
                       "socket": None if socket is None else np.asarray(socket, dtype=np.float64)})
     if sum(h["socket"] is not None for h in hands) != 1:
         raise ValueError(f"{source}: exactly one hand carries the weapon (has a socket)")
-    return {"id": weapon, "size": float(data.get("size", 1.0)), "hands": hands}
+    return {"id": weapon, "size": float(data.get("size", 1.0)), "style": data.get("style"), "hands": hands}
 
 
 def grip_for(body_pack, weapon):

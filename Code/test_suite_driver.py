@@ -1092,8 +1092,9 @@ class PrintsWalk(Scene):
         centres = sorted(float((xs[0] + c) * texel) for _, _, c in prints)
         gaps = np.diff(centres) if len(centres) > 1 else np.array([])
         skin = level.player.mesh_skin
-        lo, hi = skin.skin.pack.ranges["move"]
-        step = (hi - lo + 1) * skin.px_per_frame / 2.0
+        walk = skin.clip_for("move")                  # the clip his walk plays (his weapon's style may give another)
+        lo, hi = skin.skin.pack.ranges[walk]
+        step = (hi - lo + 1) * skin.stride_px[walk] / 2.0
         median_gap = float(np.median(gaps)) if gaps.size else 0.0
         spacing_ok = gaps.size > 0 and abs(median_gap - step) <= self.tests["spacing_tol"] * step
         stone, _, _ = crop(self.ax + x0s + tol, self.ax + self.tests["walk_start_dx"] + self.tests["walk_px"],
@@ -1285,7 +1286,7 @@ class SwordSwing(Scene):
             if hero.action_controller.try_use_slot(hero, "weapon"):
                 self.swings += 1
             self.next_at = self.t + 1.0
-        if skin is not None and skin.skin.action == "attack":
+        if skin is not None and skin.skin.action == skin.clip_for("attack"):
             self.attack_frames += 1
             attack = getattr(level, "current_attack", None)
             body = hero.hit_shape()
@@ -3124,10 +3125,104 @@ class ArmedReel(Scene):
             self.skin.height_px = self.height_px
 
 
+class ArmedPlay(Scene):
+    """The game plays the sword clips (PLAN_armed_in_game.md step 4): full plate and the sword, and the hero's own
+    update picks every clip. He stands, walks, runs, leaps (a full charge) and casts: each shows the clip his
+    weapon's style gives that state (clips.json "sets"); the swing shows today's attack. Game size, game speeds."""
+
+    NAME = "armed_play"
+    WATCH = "sword in hand: he stands, walks, runs, leaps, casts with the sword clips; the swing is today's"
+    SWORD, PIECE = "barb_weapons_sword", "weapons/sword"
+    # (what he does, seconds or None: until it is over, the state it shows)
+    STEPS = (("stand", 3.0, "idle"), ("walk right", 3.0, "move"), ("run right", 2.0, "run"),
+             ("walk left", 3.0, "move"), ("run left", 2.0, "run"), ("stand", 1.5, "idle"),
+             ("leap right", None, "jump"), ("stand", 1.5, "idle"), ("leap left", None, "jump"), ("stand", 1.5, "idle"),
+             ("cast", 1.0, "cast"), ("cast", 1.0, "cast"), ("swing", 1.0, "attack"), ("swing", 1.0, "attack"),
+             ("stand", 2.0, "idle"))
+    LEAP_SECONDS = 2.5              # room in the scene's length for one charged leap (charge, flight)
+    KEYS = {"right": pygame.K_RIGHT, "left": pygame.K_LEFT}
+
+    def setup(self, level):
+        wear(level, FULL_PLATE + (self.SWORD,))
+        self.skin = getattr(level.player, "mesh_skin", None)
+        total = sum(sec or self.LEAP_SECONDS for _, sec, _ in self.STEPS) + 1.0
+        type(self).SECONDS = type(self).FAST_SECONDS = total     # game time: the same length headless
+        self.at, self.t0, self.begun = 0, 0.0, False
+        self.shown = {}             # step -> ticks its state's clip was on screen
+        self.seen, self.outside, self.updated = set(), 0, False
+        self.error = ""
+
+    def tick(self, level, dt):
+        hero, skin = level.player, self.skin
+        keys = level.input_manager.current_key_states
+        for key in self.KEYS.values():
+            keys[key] = False
+        hero.running = False
+        if skin is None or self.error:
+            return
+        m = skin.skin
+        lo, hi = m.pack.ranges[m.action]
+        if self.updated:                                         # his own update has run with the sword on
+            self.seen.add(m.action)
+            self.outside += not (lo <= m.frame_index <= hi)
+        self.updated = True
+        if self.at >= len(self.STEPS):
+            self.lines = [f"done   {m.action}"]
+            return
+        what, seconds, role = self.STEPS[self.at]
+        act, _, way = what.partition(" ")
+        since = self.t - self.t0
+        self.shown[self.at] = self.shown.get(self.at, 0) + (m.action == skin.clip_for(role))
+        over = seconds is not None and since >= seconds
+        if act in ("walk", "run"):
+            keys[self.KEYS[way]] = not over
+            hero.running = act == "run" and not over
+        elif act == "leap":
+            leap = hero.action_controller.evasion_abilities.get("leap_slam")
+            if leap is None:
+                self.error = "the hero has no leap_slam"
+                return
+            if not self.begun:                                   # hold the charge: it launches itself when full
+                hero.direction.update(0, 0)
+                self.begun = leap.on_press(hero, hero.action_controller._context(), direction=way)
+            else:
+                over = hero._charge_runtime is None and hero._leap_runtime is None
+        elif act in ("cast", "swing") and not self.begun and not hero.attacking:
+            hero.status = "down"
+            self.begun = hero.action_controller.try_use_slot(hero, "magic" if act == "cast" else "weapon")
+        self.lines = [f"{self.at + 1}/{len(self.STEPS)}   {what}", f"clip {m.action}   frame {int(m.frame) + 1} of {hi - lo + 1}"]
+        if over:
+            self.at, self.t0, self.begun = self.at + 1, self.t, False
+
+    def decide(self, level):
+        if self.skin is None:
+            return "fail", "no mesh hero"
+        if self.error:
+            return "fail", self.error
+        skin = self.skin
+        held = self.PIECE in skin.pieces
+        want = {skin.clip_for(role) for _, _, role in self.STEPS}
+        never = [f"{i + 1} {self.STEPS[i][0]}" for i in range(len(self.STEPS)) if not self.shown.get(i)]
+        ok = (held and skin.style() == "sword_1h" and self.at >= len(self.STEPS) and not never
+              and self.seen == want and not self.outside)
+        return ("pass" if ok else "fail"), (
+            f"sword held {held}, style {skin.style()}; steps {self.at}/{len(self.STEPS)}"
+            + (f", their clip never shown: {never}" if never else ", each showed its clip")
+            + f"; clips shown {sorted(self.seen)}"
+            + (f", expected {sorted(want)}" if self.seen != want else "")
+            + f"; frames outside their clip {self.outside}")
+
+    def teardown(self, level):
+        keys = level.input_manager.current_key_states
+        for key in self.KEYS.values():
+            keys[key] = False
+        level.player.running = False
+
+
 # Named only. A full combat run does not dig a hole or open the fog circle.
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
                    PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk, SnowLand, SnowMonsters, Wave, IceFog,
-                   ArmedReel)
+                   ArmedReel, ArmedPlay)
 
 
 # --- conditions ------------------------------------------------------------------------------------
