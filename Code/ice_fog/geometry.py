@@ -32,11 +32,9 @@ def is_inside(circle: FogCircle, x: float, y: float) -> bool:
     return circle.is_inside(x, y)
 
 
-def sector_of(circle: FogCircle, x: float, y: float) -> Sector:
-    """Cardinal sector from circle center to (x, y). Angle 0 = east, CCW."""
-    angle = math.atan2(-(y - circle.cy), x - circle.cx)  # screen y down → flip
-    # Map to degrees: 0 east, 90 north, ±180 west, -90 south
-    deg = math.degrees(angle)
+def sector_of_vector(dx: float, dy: float) -> Sector:
+    """Cardinal sector of a screen vector (y down). Angle 0 = east, CCW."""
+    deg = math.degrees(math.atan2(-dy, dx))  # screen y down -> flip
     if -45.0 <= deg < 45.0:
         return "E"
     if 45.0 <= deg < 135.0:
@@ -44,6 +42,11 @@ def sector_of(circle: FogCircle, x: float, y: float) -> Sector:
     if deg >= 135.0 or deg < -135.0:
         return "W"
     return "S"
+
+
+def sector_of(circle: FogCircle, x: float, y: float) -> Sector:
+    """Cardinal sector from circle center to (x, y): the side of the circle the point is on."""
+    return sector_of_vector(x - circle.cx, y - circle.cy)
 
 
 def antipode_inside(circle: FogCircle, x: float, y: float, inset: float) -> Point:
