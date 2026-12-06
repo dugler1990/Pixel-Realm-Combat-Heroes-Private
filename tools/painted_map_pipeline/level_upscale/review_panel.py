@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from config import POD_DIR, REVIEW_PORT, REVIEW_SCALE, PANEL_PORT, MIN_BOX, MAX_BOX, VIEW, level_path, load_level, setting
 from tiling import finds, review_item
 import pod
+import results_api
 
 WORK = os.path.abspath(sys.argv[1])
 REV = os.path.join(WORK, "review")
@@ -102,6 +103,30 @@ def rerun(kw, changes):
         status["busy"] = False
 
 
+def make_images():
+    try:
+        results_api.images(WORK, os.path.join(WORK, "pass1.png"), log=say)
+    except BaseException as e:
+        traceback.print_exc(); say(f"result pictures FAILED: {e!r}")
+
+
+def accept():
+    """Paste with the choices -> <work>/map.png (+ map_q95.jpg)."""
+    import subprocess
+    try:
+        say("accept: pasting your choices into the map (a few minutes)...")
+        p = subprocess.run([sys.executable, "-X", "utf8", "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "paste.py"),
+                            WORK, os.path.join(WORK, "pass1.png"), os.path.join(WORK, "map")], capture_output=True, text=True)
+        if p.returncode:
+            raise RuntimeError(p.stderr[-800:])
+        say("accept: " + p.stdout.strip().splitlines()[-1])
+        say(f"accept: map written: {os.path.join(WORK, 'map.png')}")
+    except BaseException as e:
+        traceback.print_exc(); say(f"accept FAILED: {e!r}")
+    finally:
+        status["busy"] = False
+
+
 HTML = """<!doctype html><meta charset=utf-8><title>Qwen settings</title>
 <style>body{font:14px sans-serif;margin:16px}td,th{padding:3px 6px;vertical-align:top}input[type=text]{width:360px}
 input[type=number]{width:80px}#log{white-space:pre;background:#eee;padding:8px;margin-top:12px}</style>
@@ -135,12 +160,25 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         return
 
-    def send(self, data, ctype="application/json"):
-        b = data.encode() if isinstance(data, str) else json.dumps(data).encode()
+    def send(self, data, ctype="application/json", cache="no-store"):
+        b = data if isinstance(data, bytes) else data.encode() if isinstance(data, str) else json.dumps(data).encode()
         self.send_response(200); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(b)))
-        self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(b)
+        self.send_header("Access-Control-Allow-Origin", "*")   # the review page (another port) reads the results
+        self.send_header("Cache-Control", cache); self.end_headers(); self.wfile.write(b)
+
+    def do_OPTIONS(self):
+        self.send_response(204); self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST"); self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
 
     def do_GET(self):
+        if self.path == "/api/results":
+            return self.send(results_api.view(WORK))
+        if self.path.startswith("/img/"):
+            f = os.path.join(WORK, "result_img", os.path.basename(self.path[5:]))
+            if not os.path.exists(f):
+                self.send_response(404); self.send_header("Access-Control-Allow-Origin", "*"); self.end_headers(); return
+            return self.send(open(f, "rb").read(), "image/webp", "max-age=3600")   # a version's picture never changes
         if self.path == "/api/level":
             lv = load_level()
             return self.send({k: {"ask": o["ask"], "gate": o["gate"], **{f: setting(lv, k, f) for f in ("min_box", "max_box", "view", "join", "pad")}}
@@ -152,8 +190,14 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         with lock:
+            if self.path == "/api/choose":
+                return self.send(results_api.choose(WORK, set(body["ids"]), body["choice"]))
             if status["busy"]:
-                return self.send({"error": "a rerun is already running"})
+                return self.send({"error": "the panel is busy (a rerun or accept is running)"})
+            if self.path == "/api/accept":
+                status["busy"] = True
+                threading.Thread(target=accept, daemon=True).start()
+                return self.send({"ok": True})
             if self.path == "/api/save":
                 save_settings(body["changes"]); say("settings saved for all keywords (no rerun)")
                 return self.send({"ok": True})
@@ -169,4 +213,6 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     load_level()
     print(f"settings panel: http://127.0.0.1:{PANEL_PORT}/", flush=True)
+    if os.path.exists(os.path.join(WORK, "results.json")):
+        threading.Thread(target=make_images, daemon=True).start()   # the Result tab's pictures, missing ones only
     ThreadingHTTPServer(("127.0.0.1", PANEL_PORT), H).serve_forever()
