@@ -59,7 +59,7 @@ dialog input{font:inherit;color:var(--ink);background:#2a2a35;border:1px solid v
 <div id="move"><h1 id="gname">…</h1> <span class="p" id="prompt"></span><div class="note" id="note"></div></div>
 <div id="stage"><canvas id="view"></canvas><div id="heads"></div></div>
 <footer>
- <span><kbd>1</kbd>…<kbd>9</kbd> pick take</span><span><kbd>0</kbd> none: redo prompt</span><span><kbd>K</kbd> keep take (note)</span><span><kbd>X</kbd> all bad</span><span><kbd>U</kbd> clear</span>
+ <span>click or <kbd>1</kbd>…<kbd>9</kbd> pick take</span><span><kbd>0</kbd> none: redo prompt</span><span><kbd>K</kbd> keep take (note)</span><span><kbd>X</kbd> all bad</span><span><kbd>U</kbd> clear</span>
  <span><kbd>B</kbd> barb bad (selected)</span><span><kbd>N</kbd> note</span><span><kbd>P</kbd> pose from this frame</span>
  <span><kbd>←</kbd><kbd>→</kbd> move</span><span><kbd>Space</kbd> pause</span><span><kbd>,</kbd><kbd>.</kbd> frame</span>
  <span id="frame"></span>
@@ -161,8 +161,9 @@ function heads() {
   $("prog").textContent = `move ${gi + 1} / ${groups.length} · decided ${done}`;
 }
 async function show(i) {
-  gi = Math.max(0, Math.min(groups.length - 1, i)); sel = 0; t = 0;
+  gi = Math.max(0, Math.min(groups.length - 1, i)); t = 0;
   const g = groups[gi], my = ++seq;
+  sel = Math.max(0, g.takes.findIndex((x) => status(x) === "potential"));
   $("prompt").textContent = g.prompt; $("note").textContent = g.note ? "note: " + g.note : "";
   $("msg").textContent = "loading…"; tiles = []; heads();
   const made = await Promise.all(g.takes.map(async (x) => ({ stick: await stickTile(x), barb: await barbTile(x).catch(() => null) })));
@@ -237,16 +238,17 @@ async function jump(k) {   // open the kept take: its set, its move, the take se
   if (i < 0) { $("msg").textContent = "not in this set any more: " + k.clip; return; }
   await show(i); sel = Math.max(0, groups[gi].takes.findIndex((x) => x.clip === k.clip)); heads();
 }
+function pick(g, i) {   // the chosen take: "potential", the others' pick cleared
+  sel = i;
+  decide(async () => { for (const [j, x] of g.takes.entries()) { const want = j === i ? "potential" : status(x) === "potential" ? "" : status(x); if (want !== status(x)) await setStatus(x, want); } });
+}
 function frameNow() { const s = tiles[sel]?.stick; return s ? Math.round((t % s.dur) / s.dur * (s.n - 1)) : 0; }
 
 addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || $("keepd").open) return;
   const g = groups[gi]; if (!g) return;
   const k = e.key.toLowerCase();
-  if (/^[1-9]$/.test(k) && +k <= g.takes.length) {
-    const i = +k - 1; sel = i;
-    decide(async () => { for (const [j, x] of g.takes.entries()) { const want = j === i ? "potential" : status(x) === "potential" ? "" : status(x); if (want !== status(x)) await setStatus(x, want); } });
-  } else if (k === "x") decide(async () => { for (const x of g.takes) await setStatus(x, "garbage"); });
+  if (/^[1-9]$/.test(k) && +k <= g.takes.length) pick(g, +k - 1); else if (k === "x") decide(async () => { for (const x of g.takes) await setStatus(x, "garbage"); });
   else if (k === "0") redoNone(g);
   else if (k === "k") keepFor(g);
   else if (k === "u") decide(async () => { for (const x of g.takes) await setStatus(x, ""); if (g.redo != null) await setRedo(g, false); });
@@ -268,7 +270,7 @@ addEventListener("keydown", (e) => {
   } else return;
   e.preventDefault();
 });
-$("heads").addEventListener("click", (e) => { const c = e.target.closest(".col"); if (c) { sel = +c.dataset.i; heads(); } });
+$("heads").addEventListener("click", (e) => { const c = e.target.closest(".col"); if (c && groups[gi]) pick(groups[gi], +c.dataset.i); });
 $("prev").onclick = () => show(gi - 1);
 $("keepb").onclick = (e) => { e.target.blur(); if (groups[gi]) keepFor(groups[gi]); };
 $("find").oninput = found;
