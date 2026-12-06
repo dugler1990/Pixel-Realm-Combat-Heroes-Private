@@ -150,6 +150,18 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   -> `pod_sync/20261206_move_session_d/runs/` (246 BVH). Snapped: guard gap 0.0 deg all 123; slide median 1.1 cm,
   max 11.9. Kinref 246 / 0 failed; snapshot `kinref_session_d` (tweak 0.5). Not yet seen by eye.
   Pod waste: ~2 min (the DONE bug: first kinref run's results packed early, run again), ~5 min idle between sessions.
+- 2026-12-06 steps width (the weapons chat's measure: feet apart / his height, start and widest; first foot to move 3 cm;
+  scratch `steps.py`), session D pinned takes, guard 0.46: step_fwd 0.84 / 0.46 / 0.53; step_back 0.54 / 0.71 / 0.64;
+  step_left 0.64 / 0.97 / 0.88; step_right 0.78 / 0.73 / 0.65; shuffle_in 0.73-0.84; circles 0.58-0.80. 9 of 12 step
+  takes past 0.6. The first-foot rule does not hold here (the widest: back or trailing foot first). Session E retries
+  with the width in the wording ("... brings his other foot the same distance, his feet staying as far apart as at the
+  start"), 5 takes each.
+- 2026-12-06 session E written (`cells_session_e0.json` poses to pick: crouch, down back, down front; `cells_session_e1.json`
+  guard up / down stand <-> guard, 4 steps; `r_session_e.sh`; pins by the weapons chat's `make_armed_pass2.py` +
+  `build_pose_pins.py`, feat/weapons, uploaded). Not run: no pod.
+- 2026-12-06 review page (anim web /review, feat/anim-suite): sets session_d, session_c, armed_pass2, armed_pass1.
+  Move tree: session D statuses, sword style (republished). Session C also ran on the weapons chat's pod the same day
+  (`pod_sync/20261206_armed_and_session_c/`): run twice.
 
 ## Tried and dropped
 | Tried | Result | Why dropped |
