@@ -193,6 +193,14 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   Sword run / walk on the path pin: travel 6-11 deg off facing (was 21-33 run, -21 to +45 walk).
 - 2026-12-06 review page: key 0 / "none: redo prompt" (feat/anim-suite 33e93365): all takes bad, the move flagged in
   `review_notes.json` "redo" with his reason; those cells get a new prompt.
+- 2026-12-06 session F drafted (not run): his 13 redo notes on session D (review page "none"). Session D's pinned
+  back-out / backstep / circles ended on the unpinned take's own end spot, so a take that barely moved could not move.
+  `kimodo/build_move_pins.py`: one pins spec per cell (travel, orbit around an opponent, mid-step guard, a joint at a
+  height on a picked frame, extra lean back); in-place moves now end where and as they started. Checked offline (stubs):
+  back_out 0.90 m, backstep 0.60, circles 0.91 m turned +-45.0 deg facing the opponent (0.1-0.2 deg), body hook hand
+  1.03 (ribs: halfway Hips-Chest), low kick foot 0.65 after a 0.40 m step in, check lead knee 0.85 (hip; no take lifts
+  the lead knee, frame 24 picked), elbow 1.51 (head), lean +25 deg. Steps: 0.30 m travel, with and without a mid guard.
+  Every distance / angle above is his to approve before the pod. `cells_session_f.json` (28 cells), `r_session_f.sh`.
 
 ## Tried and dropped
 | Tried | Result | Why dropped |

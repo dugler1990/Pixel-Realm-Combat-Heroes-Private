@@ -1,0 +1,455 @@
+[
+ {
+  "name": "f_back_out",
+  "prompt": "A Muay Thai fighter in his guard pushes hard off his front foot and slides two steps straight back, well out of range, then returns to his guard.",
+  "duration": "1.5",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "d_back_out_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "travel": [
+    -0.9,
+    0
+   ]
+  },
+  "constraints": "/workspace/cons/f/f_back_out.json"
+ },
+ {
+  "name": "f_backstep",
+  "prompt": "A Muay Thai fighter in his guard steps his rear foot far back and pulls his front foot after it, out of range of a kick, then returns to his guard.",
+  "duration": "1.5",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "d_backstep_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "travel": [
+    -0.6,
+    0
+   ]
+  },
+  "constraints": "/workspace/cons/f/f_backstep.json"
+ },
+ {
+  "name": "f_circle_left",
+  "prompt": "A Muay Thai fighter in his guard steps sideways to his left around an opponent in front of him, turning to keep facing him, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "d_circle_left_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "orbit": {
+    "radius": 1.2,
+    "deg": 45,
+    "side": "left"
+   }
+  },
+  "constraints": "/workspace/cons/f/f_circle_left.json"
+ },
+ {
+  "name": "f_circle_right",
+  "prompt": "A Muay Thai fighter in his guard steps sideways to his right around an opponent in front of him, turning to keep facing him, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "d_circle_right_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "orbit": {
+    "radius": 1.2,
+    "deg": 45,
+    "side": "right"
+   }
+  },
+  "constraints": "/workspace/cons/f/f_circle_right.json"
+ },
+ {
+  "name": "f_body_hook",
+  "prompt": "A Muay Thai fighter in his guard bends his knees, dips to his right and throws a right hook into the ribs of a man in front of him, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "d_body_hook_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "joint": {
+    "name": "RightHand",
+    "pick": "forward",
+    "height": 1.031
+   }
+  },
+  "constraints": "/workspace/cons/f/f_body_hook.json"
+ },
+ {
+  "name": "f_low_kick",
+  "prompt": "A Muay Thai fighter in his guard steps in and slams a hard right roundhouse kick into the outer thigh of a man in front of him, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "d_low_kick_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "travel": [
+    0.4,
+    0
+   ],
+   "joint": {
+    "name": "RightFoot",
+    "pick": "high",
+    "height": 0.653
+   }
+  },
+  "constraints": "/workspace/cons/f/f_low_kick.json"
+ },
+ {
+  "name": "f_check",
+  "prompt": "A Muay Thai fighter in his guard lifts his front leg, the knee up to his hip and the shin hanging straight down, to block a kick, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "d_check_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "joint": {
+    "name": "LeftShin",
+    "pick": 24,
+    "height": 0.851
+   }
+  },
+  "constraints": "/workspace/cons/f/f_check.json"
+ },
+ {
+  "name": "f_elbow_up",
+  "prompt": "A Muay Thai fighter in his guard drives his right elbow straight up high above his face, his fist by his ear, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "d_elbow_up_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "joint": {
+    "name": "RightForeArm",
+    "pick": "high",
+    "height": 1.509
+   }
+  },
+  "constraints": "/workspace/cons/f/f_elbow_up.json"
+ },
+ {
+  "name": "f_lean_back",
+  "prompt": "A Muay Thai fighter in his guard leans his upper body far back, bending at the waist and arching his back to evade a high kick, then returns to his guard.",
+  "duration": "1.5",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "d_lean_back_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "lean": {
+    "deg": 25
+   }
+  },
+  "constraints": "/workspace/cons/f/f_lean_back.json"
+ },
+ {
+  "name": "f_jump_elbow",
+  "prompt": "A Muay Thai fighter in his guard jumps off both feet, raises his right elbow high above his head and drives it straight down as he lands, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "d_jump_elbow_00",
+  "pins": {
+   "ends": "muaythai/guard"
+  },
+  "constraints": "/workspace/cons/f/f_jump_elbow.json"
+ },
+ {
+  "name": "f_rising_upper",
+  "prompt": "A Muay Thai fighter in his guard drops into a deep crouch then springs up off both feet, driving a right uppercut high above his head, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "d_rising_upper_00",
+  "pins": {
+   "ends": "muaythai/guard"
+  },
+  "constraints": "/workspace/cons/f/f_rising_upper.json"
+ },
+ {
+  "name": "f_catch",
+  "prompt": "A Muay Thai fighter in his guard turns slightly, drops his left arm and clamps it hard against his side as if trapping a leg under his armpit, holds it, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "d_catch_00",
+  "pins": {
+   "ends": "muaythai/guard"
+  },
+  "constraints": "/workspace/cons/f/f_catch.json"
+ },
+ {
+  "name": "f_step_fwd_t",
+  "prompt": "A Muay Thai fighter in his guard steps his front foot a short way forward, then brings his back foot up the same distance, his feet staying as far apart as at the start, then holds his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "e_step_fwd_a_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "travel": [
+    0.3,
+    0
+   ]
+  },
+  "constraints": "/workspace/cons/f/f_step_fwd_t.json"
+ },
+ {
+  "name": "f_step_fwd_tm",
+  "prompt": "A Muay Thai fighter in his guard steps his front foot a short way forward, then brings his back foot up the same distance, his feet staying as far apart as at the start, then holds his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "e_step_fwd_a_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "travel": [
+    0.3,
+    0
+   ],
+   "mid": true
+  },
+  "constraints": "/workspace/cons/f/f_step_fwd_tm.json"
+ },
+ {
+  "name": "f_step_back_t",
+  "prompt": "A Muay Thai fighter in his guard steps his back foot a short way back, then brings his front foot back the same distance, his feet staying as far apart as at the start, then holds his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "e_step_back_a_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "travel": [
+    -0.3,
+    0
+   ]
+  },
+  "constraints": "/workspace/cons/f/f_step_back_t.json"
+ },
+ {
+  "name": "f_step_back_tm",
+  "prompt": "A Muay Thai fighter in his guard steps his back foot a short way back, then brings his front foot back the same distance, his feet staying as far apart as at the start, then holds his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "e_step_back_a_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "travel": [
+    -0.3,
+    0
+   ],
+   "mid": true
+  },
+  "constraints": "/workspace/cons/f/f_step_back_tm.json"
+ },
+ {
+  "name": "f_step_left_t",
+  "prompt": "A Muay Thai fighter in his guard steps his left foot a short way to the left, then brings his right foot over the same distance, his feet staying as far apart as at the start, then holds his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "e_step_left_a_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "travel": [
+    0,
+    0.3
+   ]
+  },
+  "constraints": "/workspace/cons/f/f_step_left_t.json"
+ },
+ {
+  "name": "f_step_left_tm",
+  "prompt": "A Muay Thai fighter in his guard steps his left foot a short way to the left, then brings his right foot over the same distance, his feet staying as far apart as at the start, then holds his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "e_step_left_a_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "travel": [
+    0,
+    0.3
+   ],
+   "mid": true
+  },
+  "constraints": "/workspace/cons/f/f_step_left_tm.json"
+ },
+ {
+  "name": "f_step_right_t",
+  "prompt": "A Muay Thai fighter in his guard steps his right foot a short way to the right, then brings his left foot over the same distance, his feet staying as far apart as at the start, then holds his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "e_step_right_a_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "travel": [
+    0,
+    -0.3
+   ]
+  },
+  "constraints": "/workspace/cons/f/f_step_right_t.json"
+ },
+ {
+  "name": "f_step_right_tm",
+  "prompt": "A Muay Thai fighter in his guard steps his right foot a short way to the right, then brings his left foot over the same distance, his feet staying as far apart as at the start, then holds his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "e_step_right_a_00",
+  "pins": {
+   "ends": "muaythai/guard",
+   "travel": [
+    0,
+    -0.3
+   ],
+   "mid": true
+  },
+  "constraints": "/workspace/cons/f/f_step_right_tm.json"
+ },
+ {
+  "name": "f_sword_step_fwd_t",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, takes a short step forward with the front foot, then brings the back foot up the same distance, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "e_sword_step_fwd_a_00",
+  "pins": {
+   "ends": "sword_1h/guard",
+   "travel": [
+    0.3,
+    0
+   ]
+  },
+  "constraints": "/workspace/cons/f/f_sword_step_fwd_t.json"
+ },
+ {
+  "name": "f_sword_step_fwd_tm",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, takes a short step forward with the front foot, then brings the back foot up the same distance, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "e_sword_step_fwd_a_00",
+  "pins": {
+   "ends": "sword_1h/guard",
+   "travel": [
+    0.3,
+    0
+   ],
+   "mid": true
+  },
+  "constraints": "/workspace/cons/f/f_sword_step_fwd_tm.json"
+ },
+ {
+  "name": "f_sword_step_back_t",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, takes a short step back with the back foot, then brings the front foot back the same distance, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "e_sword_step_back_a_00",
+  "pins": {
+   "ends": "sword_1h/guard",
+   "travel": [
+    -0.3,
+    0
+   ]
+  },
+  "constraints": "/workspace/cons/f/f_sword_step_back_t.json"
+ },
+ {
+  "name": "f_sword_step_back_tm",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, takes a short step back with the back foot, then brings the front foot back the same distance, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "e_sword_step_back_a_00",
+  "pins": {
+   "ends": "sword_1h/guard",
+   "travel": [
+    -0.3,
+    0
+   ],
+   "mid": true
+  },
+  "constraints": "/workspace/cons/f/f_sword_step_back_tm.json"
+ },
+ {
+  "name": "f_sword_step_left_t",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, takes a short side step to their left with the left foot, then brings the right foot over the same distance, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "e_sword_step_left_a_00",
+  "pins": {
+   "ends": "sword_1h/guard",
+   "travel": [
+    0,
+    0.3
+   ]
+  },
+  "constraints": "/workspace/cons/f/f_sword_step_left_t.json"
+ },
+ {
+  "name": "f_sword_step_left_tm",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, takes a short side step to their left with the left foot, then brings the right foot over the same distance, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "e_sword_step_left_a_00",
+  "pins": {
+   "ends": "sword_1h/guard",
+   "travel": [
+    0,
+    0.3
+   ],
+   "mid": true
+  },
+  "constraints": "/workspace/cons/f/f_sword_step_left_tm.json"
+ },
+ {
+  "name": "f_sword_step_right_t",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, takes a short side step to their right with the right foot, then brings the left foot over the same distance, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "e_sword_step_right_a_00",
+  "pins": {
+   "ends": "sword_1h/guard",
+   "travel": [
+    0,
+    -0.3
+   ]
+  },
+  "constraints": "/workspace/cons/f/f_sword_step_right_t.json"
+ },
+ {
+  "name": "f_sword_step_right_tm",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, takes a short side step to their right with the right foot, then brings the left foot over the same distance, their feet staying as far apart as at the start, and stays in their guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "e_sword_step_right_a_00",
+  "pins": {
+   "ends": "sword_1h/guard",
+   "travel": [
+    0,
+    -0.3
+   ],
+   "mid": true
+  },
+  "constraints": "/workspace/cons/f/f_sword_step_right_tm.json"
+ }
+]
