@@ -145,7 +145,7 @@ function tabs(){
 function graph(){
  const s=$('graph'),W=s.clientWidth,H=s.clientHeight;if(!W)return;
  const narrow=W<520,R=Math.min(W,H)*(narrow?.15:.17),r=Math.min(W,H)*(narrow?.075:.08);
- const at=p=>{const q=POS[p.id]||[.5,.5];return [q[0]*W,q[1]*H]};
+ const at=p=>{const q=p.at||POS[p.id]||[.5,.5];return [q[0]*W,q[1]*H]};
  const ps=style.poses,byId=Object.fromEntries(ps.map(p=>[p.id,p]));
  const rad=p=>p.id==='guard'?R:r;
  let edges='';

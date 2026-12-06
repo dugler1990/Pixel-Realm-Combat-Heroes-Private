@@ -1,0 +1,56 @@
+[
+ {
+  "name": "e_guard_up",
+  "prompt": "A person standing relaxed raises his fists and settles into a Muay Thai guard.",
+  "duration": "2.0",
+  "start_pose": "neutral/stand",
+  "end_pose": "muaythai/guard",
+  "samples": 3,
+  "seed": 12345
+ },
+ {
+  "name": "e_guard_down",
+  "prompt": "A Muay Thai fighter in his guard lowers his fists and stands up relaxed.",
+  "duration": "2.0",
+  "start_pose": "muaythai/guard",
+  "end_pose": "neutral/stand",
+  "samples": 3,
+  "seed": 12345
+ },
+ {
+  "name": "e_step_fwd",
+  "prompt": "A Muay Thai fighter in his guard steps his front foot a short way forward, then brings his back foot up the same distance, his feet staying as far apart as at the start, then holds his guard.",
+  "duration": "2.0",
+  "start_pose": "muaythai/guard",
+  "end_pose": "muaythai/guard",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "e_step_back",
+  "prompt": "A Muay Thai fighter in his guard steps his back foot a short way back, then brings his front foot back the same distance, his feet staying as far apart as at the start, then holds his guard.",
+  "duration": "2.0",
+  "start_pose": "muaythai/guard",
+  "end_pose": "muaythai/guard",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "e_step_left",
+  "prompt": "A Muay Thai fighter in his guard steps his left foot a short way to the left, then brings his right foot over the same distance, his feet staying as far apart as at the start, then holds his guard.",
+  "duration": "2.0",
+  "start_pose": "muaythai/guard",
+  "end_pose": "muaythai/guard",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "e_step_right",
+  "prompt": "A Muay Thai fighter in his guard steps his right foot a short way to the right, then brings his left foot over the same distance, his feet staying as far apart as at the start, then holds his guard.",
+  "duration": "2.0",
+  "start_pose": "muaythai/guard",
+  "end_pose": "muaythai/guard",
+  "samples": 5,
+  "seed": 12345
+ }
+]

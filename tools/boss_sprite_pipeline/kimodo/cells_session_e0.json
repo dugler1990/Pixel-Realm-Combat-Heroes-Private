@@ -1,0 +1,23 @@
+[
+ {
+  "name": "e_crouch_hold",
+  "prompt": "A Muay Thai fighter in his guard drops into a low crouch, knees deeply bent, fists still up, and holds it.",
+  "duration": "4.0",
+  "samples": 3,
+  "seed": 12345
+ },
+ {
+  "name": "e_down_back",
+  "prompt": "A person lies on his back on the ground, still.",
+  "duration": "4.0",
+  "samples": 3,
+  "seed": 12345
+ },
+ {
+  "name": "e_down_front",
+  "prompt": "A person lies face down on the ground, still.",
+  "duration": "4.0",
+  "samples": 3,
+  "seed": 12345
+ }
+]
