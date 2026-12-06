@@ -2162,16 +2162,17 @@ class SnowSink(Scene):
     screen is read just before and just after the bodies in one frame, so the difference is him (shadows are
     drawn before). His drawn top and bottom rows are measured against his hit shape (swing_shape, which
     follows the sink), taken in the tick that asks: the level draws before it updates, so that is the pose
-    drawn. Their offsets on snow and deep snow must match water's (no sink) within 1 px. Then he walks the
-    deep snow for a look. R: trench option on/off."""
+    drawn. Their offsets on snow and deep snow must match stone's (no sink: laid over the middle of the water,
+    which is deep since PLAN_swimming.md) within 1 px. Then he walks the deep snow for a look. R: trench
+    option on/off."""
 
     NAME = "snow_sink"
-    WATCH = ("he stands on deep snow (shins under the snow, a band above the cut), snow (ankles), water (no "
-             "change); then walks deep snow. R: trench on/off")
+    WATCH = ("he stands on deep snow (shins under the snow, a band above the cut), snow (ankles), stone laid on "
+             "the water (no change); then walks deep snow. R: trench on/off")
     SECONDS = 16.0
     FAST_SECONDS = 6.0
     GRASS = False
-    SPOTS = (("deep_snow", 2), ("snow", 1), ("water", 4))
+    SPOTS = (("deep_snow", 2), ("snow", 1), ("stone", 4))    # stone: laid over the middle of the water (no sink)
 
     def setup(self, level):
         import numpy as np
@@ -2192,6 +2193,8 @@ class SnowSink(Scene):
             r, c = np.unravel_index(int(np.argmax(dist)), dist.shape)
             self.points[name] = (int(self.rect.left + (c + 0.5) * cell), int(self.rect.top + (r + 0.5) * cell),
                                  float(dist[r, c] * cell))
+        x, y, _ = self.points["stone"]
+        surfaces.set_surface((x - 100, y - 100, 200, 200), "stone")
         self.queue = [name for name, _ in self.SPOTS]
         self.phase = "move"
         surfaces.enabled = True
@@ -2323,7 +2326,7 @@ class SnowSink(Scene):
 
         h = level.player.mesh_skin.height_px
         mats = surfaces.config()["materials"]
-        water = self.results["water"]
+        dry = self.results["stone"]
         bad = []
         for name, _ in self.SPOTS:
             r = self.results[name]
@@ -2331,8 +2334,8 @@ class SnowSink(Scene):
             if abs(r["sink"] - want) > 1e-3:
                 bad.append(f"{name} sink {r['sink']:.2f} != {want:.2f}")
             for edge in ("top", "bottom"):
-                if abs(r[edge] - water[edge]) > 1:
-                    bad.append(f"{name} {edge} {r[edge]:+d} vs water {water[edge]:+d}")
+                if abs(r[edge] - dry[edge]) > 1:
+                    bad.append(f"{name} {edge} {r[edge]:+d} vs stone {dry[edge]:+d}")
             # his top moves down by sink x cos(elev) from this frame's unsunk outline
             want_shift = r["sink"] * math.cos(math.radians(VIEW_ELEVATION_DEG))
             if abs(r["top_moved"] - want_shift) > 1:
@@ -2425,9 +2428,12 @@ class SnowWalk(Scene):
         x0, y0, room = self.points[name]
         x = hero.hitbox.midbottom[0]
         feet = hero.hitbox.midbottom
-        # the sink never eases faster than sink_rate (a teleport snaps: left out)
+        # the sink never eases faster than sink_rate (a teleport snaps: left out). The change this tick sees may
+        # be the last frame's update, eased over its dt: the larger of the two is allowed.
         if self.last is not None and not self.jumped:     # a jump snaps: this tick and the next left out
-            self.sink_over = max(self.sink_over, abs(sinking.sink_px(hero) - self.last[2]) - self.cfg["sink_rate_px_s"] * dt)
+            step_dt = max(dt, getattr(self, "last_dt", dt))
+            self.sink_over = max(self.sink_over, abs(sinking.sink_px(hero) - self.last[2]) - self.cfg["sink_rate_px_s"] * step_dt)
+        self.last_dt = dt
         target = speed_of(hero) * (1.0 if gait == "run" else WALK_SPEED_FACTOR)
         if self.last is not None and 0 <= x - self.last[0] < 50:
             ramped = abs(target - hero.velocity.x) <= self.cfg["tests"]["speed_ramp_within"] * target
@@ -2511,7 +2517,8 @@ class SnowLand(Scene):
     charge); a hole that deep in the crater; he climbs back to the walking sink in climb_out_s x charge
     (summed frame dt, within 2 frames) at climb_speed_mul of his ground speed; spray_count x charge grains
     alive from the landing frame, all gone after spray_life_s (within 2 frames), drawn (a bodies capture a few
-    frames in: pixels outside his hit shape). Water: no burial, no crater, no spray."""
+    frames in: pixels outside his hit shape). Water: no burial, no crater, no spray; he lands at its walking
+    (swim) sink (PLAN_swimming.md)."""
 
     NAME = "snow_land"
     WATCH = ("a full leap onto deep snow: snow sprays up, he is buried to the waist, then climbs out; a short "
@@ -2702,7 +2709,7 @@ class SnowLand(Scene):
         if d["spray_px"] <= 0:
             bad.append("spray not drawn")
         w = self.res["water"]
-        if w["climbing"] or w["land_sink"] != 0 or w.get("hole_depth", 0) != 0 or w["spray_n"]:
+        if w["climbing"] or abs(w["land_sink"] - w["walk"]) > 1e-3 or w.get("hole_depth", 0) != 0 or w["spray_n"]:
             bad.append(f"water: sink {w['land_sink']:.1f}, climbing {w['climbing']}, depth {w.get('hole_depth', 0):.1f}, "
                        f"spray {w['spray_n']}")
         return ("fail" if bad else "pass"), self._summary() + (" | " + "; ".join(bad) if bad else "")
@@ -2723,14 +2730,15 @@ class SnowMonsters(Scene):
     cut is laid as the class."""
 
     NAME = "snow_monsters"
-    WATCH = ("a sword warrior stands in deep snow to the shins, on water not at all; an ice ghost on deep snow "
+    WATCH = ("a sword warrior stands in deep snow to the shins, on stone not at all; an ice ghost on deep snow "
              "is not cut; then the warrior wades slowly at you through deep snow, the ghost flies at full speed")
     SECONDS = 40.0
     FAST_SECONDS = 40.0
     GRASS = False
     SINKER, FLOATER = "warrior_03", "ice_ghost"
-    SPOTS = (("deep_snow", 2), ("water", 4))
-    CASES = ((SINKER, "deep_snow"), (SINKER, "water"), (FLOATER, "deep_snow"))
+    # stone: laid over the middle of the water, the no-sink reference (water is deep since PLAN_swimming.md)
+    SPOTS = (("deep_snow", 2), ("stone", 4))
+    CASES = ((SINKER, "deep_snow"), (SINKER, "stone"), (FLOATER, "deep_snow"))
     SETTLE_FRAMES = 4           # frames it stands before the read (its first update snaps the sink)
     TURN_BACK_PX = 130          # this close to the hero it is put back to the start (before it strikes)
     HERO_ASIDE_PX = 260         # where the hero waits while it stands: left of it, on screen
@@ -2754,6 +2762,8 @@ class SnowMonsters(Scene):
             r, c = np.unravel_index(int(np.argmax(dist)), dist.shape)
             self.points[name] = (int(self.rect.left + (c + 0.5) * cell), int(self.rect.top + (r + 0.5) * cell),
                                  float(dist[r, c] * cell))
+        x, y, _ = self.points["stone"]
+        surfaces.set_surface((x - 100, y - 100, 200, 200), "stone")
         self.queue = [("stand",) + case for case in self.CASES] + [("run",) + case for case in self.CASES]
         self.case, self.phase, self.monster = None, "next", None
         surfaces.enabled = True
@@ -2923,7 +2933,7 @@ class SnowMonsters(Scene):
         mats, tol = self.cfg["materials"], self.cfg["tests"]["spacing_tol"]
         cos = math.cos(math.radians(VIEW_ELEVATION_DEG))
         bad = []
-        dry = self.stand[(self.SINKER, "water")]
+        dry = self.stand[(self.SINKER, "stone")]
         for (name, cls), r in self.stand.items():
             frac = mats[cls].get("sink_frac", 0.0) if name == self.SINKER else 0.0
             want = frac * r["figure_h"]                # px down the screen: sink_frac of its figure
@@ -2939,7 +2949,7 @@ class SnowMonsters(Scene):
             if name == self.SINKER:
                 for edge in ("top", "bottom"):
                     if abs(r[edge] - dry[edge]) > 1:
-                        bad.append(f"{name} {cls} drawn-hit {edge} {r[edge]:+d} vs water {dry[edge]:+d}")
+                        bad.append(f"{name} {cls} drawn-hit {edge} {r[edge]:+d} vs stone {dry[edge]:+d}")
             if name == self.FLOATER and r["state"]:
                 bad.append(f"{name} has a ground state")
         for (name, cls), r in self.runs.items():
@@ -2952,9 +2962,739 @@ class SnowMonsters(Scene):
         clear_test_ground(level)
 
 
+# --- swimming (Code/PLAN_swimming.md) ----------------------------------------------------------------
+
+SWIM_CELL_PX = 4            # the water hole as ground: one class per 4 px (footprints mask_px)
+SWIM_SHALLOW_PX = 40        # the beach: water this close to its edge is shallow (PLAN_swimming.md values)
+_ARROWS = (pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT)
+
+
+def lay_water_hole(level, style, radius, below):
+    """A water hole (water_hole.py) `below` px under the hero's feet, drawn, and laid as ground
+    (water_hole.ground_classes: shallow, deep, cliff). Returns it."""
+    from water_hole import GROUND_NAMES, FloorHole, ground_classes
+
+    slab = (int(2 * radius + 80), int(2 * radius + 80))
+    hole = FloorHole(radius, slab)
+    hole.style = style
+    fx, fy = level.player.hitbox.midbottom
+    hole.place(fx, fy + below)
+    level.layout_manager.visible_sprites.water_hole = hole
+    classes = ground_classes(hole.layout, slab[0], slab[1], SWIM_CELL_PX, SWIM_SHALLOW_PX)
+    surfaces.clear_surfaces()
+    surfaces.set_surface_mask(hole.world_rect(), classes, GROUND_NAMES, SWIM_CELL_PX)
+    surfaces.enabled = True
+    return hole
+
+
+def put_feet(level, x, y):
+    """The hero's ground feet (Support.ground_feet) at world (x, y), standing."""
+    from Support import ground_feet
+
+    hero = level.player
+    for _ in range(2):                          # the feet follow the frame's mask: twice settles it
+        gx, gy = ground_feet(hero)
+        hero.hitbox.x += int(round(x - gx))
+        hero.hitbox.y += int(round(y - gy))
+        hero.plant_sprite_on_hitbox()
+    hero.velocity.update(0, 0)
+    hero.direction.update(0, 0)
+
+
+def hold_keys(level, *down):
+    keys = level.input_manager.current_key_states
+    for key in _ARROWS + (pygame.K_SPACE, pygame.K_c):
+        keys[key] = key in down
+
+
+def feet_kind(level):
+    import swimming
+    from Support import ground_feet
+
+    return swimming.kind_at(*ground_feet(level.player))
+
+
+def face(level, deg):
+    """Point the mesh hero (screen degrees, y down): V looks this way."""
+    level.player.mesh_skin.facing_deg = float(deg)
+
+
+def clear_water(level):
+    import footprints
+    import swimming
+
+    hero = level.player
+    hold_keys(level)
+    hero.running = False
+    hero._dive_runtime = hero._climb_out_runtime = None
+    level.layout_manager.visible_sprites.water_hole = None
+    footprints.reset()
+    surfaces.reset()
+    swimming.update(hero)
+
+
+def _grains(level):
+    import spray
+
+    return [s for s in level.layout_manager.visible_sprites if isinstance(s, spray.SprayParticle)]
+
+
+class _Steps(Scene):
+    """A scene run as named steps: tick_<step>(level, dt, since) returns the next step's name or None (stay)."""
+
+    FIRST = ""
+
+    def setup(self, level):
+        self.step, self.t0, self.r, self.error = self.FIRST, 0.0, {}, ""
+
+    def tick(self, level, dt):
+        if self.error or self.step == "done":
+            self.lines = [self.error or self.text()]
+            return
+        nxt = getattr(self, "tick_" + self.step)(level, dt, self.t - self.t0)
+        if nxt is not None:
+            self.step, self.t0 = nxt, self.t
+        self.lines = [f"{self.step}  {self.status(level)}", self.text()]
+
+    def status(self, level):
+        hero = level.player
+        return (f"{feet_kind(level)}  sink {sinking.sink_px(hero):.1f}  swimming {hero.swimming}  "
+                f"stamina {hero.stamina:.0f}")
+
+    def text(self):
+        return "; ".join(f"{k} {v:.2f}" if isinstance(v, float) else f"{k} {v}" for k, v in self.r.items())
+
+    def finished(self):
+        if self.error:
+            return "fail", self.error
+        if self.step != "done":
+            return "fail", f"not finished ({self.step}): " + self.text()
+        return None
+
+
+class RunStamina(_Steps):
+    """Swimming step 1: running pays stamina.RUN_COST_PER_S, walking nothing. He walks right 1 s, then runs
+    right 1 s, from a full bar. Spent while running (paid, plus the part of a point owed) = cost x running
+    time, within 10 %."""
+
+    NAME = "run_stamina"
+    WATCH = "he walks right, then runs right: the stamina bar falls only while he runs"
+    SECONDS = 4.0
+    FAST_SECONDS = 4.0
+    GRASS = False
+    FIRST = "walk"
+
+    def setup(self, level):
+        super().setup(level)
+        import stamina
+
+        hero = level.player
+        hero.stamina = self.full = stamina.max_stamina(hero.stats)
+        hero._stamina_owed = 0.0
+        self.run_s = 0.0
+
+    def tick_walk(self, level, dt, since):
+        hold_keys(level, pygame.K_RIGHT)
+        level.player.running = False
+        if since >= 1.0:
+            self.r["walk spent"] = self.full - level.player.stamina
+            self.r["run start"] = level.player.stamina
+            return "run"
+
+    def tick_run(self, level, dt, since):
+        hero = level.player
+        hold_keys(level, pygame.K_RIGHT)
+        hero.running = True
+        if hero.distance_moved > 0:
+            self.run_s += dt
+        if since >= 1.0:
+            hold_keys(level)
+            hero.running = False
+            self.r["run s"] = self.run_s
+            self.r["run spent"] = self.r["run start"] - hero.stamina + hero._stamina_owed
+            return "done"
+
+    def decide(self, level):
+        import stamina
+
+        done = self.finished()
+        if done:
+            return done
+        want = stamina.RUN_COST_PER_S * self.r["run s"]
+        bad = []
+        if self.r["walk spent"] != 0:
+            bad.append(f"walking spent {self.r['walk spent']:.2f}")
+        if abs(self.r["run spent"] - want) > 0.1 * want:
+            bad.append(f"running spent {self.r['run spent']:.2f}, want {want:.2f}")
+        return ("fail" if bad else "pass"), self.text() + (" | " + "; ".join(bad) if bad else "")
+
+    def teardown(self, level):
+        hold_keys(level)
+        level.player.running = False
+
+
+class WaterWade(_Steps):
+    """Swimming step 2: depth. The beach hole (pit): he stands in its shallow band, then in the deep middle:
+    sink = sink_frac x height (shallow 0.35, deep 0.70) and speed_mul as footprints.json says. Then he walks
+    in from the ground above the hole: down the slope, through the shallows into the deep, never dropped
+    under (no entry: a beach is walked into)."""
+
+    NAME = "water_wade"
+    WATCH = ("beach: knee deep in the shallows, shoulder deep in the middle; then he walks in from the top, "
+             "deeper step by step, no splash")
+    SECONDS = 14.0
+    FAST_SECONDS = 14.0
+    GRASS = False
+    HOUR = 14
+    FIRST = "shallow"
+    RADIUS = 260
+
+    def setup(self, level):
+        super().setup(level)
+        ry = self.RADIUS * math.sin(math.radians(45))
+        self.hole = lay_water_hole(level, "pit", self.RADIUS, ry + 80)
+        w = self.hole.layout.water
+        # the shallow band's middle at the water's left end: the band is SWIM_SHALLOW_PX across his feet there
+        self.spots = {"shallow": self.hole.to_world(w.cx - w.rx + SWIM_SHALLOW_PX / 2, w.cy),
+                      "deep": self.hole.to_world(w.cx, w.cy)}
+        o = self.hole.layout.opening
+        self.top = self.hole.to_world(o.cx, o.cy - o.ry - 30)
+        self.placed = False
+
+    def _stand(self, level, name, since, nxt):
+        hero = level.player
+        if not self.placed:
+            put_feet(level, *self.spots[name])
+            self.placed = True
+            return None
+        if since >= 1.5 and abs(sinking.sink_px(hero) - sinking.goal(hero)) < 1e-6:
+            self.r[name] = {"kind": feet_kind(level), "sink": round(sinking.sink_px(hero), 3),
+                            "speed_mul": round(sinking.speed_mul(hero), 3)}
+            self.placed = False
+            return nxt
+
+    def tick_shallow(self, level, dt, since):
+        return self._stand(level, "shallow", since, "deep")
+
+    def tick_deep(self, level, dt, since):
+        return self._stand(level, "deep", since, "walk_in")
+
+    def tick_walk_in(self, level, dt, since):
+        hero = level.player
+        if not self.placed:
+            put_feet(level, *self.top)
+            self.placed, self.kinds, self.most = True, [], 0.0
+            return None
+        hold_keys(level, pygame.K_DOWN)
+        kind = feet_kind(level)
+        if not self.kinds or self.kinds[-1] != kind:
+            self.kinds.append(kind)
+        self.most = max(self.most, sinking.sink_px(hero))
+        if kind == "deep" and len(self.kinds) > 1 or since >= 8.0:
+            hold_keys(level)
+            self.r["walked"] = " > ".join(self.kinds)
+            self.r["deepest sink"] = self.most
+            return "done"
+
+    def decide(self, level):
+        done = self.finished()
+        if done:
+            return done
+        h = level.player.mesh_skin.height_px
+        mats = surfaces.config()["materials"]
+        bad = []
+        for name, mat in (("shallow", "shallow_water"), ("deep", "water")):
+            r = self.r[name]
+            if r["kind"] != name:
+                bad.append(f"{name} spot is {r['kind']}")
+            if abs(r["sink"] - mats[mat]["sink_frac"] * h) > 1e-2:
+                bad.append(f"{name} sink {r['sink']}, want {mats[mat]['sink_frac'] * h:.2f}")
+            if abs(r["speed_mul"] - mats[mat]["speed_mul"]) > 1e-3:
+                bad.append(f"{name} speed x{r['speed_mul']}, want x{mats[mat]['speed_mul']}")
+        if self.r["walked"] != "land > shallow > deep":
+            bad.append(f"walked {self.r['walked']}")
+        if self.r["deepest sink"] > mats["water"]["sink_frac"] * h + 1e-2:
+            bad.append(f"went under walking in: sink {self.r['deepest sink']:.1f}")
+        return ("fail" if bad else "pass"), self.text() + (" | " + "; ".join(bad) if bad else "")
+
+    def teardown(self, level):
+        clear_water(level)
+
+
+class WaterSwim(_Steps):
+    """Swimming step 3: in the beach hole's deep middle he swims: `swimming`, a cold-water temperature source
+    (water, swimming.WATER_K), the tread clip standing. Space and C do nothing (no attack, slide or leap).
+    Swimming fast (running) pays stamina.SWIM_FAST_COST_PER_S x swim time (paid plus owed, within 10 %), swim_fast
+    clip. Then he swims up out over the beach: not swimming, the water source gone."""
+
+    NAME = "water_swim"
+    WATCH = ("he treads water; Space and C do nothing; he swims fast right (bar falls), then swims up and "
+             "walks out onto the beach")
+    SECONDS = 14.0
+    FAST_SECONDS = 14.0
+    GRASS = False
+    HOUR = 14
+    FIRST = "tread"
+    RADIUS = 260
+
+    def setup(self, level):
+        super().setup(level)
+        import stamina
+
+        ry = self.RADIUS * math.sin(math.radians(45))
+        self.hole = lay_water_hole(level, "pit", self.RADIUS, ry + 80)
+        w = self.hole.layout.water
+        put_feet(level, *self.hole.to_world(w.cx - 110, w.cy))
+        hero = level.player
+        hero.stamina = stamina.max_stamina(hero.stats)
+        hero._stamina_owed = 0.0
+        self.swim_s = 0.0
+
+    def _clip(self, level, want):
+        import player_mesh
+
+        skin = level.player.mesh_skin.skin
+        return skin.action, player_mesh.clip_in(skin.pack.ranges, want)
+
+    def tick_tread(self, level, dt, since):
+        if since >= 1.5:
+            hero = level.player
+            state = temperature._state(hero)
+            self.r["swimming"] = hero.swimming
+            self.r["water source"] = state is not None and "water" in state.sources
+            self.r["tread clip"] = "%s (want %s)" % self._clip(level, "tread")
+            self.attacked = False
+            return "attack"
+
+    def tick_attack(self, level, dt, since):
+        hero = level.player
+        hold_keys(level, pygame.K_SPACE, pygame.K_c)
+        self.attacked = self.attacked or hero.attacking or hero._dash_runtime is not None \
+            or hero._leap_runtime is not None or hero._charge_runtime is not None
+        if since >= 0.5:
+            hold_keys(level)
+            self.r["attacked"] = self.attacked
+            self.r["fast start"] = hero.stamina
+            return "fast"
+
+    def tick_fast(self, level, dt, since):
+        hero = level.player
+        hold_keys(level, pygame.K_RIGHT)
+        hero.running = True
+        if hero.distance_moved > 0 and hero.swimming:
+            self.swim_s += dt
+            if "fast clip" not in self.r and since > 0.3:
+                self.r["fast clip"] = "%s (want %s)" % self._clip(level, "swim_fast")
+        if since >= 1.2 or not hero.swimming:
+            hold_keys(level)
+            hero.running = False
+            self.r["swim s"] = self.swim_s
+            self.r["fast spent"] = self.r["fast start"] - hero.stamina + hero._stamina_owed
+            return "out"
+
+    def tick_out(self, level, dt, since):
+        hold_keys(level, pygame.K_UP)
+        if feet_kind(level) == "land" and since > 0.3 or since >= 8.0:
+            hold_keys(level)
+            hero = level.player
+            state = temperature._state(hero)
+            self.r["out on"] = feet_kind(level)
+            self.r["swimming after"] = hero.swimming
+            self.r["water source after"] = state is not None and "water" in state.sources
+            return "done"
+
+    def decide(self, level):
+        import stamina
+
+        done = self.finished()
+        if done:
+            return done
+        r, bad = self.r, []
+        if not r["swimming"] or not r["water source"]:
+            bad.append("not swimming / no water source in the deep")
+        got, want = r["tread clip"].split(" (want ")
+        if got != want.rstrip(")"):
+            bad.append("tread clip " + r["tread clip"])
+        if r["attacked"]:
+            bad.append("attacked or evaded while swimming")
+        if "fast clip" not in r or r["fast clip"].split(" (want ")[0] != r["fast clip"].split(" (want ")[1].rstrip(")"):
+            bad.append("swim fast clip " + r.get("fast clip", "never seen"))
+        want_spent = stamina.SWIM_FAST_COST_PER_S * r["swim s"]
+        if abs(r["fast spent"] - want_spent) > 0.1 * want_spent:
+            bad.append(f"swim fast spent {r['fast spent']:.2f}, want {want_spent:.2f}")
+        if r["out on"] != "land" or r["swimming after"] or r["water source after"]:
+            bad.append("did not get out onto the beach clean")
+        return ("fail" if bad else "pass"), self.text() + (" | " + "; ".join(bad) if bad else "")
+
+    def teardown(self, level):
+        clear_water(level)
+
+
+class WaterEdges(_Steps):
+    """Swimming step 4: edges. A low edge (flat hole: deep water to the rim): he walks off the ground into it and
+    drops in (under to ENTRY_DEPTH_FRAC x height, a splash of spray_count grains); swimming up at the rim he
+    stays in the water; V (facing it) climbs out onto the ground, at the walking sink after CLIMB_OUT_S, not
+    swimming. A cliff (cliff hole): walking down at its face he never steps onto it; from the water at its
+    foot, swimming up never reaches it, and V does nothing."""
+
+    NAME = "water_edges"
+    WATCH = ("low edge: he walks off into the water with a splash, can't swim out, V climbs out. Cliff: he "
+             "can't walk onto the face; in the water below it he can't swim onto it, V does nothing")
+    SECONDS = 22.0
+    FAST_SECONDS = 22.0
+    GRASS = False
+    HOUR = 14
+    FIRST = "walk_off"
+    RADIUS = 200
+
+    def setup(self, level):
+        super().setup(level)
+        self.hole = lay_water_hole(level, "flat", self.RADIUS, self.RADIUS + 80)
+        o = self.hole.layout.opening
+        put_feet(level, *self.hole.to_world(o.cx, o.cy - o.ry - 40))
+        self.most, self.kinds, self.splash = 0.0, set(), None
+
+    def tick_walk_off(self, level, dt, since):
+        hero = level.player
+        hold_keys(level, pygame.K_DOWN)
+        self.most = max(self.most, sinking.sink_px(hero))
+        if hero.swimming and self.splash is None:         # the frame he went in: the splash was just thrown
+            self.splash = len(_grains(level))
+        if hero.swimming and not sinking.climbing(hero) or since >= 6.0:
+            hold_keys(level)
+            self.r["dropped in"] = hero.swimming
+            self.r["under"] = self.most / hero.mesh_skin.height_px
+            self.r["splash"] = self.splash or 0
+            return "swim_up"
+
+    def tick_swim_up(self, level, dt, since):
+        hold_keys(level, pygame.K_UP)
+        self.kinds.add(feet_kind(level))
+        if since >= 2.0:
+            hold_keys(level)
+            self.r["swam onto"] = "/".join(sorted(self.kinds))
+            face(level, 270)
+            import swimming
+
+            self.r["V climbs"] = swimming.try_v(level.player)
+            return "climbing"
+
+    def tick_climbing(self, level, dt, since):
+        import swimming
+
+        hero = level.player
+        if since >= swimming.CLIMB_OUT_S + 0.3:
+            self.r["out on"] = feet_kind(level)
+            self.r["swimming after"] = hero.swimming
+            self.r["sink after"] = sinking.sink_px(hero) - sinking.goal(hero)
+            ry = self.RADIUS * math.sin(math.radians(45))
+            self.hole = lay_water_hole(level, "cliff", self.RADIUS, ry + 60)     # below where he climbed out
+            o = self.hole.layout.opening
+            put_feet(level, *self.hole.to_world(o.cx, o.cy - o.ry - 30))
+            self.kinds = set()
+            return "at_face"
+
+    def tick_at_face(self, level, dt, since):
+        hold_keys(level, pygame.K_DOWN)
+        self.kinds.add(feet_kind(level))
+        if since >= 2.0:
+            hold_keys(level)
+            self.r["walked at the face onto"] = "/".join(sorted(self.kinds))
+            lay = self.hole.layout
+            put_feet(level, *self.hole.to_world(lay.water.cx, lay.water.cy))
+            self.kinds = set()
+            return "under_face"
+
+    def tick_under_face(self, level, dt, since):
+        if since < 1.5:
+            return None
+        hold_keys(level, pygame.K_UP)
+        self.kinds.add(feet_kind(level))
+        if since >= 3.5:
+            hold_keys(level)
+            import swimming
+
+            self.r["swam at the face onto"] = "/".join(sorted(self.kinds))
+            face(level, 270)
+            self.r["V at the face"] = swimming.try_v(level.player)
+            return "done"
+
+    def decide(self, level):
+        import swimming
+
+        done = self.finished()
+        if done:
+            return done
+        r, bad = self.r, []
+        if not r["dropped in"] or abs(r["under"] - swimming.ENTRY_DEPTH_FRAC) > 1e-3:
+            bad.append(f"drop in: swimming {r['dropped in']}, under {r['under']:.3f} x height")
+        if r["splash"] != surfaces.config()["spray_count"]:
+            bad.append(f"splash {r['splash']} grains")
+        if r["swam onto"] != "deep":
+            bad.append(f"swam onto {r['swam onto']}")
+        if not r["V climbs"] or r["out on"] != "land" or r["swimming after"] or abs(r["sink after"]) > 1e-3:
+            bad.append("V did not climb out clean")
+        if "cliff" in r["walked at the face onto"]:
+            bad.append("walked onto the cliff face")
+        if r["swam at the face onto"] != "deep":
+            bad.append(f"swam at the face onto {r['swam at the face onto']}")
+        if r["V at the face"]:
+            bad.append("V climbed a cliff")
+        return ("fail" if bad else "pass"), self.text() + (" | " + "; ".join(bad) if bad else "")
+
+    def teardown(self, level):
+        clear_water(level)
+
+
+class WaterDive(_Steps):
+    """Swimming step 5: the dive. The cliff hole: he walks down to the face (stopped), V dives: airborne, then
+    on the landing frame under to ENTRY_DEPTH_FRAC x height in the deep water at its foot, a splash of
+    spray_count grains, back up to the swim sink over ENTRY_S (summed frame dt, within 2 frames), swimming."""
+
+    NAME = "water_dive"
+    WATCH = "he walks to the cliff edge, V: dives out and down into the water with a splash, comes up, treads water"
+    SECONDS = 10.0
+    FAST_SECONDS = 10.0
+    GRASS = False
+    HOUR = 14
+    FIRST = "to_edge"
+    RADIUS = 200
+
+    def setup(self, level):
+        super().setup(level)
+        ry = self.RADIUS * math.sin(math.radians(45))
+        self.hole = lay_water_hole(level, "cliff", self.RADIUS, ry + 60)
+        o = self.hole.layout.opening
+        put_feet(level, *self.hole.to_world(o.cx, o.cy - o.ry - 30))
+        self.air, self.entry_s, self.frames = False, 0.0, 0
+
+    def tick_to_edge(self, level, dt, since):
+        import swimming
+
+        hold_keys(level, pygame.K_DOWN)
+        if since >= 1.5:
+            hold_keys(level)
+            face(level, 90)
+            self.r["at"] = feet_kind(level)
+            self.r["V dives"] = swimming.try_v(level.player)
+            return "air" if self.r["V dives"] else "done"
+
+    def tick_air(self, level, dt, since):
+        hero = level.player
+        self.air = self.air or hero.airborne
+        if hero._dive_runtime is None:
+            self.r["airborne"] = self.air
+            self.r["landing sink"] = sinking.sink_px(hero) / hero.mesh_skin.height_px
+            self.r["splash"] = len(_grains(level))
+            return "entry"
+        if since >= 3.0:
+            self.error = "the dive never landed"
+
+    def tick_entry(self, level, dt, since):
+        hero = level.player
+        if sinking.climbing(hero):
+            self.entry_s += dt
+            self.frames += 1
+            return None
+        self.r["entry s"] = self.entry_s
+        self.r["frame s"] = self.entry_s / max(self.frames, 1)
+        self.r["sink after"] = sinking.sink_px(hero) / hero.mesh_skin.height_px
+        self.r["swimming"] = hero.swimming
+        self.r["in"] = feet_kind(level)
+        return "done"
+
+    def decide(self, level):
+        import swimming
+
+        done = self.finished()
+        if done:
+            return done
+        r, bad = self.r, []
+        if not r["V dives"]:
+            return "fail", "V did not dive: " + self.text()
+        if not r["airborne"]:
+            bad.append("never airborne")
+        if abs(r["landing sink"] - swimming.ENTRY_DEPTH_FRAC) > 1e-3:
+            bad.append(f"landing sink {r['landing sink']:.3f} x height")
+        if r["splash"] != surfaces.config()["spray_count"]:
+            bad.append(f"splash {r['splash']} grains")
+        if abs(r["entry s"] - swimming.ENTRY_S) > 2 * r["frame s"]:
+            bad.append(f"came up in {r['entry s']:.2f} s, want {swimming.ENTRY_S}")
+        if abs(r["sink after"] - surfaces.config()["materials"]["water"]["sink_frac"]) > 1e-3:
+            bad.append(f"sink after {r['sink after']:.3f} x height")
+        if not r["swimming"] or r["in"] != "deep":
+            bad.append("not swimming in deep water")
+        return ("fail" if bad else "pass"), self.text() + (" | " + "; ".join(bad) if bad else "")
+
+    def teardown(self, level):
+        clear_water(level)
+
+
+class WaterFloe(_Steps):
+    """Swimming step 6: the ice level (the bitter_floe snow cut, PLAN_deep_snow.md 1), air -30. A dive: snow
+    with a cliff ahead and deep water past it (found on the classes, then asked of swimming.try_v): V dives,
+    he lands swimming in deep water, the water source at the air's -30. A low edge: deep water with snow 2-5
+    cells ahead and no cliff between: V climbs out onto the snow, not swimming."""
+
+    NAME = "water_floe"
+    WATCH = "ice level: he dives off a floe's cliff into the sea, then climbs out at a low snow edge"
+    SECONDS = 16.0
+    FAST_SECONDS = 16.0
+    GRASS = False
+    FIRST = "dive"
+    AIR = -30.0
+    _DIRS = ((1, 0, 0.0), (0, 1, 90.0), (-1, 0, 180.0), (0, -1, 270.0))    # (dc, dr, screen degrees)
+
+    def setup(self, level):
+        super().setup(level)
+        try:
+            self.rect, self.cls, self.cell = lay_snow_ground(level)
+        except FileNotFoundError as missing:
+            self.error = f"art missing: {missing}"
+            return
+        surfaces.enabled = True
+        self.air_saved = getattr(level, "air", 0.0)
+        temperature.set_air(level, self.AIR, pygame.time.get_ticks(), [level.player])
+        clear = clear_of_sprites(level, self.rect, self.cls.shape, self.cell)
+        self.dives = self._dive_spots(clear)
+        self.edges = self._edge_spots(clear)
+        self.r["dive spots"], self.r["low edges"] = len(self.dives), len(self.edges)
+        self.placed = False
+
+    def _world(self, r, c):
+        return self.rect.left + (c + 0.5) * self.cell, self.rect.top + (r + 0.5) * self.cell
+
+    def _dive_spots(self, clear):
+        """(row, col, degrees): land, cliff within 6 cells ahead, deep water past it, the landing 6 cells in."""
+        import numpy as np
+
+        cls = self.cls
+        rows, cols = cls.shape
+        land = ((cls == 1) | (cls == 2)) & clear
+        out = []
+        for r, c in zip(*np.nonzero(land)):
+            for dc, dr, deg in self._DIRS:
+                ahead = [cls[r + dr * k, c + dc * k] if 0 <= r + dr * k < rows and 0 <= c + dc * k < cols else 0
+                         for k in range(1, 101)]
+                first = next((k for k, v in enumerate(ahead) if v not in (1, 2)), None)
+                if first is None or first >= 6 or ahead[first] != 3:
+                    continue
+                water = next((k for k, v in enumerate(ahead) if v == 4), None)
+                if water is None or water + 6 >= len(ahead) or any(v != 4 for v in ahead[water:water + 7]):
+                    continue
+                out.append((int(r), int(c), deg))
+        return out[:: max(len(out) // 40, 1)]
+
+    def _edge_spots(self, clear):
+        """(row, col, degrees): deep water, snow 2-5 cells ahead with nothing but water before it, snow 4 more."""
+        import numpy as np
+
+        cls = self.cls
+        rows, cols = cls.shape
+        out = []
+        for r, c in zip(*np.nonzero((cls == 4) & clear)):
+            for dc, dr, deg in self._DIRS:
+                ahead = [cls[r + dr * k, c + dc * k] if 0 <= r + dr * k < rows and 0 <= c + dc * k < cols else 0
+                         for k in range(1, 11)]
+                first = next((k for k, v in enumerate(ahead) if v != 4), None)
+                if first is None or not 2 <= first <= 4 or any(v not in (1, 2) for v in ahead[first:first + 5]):
+                    continue
+                out.append((int(r), int(c), deg))
+        return out[:: max(len(out) // 40, 1)]
+
+    def tick_dive(self, level, dt, since):
+        import swimming
+
+        hero = level.player
+        if not self.dives:
+            self.error = "no dive spot in the cut: " + self.text()
+            return None
+        if not self.placed:
+            r, c, deg = self.dives[0]
+            put_feet(level, *self._world(r, c))
+            face(level, deg)
+            self.placed, self.deg = True, deg
+            return None
+        if since < 0.4:
+            return None
+        face(level, self.deg)
+        if swimming.try_v(hero):
+            self.r["dive tries"] = self.r.get("dive tries", 0) + 1
+            self.placed = False
+            return "dive_air"
+        self.r["dive tries"] = self.r.get("dive tries", 0) + 1
+        self.dives.pop(0)
+        self.placed = False
+        if not self.dives:
+            self.error = "V never dived: " + self.text()
+
+    def tick_dive_air(self, level, dt, since):
+        hero = level.player
+        if hero._dive_runtime is None and not sinking.climbing(hero) and since > 0.2:
+            state = temperature._state(hero)
+            self.r["landed in"] = feet_kind(level)
+            self.r["swimming"] = hero.swimming
+            src = state.sources.get("water") if state is not None else None
+            self.r["water T"] = src[1] if src else None
+            return "climb"
+        if since >= 4.0:
+            self.error = "the dive never came up: " + self.text()
+
+    def tick_climb(self, level, dt, since):
+        import swimming
+
+        hero = level.player
+        if not self.edges:
+            self.error = "no low edge in the cut: " + self.text()
+            return None
+        if not self.placed:
+            r, c, deg = self.edges[0]
+            put_feet(level, *self._world(r, c))
+            self.placed, self.deg = True, deg
+            return None
+        if since < 1.5:
+            return None
+        face(level, self.deg)
+        ok = hero.swimming and swimming.try_v(hero)
+        self.r["climb tries"] = self.r.get("climb tries", 0) + 1
+        self.placed = False
+        if ok:
+            return "climbing"
+        self.edges.pop(0)
+        if not self.edges:
+            self.error = "V never climbed out: " + self.text()
+
+    def tick_climbing(self, level, dt, since):
+        import swimming
+
+        if since >= swimming.CLIMB_OUT_S + 0.3:
+            self.r["out on"] = feet_kind(level)
+            self.r["swimming after"] = level.player.swimming
+            return "done"
+
+    def decide(self, level):
+        done = self.finished()
+        if done:
+            return done
+        r, bad = self.r, []
+        if r["landed in"] != "deep" or not r["swimming"]:
+            bad.append("the dive did not end swimming in deep water")
+        if r["water T"] != self.AIR:
+            bad.append(f"water source at {r['water T']}, want {self.AIR}")
+        if r["out on"] != "land" or r["swimming after"]:
+            bad.append("did not climb out onto the snow")
+        return ("fail" if bad else "pass"), self.text() + (" | " + "; ".join(bad) if bad else "")
+
+    def teardown(self, level):
+        clear_water(level)
+        temperature.set_air(level, getattr(self, "air_saved", 0.0), pygame.time.get_ticks(), [level.player])
+        clear_test_ground(level)
+
+
 # Named only. A full combat run does not dig a hole or open the fog circle.
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
-                   PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk, SnowLand, SnowMonsters, Wave, IceFog)
+                   PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk, SnowLand, SnowMonsters, Wave, IceFog,
+                   RunStamina, WaterWade, WaterSwim, WaterEdges, WaterDive, WaterFloe)
 
 
 # --- conditions ------------------------------------------------------------------------------------

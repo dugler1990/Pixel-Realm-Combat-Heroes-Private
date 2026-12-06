@@ -1,6 +1,6 @@
 # Plan: swimming
 
-Status: plan, 2026-12-06. Decisions: Douglas 2026-12-06. Values: proposed by Claude, accepted "for now, tweak
+Status: built 2026-12-06, steps 1-6 (branch feat/swimming); scenes pass (NOTES_water.md log). Decisions: Douglas 2026-12-06. Values: proposed by Claude, accepted "for now, tweak
 later". Log and method: `Code/NOTES_water.md`.
 
 ## Goal
@@ -34,15 +34,22 @@ edge, not at a cliff. Cold water pulls on his temperature harder than air. No at
 - No attacks while swimming.
 
 ## Rules
-Depth, as two ground materials:
+Depth, as two ground materials (`footprints.json`, sunk and slowed by `sinking.py` like the snows):
 - `shallow_water`: wading. Sinks to the knees, slower. Attacks and evades as on land.
-- `water` (deep): swimming. Sinks to the shoulders. Status `tread_{dir}` / `swim_{dir}`. No attacks, magic, slide or leap.
+- `water` (deep): swimming, `body.swimming` (`swimming.update`). Sinks to the shoulders. No attacks, magic, slide or
+  leap (`abilities/player_controller.py`). Mesh clips `tread` / `swim` / `swim_fast` (`player_mesh.choose_clip`);
+  the sprite statuses are unchanged (the sprite hero has no swim frames).
 
-Edges, where water meets ground, by the ground's class:
-- beach: ground, shallow, deep. Walk in, walk out.
-- low edge (ice level: snow next to water): from land, walking off drops him in. From the water, V climbs out.
-- cliff: from the water, a wall. From land, walking off is blocked at the edge; V dives.
-- At an edge = a cell of that class within reach of water, and the hero faces the water.
+Ground kinds (`swimming.kind_at`): deep, shallow, cliff, land (anything else). A cliff cell is the face itself
+(the ice level's cliff class is the floe's side; the water hole's cliff is its face). Walking (`swimming.hold_edges`,
+in `Entity.move`, per axis so he slides along an edge):
+- onto a cliff: never, from anywhere.
+- deep to land: no; V climbs out (a low edge). deep to shallow: yes (the beach).
+- land to deep: yes, he drops in (entry: under, up, splash).
+- V on land: the first non-land ahead within reach is cliff and deep water lies past it (out to 400 px: a drawn
+  face is screen px tall): he dives, landing 24 px into the water.
+- V in deep water: the first non-deep ahead within reach is land: he climbs out onto it. Cliff: nothing.
+- Facing: the mesh hero's heading, else his 4-way direction.
 
 ## Values (proposed, accepted for now)
 | Name | Value | Where |
@@ -58,10 +65,11 @@ Edges, where water meets ground, by the ground's class:
 | water T | the level's air (ice field -30); default 0 | |
 | edge reach | 16 px | |
 | V reach (dive, climb out) | 24 px | |
-| dive arc | the leap slam arc at charge 0.6 | |
-| dive entry | sink to 1.0 x height, back to 0.70 over 0.6 s | |
-| splash | the snow spray, water colour, 24 grains | |
-| climb out | 0.8 s | |
+| dive | 0.25 s + distance / 500 px/s, a 40 px rise mid-arc (own arc, not the leap: no slam) | swimming.py |
+| dive reach past the cliff | 400 px; lands 24 px into the water | swimming.py |
+| dive entry, drop in | sink to 1.0 x height, back to 0.70 over 0.6 s (sinking.plunge) | swimming.py |
+| splash | the snow spray, water colour, 24 grains, 12 px ring | swimming.py, footprints.json |
+| climb out | feet 16 px onto the land past the edge, up from the swim sink over 0.8 s (sinking.rise) | swimming.py |
 
 ## Movements and animations (built in the animation pipeline)
 1. Tread water: idle in deep water. Head and shoulders up, slow arm sweeps, a bob. Loops.
@@ -72,8 +80,9 @@ Edges, where water meets ground, by the ground's class:
 6. Entry and surface: under, then up into treading water. ~0.5 s.
 7. Climb out at a low edge: hands on the edge, pull up, knee up, stand. ~0.8 s.
 8. Drop in from a low edge: step off, feet first, into 6.
-Wading is the walk: the water hides the legs. Until the clips exist: tread = idle, swim = move, swim fast = run,
-dive = jump, climb out = idle.
+Wading is the walk: the water hides the legs. Mesh clip names: `tread`, `swim`, `swim_fast`, `dive`, `climb_out`.
+Until a pack has them (`player_mesh.CLIP_FALLBACK`): tread = idle, swim = move, swim fast = run, dive = jump,
+climb out = idle. 8 (drop in) plays as 6 for now: there is no separate drop clip.
 Effects, not clips: splash on entry, a wake or ripples around the body, the waterline band (the deep-snow band,
 water tint).
 
@@ -90,5 +99,7 @@ water tint).
    Scene `water_dive`.
 6. Ice level: on the `bitter_floe` cut, water deep, snow next to water a low edge, cliff a cliff. Scene `water_floe`.
 
-Later: water in real levels (saved classes, `surfaces.enabled` per level), monsters in water, drowning, a beach on a
-generated level (Douglas to supply).
+Later: water in real levels (saved classes, `surfaces.enabled` per level), monsters in water (sprite monsters sink
+0.70 in deep water today, nothing else), drowning, a leap slam into deep water (lands at the swim sink, no splash),
+the climb out as a move along the edge (now a 16-40 px step then rising), a beach on a generated level (Douglas to
+supply).

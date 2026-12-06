@@ -6,7 +6,9 @@ toward the hero is a tall face and the water sits at the foot of it.
 `cube` is an isometric rectangular pit: a diamond mouth, four inner walls,
 water on the floor. The tall face is the cliff toward the hero.
 `shaft` is that same diamond. The far corner drops straight down to the water,
-and the ground covers anything outside the mouth. No motion.
+and the ground covers anything outside the mouth.
+
+For swimming (PLAN_swimming.md) a hole is also ground: `ground_classes` (flat, pit, cliff).
 """
 
 from __future__ import annotations
@@ -272,6 +274,35 @@ def compose(layout: HoleLayout, width: int, height: int):
     return ground, water, wall
 
 
+# ground_classes values: 0 plain ground, then these materials (footprints.json), for surfaces.set_surface_mask
+GROUND_NAMES = ("shallow_water", "water", "cliff")
+
+
+def ground_classes(layout: HoleLayout, width: int, height: int, cell_px: int, shallow_px: float) -> np.ndarray:
+    """The hole as ground for swimming: (rows, cols) uint8, one per `cell_px` cell of the slab (GROUND_NAMES).
+    pit (the beach): water within `shallow_px` of its edge is shallow, the rest deep, the slope plain ground;
+    cliff: the face is cliff, the water at its foot deep; flat: the water is deep up to the rim (a low edge)."""
+    if layout.style not in ("flat", "pit", "cliff"):
+        raise ValueError(layout.style)
+    ys = (np.arange(height // cell_px) + 0.5) * cell_px
+    xs = (np.arange(width // cell_px) + 0.5) * cell_px
+    yy, xx = ys[:, None], xs[None, :]
+    out = np.zeros((ys.size, xs.size), dtype=np.uint8)
+    if layout.style == "cliff":
+        inside = _metric(xx, yy, layout.opening) <= 1.0
+        out[inside & (yy >= layout.waterline)] = 2
+        out[inside & (yy < layout.waterline)] = 3
+        return out
+    water = _metric(xx, yy, layout.water) <= 1.0
+    out[water] = 2
+    if layout.style == "pit":
+        from scipy import ndimage
+
+        edge = ndimage.distance_transform_edt(np.pad(water, 1))[1:-1, 1:-1] * cell_px
+        out[water & (edge <= shallow_px)] = 1
+    return out
+
+
 def _surface_from_rgba(array):
     import pygame
 
@@ -283,8 +314,11 @@ def _surface_from_rgba(array):
 class FloorHole:
     """A stone slab with a still hole, drawn on the black arena floor."""
 
-    def __init__(self):
+    def __init__(self, radius=HOLE_RADIUS, slab=SLAB):
         self.style = "flat"
+        self.radius = float(radius)
+        self.slab = tuple(slab)
+        self.layout = None
         self.draw_ms = 0.0
         self._center = (0.0, 0.0)
         self._layers = None
@@ -301,8 +335,8 @@ class FloorHole:
         self.rebuild()
 
     def rebuild(self):
-        width, height = SLAB
-        layout = layout_at(self.style, width / 2, height / 2, HOLE_RADIUS)
+        width, height = self.slab
+        layout = self.layout = layout_at(self.style, width / 2, height / 2, self.radius)
         ground, water, wall = compose(layout, width, height)
         self._layers = (
             _surface_from_rgba(ground),
@@ -310,6 +344,16 @@ class FloorHole:
             _surface_from_rgba(wall),
         )
         self._origin = (int(self._center[0] - width / 2), int(self._center[1] - height / 2))
+
+    def world_rect(self):
+        """The slab in world px: ground_classes cover it from its top-left."""
+        import pygame
+
+        return pygame.Rect(self._origin, self.slab)
+
+    def to_world(self, x, y):
+        """A slab point (layout coordinates) in world px."""
+        return self._origin[0] + x, self._origin[1] + y
 
     def draw(self, camera):
         if self._layers is None:

@@ -124,6 +124,40 @@ def end_climb(body):
         state.climb = None
 
 
+def plunge(body, frac, dur):
+    """Into deep water off the ground (swimming.entry: a dive, a drop off a low edge): under to frac x height,
+    then up to the walking (swim) sink over `dur`, as the climb out of a burial (update). Returns his ground
+    feet, or None where the ground is off."""
+    skin = getattr(body, "mesh_skin", None)
+    if not surfaces.enabled or (skin is None and not _sprite_body(body)):
+        return None
+    from Support import ground_feet
+
+    state = _state(body)
+    if skin is not None:
+        height = skin.height_px
+    else:
+        if state.height is None:
+            state.height = _sprite_height(body)
+        height = state.height
+    state.sink_px = frac * height
+    state.feet = ground_feet(body)
+    state.climb = {"from": state.sink_px, "t": 0.0, "dur": dur, "fresh": True}
+    return state.feet
+
+
+def rise(body, dur):
+    """Out of the water at a low edge (swimming: V): from the sink he has now to the walking sink where he
+    stands over `dur` (update's climb)."""
+    if not surfaces.enabled:
+        return
+    from Support import ground_feet
+
+    state = _state(body)
+    state.feet = ground_feet(body)
+    state.climb = {"from": state.sink_px, "t": 0.0, "dur": dur, "fresh": True}
+
+
 def clear(body):
     """No ground state (dead, or the ground is off)."""
     if getattr(body, "ground_state", None) is not None:
