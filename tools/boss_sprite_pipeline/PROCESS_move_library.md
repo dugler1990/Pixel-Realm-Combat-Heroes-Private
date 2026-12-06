@@ -133,6 +133,23 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   move) + `move_tree/index.html` (pose map, pad that fires the move, move list). Loops: barb kinref + kick tweak 1.0
   frames (scratch `tw/s1.0/frames`, side view; cross front) -> `Boss/generated/bosses/anim_library/move_tree/clips/*.webp`.
   Published (publish_files, the 2 repo files + 7 webp): claude.ai/artifact/2rJs5ERKitWGKwez5Z4B8E. Edit moves.json, republish.
+- 2026-12-06 pod session C (A40, no volume; direct scp): Kimodo install ~5 min, pass 1 (11 cells, 49 takes) 2 min,
+  pass 2 (`make_session_c2.py`: 8 kicks guard-pinned whole-body on take 00's spot + `c_footpin`) 1 min, 0 failed ->
+  `pod_sync/20261206_move_session_c/runs/` (94 BVH, 44 MB, pulled in 10 s). Pinned takes snapped N 6 (`pose_snap.py`)
+  -> `snap_tests/20261206_c/all/`: guard gap 0.0 deg all 45; foot slide added median 1.0 cm, max 7.5.
+  Foot top per take (m, BVH FK, either foot; head joint 1.51 in guard), pinned cells, median / spread of 5:
+  footpin 1.75 / 0.06; axe 1.62 / 0.36; taekwondo 1.51 / 0.30; muaythai_head 1.42 / 0.43; above_head 1.36 / 0.50;
+  crescent 1.30 / 0.25; jump 1.30 / 0.64; run_jump 1.54 / 0.83; movie 1.22 / 0.53 (unpinned alike).
+  So: the foot pin aims a kick (all 5 takes within 6 cm); wording does not (25-98 cm spread). R3 answered: R3b's way.
+  On the barb: `rigging.bake.kinref --pod` (first pod run of the command; its "DONE" bug fixed, see anim-suite log),
+  94 / 0 failed, snapshot `kinref_session_c` (tweak 0.5). Video, 12 clips (take 00 of each pinned kick, footpin,
+  3 guards), stick over barb at tweak 1.0: `snap_tests/20261206_c/videos/`.
+- 2026-12-06 pod session D (same pod; `cells_session_d1.json`, `r_session_d.sh`): 41 Muay Thai guard moves from the
+  move tree's gaps (movement, punches, elbows / knees, kicks, defense, evasion, crouch strikes), "A Muay Thai fighter
+  in his guard ..., then returns to his guard.", 3 takes free + 3 guard-pinned; pass 1 4 min, pass 2 ~5 min, 0 failed
+  -> `pod_sync/20261206_move_session_d/runs/` (246 BVH). Snapped: guard gap 0.0 deg all 123; slide median 1.1 cm,
+  max 11.9. Kinref 246 / 0 failed; snapshot `kinref_session_d` (tweak 0.5). Not yet seen by eye.
+  Pod waste: ~2 min (the DONE bug: first kinref run's results packed early, run again), ~5 min idle between sessions.
 
 ## Tried and dropped
 | Tried | Result | Why dropped |

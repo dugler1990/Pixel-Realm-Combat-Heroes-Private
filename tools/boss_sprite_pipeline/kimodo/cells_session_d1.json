@@ -1,0 +1,330 @@
+[
+ {
+  "name": "d_step_fwd",
+  "prompt": "A Muay Thai fighter in his guard takes two small steps forward, staying in guard, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_step_back",
+  "prompt": "A Muay Thai fighter in his guard takes two small steps back, staying in guard, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_step_left",
+  "prompt": "A Muay Thai fighter in his guard takes two small steps to his left, staying in guard, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_step_right",
+  "prompt": "A Muay Thai fighter in his guard takes two small steps to his right, staying in guard, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_shuffle_in",
+  "prompt": "A Muay Thai fighter in his guard shuffles quickly forward, closing distance, then returns to his guard.",
+  "duration": "1.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_back_out",
+  "prompt": "A Muay Thai fighter in his guard pushes off and moves quickly back out of range, then returns to his guard.",
+  "duration": "1.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_circle_left",
+  "prompt": "A Muay Thai fighter in his guard circles to his left around an opponent, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_circle_right",
+  "prompt": "A Muay Thai fighter in his guard circles to his right around an opponent, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_jab",
+  "prompt": "A Muay Thai fighter in his guard throws a quick left jab, then returns to his guard.",
+  "duration": "1.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_step_jab",
+  "prompt": "A Muay Thai fighter in his guard steps forward with a left jab, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_lead_hook",
+  "prompt": "A Muay Thai fighter in his guard throws a left hook to the head, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_lead_upper",
+  "prompt": "A Muay Thai fighter in his guard throws a left uppercut, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_superman",
+  "prompt": "A Muay Thai fighter in his guard hops forward off his rear leg and throws a leaping right punch, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_body_hook",
+  "prompt": "A Muay Thai fighter in his guard bends his knees and throws a right hook to the body, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_rear_upper",
+  "prompt": "A Muay Thai fighter in his guard throws a right uppercut, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_elbow_h",
+  "prompt": "A Muay Thai fighter in his guard throws a horizontal right elbow to the head, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_elbow_up",
+  "prompt": "A Muay Thai fighter in his guard throws a right elbow upward under the chin, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_spin_elbow",
+  "prompt": "A Muay Thai fighter in his guard spins around and swings his right elbow backward to the head, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_jump_elbow",
+  "prompt": "A Muay Thai fighter in his guard jumps up and drives his right elbow down onto the head, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_knee",
+  "prompt": "A Muay Thai fighter in his guard drives his right knee straight forward into the body, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_side_knee",
+  "prompt": "A Muay Thai fighter in his guard swings his right knee in from the side into the ribs, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_flying_knee",
+  "prompt": "A Muay Thai fighter in his guard leaps forward off both feet and drives a flying right knee up, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_teep",
+  "prompt": "A Muay Thai fighter in his guard pushes a straight front kick into the body with his lead leg, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_switch_kick",
+  "prompt": "A Muay Thai fighter in his guard switches his feet quickly and throws a left roundhouse kick to the body, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_spin_back_kick",
+  "prompt": "A Muay Thai fighter in his guard spins and thrusts a back kick with his heel into the body, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_wheel_kick",
+  "prompt": "A Muay Thai fighter in his guard spins and whips a spinning heel kick to the head, then returns to his guard.",
+  "duration": "3.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_low_kick",
+  "prompt": "A Muay Thai fighter in his guard throws a right roundhouse kick into the thigh, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_block",
+  "prompt": "A Muay Thai fighter in his guard raises a long guard, both arms forward, blocking a punch, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_parry",
+  "prompt": "A Muay Thai fighter in his guard parries a punch aside with his right hand, then returns to his guard.",
+  "duration": "1.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_check",
+  "prompt": "A Muay Thai fighter in his guard lifts his lead shin to block a kick, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_catch",
+  "prompt": "A Muay Thai fighter in his guard catches a body kick under his left arm and holds the leg, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_duck",
+  "prompt": "A Muay Thai fighter in his guard ducks down under a punch, then returns to his guard.",
+  "duration": "1.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_slip_left",
+  "prompt": "A Muay Thai fighter in his guard slips his head to the left of a punch, then returns to his guard.",
+  "duration": "1.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_slip_right",
+  "prompt": "A Muay Thai fighter in his guard slips his head to the right of a punch, then returns to his guard.",
+  "duration": "1.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_lean_back",
+  "prompt": "A Muay Thai fighter in his guard leans back away from a punch, then returns to his guard.",
+  "duration": "1.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_weave",
+  "prompt": "A Muay Thai fighter in his guard bobs and weaves under a hook, moving his head in a U, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_backstep",
+  "prompt": "A Muay Thai fighter in his guard steps back quickly out of range of a kick, then returns to his guard.",
+  "duration": "1.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_crouch_jab",
+  "prompt": "A Muay Thai fighter in his guard drops into a low crouch and jabs to the body, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_crouch_cross",
+  "prompt": "A Muay Thai fighter in his guard drops into a low crouch and throws a right cross to the body, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_rising_upper",
+  "prompt": "A Muay Thai fighter in his guard drops low and springs up with a right uppercut, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ },
+ {
+  "name": "d_low_sweep",
+  "prompt": "A Muay Thai fighter in his guard drops low and sweeps his right leg along the ground, then returns to his guard.",
+  "duration": "2.5",
+  "samples": 3,
+  "seed": 12345,
+  "kick": "move"
+ }
+]

@@ -54,6 +54,8 @@ for c in cells:
             print("PEAK", c["name"], t, "right foot %.2f m" % h)
             if best is None or h > best[0]:
                 best = (h, c, os.path.join(runs, c["name"], t))
+if best is None:
+    json.dump(c2, open(sys.argv[5], "w"), indent=1); print("CELLS_C2", len(c2), "->", sys.argv[5]); sys.exit(0)
 h, c, ref = best
 frames = len(np.load(ref)["smooth_root_pos"])
 p = pins(ref, frames, "c_footpin", ("--pin-joint", "RightFoot"))
