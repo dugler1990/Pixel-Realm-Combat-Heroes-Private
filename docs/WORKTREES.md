@@ -14,37 +14,40 @@ that kind of work (`feat/`, `fix/`, `perf/`, `refactor/`).
 ## 1. Make the folder
 
 ```powershell
-git worktree add -b feat/<task> ..\Pixel-Realm-<task> main
+python tools\worktree_new.py <task>                        # branch feat/<task>
+python tools\worktree_new.py <task> --branch fix/<task>
 ```
 
-It starts from `main`. `git worktree list` shows every folder and the branch it has.
+It starts from `main` and makes `..\Pixel-Realm-<task>`: about 300 MB, not 3.1 GB.
 
-## 2. Link what git doesn't carry
+- Text files (code, json, tmx, docs) are checked out as usual. Edit and commit them as usual.
+- Pictures and video (`png`, `gif`, `jpg`, `jpeg`, `mp4`) are not copied. Each is a hard link to the
+  main folder's file. The ignored level art is linked the same way.
+- `Code\sprite_venv` is a junction to the main folder's venv.
 
-A new worktree has only the tracked files. Link in what the task needs; don't copy, and never link
-the keys (`ppp`, `ppp.pub`).
+`git worktree list` shows every folder and the branch it has.
 
-- **The venv**, to run the game or the tests, as a junction:
+## 2. What the links mean
+
+- A linked picture is the main folder's file, as the main folder has it now, not as your branch has
+  it. A tool that edits it in place changes it in every folder.
+- **A task that changes pictures uses a full folder**, not this one:
 
   ```powershell
+  git worktree add -b feat/<task> ..\Pixel-Realm-<task> main
   New-Item -ItemType Junction -Path ..\Pixel-Realm-<task>\Code\sprite_venv -Target "$PWD\Code\sprite_venv"
   ```
 
-- **The painted level art**, to run a level (70 files, 1.5 GB), as hard links. They take no extra
-  space on the same drive:
+- A picture is missing (it reached the main folder after your folder was made, or you merged `main`):
 
   ```powershell
-  $wt = "..\Pixel-Realm-<task>"
-  git ls-files --others --ignored --exclude-standard levels | ForEach-Object {
-    $to = Join-Path $wt $_
-    New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
-    New-Item -ItemType HardLink -Path $to -Target (Join-Path $PWD $_) | Out-Null
-  }
+  python tools\worktree_new.py --relink ..\Pixel-Realm-<task>
   ```
 
-  Swap `levels` for another path, such as `generated\building_interiors`, to bring a pipeline's
-  working files. A hard link is the same file in both folders: a tool that edits it in place changes
-  it in both.
+- A pipeline's ignored working files: add `--link generated\building_interiors` to either command.
+- Never link a whole art folder as a junction: git deletes through it (in a test repo a merge
+  removed the main folder's files). Never link the keys (`ppp`, `ppp.pub`).
+- Never run `git sparse-checkout` in the folder. To get a full folder, make a new one.
 
 ## 3. Start the agent there
 
