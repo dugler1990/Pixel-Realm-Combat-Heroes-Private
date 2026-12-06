@@ -183,6 +183,14 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   root only, R1, so the whole frame moves). Checked on the pod: reloaded pins put RightFoot at 0.653 / 1.129 / 1.509.
   Refs: the 60-frame roundhouse nearest the target (d_low_kick_pin_00 1.08 for low and mid, r2_roundhouse_endeff_own_01
   1.50 for high). `cells_session_e_kicks.json`, 5 samples each, run in Session E after the paths.
+- 2026-12-06 pod session E (A5000 24 GB, enough; no volume): install ~5 min (waited ~10 min more for the HF token),
+  paths 2 + kicks 3 + e0/e1 22 + pass 2 19 cells, 0 failed -> `pod_sync/20261206_move_session_e/runs/` (216 BVH, 77 MB).
+  Pinned + kicks snapped N 6 on their own poses -> `snap_tests/20261206_e/all/` (106: gap 0.0 deg, slide median 1.5 cm,
+  max 9.6). Kick heights, right foot at the pinned frame (m): low 0.64-0.72 (target 0.65), mid 1.13-1.27 (1.13), high
+  1.47-1.63 (1.51); peaks a little higher (low 0.69-0.82, mid 1.29-1.45, high 1.56-1.64). Heights now set by the pin.
+  Steps, widest feet apart / height (guard 0.46, sword guard 0.50): Muay Thai 0.46-0.98, both wordings alike;
+  sword 0.74-0.97, every take wide. Wording a / b does not fix the width: next try pins the feet.
+  Sword run / walk on the path pin: travel 6-11 deg off facing (was 21-33 run, -21 to +45 walk).
 - 2026-12-06 review page: key 0 / "none: redo prompt" (feat/anim-suite 33e93365): all takes bad, the move flagged in
   `review_notes.json` "redo" with his reason; those cells get a new prompt.
 
