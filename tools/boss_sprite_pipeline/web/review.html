@@ -43,6 +43,7 @@ dialog input{font:inherit;color:var(--ink);background:#2a2a35;border:1px solid v
 <header>
  <select id="set"></select>
  <label><input type="checkbox" id="pinned" checked> pinned only</label>
+ <label title="the sword in his hand on the barb row, from the game's files (main)"><input type="checkbox" id="wpn" checked> weapon</label>
  <button id="prev">← prev</button><button id="next">next →</button><button id="todo">next undecided</button>
  <button id="none" title="No take does it: generate this move again with a new prompt (key 0)">none: redo prompt</button>
  <button id="keepb" title="Keep the selected take with a note, optionally for another move (key K)">keep take…</button>
@@ -135,12 +136,65 @@ async function stickTile(take) {
   aim(tile, wrap, tile.mixer, tile.dur);
   return tile;
 }
+// The weapon in his hand: the game's own files from its main branch (anim_web /api/weapon), placed as
+// Code/mesh_pose.py hero_pose does: weapon = the hand's skinning matrix x the grip's socket x size; each closed finger =
+// its hand x the closed matrix. The game's body space is Z-up, the glb's Y-up: (x, y, z) -> (x, z, -y), so a game
+// matrix M is C M C^-1 here (the barb's bone rests match after that turn, checked 2026-12-06).
+const weapons = {};
+const C = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1), Ci = C.clone().invert();
+const m4 = (rows) => new THREE.Matrix4().set(...rows.flat());
+function loadWeapon(name, body) {
+  weapons[name] ??= (async () => {
+    const w = await (await fetch(`/api/weapon?name=${enc(name)}&body=${enc(body)}`)).json(); if (w.error) throw new Error(w.error);
+    const arr = (b, T) => new T(Uint8Array.from(atob(b), (c) => c.charCodeAt(0)).buffer);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(arr(w.pos, Float32Array), 3));
+    geo.setAttribute("normal", new THREE.BufferAttribute(arr(w.nrm, Float32Array), 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(arr(w.uv, Float32Array), 2));
+    geo.setIndex(new THREE.BufferAttribute(arr(w.idx, Uint32Array), 1));
+    const tex = await new THREE.TextureLoader().loadAsync(`/weapon_albedo?name=${enc(name)}`);
+    tex.flipY = false; tex.colorSpace = THREE.SRGBColorSpace;
+    const carry = w.grip.hands.find((h) => h.socket), size = w.grip.size ?? 1;
+    return {
+      geo, mat: new THREE.MeshStandardMaterial({ map: tex, metalness: 0.3, roughness: 0.6, side: THREE.DoubleSide }),
+      hand: w.roles.hands[carry.role],
+      socket: C.clone().multiply(m4(carry.socket)).multiply(new THREE.Matrix4().makeScale(size, size, size)),
+      fingers: w.grip.hands.flatMap((h) => Object.entries(h.fingers).map(([bone, m]) =>
+        ({ hand: w.roles.hands[h.role], bone, closed: C.clone().multiply(m4(m)).multiply(Ci) }))),
+    };
+  })();
+  return weapons[name];
+}
+function arm(tile, root, wp) {
+  let mesh = null; root.traverse((o) => { if (o.isSkinnedMesh && !mesh) mesh = o; });
+  const sk = mesh.skeleton, at = (n) => sk.bones.findIndex((b) => b.name === n), h = at(wp.hand);
+  if (h < 0) throw new Error("no hand bone " + wp.hand);
+  const obj = new THREE.Mesh(wp.geo, wp.mat); obj.matrixAutoUpdate = false; obj.frustumCulled = false; tile.scene.add(obj);
+  const fing = wp.fingers.map((f) => ({ i: at(f.bone), h: at(f.hand), closed: f.closed })).filter((f) => f.i >= 0 && f.h >= 0)
+    .map((f) => ({ ...f, rest: sk.boneInverses[f.i].clone().invert() }));
+  tile.scene.matrixWorldAutoUpdate = false;
+  const skin = (i) => mesh.bindMatrixInverse.clone().multiply(sk.bones[i].matrixWorld).multiply(sk.boneInverses[i]).multiply(mesh.bindMatrix);
+  tile.pose = () => {          // after the mixer: whole scene, then the fingers closed and the weapon on the hand
+    tile.scene.updateMatrixWorld(true);
+    const hands = {};
+    for (const f of fing) hands[f.h] ??= skin(f.h);
+    const hs = hands[h] ?? skin(h);
+    for (const f of fing)
+      sk.bones[f.i].matrixWorld.copy(mesh.bindMatrix).multiply(hands[f.h]).multiply(f.closed).multiply(mesh.bindMatrixInverse).multiply(f.rest);
+    obj.matrixWorld.copy(mesh.matrixWorld).multiply(hs).multiply(wp.socket);
+    obj.visible = $("wpn").checked;
+  };
+}
 async function barbTile(take) {
   const b = await loadBase(data.base), f = await gltfLoader.loadAsync("/glb?path=" + enc(take.glb));
   const tile = { scene: scene() }, root = cloneSkinned(b); tile.scene.add(root);
   const clip = f.animations.find((a) => a.name === take.clip) || f.animations[0];
   tile.mixer = new THREE.AnimationMixer(root); tile.mixer.clipAction(clip).play(); tile.dur = clip.duration;
   aim(tile, root, tile.mixer, tile.dur);
+  const W = data.weapon;
+  if (W && (!W.groups || new RegExp(W.groups).test(take.clip))) {
+    try { arm(tile, root, await loadWeapon(W.name, W.body || "barb")); } catch (e) { $("msg").textContent = "weapon: " + e.message; }
+  }
   return tile;
 }
 function status(take) { return take.labels.includes("potential") ? "potential" : take.labels.includes("garbage") ? "garbage" : ""; }
@@ -180,7 +234,7 @@ function draw() {
   tiles.forEach((m, i) => {
     [[m.stick, rh], [m.barb, 0]].forEach(([tile, y]) => {
       if (!tile) return;
-      tile.mixer.setTime(t % tile.dur);
+      tile.mixer.setTime(t % tile.dur); if (tile.pose) tile.pose();
       tile.cam.aspect = cw / rh; tile.cam.updateProjectionMatrix();
       renderer.setViewport(i * cw + 2, y + 2, cw - 4, rh - 4); renderer.setScissor(i * cw + 2, y + 2, cw - 4, rh - 4);
       renderer.render(tile.scene, tile.cam);

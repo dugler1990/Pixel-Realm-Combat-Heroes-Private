@@ -412,6 +412,36 @@ def bake_report(clip_id: str, cid: str) -> dict:
 TAKE = __import__("re").compile(r"^(.*)_(\d+)$")
 
 
+# The weapon in his hand on the review page: the game's own files, read from the game repo's main branch every time
+# main moves (Graphics/Meshes/weapons/<w>: the rigid shape in grip space; Graphics/Meshes/<body>/grips/<w>.json: the
+# socket and closed fingers). The page places it as Code/mesh_pose.py hero_pose does: hand x socket x size.
+GAME_REPO = Path(os.environ.get("GAME_REPO", r"C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Private"))
+_GAME = {}
+
+
+def game_file(rel: str) -> bytes:
+    import subprocess
+    sha = subprocess.run(["git", "-C", str(GAME_REPO), "rev-parse", "main"], capture_output=True, text=True,
+                         check=True).stdout.strip()
+    if (sha, rel) not in _GAME:
+        _GAME[(sha, rel)] = subprocess.run(["git", "-C", str(GAME_REPO), "show", f"main:{rel}"], capture_output=True,
+                                           check=True).stdout
+    return _GAME[(sha, rel)]
+
+
+def weapon_data(name: str, body: str) -> dict:
+    import base64
+    import io
+    import numpy as np
+    z = np.load(io.BytesIO(game_file(f"Graphics/Meshes/weapons/{name}/shape.npz")))
+    b64 = lambda a, t: base64.b64encode(np.ascontiguousarray(a, dtype=t).tobytes()).decode()
+    return {"grip": json.loads(game_file(f"Graphics/Meshes/{body}/grips/{name}.json")),
+            "roles": json.loads(game_file(f"Graphics/Meshes/{body}/roles.json")),
+            "pack": json.loads(game_file(f"Graphics/Meshes/weapons/{name}/pack.json")),
+            "pos": b64(z["pos"], "<f4"), "nrm": b64(z["nrm"], "<f4"), "uv": b64(z["uv"], "<f4"),
+            "idx": b64(z["indices"], "<u4")}
+
+
 def review_sets() -> list[dict]:
     p = library() / "review_sets.json"
     return json.loads(p.read_text(encoding="utf-8"))["sets"] if p.is_file() else []
@@ -446,7 +476,7 @@ def review_set(name: str) -> dict:
             "labels": TAGS.get(d.name, None, None)["source"],
             "mapped": TAGS.get(d.name, rs["character"], rs["snapshot"])["mapped"] or []})
     notes = review_notes()
-    return {**{k: rs[k] for k in ("name", "title", "character", "snapshot", "base")},
+    return {**{k: rs[k] for k in ("name", "title", "character", "snapshot", "base")}, "weapon": rs.get("weapon"),
             "groups": [{"group": g, "prompt": prompts.get(g, ""), "takes": t, "note": notes["notes"].get(f"{name}/{g}", ""),
                         "redo": notes["redo"].get(f"{name}/{g}")}
                        for g, t in groups.items()],
@@ -662,6 +692,22 @@ class Handler(BaseHTTPRequestHandler):
                     return self._file(resolve_rel(arg("path")), "application/octet-stream")
                 clip = find_clip(arg("id"))
                 return self._file(resolve_rel(clip["bvh"]), "application/octet-stream")
+            if url.path in ("/api/weapon", "/weapon_albedo"):
+                name, body = arg("name"), arg("body") or "barb"
+                if not (name and NAME.match(name) and NAME.match(body)):
+                    return self._json({"error": "bad weapon or body"}, 400)
+                try:
+                    if url.path == "/api/weapon":
+                        return self._json(weapon_data(name, body))
+                    data = game_file(f"Graphics/Meshes/weapons/{name}/albedo.png")
+                except Exception as e:
+                    return self._json({"error": f"{name}: {e}"}, 404)
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if url.path == "/glb":
                 return self._file(resolve_rel(arg("path")), "model/gltf-binary")
             if url.path == "/api/tags":
