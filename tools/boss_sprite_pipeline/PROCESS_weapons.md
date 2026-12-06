@@ -93,7 +93,7 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
 | TRELLIS setup "no CUDA torch", then the run waits forever | the pod's GPU: cuInit 999 with nvidia-smi fine (host fault) | new pod, documented image |
 | a pod log line crashed the local driver (UnicodeEncodeError) | plain print to a cp1252 pipe | pod.py / outfit.py print UTF-8 (step 1) |
 | the held weapon runs through his body in idle, run and jump; hard to find in the picture (user 2026-12-05) | measured 2026-12-05, 200 px, full plate, middle frame of each clip (idle: first): share of the weapon's centre line (past the hand, to the tip) inside his bare-body capsules, sword arm not counted: sword idle 38 %, run 88 %, jump 30 %, move / attack / cast 0 %; club_b 45 / 82 / 35 %, cast 28 %. Weapon pixels his body hides: idle facing up 93 % (sword), 97 % (club_b). The weapon is fixed in the hand, so it points where the clip turns the hand. Also: the sword's blade is 2-3 px wide at 200 px. Same before step 4 (old packs: same pictures) | open: the user's call |
-| `rigging.bake.kinref --pod` dies at `tar: .: file changed as we read it` with part of the clips done (2026-12-06, 59 of 72) | it waits for `DONE` in the pod's run.log; line 2 is `load model from : ... DONE`, so it packs while the run is still going (anim-suite's tool, not fixed here) | let the pod finish (`DONE <n> failed <m>` in `/workspace/kr/logs/run.log`), `tar` `/workspace/kr/out`, unpack into `<out>/results`, run the same command without `--pod` (its rebake path) |
+| `rigging.bake.kinref --pod` dies at `tar: .: file changed as we read it` with part of the clips done (2026-12-06, 59 of 72) | it waits for `DONE` in the pod's run.log; line 2 is `load model from : ... DONE`, so it packs while the run is still going. Fixed in anim-suite c601c8f9 (2026-12-06, the move library's chat): the workaround is only for an older checkout | let the pod finish (`DONE <n> failed <m>` in `/workspace/kr/logs/run.log`), `tar` `/workspace/kr/out`, unpack into `<out>/results`, run the same command without `--pod` (its rebake path) |
 | reading bone matrices from a baked blend takes over 25 min | every `frame_set` re-evaluates the 107k-vertex mesh | remove every object that is not the armature first (nothing is saved): 7,290 frames in about 1 min (`_checks/take_skin.py`) |
 | a stick joint read from the npz is the wrong joint | the BVH lists 78 joints (`Root` first), `posed_joints` has 77 | drop `Root` from the BVH's names, or use `SOMASkeleton77().bone_order_names` on the pod |
 
@@ -259,6 +259,16 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   Measured for it: kinref frames keep every bone on its rest place under its parent (8.0e-07 / 1.9e-07 of his
   height, pass 1 / 2; bound 1e-05; today's pack 7.8e-07). Picked jump, stick: hips lowest f24, feet off the ground
   f31-f47, top f39 (0.44 m). Picked cast: left hand over 0.5 m/s f2-f53, highest f24. Nothing built.
+- 2026-12-06 the plan reviewed by four agents (2 Sonnet, 2 Opus high; findings in the chat, to be folded into the
+  final plan with his decisions). Overlap read from the move library's chat ("Structured animation library for
+  character combat", branches docs/move-library dd25b978, feat/anim-suite ff4c167f): it ran session C itself today
+  (`pod_sync/20261206_move_session_c`, snapshot `kinref_session_c`: my copy `20261206_armed_and_session_c` c_* and
+  `20261206_kinref_session_c` is a duplicate) and session D (41 Muay Thai guard moves incl. steps, 246 takes,
+  snapshot `kinref_session_d`); built a review page on the anim web (8768 `/review`: a move's takes side by side,
+  stick over barb, keys to pick, `P` = this frame as a pose); asks him to pick a `stand` pose (mine by rule:
+  `poses/neutral/stand.json`). Its phase 4 (game: current pose, crossfade, the pack's `clips.json` read per style /
+  family, chains, input window) is not started and overlaps PLAN_armed_in_game.md and mesh pose step 6. Open, his
+  call: who builds the game side.
 
 ## Tried and dropped
 
