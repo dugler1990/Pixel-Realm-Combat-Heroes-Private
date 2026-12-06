@@ -7,9 +7,10 @@ drops the shadow); the camera draws it from `player.mesh_skin` and blits the spr
 (CPU backend).
 
 Pack clips (tools/boss_sprite_pipeline/player_clips.py): `idle`, `move` and `run` (one stride each, in place),
-`attack` (weapon) and `cast` (magic), `jump` (the leap). A pack without one plays the clip it stands in for.
+`attack` (weapon) and `cast` (magic), `jump` (the leap); swimming (PLAN_swimming.md): `tread`, `swim`, `swim_fast`,
+`dive`, `climb_out`. A pack without one plays the clip it stands in for.
 
-Those six names are his roles: what his state asks for (choose_clip). The pack clip that plays a role is the role's
+Those names are his roles: what his state asks for (choose_clip). The pack clip that plays a role is the role's
 own, or, while he holds a weapon whose grip names a style, the one that style's clip set gives it (clips.json
 "sets": {style: {role: pack clip}}, tools/boss_sprite_pipeline/clip_sets.py; a role the set lacks keeps its own
 clip). How a clip plays is read from that pack clip's entry in clips.json: `travel_per_frame` (a stride, phased on
@@ -32,7 +33,8 @@ MODEL_FORWARD_DEG = -90.0
 
 
 # A clip a pack may lack (an older pack, a piece not re-exported yet) plays the one it stands in for.
-CLIP_FALLBACK = {"cast": "attack", "run": "move", "jump": "idle"}
+CLIP_FALLBACK = {"cast": "attack", "run": "move", "jump": "idle",
+                 "tread": "idle", "swim": "move", "swim_fast": "run", "dive": "jump", "climb_out": "idle"}
 
 
 def clip_in(ranges, clip):
@@ -42,11 +44,20 @@ def clip_in(ranges, clip):
     return clip
 
 
-def choose_clip(attacking, moving, attack_kind="attack", running=False, jumping=False):
-    """The clip his state plays: the leap (charge or air), then the attack's kind (attack or cast), then run or
-    move, then idle."""
+def choose_clip(attacking, moving, attack_kind="attack", running=False, jumping=False, swimming=False,
+                diving=False, climbing_out=False):
+    """The clip his state plays: the leap (charge or air), the dive, the climb out of the water, swimming (fast,
+    slow, treading), then the attack's kind (attack or cast), then run or move, then idle."""
     if jumping:
         return "jump"
+    if diving:
+        return "dive"
+    if climbing_out:
+        return "climb_out"
+    if swimming:
+        if moving:
+            return "swim_fast" if running else "swim"
+        return "tread"
     if attacking:
         return attack_kind
     if moving:
@@ -140,19 +151,24 @@ class PlayerMesh:
         leap = getattr(player, "_leap_runtime", None)
         jumping = charge is not None or leap is not None
         role = choose_clip(attacking, moved > 0.0, getattr(player, "attack_kind", "attack"),
-                           bool(getattr(player, "running", False)), jumping)
+                           bool(getattr(player, "running", False)), jumping, bool(getattr(player, "swimming", False)),
+                           getattr(player, "_dive_runtime", None) is not None,
+                           getattr(player, "_climb_out_runtime", None) is not None)
         clip = self.clip_for(role)
+        # What the role plays as: its own clip's name, or the one it stands in for (a pack without swim clips
+        # treads as it idles, dives as it jumps). The rules below go by this; the frames come from `clip`.
+        plays = clip_in(skin.pack.ranges, role)
         data = self.clip_data.get(clip) or {}
-        if role == "jump" and data.get("timing"):
+        if plays == "jump" and data.get("timing") and jumping:
             self._jump_pose(charge, leap, clip, data["timing"])
             return
         self._spring_from = None
-        if self._landing and role == "idle":                       # standing after the leap: land, then idle
+        if self._landing and plays == "idle":                      # standing after the leap: land, then idle
             skin.advance(dt, loop=False)
             self._landing = not skin.clip_finished
             return
         self._landing = False
-        if role in ("attack", "cast"):
+        if plays in ("attack", "cast"):
             if player.attack_time != self._attack_time:          # a new swing: from its first frame
                 self._attack_time = player.attack_time
                 skin.set_action(clip)
@@ -174,7 +190,7 @@ class PlayerMesh:
             # without timed parts plays once and holds its last pose.
             speed = data.get("speed")
             skin.advance(dt, fps=None if speed is None else skin.pack.fps * float(speed),
-                         loop=bool(data.get("loop", role != "jump")))
+                         loop=bool(data.get("loop", plays != "jump")))
 
     def style(self):
         """The style of the weapon he holds (his grip's "style": "sword_1h"), or None: empty hands, a weapon he has

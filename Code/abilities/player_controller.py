@@ -45,6 +45,8 @@ class PlayerActionController:
     def is_movement_locked(self, player) -> bool:
         if getattr(player, "_dash_runtime", None) is not None:
             return True
+        if getattr(player, "_dive_runtime", None) is not None or getattr(player, "_climb_out_runtime", None) is not None:
+            return True
         if self.allows_air_steering(player):
             return False
         if getattr(player, "_leap_runtime", None) is not None:
@@ -56,6 +58,8 @@ class PlayerActionController:
 
     def is_input_locked(self, player) -> bool:
         if getattr(player, "_leap_runtime", None) is not None:
+            return True
+        if getattr(player, "_dive_runtime", None) is not None or getattr(player, "_climb_out_runtime", None) is not None:
             return True
         if getattr(player, "_dash_runtime", None) is not None:
             return True
@@ -131,10 +135,11 @@ class PlayerActionController:
                     player.last_q_press_time = current_time
 
         import carry
-        if input_manager.is_key_pressed(pygame.K_SPACE) and not carry.blocks_weapon(player, input_manager):
+        swimming = getattr(player, "swimming", False)     # no attacks, magic or evades while he swims (PLAN_swimming.md)
+        if input_manager.is_key_pressed(pygame.K_SPACE) and not swimming and not carry.blocks_weapon(player, input_manager):
             self.try_use_slot(player, "weapon")
 
-        if input_manager.is_key_pressed(pygame.K_LCTRL) and not carry.is_busy(player):
+        if input_manager.is_key_pressed(pygame.K_LCTRL) and not swimming and not carry.is_busy(player):
             self.try_use_slot(player, "magic")
 
         # A mesh hero holds the weapon in his hand slot (Player.refresh_equipment): no switching through all of them.
@@ -161,7 +166,7 @@ class PlayerActionController:
             player.evasion_switch_time = current_time
             player.current_evasion_index = (player.current_evasion_index + 1) % len(self.evasion_order)
 
-        if input_manager.is_key_just_pressed(pygame.K_c):
+        if input_manager.is_key_just_pressed(pygame.K_c) and not swimming:
             direction = player.get_direction_as_string()
             if hasattr(evasion_ability, "on_press"):
                 evasion_ability.on_press(player, ctx, direction=direction)

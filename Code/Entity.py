@@ -98,6 +98,8 @@ class Entity(pygame.sprite.Sprite):
     is_dead = False  # set once by die()
     ground_state = None         # sinking.GroundState once the ground acts on it: sink, slow, climb (sinking.py)
     sinks = False               # the ground acts on it (sinking.update, from the camera group's update): the local hero
+    swims = False               # water edges, the swim state and V act on it (swimming.py): the local hero
+    swimming = False            # its feet are on deep water (swimming.update)
     _carry_x = _carry_y = 0.0   # the part of a px its last steps did not take (SUBPIXEL_CARRY)
     # Who hit this body last, until when (ms): one fact, written by the resolver. Read by
     # FactionPolicy.should_aggro (may a passive faction fight back) and CombatUnit (whom to prefer).
@@ -457,6 +459,9 @@ class Entity(pygame.sprite.Sprite):
             self.velocity.x = float(took_x)
         if took_y != want_y:
             self.velocity.y = float(took_y)
+        if self.swims:                  # water edges: no cliff faces, no walking out of deep water (swimming.py)
+            import swimming
+            swimming.hold_edges(self, move_origin_x, move_origin_y)
 
         self.collision(
                         QuadTree=QuadTree ,
@@ -1185,7 +1190,10 @@ class Entity(pygame.sprite.Sprite):
 
     @property
     def airborne(self) -> bool:
-        """Off the ground (footprints skip it): a leap slam in flight. Flyers: later (PLAN_footprints)."""
+        """Off the ground (footprints skip it): a leap slam in flight, a dive (swimming.py). Flyers: later
+        (PLAN_footprints)."""
+        if getattr(self, "_dive_runtime", None) is not None:
+            return True
         leap = getattr(self, "_leap_runtime", None)
         return leap is not None and leap.get("phase") == "airborne"
 

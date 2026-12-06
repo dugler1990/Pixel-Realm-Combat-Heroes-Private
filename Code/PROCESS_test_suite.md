@@ -28,6 +28,9 @@ EXTRA scene `armed_reel` (2026-12-06): the barb in full plate with the sword, th
 then today's six; clip name and frame on screen; about 80 s. The scene sets his clip itself (no game rule plays
 these clips). Passes when every clip was shown to its last frame and no frame lay outside its clip.
 
+Swimming scenes (EXTRA): `run_stamina`, `water_wade`, `water_swim`, `water_edges`, `water_dive`, `water_floe`. See
+`NOTES_water.md`.
+
 EXTRA scenes `carry_cube` and `spell_hurl`:
 
 ```

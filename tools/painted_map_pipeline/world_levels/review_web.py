@@ -274,6 +274,7 @@ class ReviewPage:
         self._lines_cache: dict[str, Any] = {}
         self._area_cache: dict[str, Any] = {}
         self._piece_cache: dict[str, Any] = {}
+        self._original_cache: dict[str, Any] = {}
         self._fit_cache: dict[str, Any] = {}
         self._sources: PaddingSources | None = None
         self._reference: Any = None
@@ -371,6 +372,47 @@ class ReviewPage:
                 "x": dx, "y": dy, "width": scaled.coordinate(size[0]), "height": scaled.coordinate(size[1]),
                 "v": _version(world), "levels": levels}}
         return self._area_cache["area"]
+
+    def shape(self, level_id: str) -> dict[str, Any] | None:
+        """The level's own outline and its padding line (the generation polygon), in canvas
+        pixels. None when the level's transform is missing."""
+        manifest = self._level_dir(level_id) / "manifest.json"
+        data = read_json(manifest) if manifest.is_file() else {}
+        transform = data.get("transform") or {}
+        if not {"scale", "scaled_crop_origin", "canvas_offset"} <= set(transform):
+            return None
+        from .coordinates import ScaledSpace
+
+        scaled = ScaledSpace(transform["scale"])
+        dx, dy = (int(transform["canvas_offset"][n]) - int(transform["scaled_crop_origin"][n])
+                  for n in (0, 1))
+
+        def points(key: str) -> list[list[int]]:
+            return [[scaled.coordinate(x) + dx, scaled.coordinate(y) + dy] for x, y in data.get(key) or ()]
+
+        return {"level": points("core_polygon_world"), "padding": points("generation_polygon_world")}
+
+    def original_png(self, level_id: str) -> bytes:
+        """The original cut to the level and its padding (``masks/generation.png``). The rest of
+        ``dense_template.png`` is neighbouring map that fills the frame for the model; it is not
+        the level, and shown behind the generation it reads as a different shape (07/01: 2.2x the
+        level). Cached per file time."""
+        level_dir = self._level_dir(level_id)
+        path, shape = level_dir / "dense_template.png", level_dir / "masks" / "generation.png"
+        key = (str(path), _version(path), _version(shape))
+        if self._original_cache.get("key") != key:
+            with Image.open(path) as opened:
+                picture = opened.convert("RGBA")
+            if shape.is_file():
+                with Image.open(shape) as opened:
+                    inside = opened.convert("L")
+                if inside.size == picture.size:
+                    picture.putalpha(Image.composite(picture.getchannel("A"), Image.new("L", picture.size, 0),
+                                                     inside.point(lambda v: 255 if v else 0)))
+            buffer = io.BytesIO()
+            picture.save(buffer, format="PNG", compress_level=1)
+            self._original_cache = {"key": key, "png": buffer.getvalue()}
+        return self._original_cache["png"]
 
     def piece_png(self, level_id: str, attempt: int) -> bytes:
         """The placed image, transparent outside the level's shape. Cached per file time."""
@@ -752,7 +794,7 @@ class ReviewPage:
         if kind == "padding_map":
             return self._padding().map_png(level_id)
         if kind == "original":
-            return self._level_dir(level_id) / "dense_template.png"
+            return self.original_png(level_id)
         if kind == "original_lines":
             return self.original_lines_png(level_id)
         if kind == "area":
@@ -843,6 +885,10 @@ class ReviewPage:
                 raw_size = list(opened.size)
         else:
             raw_size = [width, height]
+        # A frame attempt was generated on a window of the canvas: that window is where its raw
+        # picture sits. Drawn at the canvas corner, it was off from everything else (07/01: 391 px).
+        frame = job.get("frame") or {}
+        raw_origin = [int(v) for v in frame.get("origin", (0, 0))]
         mask = canvas_asset(self._job_dir(level_id, attempt), "locked_mask")
         has_padding = False
         if mask.is_file():
@@ -855,6 +901,7 @@ class ReviewPage:
             "width": width,
             "height": height,
             "raw_size": raw_size,
+            "raw_origin": raw_origin,
             "has_padding": has_padding,
             "settings": self._settings(level_id, attempt),
             "colour_alignment": job.get("placement_colour_alignment"),
@@ -867,6 +914,9 @@ class ReviewPage:
             "fixes_placed": self._shown(job.get("placement_colour_fixes") or []),
             "blend": self.blend_files(level_id, attempt),
             "area": self.area(level_id),
+            "shape": self.shape(level_id),
+            # In the picture's address, so a browser never shows a copy kept from before the cut.
+            "original_v": f"{_version(self._level_dir(level_id) / 'dense_template.png') or 0}-cut",
             "cost_usd": self._generation_result(level_id, attempt).get("cost_usd"),
         })
         return info
