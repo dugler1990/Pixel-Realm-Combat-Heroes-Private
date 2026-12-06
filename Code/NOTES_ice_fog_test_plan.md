@@ -61,10 +61,12 @@ move, 1 wrap, 2 sequence, 3 pads, Esc quit.
 - `ordeal.py` `FogOrdeal`: the rules. No pygame, no level. Fed the hero's position each frame,
   returns event dicts (list at the top of the file).
 - `runtime.py` `FogRegion(level, config, walkable=None)`: applies the events to a level. `tick(now_ms)`
-  every frame, `close()` when the region is dropped. Moves the hero (`move_hero`), pushes whispers,
-  turns the fluid fog on while the region is in view.
+  every frame, `draw(backend)` after the world, `close()` when the region is dropped. Moves the
+  hero (`move_hero`), pushes whispers, holds the wind clue, turns the fluid fog on while the region
+  is in view, sets the white-out. `counts`: events seen, by type.
 - `level_regions.py`: reads the layout's `fog_regions.json`. `Level4_tmxdev.start_map` calls
-  `rebuild` last (old regions closed, new built); the level's unpaused frame calls `tick`.
+  `rebuild` last (old regions closed, new built); the level's unpaused frame calls `tick`, then
+  `draw` before the UI. The suite scenes put their region in `level.fog_regions` too.
 - `fluid_fog.py` `FogFluidDrip`: splats into `level.fluid_smoke`. `attach` recolours the one fluid
   that meteor smoke also uses; `detach` gives it back.
 - `config.py`: one JSON per region.
@@ -93,6 +95,8 @@ Every rule a region can vary on is a field. Defaults in `config.py` `FogOrdealCo
 | `wind_clue_intensity` | none: the weather's own | wind strength held while the clue is on |
 | `clue_route` | none: the first route | the route the clue follows |
 | `fog_wind_scale` | none: 0.04, calm fog | how hard the wind pushes the fog |
+| `whiteout_from_frac` | none: no white-out | while trapped the view goes white from this fraction of `r` out to the landing ring, where it is full |
+| `whiteout_fade_ms` | 0 | once free, the white clears over this time |
 | `escape_destinations` | none | read into `EscapeRoute.layout` and `tile`; nothing uses them |
 
 Escape by a task: the level calls `FogOrdeal.complete_escape()`.
@@ -132,6 +136,10 @@ Escape by a task: the level calls `FogOrdeal.complete_escape()`.
 - 2026-12-06: plan step 4, the wind puzzle; scenes `ice_fog_escape`, `ice_fog_wrong`; six whisper
   lines; the Expanse region has the puzzle. pytest fog files: 45 passed. Three scenes headless:
   PASS. Wind and fog direction on screen not seen.
+
+- 2026-12-06: plan step 5, the white-out only. pytest fog files: 48 passed. `ice_fog`,
+  `ice_fog_escape`, `ice_fog_wrong`, `arrows_stop` headless: PASS, white at jumps 1.0. Not seen in
+  a window.
 
 ## Tried and dropped
 

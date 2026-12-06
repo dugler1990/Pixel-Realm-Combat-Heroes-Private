@@ -5,7 +5,7 @@
 Circle in world px. Fields: Code/NOTES_ice_fog_test_plan.md, "Region config". A side file, not a
 Tiled layer: the painted maps are generated, and a hand-made layer would not survive that.
 
-The level calls rebuild() at the end of start_map and tick() every unpaused frame.
+The level calls rebuild() at the end of start_map, and tick() then draw() every unpaused frame.
 """
 
 from __future__ import annotations
@@ -57,3 +57,9 @@ def rebuild(level, layout_dir, old: Iterable[FogRegion] = ()) -> List[FogRegion]
 def tick(regions: Iterable[FogRegion], now_ms: int) -> None:
     for region in regions or ():
         region.tick(now_ms)
+
+
+def draw(regions: Iterable[FogRegion], backend) -> None:
+    """Screen overlays of the regions (the white-out). Over the world, under the UI."""
+    for region in regions or ():
+        region.draw(backend)

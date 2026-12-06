@@ -207,3 +207,62 @@ def test_fog_wind_scale_from_the_config():
     level, region = _puzzle()
     region.tick(0)
     assert level.fluid_smoke.wind_scale == 0.10
+
+
+# --- the white-out over the jump (docs/PLAN_ice_fog.md step 5) ---
+
+
+class _Backend:
+    def __init__(self):
+        self.fills = []
+
+    def fill(self, color, rect=None, flags=0):
+        self.fills.append(color)
+
+
+def test_no_whiteout_unless_the_config_asks():
+    level, region = _region()
+    region.tick(0)
+    level.player.hitbox.center = (310, 200)            # 110 of r 120 from the centre
+    region.tick(100)
+    assert region.whiteout == 0.0
+    backend = _Backend()
+    region.draw(backend)
+    assert backend.fills == []
+
+
+def test_whiteout_grows_toward_the_ring_and_is_full_on_both_ends_of_a_jump():
+    # r 120, inset 8: none inside 0.5 r = 60, full from 112.
+    level, region = _region(whiteout_from_frac=0.5, whiteout_fade_ms=600)
+    hero = level.player
+    region.tick(0)
+    assert region.whiteout == 0.0                      # at the centre
+    hero.hitbox.center = (260, 200)
+    region.tick(100)
+    assert region.whiteout == 0.0                      # at 60
+    hero.hitbox.center = (286, 200)
+    region.tick(200)
+    assert region.whiteout == 0.5                      # at 86, halfway
+    hero.hitbox.center = (313, 200)
+    region.tick(300)
+    assert region.whiteout == 1.0                      # at 113, just inside the ring
+    hero.hitbox.center = (330, 200)                    # out: the jump
+    region.tick(1000)
+    assert region.teleports == 1
+    assert region.whiteout == 1.0                      # landed at 112 on the far side
+    backend = _Backend()
+    region.draw(backend)
+    assert backend.fills == [(255, 255, 255, 255)]
+
+
+def test_whiteout_clears_over_the_fade_once_he_is_free():
+    level, region = _region(whiteout_from_frac=0.5, whiteout_fade_ms=600, release_after_wraps=1)
+    region.tick(0)
+    level.player.hitbox.center = (330, 200)
+    events = region.tick(1000)                         # wraps, and that frees him
+    assert any(e["type"] == "escaped" for e in events)
+    assert region.whiteout == 1.0                      # no pop on the frame he is freed
+    region.tick(1300)
+    assert region.whiteout == 0.5
+    region.tick(1700)
+    assert region.whiteout == 0.0

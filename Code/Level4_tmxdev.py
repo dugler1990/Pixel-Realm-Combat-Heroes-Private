@@ -2541,6 +2541,7 @@ class Level4:
                 self.layout_manager.spawner.handle_spawn_areas(self._spawn_area_reference(), dt_real)
             # Check for and update enemy sprites specifically
             if not self.is_server:
+                fog_level_regions.draw(getattr(self, "fog_regions", ()), self.backend)
                 self.ui.display(self.player)
                 self._draw_benchmark_overlay()
                 self._draw_rts_validation_overlay()

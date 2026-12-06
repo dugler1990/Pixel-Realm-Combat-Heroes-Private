@@ -59,6 +59,11 @@ class FogOrdealConfig:
     clue_route: Optional[str] = None
     # How hard the wind pushes the fog. None: FogFluidDrip's own (calm fog).
     fog_wind_scale: Optional[float] = None
+    # The white-out that hides the jump, while he is trapped: none at this fraction of r from
+    # the centre, full white from the landing ring (r - inset) outward. None: no white-out.
+    whiteout_from_frac: Optional[float] = None
+    # Once he is free the white clears over this time. 0: at once.
+    whiteout_fade_ms: int = 0
 
 
 def load_ordeal_config(path, circle: Optional[FogCircle] = None) -> FogOrdealConfig:
@@ -133,4 +138,6 @@ def ordeal_config_from_dict(data: Dict, circle: Optional[FogCircle] = None) -> F
         wind_clue_intensity=_optional_number(data, "wind_clue_intensity", float),
         clue_route=data.get("clue_route"),
         fog_wind_scale=_optional_number(data, "fog_wind_scale", float),
+        whiteout_from_frac=_optional_number(data, "whiteout_from_frac", float),
+        whiteout_fade_ms=int(data.get("whiteout_fade_ms", 0)),
     )

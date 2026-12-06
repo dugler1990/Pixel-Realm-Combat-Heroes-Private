@@ -1,7 +1,7 @@
 # Plan: ice fog into a level
 
-Status: steps 0-4 done 2026-12-06. Douglas saw scene `ice_fog` in a window ("works"). Steps 3
-and 4 are checked headless only. Steps 5-6 not built. Reviewed by three agents (read-only).
+Status 2026-12-06: steps 0-4 done; step 5 half done (the white-out); step 6 not built. Douglas
+saw scene `ice_fog` in a window ("works"). Steps 3, 4 and 5 are checked headless only.
 Douglas, 2026-12-06: the plan is on the right track; every open decision may go either way, so make
 a reasonable choice and keep it open: a choice is a field of the region's config, not a rule in code.
 Sprint item: `docs/PLAN_sprint_next.md` §3. Notes of the first pass: `Code/NOTES_ice_fog_test_plan.md`.
@@ -149,11 +149,22 @@ One commit per step. Process doc kept as the work goes: `Code/NOTES_ice_fog_test
    use of it, not seen. The snow overlay shows left or right only.
    Left for Douglas: `python test_suite.py --scenario ice_fog_escape` in a window. Is the wind
    readable in the fog, and does it point the way the debug line `next=` says?
-5. **Hide the jump.** The wrap ring inside full fog, a short white-out over the cut, enemies per
-   the choice below. Unknowns to settle here: a dash, charge or leap across the jump; swimming; the
+5. **Hide the jump.** PART DONE 2026-12-06, headless only.
+   Done: the white-out. While he is trapped the whole view goes white by how near the ring he
+   is: none inside `whiteout_from_frac` of `r`, full from the landing ring (`r - inset`) outward,
+   so both ends of a jump are full white; a jump frame is always full white. Once free it clears
+   over `whiteout_fade_ms`. Drawn by the level over the world and under the UI
+   (`level_regions.draw`, before `ui.display`). The suite scenes now put their region in
+   `level.fog_regions`, so the level's own tick and draw run them.
+   Numbers, Claude's, in `ordeal_puzzle.json` and the Expanse region: `whiteout_from_frac` 0.7,
+   `whiteout_fade_ms` 600.
+   Check: pytest fog files: 48 passed. `ice_fog`, `ice_fog_escape`, `ice_fog_wrong`, `arrows_stop`
+   headless: PASS; white at jumps 1.0 in both puzzle scenes, white 0.0 after the escape.
+   Not checked: how it looks. The CPU renderer ignores the alpha, so headless shows nothing.
+   Not built: enemies (fog ghosts stay inside, outsiders lose him); the landing check in a level
+   (no walk grid for the hero's footprint); a dash, charge or leap across the jump; swimming; the
    mesh hero; stuck arrows; carried things.
-   Done when: headless: the white-out is active on the jump frame, enemies end where the choice
-   says. Window: Douglas cannot see the cut.
+   Left for Douglas: `ice_fog_escape` in a window: does the white hide the cut?
 6. **Strange things, and the look.** Whisper lines written. Fog thins with each right step. His
    own footprints met again after a wrap. Fog tint and density set with the tuner in the real
    level. Yellow debug circle off outside the suite.
@@ -162,7 +173,7 @@ One commit per step. Process doc kept as the work goes: `Code/NOTES_ice_fog_test
 Numbers. Built so far: none new. `inset` 8 and `cooldown_ms` 250 are the old defaults; every new
 field defaults to off (`None` or `False`). Step 3 set the first region's `r` 600 and `trap_radius` 300
 (Claude's, in its `fog_regions.json`). Step 4 set its sequence, hints, release and wind
-values (listed in step 4). Steps 5-6 need values for: white-out time, fog density at the ring. Each goes in the region's config file and is listed here with its
+values (listed in step 4). Step 5 set the white-out values (listed in step 5). Each goes in the region's config file and is listed here with its
 value when its step is built.
 
 ## Choices
@@ -173,7 +184,7 @@ region can choose differently. Fields: `Code/NOTES_ice_fog_test_plan.md`, "Regio
 | | Choice for the first region | How it stays open | Built |
 |---|---|---|---|
 | A. Escape | Direction sequence read by heading (N, E, N); the wind is the clue; hints; a release after 10 wraps | `escape_sequences`, `step_by`, `pads` + `pad_order`, `complete_escape()` for a task, `release_after_wraps`, `hints`, `wind_clue`: any mix per region | yes (steps 1, 4) |
-| B. Hiding the jump | Ring inside full fog and a short white-out | fields named in step 5 | no |
+| B. Hiding the jump | A white-out that grows toward the ring, full at both ends of the jump | `whiteout_from_frac`, `whiteout_fade_ms` | yes (step 5), not seen |
 | C. Enemies | The fog's own ghosts stay inside and do not wrap; enemies from outside lose him | field named in step 5 | no |
 | D. Shape and size | Circle; centre and radius in the layout's `fog_regions.json` | one entry per region, any size | yes (step 3) |
 | E. Where | `levels/Frostreach/expanse` (level 10, "Frostreach Expanse"), 1400 px east of the start | any layout: a `fog_regions.json` in its folder | yes (step 3) |

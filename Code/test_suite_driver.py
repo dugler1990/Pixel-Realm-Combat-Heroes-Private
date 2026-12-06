@@ -1559,6 +1559,9 @@ class IceFog(Scene):
         r = max(float(data["circle"]["r"]), float(self.CIRCLE_RADIUS))
         cfg = ordeal_config_from_dict(data, circle=FogCircle(float(hero[0]), float(hero[1]), r))
         self.region = FogRegion(level, cfg)
+        # The level ticks and draws it, as it does a region of a real layout.
+        self._level_regions = getattr(level, "fog_regions", [])
+        level.fog_regions = [self.region]
         self.ordeal = self.region.ordeal
         self.debug = _IceFogDebugDraw(self.ordeal)
         level.ice_fog = self.ordeal
@@ -1590,8 +1593,7 @@ class IceFog(Scene):
             return
         if RUNTIME.fast_mode:
             self._fast_script(level)
-        for event in self.region.tick(pygame.time.get_ticks()):
-            self.seen[event["type"]] = self.seen.get(event["type"], 0) + 1
+        self.seen = self.region.counts          # the level ticks the region (level.fog_regions)
         self.wraps = self.region.teleports
         if self.debug is not None:
             self.debug.last_chord = self.region.last_chord
@@ -1626,6 +1628,7 @@ class IceFog(Scene):
             level.ice_fog = None
         if self.region is not None:
             self.region.close()
+            level.fog_regions = self._level_regions
         weather = getattr(level, "weather", None)
         if weather is not None:
             weather.force_weather("clear", duration_s=1.0)
@@ -1655,6 +1658,8 @@ class IceFogEscape(IceFog):
         self._script_centred = False    # he was put at the centre for it
         self._last_exit_ms = None
         self._wraps_at_escape = None
+        self._wraps_seen = 0
+        self._white_at_jumps = None     # the least white-out seen on a frame after a wrap
 
     def _fast_script(self, level):
         """One walked exit per two cooldowns, so every exit counts: centre, then past the rim."""
@@ -1685,6 +1690,10 @@ class IceFogEscape(IceFog):
             return
         if self.seen.get("escaped") and self._wraps_at_escape is None:
             self._wraps_at_escape = self.wraps
+        if self.wraps != self._wraps_seen:
+            self._wraps_seen = self.wraps
+            white = self.region.whiteout
+            self._white_at_jumps = white if self._white_at_jumps is None else min(self._white_at_jumps, white)
         steps = ",".join(self.ordeal.path.steps) or "-"
         self.lines.append(f"steps={steps} next={self.ordeal.next_step()} "
                           f"resets={self.seen.get('sequence_reset', 0)} escaped={self.seen.get('escaped', 0)}")
@@ -1699,6 +1708,8 @@ class IceFogEscape(IceFog):
             "wraps after escape": (self.wraps - self._wraps_at_escape) if self._wraps_at_escape is not None else None,
             "tangled": bool(self.ordeal.tangled),
             "outside": c.distance(hx, hy) > c.r,
+            "white at jumps": self._white_at_jumps,
+            "white now": round(self.region.whiteout, 2),
         }
 
     def decide(self, level):
@@ -1707,7 +1718,8 @@ class IceFogEscape(IceFog):
         if not RUNTIME.fast_mode:
             return "probe", details
         ok = (facts["escaped"] == 1 and facts["resets"] == 0 and facts["wraps"] == len(self.SCRIPT) - 1
-              and facts["wraps after escape"] == 0 and not facts["tangled"] and facts["outside"])
+              and facts["wraps after escape"] == 0 and not facts["tangled"] and facts["outside"]
+              and facts["white at jumps"] == 1.0 and facts["white now"] == 0.0)
         return ("pass" if ok else "fail"), details
 
 
@@ -1726,7 +1738,7 @@ class IceFogWrong(IceFogEscape):
         if not RUNTIME.fast_mode:
             return "probe", details
         ok = (facts["resets"] >= 1 and facts["escaped"] == 0 and facts["wraps"] >= 1
-              and facts["tangled"] and not facts["outside"])
+              and facts["tangled"] and not facts["outside"] and facts["white at jumps"] == 1.0)
         return ("pass" if ok else "fail"), details
 
 

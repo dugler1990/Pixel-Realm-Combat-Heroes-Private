@@ -50,6 +50,9 @@ class FogRegion:
         self.walkable = walkable
         self.teleports = 0                 # wraps since the region was built
         self.last_chord: Optional[Tuple[Point, Point]] = None
+        self.counts: Dict[str, int] = {}   # event type -> how many, since the region was built
+        self.whiteout = 0.0                # 0..1, the white over the whole view this frame
+        self._whiteout_ms: Optional[int] = None
         self._fog_on = False
 
     # --- per frame ---
@@ -61,11 +64,14 @@ class FogRegion:
         events = self.ordeal.update_position(
             hero.hitbox.centerx, hero.hitbox.centery, now_ms=now_ms, walked=walked
         )
+        jumped = False
         for event in events:
             kind = event.get("type")
+            self.counts[kind] = self.counts.get(kind, 0) + 1
             if kind in ("teleported", "contained"):
                 to = self._landing(event["to"])
                 move_hero(hero, to)
+                jumped = True
                 if kind == "teleported":
                     self.teleports += 1
                     self.last_chord = (event["from"], to)
@@ -75,12 +81,46 @@ class FogRegion:
                     dialogue.push_whisper_line(event["line_id"], now_ms)
         self._tick_wind()
         self._tick_fog(now_ms)
+        self._tick_whiteout(now_ms)
+        if jumped and self.config.whiteout_from_frac is not None:
+            self.whiteout = 1.0            # a jump frame is always full white
         return events
+
+    def draw(self, backend) -> None:
+        """The white-out, over the world and under the UI."""
+        if self.whiteout > 0.0:
+            backend.fill((255, 255, 255, int(round(255 * self.whiteout))))
 
     def close(self) -> None:
         """Give the fluid and the wind back. Call when the level drops the region."""
         self._release_wind()
         self._set_fog(False)
+        self.whiteout = 0.0
+
+    # --- the white-out over the jump ---
+
+    def _tick_whiteout(self, now_ms: int) -> None:
+        """Trapped: white by how near the ring he is, so both ends of a jump are full white.
+        Free: the white clears over whiteout_fade_ms."""
+        frac = self.config.whiteout_from_frac
+        elapsed = 0 if self._whiteout_ms is None else max(0, now_ms - self._whiteout_ms)
+        self._whiteout_ms = now_ms
+        if frac is None:
+            self.whiteout = 0.0
+            return
+        if self.ordeal.tangled:
+            circle = self.ordeal.circle
+            hitbox = self.level.player.hitbox
+            start = circle.r * frac
+            full = circle.r - self.config.inset
+            reach = circle.distance(hitbox.centerx, hitbox.centery)
+            if full <= start:
+                self.whiteout = 1.0 if reach >= full else 0.0
+            else:
+                self.whiteout = min(1.0, max(0.0, (reach - start) / (full - start)))
+            return
+        fade = self.config.whiteout_fade_ms
+        self.whiteout = 0.0 if fade <= 0 else max(0.0, self.whiteout - elapsed / fade)
 
     # --- the wind clue ---
 

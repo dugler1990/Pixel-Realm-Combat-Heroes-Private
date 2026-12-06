@@ -1,19 +1,37 @@
 {
-  "circle": {"cx": 200, "cy": 200, "r": 120},
+  "circle": {
+    "cx": 200,
+    "cy": 200,
+    "r": 120
+  },
   "inset": 8,
   "cooldown_ms": 250,
   "step_by": "heading",
-  "escape_sequences": {"main": ["N", "E", "N"]},
+  "escape_sequences": {
+    "main": [
+      "N",
+      "E",
+      "N"
+    ]
+  },
   "whisper_on_enter": "fog_enter",
   "whisper_on_step": "fog_step",
   "whisper_on_reset": "fog_reset",
   "whisper_on_escape": "fog_escape",
   "hints": [
-    {"wraps": 3, "line": "fog_hint_wind"},
-    {"wraps": 6, "line": "fog_hint_follow"}
+    {
+      "wraps": 3,
+      "line": "fog_hint_wind"
+    },
+    {
+      "wraps": 6,
+      "line": "fog_hint_follow"
+    }
   ],
   "release_after_wraps": 10,
   "wind_clue": true,
   "wind_clue_intensity": 8.0,
-  "fog_wind_scale": 0.10
+  "fog_wind_scale": 0.1,
+  "whiteout_from_frac": 0.7,
+  "whiteout_fade_ms": 600
 }
