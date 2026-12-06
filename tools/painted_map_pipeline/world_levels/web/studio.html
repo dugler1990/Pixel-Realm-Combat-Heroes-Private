@@ -218,6 +218,11 @@
           <label title="How far each cell reaches into its neighbours, in px of the picture Leonardo is sent (x factor x detail in map px). 256 = the pad test.">Padding (px sent) <input id="padding" type="number" min="0" step="1" value="256"></label>
         </span>
       </div>
+      <div id="leowhole" style="margin:8px 0 12px">
+        <div class="row"><button id="leowholebtn" title="One Leonardo call on the whole composed picture, as big as one call allows (105 MP). No grid, no padding: Factor, Detail, Padding and the grid below are not used. Creativity is. About $3.">Whole level, one call (no grid)</button>
+          <span id="leowholeinfo" class="muted"></span></div>
+        <figure id="leowholefig" style="display:none"><img id="leowholeimg" alt=""><figcaption>Whole-level Leonardo upscale (1/10)</figcaption></figure>
+      </div>
       <p id="celluntested" class="err"></p>
       <p id="cellsizes" class="muted"></p>
       <div class="row">
@@ -561,6 +566,7 @@ async function loadScalePlan() {
   $("scaleplan").textContent = "";
   $("cellsizes").textContent = "";
   $("leoopts").style.display = leonardo() ? "" : "none";
+  loadWhole();
   if (!level() || !level().composed) return;
   try {
     const cell = cellFields();
@@ -589,6 +595,30 @@ async function saveCells() {
   try { await api("/api/studio/cells/settings", { name: $("name").value, ...cellFields() }); } catch (error) { fail(error); }
   loadScalePlan();
 }
+// Whole level, one call (no grid): one Leonardo upscale of the whole composed picture.
+async function loadWhole() {
+  $("leowhole").style.display = leonardo() ? "" : "none";
+  $("leowholeinfo").textContent = ""; $("leowholefig").style.display = "none";
+  const name = $("name").value;
+  if (!leonardo() || !name || !level() || !level().composed) return;
+  try {
+    const w = await api("/api/studio/cells/whole?name=" + q(name));
+    $("leowholebtn").disabled = !!w.made;
+    if (w.made) {
+      $("leowholeinfo").textContent = `Made: ${w.made.returned[0]} x ${w.made.returned[1]} (x${w.made.factor}), $${w.made.cost_usd}: ${w.path}`;
+      $("leowholeimg").src = "/api/studio/img?path=" + q(w.path.replace(/leonardo_whole\.png$/, "overview_10pct.png")) + "&v=" + q(w.made.at || "");
+      $("leowholefig").style.display = "";
+    } else if (w.plan) {
+      $("leowholeinfo").textContent = `Will send ${w.plan.sent[0]} x ${w.plan.sent[1]} x${w.plan.factor} -> ${w.plan.returned[0]} x ${w.plan.returned[1]}, about $3.`;
+    } else if (w.error) {
+      $("leowholeinfo").textContent = w.error;
+    }
+  } catch (error) { $("leowholeinfo").textContent = error.message; }
+}
+$("leowholebtn").onclick = () => {
+  if (confirm(`One Leonardo call on the whole level, no grid (about $3), creativity ${$("creativity").value}. Go?`))
+    post("/api/studio/cells/whole", { name: $("name").value, creativity: $("creativity").value });
+};
 $("factor").onchange = () => { factorTouched = true; saveCells(); };
 ["cellmodel", "detail", "creativity", "padding"].forEach((id) => { $(id).onchange = saveCells; });
 $("name").onchange = () => {

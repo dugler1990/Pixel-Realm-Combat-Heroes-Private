@@ -1270,6 +1270,16 @@ def dispatch_studio(studio: Studio, method: str, parts: list[str], query: dict[s
         return dispatch_flux(studio, parts[1:], body)
     if method == "POST" and parts == ["cells", "settings"]:
         return studio.save_cells_settings(_safe_name(body.get("name")), body)
+    # Cells window, "whole level, one call": one Leonardo upscale of the whole level, no grid (flux_run.make_whole_level).
+    if method == "GET" and parts == ["cells", "whole"]:
+        return studio.flux.whole_state(_safe_name(_query_value(query, "name")))
+    if method == "POST" and parts == ["cells", "whole"]:
+        if studio.busy():
+            raise Busy()
+        name = _safe_name(body.get("name"))
+        label = lambda text: (studio.job.update(label=text), studio._note(text))  # noqa: E731
+        return studio.start(f"leonardo whole level {name}",
+                            lambda: studio.flux.make_whole_level(name, str(body.get("creativity") or ""), label))
     if method == "POST" and parts == ["pod", "connect"]:
         if studio.busy():
             raise Busy()
