@@ -1,0 +1,40 @@
+{
+ "_note": "Frostreach chunk 07 (Bitter Floe Coast), level 01: the mountain strip, snow in the west turning to dry desert foothills in the east. Original = the studio's accepted compose (gpt-image-2, 3648 x 2000); map size from the studio's Scale (world scale 82.6, 155 x 85 tiles). Land tiles from the picture itself (land_keep: tiles touching any non-black pixel of the original): the studio's snapped polygon is coarser than the art (its east tip ends ~1900 map px short). The compose has the studio's red player markers in it: keyword person, to redraw them away.",
+ "slug": "frostreach_07_01_refined",
+ "title": "Frostreach 07/01 Refined",
+ "original": "C:/Users/Douglas/Pixel-Realm-Combat-Heroes-Private/generated/world_levels/frostreach_frame/subs/07/levels/01/composed/composed.png",
+ "map_px": [23250, 12750],
+ "land_keep": "frostreach_07_01_keep.json",
+ "objects": {
+  "cave entrance": {
+   "ask": "cave entrance (a dark opening in a mountain side)",
+   "gate": "Is there a cave entrance (a dark opening in a mountain side) in this picture?",
+   "colour": [0, 255, 0]
+  },
+  "person": {
+   "ask": "small person standing on the ground",
+   "gate": "Is there a small human figure in this picture?",
+   "colour": [255, 0, 255]
+  }
+ },
+ "confusable": [],
+ "checklist": [
+  ["cave", "Is there a cave entrance (a dark opening in a mountain side) in this picture?", "a natural dark cave opening in the rock face"],
+  ["snow", "Are there snowy mountains in this picture?", "craggy grey mountains with snow in the gullies"],
+  ["dry", "Are there dry brown rocky mountains or sandy ground in this picture?", "dry brown rocky peaks over dusty sand"],
+  ["path", "Is there a dirt path or trail in this picture?", "a narrow trodden dirt trail"],
+  ["boulders", "Are there loose boulders or rocks on the ground in this picture?", "scattered grey boulders"]
+ ],
+ "prompt": {
+  "head": "Top-down fantasy RPG game art, hand-painted. ",
+  "land": "Wild mountain country: ",
+  "fallback": "rocky mountain slopes",
+  "tail": " Clean, crisp, detailed, finished game-art quality. No people, no characters, no creatures. No text, no letters, no writing."
+ },
+ "review_keywords": ["cave entrance", "person"],
+ "spawn": [1810, 5793],
+ "publish": {
+  "repo": "C:/Users/Douglas/Pixel-Realm-Combat-Heroes-Private",
+  "slot": null
+ }
+}
