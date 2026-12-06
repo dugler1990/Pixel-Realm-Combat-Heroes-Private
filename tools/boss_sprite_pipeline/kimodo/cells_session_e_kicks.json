@@ -1,0 +1,35 @@
+[
+ {
+  "name": "e_kick_low",
+  "prompt": "A Muay Thai fighter in his guard throws a right roundhouse kick into the thigh, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "d_low_kick_pin_00",
+  "pin_height": 0.653,
+  "target": "right foot at the guard pose's mid-thigh: halfway between hip and knee",
+  "constraints": "/workspace/cons/e/e_kick_low.json"
+ },
+ {
+  "name": "e_kick_mid",
+  "prompt": "A Muay Thai fighter in his guard throws a right roundhouse kick into the body, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "d_low_kick_pin_00",
+  "pin_height": 1.129,
+  "target": "right foot at the guard pose's chest",
+  "constraints": "/workspace/cons/e/e_kick_mid.json"
+ },
+ {
+  "name": "e_kick_high",
+  "prompt": "A Muay Thai fighter in his guard throws a right roundhouse kick into the head, then returns to his guard.",
+  "duration": "2.0",
+  "samples": 5,
+  "seed": 12345,
+  "ref": "r2_roundhouse_endeff_own_01",
+  "pin_height": 1.509,
+  "target": "right foot at the guard pose's head",
+  "constraints": "/workspace/cons/e/e_kick_high.json"
+ }
+]

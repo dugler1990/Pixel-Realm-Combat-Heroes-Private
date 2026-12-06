@@ -172,6 +172,15 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   here with Kimodo and torch stubbed: reads 31.8 / 25.7 / 24.3 deg on run_low 00-02 (FK 31.6 / 26.1 / 24.5), pinned path
   ends on the take's end spot. Session E rewritten: + 9 sword step cells (two wordings: a travel-side foot first, b the
   other foot first; stance width in the wording), Muay Thai steps two wordings, sword run_low / walk_low path-pinned.
+- 2026-12-06 kick heights (his landmarks: low a bit below hip, where it lands on a man; mid chest; high head). Wording
+  does not set height: every roundhouse take peaks 0.92-1.73 m, `d_low_kick` ("into the thigh") 1.08-1.42. Targets from
+  muaythai/guard (RightFoot y): low 0.653 (halfway RightLeg-RightShin, mid-thigh), mid 1.129 (Chest), high 1.509 (Head).
+  `build_guard_pins.py --pin-height H`: the foot pin's frame moved so the foot is at H (a saved pin keeps rotations +
+  root only, R1, so the whole frame moves). Checked on the pod: reloaded pins put RightFoot at 0.653 / 1.129 / 1.509.
+  Refs: the 60-frame roundhouse nearest the target (d_low_kick_pin_00 1.08 for low and mid, r2_roundhouse_endeff_own_01
+  1.50 for high). `cells_session_e_kicks.json`, 5 samples each, run in Session E after the paths.
+- 2026-12-06 review page: key 0 / "none: redo prompt" (feat/anim-suite 33e93365): all takes bad, the move flagged in
+  `review_notes.json` "redo" with his reason; those cells get a new prompt.
 
 ## Tried and dropped
 | Tried | Result | Why dropped |
