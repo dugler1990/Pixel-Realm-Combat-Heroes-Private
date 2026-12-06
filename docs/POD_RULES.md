@@ -21,11 +21,13 @@ these apply on top. Timings go in [POD_BENCHMARKS.md](POD_BENCHMARKS.md).
 - A pod never waits on local work or on the user without saying so.
 
 ## Timings: measure, compare, report
-- Every pod step (setup, transfer, a GPU stage, a rerun) gets one row in [POD_BENCHMARKS.md](POD_BENCHMARKS.md) when
-  it ends, failed ones too.
-- Compare the row with the step's benchmark there. Report to the user, unasked, in one line, before going on:
+- A new kind of pod work gets a process type (id + description) in [POD_BENCHMARKS.md](POD_BENCHMARKS.md) before
+  its first run.
+- Every pod step (setup, transfer, a GPU stage, a rerun, idle time) is a process: one row there when it ends, failed
+  ones too, with its pod id and log.
+- Compare its cost with its type's bench. Report to the user, unasked, in one line, before going on:
   - a ratio over **1.25** (slower than the benchmark by more than a quarter), with the cause if known;
   - any idle GPU time over **10 min** on a running pod (waiting on a transfer, on the user, on a failed step);
   - any failed or repeated step (the time and money it cost).
-- A step with no benchmark: its first clean row becomes the benchmark; say so.
+- A type with no measured bench: its first clean process becomes the bench; say so.
 - Planning: quote times from the benchmarks table (rate x units), not from memory.

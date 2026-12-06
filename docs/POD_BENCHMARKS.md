@@ -1,38 +1,39 @@
 # Pod benchmarks
 
-What a pod step should take, and what each run took. Rules: [POD_RULES.md](POD_RULES.md). Two tables: **Benchmarks**
-(one reference per step) and **Runs** (one row per step run, appended, never rewritten; only `note` may be completed).
+Every pod step is a **process** (one run, id `R####`) of a **process type** (what is done, id `<PIPELINE>.<STEP>`).
+Rules: [POD_RULES.md](POD_RULES.md). Process types: one row each, with the text that says what they are and their
+benchmark. Processes: one row per run, appended, never rewritten (only `note` may be completed).
 
-## How to read and write it
-- **cost** is time per unit, always "lower is better": GPU steps in **GPU-s per unit** (wall s x GPUs / units, so one
-  GPU or four compare directly), transfers in **s per MB**, one-off steps (setup) in **s per run**.
-- **ratio** = the run's cost / its benchmark's cost. 1.00 = as expected; over 1.25 = report it (POD_RULES.md).
-- **route** (transfers): `direct` (scp on the exposed TCP port) or `proxy` (ssh.runpod.io, base64). A transfer is
-  always compared with the direct benchmark: a proxy transfer shows as slow, on purpose.
-- **basis**: `measured` (from a logged run) or `estimate` (a planned number, never run). An estimate is replaced by the
-  first clean measured run of that step; the old row is kept, marked `replaced by <id>`.
-- A benchmark is the best clean measured run on that hardware, not an average: a faster clean run replaces it. A method
-  change (other model, settings, tile size) is a new step name, not a new benchmark of the old one.
-- **wall**: from the step's start command to its done line, failures included; time the pod spends waiting on the
-  user is not in it: it is its own row, step `idle`.
-- **outcome**: `ok`, `failed` (wall = time lost), `stopped` (stopped on purpose). Failed rows count in the report, not
-  in the benchmark.
-- **usd**: money for the step when known: an API's charge, or pod $/h x wall. Blank when unknown.
+## Fields
+- **type id**: `<PIPELINE>.<STEP>`, e.g. `LU.PASS1`. A new kind of work (another model, settings, tile size) gets a new
+  type id and its description before its first run; a type is never redefined.
+- **unit / cost**: cost is time per unit, lower is better. GPU types: **GPU-s per unit** (wall s x GPUs / units, so 1
+  GPU and 4 GPUs compare directly). Transfers: **s per MB**. One-off types: **s per run**.
+- **bench**: the type's reference cost = the best clean measured process of that type (its run id), else an estimate
+  (`est.`, with where it comes from). A faster clean process becomes the new bench; the type row's bench is updated.
+- **ratio** = the process's cost / its type's bench. 1.00 = as expected; reporting thresholds in POD_RULES.md.
+- **route** (transfers): `direct` (scp on the exposed TCP port) or `proxy` (ssh.runpod.io, base64). Every transfer is
+  compared with the direct bench: a proxy transfer shows as slow, on purpose.
+- **wall**: start command to done line, failures included. The pod waiting on the user is its own process, `POD.IDLE`.
+- **outcome**: `ok`, `failed` (wall = time lost), `stopped` (on purpose). Failed processes are reported, never a bench.
+- **usd**: the API's charge, or pod $/h x wall; blank when unknown.
+- **pod**: the RunPod pod id (from its Connect line), to find its logs; **log**: where the process's log is.
 
-## Benchmarks
-| id | pipeline | step | hardware | unit | cost | basis | source |
-|---|---|---|---|---|---|---|---|
-| LU-P1 | level_upscale | pass1 (Flux + jasperai 0.6, 1408 tiles) | A40 | tile | 61 GPU-s | measured | 07/02 full level, 220 tiles, 3.7 h on 1 x A40 (level_upscale/NOTES.md) |
-| LU-RD | level_upscale | redraw (recipe b2, refine tiles) | A40 | tile | 72 GPU-s | estimate | RUNBOOK: ~15 min for ~25 tiles on 2 GPUs |
-| LU-DET | level_upscale | detect (Qwen2.5-VL-7B, all keywords) | A40 | run | 300 s | estimate | RUNBOOK: ~5 min |
-| LU-SET | level_upscale | setup (pod_setup.sh, models on a fresh volume) | A40 | run | 900 s | estimate | RUNBOOK: ~15 min |
-| XFER | any | transfer | any | MB | 0.067 s | measured | 2026-12-04: Sunspine pass 1, 373 MB in 25 s, direct scp |
-| LEO-WL | world_levels | Leonardo whole level, one call (x4, <= 105 MP) | API | call | not timed | measured (cost only) | 2026-12-06: 07/01, $2.79 |
+## Process types
+| type id | description | unit | bench | bench from |
+|---|---|---|---|---|
+| POD.IDLE | A running pod with no GPU work (waiting on a transfer, on the user, on a fix). | min | 0 | - |
+| XFER | One file to or from a pod. Subject says which file and which way. | MB | 0.067 s | R0002 |
+| LEO.WHOLE | Leonardo Pro Upscaler Creative, one call on a whole level picture, largest factor <= 105 MP (x4 for 3648 x 2000), creativity low. API, not a pod. | call | not timed | R0003 (cost $2.79) |
+| LU.SETUP | level_upscale `pod_setup.sh` on a fresh volume: ComfyUI, Flux.1-dev, jasperai ControlNet, Qwen2.5-VL-7B, one ComfyUI per GPU. | run | 900 s est. | RUNBOOK ~15 min |
+| LU.PASS1 | level_upscale pass 1: Leonardo picture stretched to map size, Flux.1-dev + jasperai 0.6, 28 steps, 1408 tiles overlap 256, land tiles only. | tile | 61 GPU-s | R0001 |
+| LU.DET | level_upscale detection: Qwen2.5-VL-7B yes/no gate then boxes, every keyword, every land view. | run | 300 s est. | RUNBOOK ~5 min |
+| LU.REDRAW | level_upscale redraw of one run's refine tiles, recipe b2 (img2img 0.7 + jasperai 0.5, 28 steps), draw scale 1. | tile | 72 GPU-s est. | RUNBOOK ~15 min / 25 tiles / 2 GPUs |
 
-## Runs
-| date | pipeline | step | subject | hardware | route | units | wall | cost | bench | ratio | outcome | usd | note |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| ≤2026-12-02 | level_upscale | pass1 | 07/02 full level | 1 x A40 | | 220 tile | 3.7 h | 61 GPU-s | LU-P1 | 1.00 | ok | | all tiles, no land skip |
-| 2026-12-04 | level_upscale | transfer get | Sunspine pass1.png | | direct | 373 MB | 25 s | 0.067 s | XFER | 1.00 | ok | | |
-| 2026-12-06 | world_levels | Leonardo whole level | 07/01 | API | | 1 call | | | LEO-WL | | ok | 2.79 | studio button; time not logged |
-| 2026-12-06 | level_upscale | transfer put | 07/01 Leonardo input | | proxy | 40.5 MB | | | XFER | | failed | | x2; pod was off ("container not found", hidden by pod.py's "FAILED piece 0"); proxy used without asking for the direct line |
+## Processes
+| id | date | type | subject | hardware | route | units | wall | cost | ratio | outcome | usd | pod | log | note |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| R0001 | ≤2026-12-02 | LU.PASS1 | 07/02 full level | 1 x A40 | | 220 tile | 3.7 h | 61 GPU-s | 1.00 | ok | | | | all tiles, no land skip (level_upscale/NOTES.md) |
+| R0002 | 2026-12-04 | XFER | get Sunspine pass1.png | | direct | 373 MB | 25 s | 0.067 s | 1.00 | ok | | | | |
+| R0003 | 2026-12-06 | LEO.WHOLE | 07/01 | API | | 1 call | | | | ok | 2.79 | | frostreach_frame_07_01_leo/leonardo_whole/leonardo.json | studio button; time not logged |
+| R0004 | 2026-12-06 | XFER | put 07/01 Leonardo input | | proxy | 40.5 MB | | | | failed | | h1vpa3cvjlga7i | | x2; pod was off ("container not found", hidden by pod.py's "FAILED piece 0"); proxy used without asking for the direct line |
