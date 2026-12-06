@@ -1,7 +1,8 @@
 """PUBLISH, THIS PC: the finished map -> a playable level, with the player spawn.
     python -X utf8 -I publish.py <map PNG>
 From the level file: slug, title, spawn [x, y] (map px), publish.repo (the checkout the game is played from) and
-publish.slot (null = next free; a level that already has a slot keeps it). Same call as the level web app
+publish.slot (null = next free). A slug already in the game is refused (no level is ever replaced) unless
+--replace is given. Same call as the level web app
 (world_levels.review_web._publish_playable, template ice_wall_gate: a bare map, ground picture only). Then writes the
 player spawn into the new map.tmx (the template has none) and checks it is on land (inside the landmass polygon, or
 in a land tile of land_keep). Takes ~15 min for a full map. Changes Code/LevelSelection.py and Code/level_layouts.py
@@ -28,6 +29,12 @@ if not on_land:
     raise SystemExit(f"spawn {sx},{sy} is not on land: choose another in the level file")
 repo = Path(LV["publish"]["repo"])
 slot = LV["publish"].get("slot")
+# Never replace a level by accident: a level of this slug already in the game -> stop, unless --replace is given.
+already = (repo / "levels" / "Frostreach" / LV["slug"]).exists() or \
+    f"# {LV['slug']}" in (repo / "Code" / "LevelSelection.py").read_text(encoding="utf-8")
+if already and "--replace" not in sys.argv:
+    raise SystemExit(f"level {LV['slug']} is already in the game (levels/Frostreach/{LV['slug']}): not replaced. Give the "
+                     f"level file a new slug for a new level, or run publish.py <map> --replace to replace that one.")
 from tools.painted_map_pipeline.world_levels.review_web import _publish_playable  # noqa: E402
 res = _publish_playable(png, LV["slug"], LV["title"], tuple(slot) if slot else None, repo=repo)
 print(json.dumps(res, indent=1, default=str))
