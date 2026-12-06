@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review takes</title>
+<style>
+:root{color-scheme:dark;--bg:#14141a;--panel:#1d1d25;--ink:#e8e6ef;--dim:#9a97a8;--line:#33333f;--pick:#3ddc84;--bad:#ff5a5f;--sel:#f0c14a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,sans-serif}
+body{display:grid;grid-template-rows:auto auto 1fr auto;height:100%}
+header,footer{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 12px;background:var(--panel)}
+select,button{font:inherit;color:var(--ink);background:#2a2a35;border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer}
+#move{padding:8px 12px;border-bottom:1px solid var(--line)}
+#move h1{font-size:20px;margin:0 0 2px;display:inline}
+#move .p{color:var(--dim)}
+#move .note{color:var(--sel);margin-top:2px}
+#prog{color:var(--dim)}
+#stage{position:relative;min-height:0}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block}
+#heads{position:absolute;inset:0;display:grid;pointer-events:none}
+.col{border:2px solid transparent;border-radius:6px;pointer-events:auto;cursor:pointer;position:relative}
+.col.sel{border-color:var(--sel)}
+.col.pick{border-color:var(--pick)}
+.col .tag{position:absolute;top:4px;left:6px;background:#000a;padding:2px 8px;border-radius:4px;font-weight:600}
+.col .tag b{font-size:16px;margin-right:6px}
+.col .row{position:absolute;left:6px;color:var(--dim);background:#0008;padding:0 6px;border-radius:4px;font-size:12px}
+.lab{margin-left:6px;padding:0 6px;border-radius:4px;font-size:12px}
+.lab.potential{background:var(--pick);color:#000}.lab.garbage{background:var(--bad);color:#000}
+footer kbd{background:#2a2a35;border:1px solid var(--line);border-radius:4px;padding:0 5px;font:12px monospace}
+#frame{min-width:8em}
+#msg{color:var(--sel)}
+</style>
+</head>
+<body>
+<header>
+ <select id="set"></select>
+ <label><input type="checkbox" id="pinned" checked> guard-pinned only</label>
+ <button id="prev">← prev</button><button id="next">next →</button><button id="todo">next undecided</button>
+ <span id="prog"></span><span id="msg"></span>
+</header>
+<div id="move"><h1 id="gname">…</h1> <span class="p" id="prompt"></span><div class="note" id="note"></div></div>
+<div id="stage"><canvas id="view"></canvas><div id="heads"></div></div>
+<footer>
+ <span><kbd>1</kbd>…<kbd>9</kbd> pick take</span><span><kbd>X</kbd> all bad</span><span><kbd>U</kbd> clear</span>
+ <span><kbd>B</kbd> barb bad (selected)</span><span><kbd>N</kbd> note</span><span><kbd>P</kbd> pose from this frame</span>
+ <span><kbd>←</kbd><kbd>→</kbd> move</span><span><kbd>Space</kbd> pause</span><span><kbd>,</kbd><kbd>.</kbd> frame</span>
+ <span id="frame"></span>
+</footer>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { BVHLoader } from "three/addons/loaders/BVHLoader.js";
+import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
+
+const $ = (id) => document.getElementById(id);
+const bvhLoader = new BVHLoader(), gltfLoader = new GLTFLoader(), Y = new THREE.Vector3(0, 1, 0);
+const renderer = new THREE.WebGLRenderer({ canvas: $("view"), antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setScissorTest(true);
+const clock = new THREE.Clock();
+let data = null, groups = [], gi = 0, tiles = [], sel = 0, t = 0, playing = true, seq = 0, base = { path: null, scene: null };
+const enc = encodeURIComponent;
+
+function scene() {
+  const s = new THREE.Scene();
+  s.background = new THREE.Color(0x14141a);
+  s.add(new THREE.HemisphereLight(0xffffff, 0x303038, 1.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(2, 4, 3); s.add(sun);
+  return s;
+}
+// the anim web's stick figure (anim.html mannequin)
+function mannequin(rootBone) {
+  const mat = new THREE.MeshBasicMaterial({ color: 0xf0c14a });
+  rootBone.traverse((bone) => {
+    if (!bone.isBone || bone.name === "Root") return;
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(3.5, 8, 6), mat); dot.frustumCulled = false; bone.add(dot);
+    for (const child of bone.children) {
+      if (!child.isBone) continue;
+      const len = child.position.length(); if (len < 1e-3) continue;
+      const w = Math.max(Math.min(len * 0.22, 6), 1.2);
+      const box = new THREE.Mesh(new THREE.BoxGeometry(w, len, w), mat); box.frustumCulled = false;
+      box.position.copy(child.position).multiplyScalar(0.5);
+      box.quaternion.setFromUnitVectors(Y, child.position.clone().normalize());
+      bone.add(box);
+    }
+  });
+}
+// camera on the box the figure sweeps over its clip (sampled), so travel and jumps stay in view
+function aim(tile, obj, mixer, dur) {
+  const box = new THREE.Box3();
+  for (let k = 0; k <= 8; k++) { mixer.setTime(dur * k / 8); obj.updateMatrixWorld(true); box.union(new THREE.Box3().setFromObject(obj)); }
+  mixer.setTime(0);
+  const size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+  const span = Math.max(size.x, size.y, size.z, 0.2);
+  tile.cam = new THREE.PerspectiveCamera(38, 1, 0.01, span * 80);
+  tile.cam.position.set(mid.x + span * 0.8, mid.y + span * 0.35, mid.z + span * 2.6);
+  tile.cam.lookAt(mid);
+  const grid = new THREE.GridHelper(span * 3, 12, 0x3a3a48, 0x25252f); grid.position.y = box.min.y; tile.scene.add(grid);
+}
+async function loadBase(path) {
+  if (base.path === path) return base.scene;
+  const g = await gltfLoader.loadAsync("/glb?path=" + enc(path));
+  g.scene.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+  base = { path, scene: g.scene };
+  return g.scene;
+}
+async function stickTile(take) {
+  const parsed = await bvhLoader.loadAsync("/bvh?path=" + enc(take.bvh));
+  const tile = { scene: scene() }, wrap = new THREE.Group(); wrap.scale.setScalar(0.01);
+  const root = parsed.skeleton.bones[0]; mannequin(root); wrap.add(root); tile.scene.add(wrap);
+  tile.mixer = new THREE.AnimationMixer(wrap); tile.mixer.clipAction(parsed.clip).play();
+  tile.dur = parsed.clip.duration; tile.n = parsed.clip.tracks[0].times.length;
+  aim(tile, wrap, tile.mixer, tile.dur);
+  return tile;
+}
+async function barbTile(take) {
+  const b = await loadBase(data.base), f = await gltfLoader.loadAsync("/glb?path=" + enc(take.glb));
+  const tile = { scene: scene() }, root = cloneSkinned(b); tile.scene.add(root);
+  const clip = f.animations.find((a) => a.name === take.clip) || f.animations[0];
+  tile.mixer = new THREE.AnimationMixer(root); tile.mixer.clipAction(clip).play(); tile.dur = clip.duration;
+  aim(tile, root, tile.mixer, tile.dur);
+  return tile;
+}
+function status(take) { return take.labels.includes("potential") ? "potential" : take.labels.includes("garbage") ? "garbage" : ""; }
+function decided(g) { return g.takes.some((x) => status(x) === "potential") || g.takes.every((x) => status(x) === "garbage"); }
+function heads() {
+  const g = groups[gi], n = g.takes.length;
+  $("heads").style.gridTemplateColumns = `repeat(${n}, minmax(0,1fr))`;
+  $("heads").innerHTML = g.takes.map((x, i) => {
+    const st = status(x), mb = x.mapped.includes("garbage");
+    return `<div class="col${i === sel ? " sel" : ""}${st === "potential" ? " pick" : ""}" data-i="${i}">
+      <span class="tag"><b>${i + 1}</b>${x.clip.replace(/</g, "")}${st ? `<span class="lab ${st}">${st === "potential" ? "picked" : "bad"}</span>` : ""}${mb ? `<span class="lab garbage">barb bad</span>` : ""}</span>
+      <span class="row" style="top:30px">stick</span><span class="row" style="top:calc(50% + 4px)">barb</span></div>`;
+  }).join("");
+  const done = groups.filter(decided).length;
+  $("prog").textContent = `move ${gi + 1} / ${groups.length} · decided ${done}`;
+}
+async function show(i) {
+  gi = Math.max(0, Math.min(groups.length - 1, i)); sel = 0; t = 0;
+  const g = groups[gi], my = ++seq;
+  $("gname").textContent = g.group; $("prompt").textContent = g.prompt; $("note").textContent = g.note ? "note: " + g.note : "";
+  $("msg").textContent = "loading…"; tiles = []; heads();
+  const made = await Promise.all(g.takes.map(async (x) => ({ stick: await stickTile(x), barb: await barbTile(x).catch(() => null) })));
+  if (my !== seq) return;
+  tiles = made; $("msg").textContent = made.some((m) => !m.barb) ? "some barb clips missing" : "";
+}
+function draw() {
+  const W = $("stage").clientWidth, H = $("stage").clientHeight;
+  if (renderer.domElement.width !== Math.floor(W * renderer.getPixelRatio())) renderer.setSize(W, H, false);
+  renderer.setScissor(0, 0, W, H); renderer.setViewport(0, 0, W, H); renderer.setClearColor(0x14141a); renderer.clear();
+  if (playing) t += clock.getDelta(); else clock.getDelta();
+  const n = tiles.length; if (!n) return;
+  const cw = W / n, rh = H / 2;
+  tiles.forEach((m, i) => {
+    [[m.stick, rh], [m.barb, 0]].forEach(([tile, y]) => {
+      if (!tile) return;
+      tile.mixer.setTime(t % tile.dur);
+      tile.cam.aspect = cw / rh; tile.cam.updateProjectionMatrix();
+      renderer.setViewport(i * cw + 2, y + 2, cw - 4, rh - 4); renderer.setScissor(i * cw + 2, y + 2, cw - 4, rh - 4);
+      renderer.render(tile.scene, tile.cam);
+    });
+  });
+  const s = tiles[sel]?.stick; if (s) { const f = Math.round((t % s.dur) / s.dur * (s.n - 1)); $("frame").textContent = `frame ${f + 1} / ${s.n}`; }
+}
+renderer.setAnimationLoop(draw);
+
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j;
+}
+async function setStatus(take, st) {
+  const keep = take.labels.filter((l) => l !== "potential" && l !== "garbage");
+  const j = await post("/api/tags", { clip: take.clip, labels: st ? [...keep, st] : keep });
+  take.labels = j.source;
+}
+async function decide(fn) {
+  try { await fn(); heads(); $("msg").textContent = "saved"; } catch (e) { $("msg").textContent = "not saved: " + e.message; }
+}
+function frameNow() { const s = tiles[sel]?.stick; return s ? Math.round((t % s.dur) / s.dur * (s.n - 1)) : 0; }
+
+addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  const g = groups[gi]; if (!g) return;
+  const k = e.key.toLowerCase();
+  if (/^[1-9]$/.test(k) && +k <= g.takes.length) {
+    const i = +k - 1; sel = i;
+    decide(async () => { for (const [j, x] of g.takes.entries()) { const want = j === i ? "potential" : status(x) === "potential" ? "" : status(x); if (want !== status(x)) await setStatus(x, want); } });
+  } else if (k === "x") decide(async () => { for (const x of g.takes) await setStatus(x, "garbage"); });
+  else if (k === "u") decide(async () => { for (const x of g.takes) await setStatus(x, ""); });
+  else if (k === "b") {
+    const x = g.takes[sel], on = !x.mapped.includes("garbage");
+    decide(async () => { const j = await post("/api/tags", { clip: x.clip, character: data.character, version: data.snapshot, labels: on ? ["garbage"] : [] }); x.mapped = j.mapped || []; });
+  } else if (k === "n") {
+    const text = prompt("Note for " + g.group, g.note || ""); if (text === null) return;
+    decide(async () => { await post("/api/review_note", { set: data.name, group: g.group, text }); g.note = text.trim(); $("note").textContent = g.note ? "note: " + g.note : ""; });
+  } else if (k === "p") {
+    playing = false; const f = frameNow();
+    const name = prompt(`Pose from ${g.takes[sel].clip}, frame ${f + 1}. Pose name (e.g. boxing_guard, stand):`, ""); if (!name) return;
+    decide(async () => { await post("/api/review_note", { set: data.name, group: g.group, pose: { pose: name.trim(), clip: g.takes[sel].clip, frame: f } }); });
+  } else if (e.key === "ArrowRight") show(gi + 1);
+  else if (e.key === "ArrowLeft") show(gi - 1);
+  else if (e.key === " ") { playing = !playing; e.preventDefault(); }
+  else if (k === "," || k === ".") {
+    playing = false; const s = tiles[sel]?.stick; if (s) t = Math.max(0, t + (k === "." ? 1 : -1) * s.dur / (s.n - 1));
+  } else return;
+  e.preventDefault();
+});
+$("heads").addEventListener("click", (e) => { const c = e.target.closest(".col"); if (c) { sel = +c.dataset.i; heads(); } });
+$("prev").onclick = () => show(gi - 1);
+$("next").onclick = () => show(gi + 1);
+$("todo").onclick = () => { const k = groups.findIndex((g, i) => i > gi && !decided(g)); show(k >= 0 ? k : groups.findIndex((g) => !decided(g))); };
+$("pinned").onchange = () => { filter(); show(0); };
+$("set").onchange = () => load($("set").value);
+
+function filter() {
+  const pinned = $("pinned").checked;
+  groups = data.groups.filter((g) => !pinned || /_pin$|footpin|^guard_|^stand_/.test(g.group));
+}
+async function load(name) {
+  data = await (await fetch("/api/review?set=" + enc(name))).json();
+  filter(); show(0);
+}
+const sets = (await (await fetch("/api/review")).json()).sets;
+$("set").innerHTML = sets.map((s) => `<option value="${s.name}">${s.title}</option>`).join("");
+if (sets.length) load(sets[0].name); else $("msg").textContent = "no review sets (anim_library/review_sets.json)";
+</script>
+</body>
+</html>

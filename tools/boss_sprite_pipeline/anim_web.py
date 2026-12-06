@@ -38,6 +38,7 @@ from tools.boss_sprite_pipeline.rigging.blocks.settings import SettingError, sch
 PIPE = Path(__file__).resolve().parent
 REPO = PIPE.parents[1]
 WEB = PIPE / "web" / "anim.html"
+REVIEW_WEB = PIPE / "web" / "review.html"
 NAME = __import__("re").compile(r"^[A-Za-z0-9_\-]+$")
 LOG_KEEP = 400
 CHECKS = ("pose", "bend", "reach", "gap", "crossing", "mirror", "jolt", "slide", "loop")
@@ -405,6 +406,64 @@ def bake_report(clip_id: str, cid: str) -> dict:
             "snapshots": snapshot_report(cid, clip_id)}
 
 
+# Review page (/review): the takes of one move side by side, picked with one key. Sets: anim_library/review_sets.json
+# (name, title, character, snapshot, bvh_dir, base, cells); labels go to tags.json (rigging/bake/tags.py), notes and
+# pose picks to anim_library/review_notes.json.
+TAKE = __import__("re").compile(r"^(.*)_(\d+)$")
+
+
+def review_sets() -> list[dict]:
+    p = library() / "review_sets.json"
+    return json.loads(p.read_text(encoding="utf-8"))["sets"] if p.is_file() else []
+
+
+def review_notes() -> dict:
+    p = library() / "review_notes.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {"notes": {}, "poses": []}
+
+
+def review_set(name: str) -> dict:
+    rs = next((r for r in review_sets() if r["name"] == name), None)
+    if rs is None:
+        raise KeyError(f"no review set {name}")
+    prompts = {}
+    for c in rs.get("cells", []):
+        for cell in json.loads(resolve_rel(c).read_text(encoding="utf-8")):
+            prompts[cell["name"]] = cell["prompt"]
+            prompts.setdefault(cell["name"].removesuffix("_pin"), cell["prompt"])
+    snap = snapshot_dir(rs["character"]) / rs["snapshot"]
+    groups = {}
+    for d in sorted(x for x in snap.iterdir() if x.is_dir()):
+        m = TAKE.match(d.name)
+        g = m.group(1) if m else d.name
+        groups.setdefault(g, []).append({
+            "clip": d.name,
+            "bvh": f"{rs['bvh_dir']}/{d.name}.bvh",
+            "glb": (d / f"{d.name}.glb").relative_to(generated()).as_posix(),
+            "labels": TAGS.get(d.name, None, None)["source"],
+            "mapped": TAGS.get(d.name, rs["character"], rs["snapshot"])["mapped"] or []})
+    notes = review_notes()
+    return {**{k: rs[k] for k in ("name", "title", "character", "snapshot", "base")},
+            "groups": [{"group": g, "prompt": prompts.get(g, ""), "takes": t, "note": notes["notes"].get(f"{name}/{g}", "")}
+                       for g, t in groups.items()],
+            "poses": [p for p in notes["poses"] if p.get("set") == name]}
+
+
+def review_save_note(name: str, group: str, text: str = "", pose: dict | None = None) -> dict:
+    notes = review_notes()
+    if pose:
+        notes["poses"] = [p for p in notes["poses"] if not (p.get("set") == name and p.get("pose") == pose.get("pose"))]
+        notes["poses"].append({**pose, "set": name, "group": group})
+    else:
+        key = f"{name}/{group}"
+        if text.strip():
+            notes["notes"][key] = text.strip()
+        else:
+            notes["notes"].pop(key, None)
+    (library() / "review_notes.json").write_text(json.dumps(notes, indent=1), encoding="utf-8")
+    return notes
+
+
 def snapshot_dir(cid: str) -> Path:
     return paths.character_dir(cid) / "snapshots"
 
@@ -559,6 +618,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(data)
                 return
+            if url.path == "/review":
+                data = REVIEW_WEB.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            if url.path == "/api/review":
+                name = arg("set")
+                if not name:
+                    return self._json({"sets": [{"name": r["name"], "title": r.get("title", r["name"])} for r in review_sets()]})
+                return self._json(review_set(name))
             if url.path == "/api/state":
                 return self._json({"clips": clips_state(), "characters": characters_state(),
                                    "steps": rig_steps(), "jobs": JOBS.snapshot(),
@@ -568,6 +641,8 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/bake":
                 return self._json(bake_report(arg("clip"), arg("character")))
             if url.path == "/bvh":
+                if arg("path"):
+                    return self._file(resolve_rel(arg("path")), "application/octet-stream")
                 clip = find_clip(arg("id"))
                 return self._file(resolve_rel(clip["bvh"]), "application/octet-stream")
             if url.path == "/glb":
@@ -623,6 +698,15 @@ class Handler(BaseHTTPRequestHandler):
                 JOBS.start("local", f"map {clip} → {cid}", work)
                 return self._json({"started": True})
 
+            if url.path == "/api/review_note":
+                name, group = str(body.get("set") or ""), str(body.get("group") or "")
+                if not NAME.match(name) or not NAME.match(group):
+                    return self._json({"error": "bad set or group"}, 400)
+                pose = body.get("pose")
+                if pose is not None and not (isinstance(pose, dict) and NAME.match(str(pose.get("pose", "")))
+                                             and NAME.match(str(pose.get("clip", ""))) and isinstance(pose.get("frame"), int)):
+                    return self._json({"error": "pose needs pose, clip, frame"}, 400)
+                return self._json(review_save_note(name, group, str(body.get("text") or ""), pose))
             if url.path == "/api/tags":
                 clip = str(body.get("clip") or "")
                 cid, ver = body.get("character") or None, body.get("version") or None
