@@ -1528,9 +1528,9 @@ class IceFog(Scene):
 
     def __init__(self):
         super().__init__()
+        self.region = None
         self.ordeal = None
         self.debug = None
-        self.drip = None
         self.ghost = None
         self.wraps = 0
         self._fast_pushed = False
@@ -1540,9 +1540,8 @@ class IceFog(Scene):
         from pathlib import Path
 
         from ice_fog.config import ordeal_config_from_dict
-        from ice_fog.fluid_fog import FogFluidDrip
         from ice_fog.geometry import FogCircle
-        from ice_fog.ordeal import FogOrdeal
+        from ice_fog.runtime import FogRegion
         from Settings import DEBUG_PIN_WIND_DIRECTION, DEBUG_PIN_WIND_INTENSITY
 
         hero = level.player.hitbox.center
@@ -1554,12 +1553,11 @@ class IceFog(Scene):
             / "ordeal_wrap.json"
         )
         data = json.loads(fixture.read_text(encoding="utf-8"))
-        cfg = ordeal_config_from_dict(data)
-        r = max(float(cfg.circle.r or 0), float(self.CIRCLE_RADIUS))
-        cfg.circle = FogCircle(float(hero[0]), float(hero[1]), r)
-        self.ordeal = FogOrdeal(cfg)
+        r = max(float(data["circle"]["r"]), float(self.CIRCLE_RADIUS))
+        cfg = ordeal_config_from_dict(data, circle=FogCircle(float(hero[0]), float(hero[1]), r))
+        self.region = FogRegion(level, cfg)
+        self.ordeal = self.region.ordeal
         self.debug = _IceFogDebugDraw(self.ordeal)
-        self.drip = FogFluidDrip()
         level.ice_fog = self.ordeal
         level.layout_manager.visible_sprites.ice_fog_debug = self.debug
 
@@ -1571,20 +1569,11 @@ class IceFog(Scene):
         self._wind_dir = float(DEBUG_PIN_WIND_DIRECTION)
         self._wind_intensity = float(DEBUG_PIN_WIND_INTENSITY)
 
-        fluid = getattr(level, "fluid_smoke", None)
-        self.drip.attach(fluid)
-        self.drip.burst(fluid, self.ordeal.circle)
-
         # Ghost just outside the east rim — walks in and attacks.
         self.ghost = spawn_at(level, "ice_ghost", int(r + 40), 0)
 
-        # Start tangled at center (whisper fires once).
-        now = pygame.time.get_ticks()
-        for event in self.ordeal.update_position(hero[0], hero[1], now_ms=now):
-            if event.get("type") == "whisper":
-                dialogue = getattr(level, "dialogue", None)
-                if dialogue is not None:
-                    dialogue.push_whisper_line(event["line_id"], now)
+        # Start tangled at center (whisper fires once, fog fills).
+        self.region.tick(pygame.time.get_ticks())
 
     def tick(self, level, dt):
         from Settings import DEBUG_PIN_WIND_DIRECTION, DEBUG_PIN_WIND_INTENSITY
@@ -1602,32 +1591,12 @@ class IceFog(Scene):
             hero.direction.update(0, 0)
             hero.plant_sprite_on_hitbox()
 
-        if self.ordeal is None:
+        if self.region is None:
             return
-        now = pygame.time.get_ticks()
-        if self.drip is not None:
-            self.drip.tick(getattr(level, "fluid_smoke", None), self.ordeal.circle, now)
-
-        events = self.ordeal.update_position(
-            hero.hitbox.centerx, hero.hitbox.centery, now_ms=now
-        )
-        for event in events:
-            kind = event.get("type")
-            if kind == "teleported":
-                to = event.get("to")
-                if to is not None:
-                    hero.hitbox.center = (int(to[0]), int(to[1]))
-                    hero.velocity.update(0, 0)
-                    hero.direction.update(0, 0)
-                    hero.plant_sprite_on_hitbox()
-                    self.wraps += 1
-                    if self.debug is not None:
-                        self.debug.last_chord = (event.get("from"), to)
-            elif kind == "whisper":
-                dialogue = getattr(level, "dialogue", None)
-                line_id = event.get("line_id")
-                if dialogue is not None and line_id:
-                    dialogue.push_whisper_line(line_id, now)
+        self.region.tick(pygame.time.get_ticks())
+        self.wraps = self.region.teleports
+        if self.debug is not None:
+            self.debug.last_chord = self.region.last_chord
 
         self.lines = [
             f"tangled={int(bool(self.ordeal.tangled))} wraps={self.wraps} r={int(self.ordeal.circle.r)}",
@@ -1645,14 +1614,14 @@ class IceFog(Scene):
         level.layout_manager.visible_sprites.ice_fog_debug = None
         if getattr(level, "ice_fog", None) is self.ordeal:
             level.ice_fog = None
-        if self.drip is not None:
-            self.drip.detach(getattr(level, "fluid_smoke", None))
+        if self.region is not None:
+            self.region.close()
         weather = getattr(level, "weather", None)
         if weather is not None:
             weather.force_weather("clear", duration_s=1.0)
+        self.region = None
         self.ordeal = None
         self.debug = None
-        self.drip = None
         self.ghost = None
 
 

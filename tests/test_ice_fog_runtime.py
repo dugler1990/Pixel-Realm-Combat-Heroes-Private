@@ -1,0 +1,128 @@
+"""FogRegion: the ordeal's events applied to a level (hero moved, whisper pushed, fog on and off)."""
+
+import json
+import sys
+from pathlib import Path
+
+import pygame
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CODE_DIR = REPO_ROOT / "Code"
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "ice_fog"
+if str(CODE_DIR) not in sys.path:
+    sys.path.insert(0, str(CODE_DIR))
+
+from ice_fog.config import ordeal_config_from_dict
+from ice_fog.fluid_fog import FOG_GROUND_GAIN
+from ice_fog.runtime import FogRegion
+
+
+class _Hero:
+    def __init__(self, x, y):
+        self.hitbox = pygame.Rect(0, 0, 20, 20)
+        self.hitbox.center = (x, y)
+        self.velocity = pygame.math.Vector2(0, 0)
+        self.direction = pygame.math.Vector2(1, 0)
+        self.planted = 0
+
+    def plant_sprite_on_hitbox(self):
+        self.planted += 1
+
+
+class _Dialogue:
+    def __init__(self):
+        self.lines = []
+
+    def push_whisper_line(self, line_id, now_ms):
+        self.lines.append(line_id)
+
+
+class _Fluid:
+    def __init__(self):
+        self.ground_gain = 1.0
+        self.splats = 0
+
+    def queue_splat(self, world_pos, *, amount=1.0, radius_px=48.0, rise=0.35):
+        self.splats += 1
+
+
+class _Level:
+    def __init__(self, x=200, y=200):
+        self.player = _Hero(x, y)
+        self.dialogue = _Dialogue()
+        self.fluid_smoke = _Fluid()
+
+
+def _region(name="ordeal_wrap.json", walkable=None, **changes):
+    data = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+    data.update(changes)
+    level = _Level()
+    return level, FogRegion(level, ordeal_config_from_dict(data), walkable=walkable)
+
+
+def test_wrap_moves_the_hero_and_whispers_once():
+    level, region = _region()
+    region.tick(0)                                    # trapped at the centre
+    level.player.hitbox.center = (400, 200)           # walks out east
+    level.player.velocity.update(3, 0)
+    region.tick(1000)
+    hero = level.player
+    assert hero.hitbox.centerx < 200                  # west side
+    assert region.ordeal.circle.is_inside(*hero.hitbox.center)
+    assert (hero.velocity.length(), hero.direction.length()) == (0, 0)
+    assert hero.planted == 1
+    assert region.teleports == 1
+    assert region.last_chord[0] == (400, 200)
+    for t in (2000, 3000):
+        region.tick(t)
+    assert level.dialogue.lines == ["fog_enter"]
+
+
+def test_cooldown_also_moves_the_hero_back_in():
+    level, region = _region()
+    region.tick(0)
+    level.player.hitbox.center = (400, 200)
+    region.tick(1000)
+    level.player.hitbox.center = (400, 200)           # out again 100 ms later
+    region.tick(1100)
+    assert region.ordeal.circle.is_inside(*level.player.hitbox.center)
+    assert region.teleports == 1
+
+
+def test_landing_is_pulled_in_until_he_can_stand():
+    # Nothing west of x = 150 is walkable.
+    level, region = _region(walkable=lambda x, y: x >= 150)
+    region.tick(0)
+    level.player.hitbox.center = (400, 200)
+    region.tick(1000)
+    assert 150 <= level.player.hitbox.centerx < 158   # first inset step (8) that is walkable
+
+
+def test_thrown_hero_is_no_sequence_step():
+    level, region = _region("ordeal_sequence.json")
+    region.tick(0)
+    level.player.hitbox.center = (200, -50)
+    level.player.direction.update(0, 0)               # no input: knocked out
+    events = region.tick(1000)
+    assert "teleported" in [e["type"] for e in events]
+    assert "sequence_step" not in [e["type"] for e in events]
+
+
+def test_fog_takes_the_fluid_and_gives_it_back():
+    level, region = _region()
+    region.tick(0)
+    assert level.fluid_smoke.ground_gain == FOG_GROUND_GAIN
+    assert level.fluid_smoke.splats > 0
+    region.close()
+    assert level.fluid_smoke.ground_gain == 1.0
+
+
+def test_fog_clears_after_an_escape_unless_told_to_stay():
+    for stay, want in ((False, 1.0), (True, FOG_GROUND_GAIN)):
+        level, region = _region(release_after_wraps=1, fog_after_escape=stay)
+        region.tick(0)
+        level.player.hitbox.center = (400, 200)
+        events = region.tick(1000)
+        assert any(e["type"] == "escaped" for e in events)
+        region.tick(1100)
+        assert level.fluid_smoke.ground_gain == want, stay
