@@ -51,6 +51,14 @@ class FogOrdealConfig:
     track_sequence_on_wrap: bool = True
     # Fluid fog stays after an escape that does not re-arm. False: the fog clears for good.
     fog_after_escape: bool = False
+    # The clue: while he is trapped the wind blows the way of the next right step.
+    wind_clue: bool = False
+    # Wind strength held while the clue is on. None: the weather's own.
+    wind_clue_intensity: Optional[float] = None
+    # The route the clue follows. None: the first one.
+    clue_route: Optional[str] = None
+    # How hard the wind pushes the fog. None: FogFluidDrip's own (calm fog).
+    fog_wind_scale: Optional[float] = None
 
 
 def load_ordeal_config(path, circle: Optional[FogCircle] = None) -> FogOrdealConfig:
@@ -121,4 +129,8 @@ def ordeal_config_from_dict(data: Dict, circle: Optional[FogCircle] = None) -> F
         pad_order=order,
         track_sequence_on_wrap=bool(data.get("track_sequence_on_wrap", True)),
         fog_after_escape=bool(data.get("fog_after_escape", False)),
+        wind_clue=bool(data.get("wind_clue", False)),
+        wind_clue_intensity=_optional_number(data, "wind_clue_intensity", float),
+        clue_route=data.get("clue_route"),
+        fog_wind_scale=_optional_number(data, "fog_wind_scale", float),
     )

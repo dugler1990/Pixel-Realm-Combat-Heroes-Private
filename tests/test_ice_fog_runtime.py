@@ -126,3 +126,84 @@ def test_fog_clears_after_an_escape_unless_told_to_stay():
         assert any(e["type"] == "escaped" for e in events)
         region.tick(1100)
         assert level.fluid_smoke.ground_gain == want, stay
+
+
+# --- the puzzle (docs/PLAN_ice_fog.md step 4) ---
+
+from ice_fog.runtime import WIND_TOWARD
+
+
+class _Weather:
+    def __init__(self):
+        self.wind_direction = 33.0
+        self.wind_intensity = 1.5
+
+
+def _puzzle():
+    level, region = _region("ordeal_puzzle.json")
+    level.weather = _Weather()
+    return level, region
+
+
+def _walk_out(level, region, heading, now_ms):
+    """From the centre, walk out of the circle one way. Returns the tick's event types."""
+    dx, dy = {"N": (0, -1), "E": (1, 0), "S": (0, 1), "W": (-1, 0)}[heading]
+    level.player.hitbox.center = (200, 200)
+    level.player.direction.update(dx, dy)
+    region.tick(now_ms)
+    level.player.hitbox.center = (200 + dx * 140, 200 + dy * 140)
+    level.player.direction.update(dx, dy)
+    return [e["type"] for e in region.tick(now_ms + 500)]
+
+
+def test_wind_points_to_the_next_right_step_and_is_given_back():
+    level, region = _puzzle()
+    region.tick(0)
+    assert level.weather.wind_direction == WIND_TOWARD["N"]
+    assert level.weather.wind_intensity == 8.0
+    _walk_out(level, region, "N", 1000)
+    assert level.weather.wind_direction == WIND_TOWARD["E"]
+    _walk_out(level, region, "E", 2000)
+    assert level.weather.wind_direction == WIND_TOWARD["N"]
+    types = _walk_out(level, region, "N", 3000)
+    assert "escaped" in types and "teleported" not in types
+    assert (level.weather.wind_direction, level.weather.wind_intensity) == (33.0, 1.5)
+    assert level.dialogue.lines == ["fog_enter", "fog_step", "fog_step", "fog_escape"]
+    assert region.teleports == 2
+    assert not region.ordeal.circle.is_inside(*level.player.hitbox.center)
+
+
+def test_wrong_step_turns_the_wind_back_to_the_first():
+    level, region = _puzzle()
+    region.tick(0)
+    _walk_out(level, region, "N", 1000)
+    types = _walk_out(level, region, "S", 2000)              # wrong: E was next
+    assert "sequence_reset" in types and "escaped" not in types
+    assert level.weather.wind_direction == WIND_TOWARD["N"]
+    assert level.dialogue.lines[-1] == "fog_reset"
+    assert region.ordeal.tangled
+
+
+def test_hints_then_release_if_he_never_solves_it():
+    level, region = _puzzle()
+    region.tick(0)
+    for i in range(10):
+        types = _walk_out(level, region, "S", 1000 * (i + 1))   # always wrong
+    assert "fog_hint_wind" in level.dialogue.lines
+    assert "fog_hint_follow" in level.dialogue.lines
+    assert "escaped" in types
+    assert not region.ordeal.tangled
+    assert level.weather.wind_direction == 33.0
+
+
+def test_close_gives_the_wind_back():
+    level, region = _puzzle()
+    region.tick(0)
+    region.close()
+    assert (level.weather.wind_direction, level.weather.wind_intensity) == (33.0, 1.5)
+
+
+def test_fog_wind_scale_from_the_config():
+    level, region = _puzzle()
+    region.tick(0)
+    assert level.fluid_smoke.wind_scale == 0.10

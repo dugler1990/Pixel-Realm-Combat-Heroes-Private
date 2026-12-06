@@ -120,6 +120,20 @@ class FogOrdeal:
             events.extend(self._escape("release"))
         return events
 
+    def next_step(self, route_name: Optional[str] = None) -> Optional[str]:
+        """The next right direction on a route (the first route when no name). None: no routes."""
+        routes = self.path.routes
+        if not routes:
+            return None
+        route = next((r for r in routes if r.name == route_name), routes[0])
+        sequence = list(route.sequence)
+        done = list(self.path.steps)
+        if not sequence:
+            return None
+        if done == sequence[: len(done)] and len(done) < len(sequence):
+            return sequence[len(done)]
+        return sequence[0]          # he is on another route, or nowhere: this one starts over
+
     def complete_escape(self) -> List[Dict]:
         if not self.tangled:
             return []

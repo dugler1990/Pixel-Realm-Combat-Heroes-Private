@@ -19,6 +19,11 @@ from ice_fog.ordeal import FogOrdeal
 
 Point = Tuple[float, float]
 
+# Weather.wind_direction, degrees, for the wind to blow toward each side of the screen
+# (Weather.calculate_wind_force: x = cos, y = sin, y down). Read from the code, not yet seen
+# in a window.
+WIND_TOWARD = {"E": 0.0, "S": 90.0, "W": 180.0, "N": 270.0}
+
 
 def move_hero(hero, pos: Point) -> None:
     """Put the hero at a world point in one frame, standing still."""
@@ -39,7 +44,8 @@ class FogRegion:
         self.level = level
         self.config = config
         self.ordeal = FogOrdeal(config)
-        self.drip = FogFluidDrip()
+        self.drip = FogFluidDrip(wind_scale=config.fog_wind_scale)
+        self._weather_wind: Optional[Tuple[float, float]] = None   # the weather's own, while held
         # walkable(x, y): can the hero stand there. None: every landing point is taken as is.
         self.walkable = walkable
         self.teleports = 0                 # wraps since the region was built
@@ -67,12 +73,35 @@ class FogRegion:
                 dialogue = getattr(self.level, "dialogue", None)
                 if dialogue is not None and event.get("line_id"):
                     dialogue.push_whisper_line(event["line_id"], now_ms)
+        self._tick_wind()
         self._tick_fog(now_ms)
         return events
 
     def close(self) -> None:
-        """Give the fluid its own look back. Call when the level drops the region."""
+        """Give the fluid and the wind back. Call when the level drops the region."""
+        self._release_wind()
         self._set_fog(False)
+
+    # --- the wind clue ---
+
+    def _tick_wind(self) -> None:
+        """While he is trapped, hold the wind toward the next right step."""
+        weather = getattr(self.level, "weather", None)
+        step = self.ordeal.next_step(self.config.clue_route) if self.config.wind_clue else None
+        if weather is None or step is None or not self.ordeal.tangled:
+            self._release_wind()
+            return
+        if self._weather_wind is None:
+            self._weather_wind = (weather.wind_direction, weather.wind_intensity)
+        weather.wind_direction = WIND_TOWARD[step]
+        if self.config.wind_clue_intensity is not None:
+            weather.wind_intensity = self.config.wind_clue_intensity
+
+    def _release_wind(self) -> None:
+        weather = getattr(self.level, "weather", None)
+        if self._weather_wind is not None and weather is not None:
+            weather.wind_direction, weather.wind_intensity = self._weather_wind
+        self._weather_wind = None
 
     # --- the hero's landing point ---
 

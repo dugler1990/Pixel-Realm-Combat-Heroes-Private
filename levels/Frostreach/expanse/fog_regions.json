@@ -3,7 +3,20 @@
     {
       "circle": {"cx": 3682, "cy": 3781, "r": 600},
       "trap_radius": 300,
-      "whisper_on_enter": "fog_enter"
+      "step_by": "heading",
+      "escape_sequences": {"main": ["N", "E", "N"]},
+      "whisper_on_enter": "fog_enter",
+      "whisper_on_step": "fog_step",
+      "whisper_on_reset": "fog_reset",
+      "whisper_on_escape": "fog_escape",
+      "hints": [
+        {"wraps": 3, "line": "fog_hint_wind"},
+        {"wraps": 6, "line": "fog_hint_follow"}
+      ],
+      "release_after_wraps": 10,
+      "wind_clue": true,
+      "wind_clue_intensity": 8.0,
+      "fog_wind_scale": 0.10
     }
   ]
 }

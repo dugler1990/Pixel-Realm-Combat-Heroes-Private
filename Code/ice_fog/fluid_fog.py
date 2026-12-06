@@ -81,12 +81,15 @@ class FogFluidDrip:
         amount: float = AMOUNT,
         radius_px: float = RADIUS_PX,
         rise: float = RISE,
+        wind_scale: Optional[float] = None,
     ):
         self.interval_ms = int(interval_ms)
         self.splats_per_drip = int(splats_per_drip)
         self.amount = float(amount)
         self.radius_px = float(radius_px)
         self.rise = float(rise)
+        # How hard the wind pushes the fog. None: FOG_WIND_SCALE (calm).
+        self.wind_scale = FOG_WIND_SCALE if wind_scale is None else float(wind_scale)
         self._last_ms = -10**9
         self._saved = None
 
@@ -100,7 +103,7 @@ class FogFluidDrip:
         fluid.den_dissipation = FOG_DEN_DISSIPATION
         fluid.curl_strength = FOG_CURL_STRENGTH
         fluid.buoyancy = FOG_BUOYANCY
-        fluid.wind_scale = FOG_WIND_SCALE
+        fluid.wind_scale = self.wind_scale
         fluid.rise_uv = FOG_RISE_UV
         fluid.cool_rgb = FOG_COOL_RGB
         fluid.warm_rgb = FOG_WARM_RGB

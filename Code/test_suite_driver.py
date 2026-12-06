@@ -1523,8 +1523,10 @@ class IceFog(Scene):
     FAST_SECONDS = 0.8
     GRASS = False
     HOUR = 14
-    # Fixture ordeal_wrap.json uses r=120; scene play needs at least 2x that.
+    # The fixtures use r=120; scene play needs at least 2x that.
     CIRCLE_RADIUS = 240.0
+    FIXTURE = "ordeal_wrap.json"
+    GHOST = True
 
     def __init__(self):
         super().__init__()
@@ -1533,6 +1535,7 @@ class IceFog(Scene):
         self.debug = None
         self.ghost = None
         self.wraps = 0
+        self.seen = {}              # event type -> count
         self._fast_pushed = False
 
     def setup(self, level):
@@ -1550,7 +1553,7 @@ class IceFog(Scene):
             / "tests"
             / "fixtures"
             / "ice_fog"
-            / "ordeal_wrap.json"
+            / self.FIXTURE
         )
         data = json.loads(fixture.read_text(encoding="utf-8"))
         r = max(float(data["circle"]["r"]), float(self.CIRCLE_RADIUS))
@@ -1570,7 +1573,8 @@ class IceFog(Scene):
         self._wind_intensity = float(DEBUG_PIN_WIND_INTENSITY)
 
         # Ghost just outside the east rim — walks in and attacks.
-        self.ghost = spawn_at(level, "ice_ghost", int(r + 40), 0)
+        if self.GHOST:
+            self.ghost = spawn_at(level, "ice_ghost", int(r + 40), 0)
 
         # Start tangled at center (whisper fires once, fog fills).
         self.region.tick(pygame.time.get_ticks())
@@ -1582,18 +1586,12 @@ class IceFog(Scene):
         weather.wind_direction = getattr(self, "_wind_dir", DEBUG_PIN_WIND_DIRECTION)
         weather.wind_intensity = getattr(self, "_wind_intensity", DEBUG_PIN_WIND_INTENSITY)
 
-        hero = level.player
-        if RUNTIME.fast_mode and not self._fast_pushed and self.ordeal is not None:
-            self._fast_pushed = True
-            c = self.ordeal.circle
-            hero.hitbox.center = (int(c.cx + c.r + 40), int(c.cy))
-            hero.velocity.update(0, 0)
-            hero.direction.update(0, 0)
-            hero.plant_sprite_on_hitbox()
-
         if self.region is None:
             return
-        self.region.tick(pygame.time.get_ticks())
+        if RUNTIME.fast_mode:
+            self._fast_script(level)
+        for event in self.region.tick(pygame.time.get_ticks()):
+            self.seen[event["type"]] = self.seen.get(event["type"], 0) + 1
         self.wraps = self.region.teleports
         if self.debug is not None:
             self.debug.last_chord = self.region.last_chord
@@ -1603,6 +1601,18 @@ class IceFog(Scene):
             f"snow={weather.weather_type}/{weather.weather_intensity} "
             f"wind={weather.wind_intensity:.1f}",
         ]
+
+    def _fast_script(self, level):
+        """Headless only: put him past the east rim once."""
+        if self._fast_pushed:
+            return
+        self._fast_pushed = True
+        hero = level.player
+        c = self.ordeal.circle
+        hero.hitbox.center = (int(c.cx + c.r + 40), int(c.cy))
+        hero.velocity.update(0, 0)
+        hero.direction.update(0, 0)
+        hero.plant_sprite_on_hitbox()
 
     def decide(self, level):
         if RUNTIME.fast_mode:
@@ -1623,6 +1633,101 @@ class IceFog(Scene):
         self.ordeal = None
         self.debug = None
         self.ghost = None
+
+
+class IceFogEscape(IceFog):
+    """The fog puzzle, right answer. The wind blows the way of the next right step (N, E, N in
+    ordeal_puzzle.json). Window: he plays it. Headless: the script walks SCRIPT, one exit from the
+    centre at a time. Named: --scenario ice_fog_escape."""
+
+    NAME = "ice_fog_escape"
+    WATCH = ("fog puzzle: walk out the way the wind blows, three times (N, E, N). the wind turns on a "
+             "right step; a wrong one closes the white in. the last right step lets him out.")
+    FAST_SECONDS = 3.0
+    FIXTURE = "ordeal_puzzle.json"
+    GHOST = False
+    SCRIPT = ("N", "E", "N")
+    _HEADINGS = {"N": (0, -1), "E": (1, 0), "S": (0, 1), "W": (-1, 0)}
+
+    def __init__(self):
+        super().__init__()
+        self._script_at = 0             # the next SCRIPT entry
+        self._script_centred = False    # he was put at the centre for it
+        self._last_exit_ms = None
+        self._wraps_at_escape = None
+
+    def _fast_script(self, level):
+        """One walked exit per two cooldowns, so every exit counts: centre, then past the rim."""
+        if self._script_at >= len(self.SCRIPT):
+            return
+        now = pygame.time.get_ticks()
+        pace = 2 * self.region.config.cooldown_ms
+        if self._last_exit_ms is not None and now - self._last_exit_ms < pace:
+            return
+        hero = level.player
+        c = self.ordeal.circle
+        dx, dy = self._HEADINGS[self.SCRIPT[self._script_at]]
+        if not self._script_centred:
+            hero.hitbox.center = (int(c.cx), int(c.cy))
+            self._script_centred = True
+        else:
+            hero.hitbox.center = (int(c.cx + dx * (c.r + 40)), int(c.cy + dy * (c.r + 40)))
+            self._script_centred = False
+            self._script_at += 1
+            self._last_exit_ms = now
+        hero.velocity.update(0, 0)
+        hero.direction.update(dx, dy)       # a walked exit, this way
+        hero.plant_sprite_on_hitbox()
+
+    def tick(self, level, dt):
+        super().tick(level, dt)
+        if self.ordeal is None:
+            return
+        if self.seen.get("escaped") and self._wraps_at_escape is None:
+            self._wraps_at_escape = self.wraps
+        steps = ",".join(self.ordeal.path.steps) or "-"
+        self.lines.append(f"steps={steps} next={self.ordeal.next_step()} "
+                          f"resets={self.seen.get('sequence_reset', 0)} escaped={self.seen.get('escaped', 0)}")
+
+    def _facts(self, level):
+        c = self.ordeal.circle
+        hx, hy = level.player.hitbox.center
+        return {
+            "escaped": self.seen.get("escaped", 0),
+            "resets": self.seen.get("sequence_reset", 0),
+            "wraps": self.wraps,
+            "wraps after escape": (self.wraps - self._wraps_at_escape) if self._wraps_at_escape is not None else None,
+            "tangled": bool(self.ordeal.tangled),
+            "outside": c.distance(hx, hy) > c.r,
+        }
+
+    def decide(self, level):
+        facts = self._facts(level)
+        details = "; ".join(f"{k} {v}" for k, v in facts.items())
+        if not RUNTIME.fast_mode:
+            return "probe", details
+        ok = (facts["escaped"] == 1 and facts["resets"] == 0 and facts["wraps"] == len(self.SCRIPT) - 1
+              and facts["wraps after escape"] == 0 and not facts["tangled"] and facts["outside"])
+        return ("pass" if ok else "fail"), details
+
+
+class IceFogWrong(IceFogEscape):
+    """The fog puzzle, wrong answer: N is right, S is not (E was next). He stays trapped.
+    Named: --scenario ice_fog_wrong."""
+
+    NAME = "ice_fog_wrong"
+    WATCH = "fog puzzle, wrong way: the white closes in, the wind goes back to the first way, he stays trapped."
+    FAST_SECONDS = 2.5
+    SCRIPT = ("N", "S")
+
+    def decide(self, level):
+        facts = self._facts(level)
+        details = "; ".join(f"{k} {v}" for k, v in facts.items())
+        if not RUNTIME.fast_mode:
+            return "probe", details
+        ok = (facts["resets"] >= 1 and facts["escaped"] == 0 and facts["wraps"] >= 1
+              and facts["tangled"] and not facts["outside"])
+        return ("pass" if ok else "fail"), details
 
 
 SCENARIOS = (KnockbackMass, ArrowsStop, PlateShove, ArrowsWhereDrawn, PointsVsCapsules, PlateStops,
@@ -3663,7 +3768,7 @@ class WaterFloe(_Steps):
 # Named only. A full combat run does not dig a hole or open the fog circle.
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
                    PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk, SnowLand, SnowMonsters, Wave, IceFog,
-                   RunStamina, WaterWade, WaterSwim, WaterEdges, WaterDive, WaterFloe)
+                   IceFogEscape, IceFogWrong, RunStamina, WaterWade, WaterSwim, WaterEdges, WaterDive, WaterFloe)
 
 
 # --- conditions ------------------------------------------------------------------------------------
