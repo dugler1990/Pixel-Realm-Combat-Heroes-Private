@@ -30,6 +30,12 @@ select,button{font:inherit;color:var(--ink);background:#2a2a35;border:1px solid 
 footer kbd{background:#2a2a35;border:1px solid var(--line);border-radius:4px;padding:0 5px;font:12px monospace}
 #frame{min-width:8em}
 #msg{color:var(--sel)}
+.lab.kept{background:#7aa7ff;color:#000}
+#findbox{position:relative}#find{font:inherit;color:var(--ink);background:#2a2a35;border:1px solid var(--line);border-radius:6px;padding:4px 8px;width:16em}
+#found{position:absolute;top:100%;left:0;z-index:5;background:var(--panel);border:1px solid var(--line);border-radius:6px;max-height:60vh;overflow:auto;min-width:28em;display:none}
+#found div{padding:4px 10px;cursor:pointer}#found div:hover{background:#2a2a35}#found .m{color:#7aa7ff;font-weight:600}#found .d{color:var(--dim)}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px}
+dialog input{font:inherit;color:var(--ink);background:#2a2a35;border:1px solid var(--line);border-radius:6px;padding:4px 8px;width:24em;display:block;margin:4px 0 10px}
 </style>
 </head>
 <body>
@@ -38,12 +44,20 @@ footer kbd{background:#2a2a35;border:1px solid var(--line);border-radius:4px;pad
  <label><input type="checkbox" id="pinned" checked> guard-pinned only</label>
  <button id="prev">← prev</button><button id="next">next →</button><button id="todo">next undecided</button>
  <button id="none" title="No take does it: generate this move again with a new prompt (key 0)">none: redo prompt</button>
+ <button id="keepb" title="Keep the selected take for another move (key K)">keep for move…</button>
+ <span id="findbox"><input id="find" placeholder="kept: search moves, notes…" autocomplete="off"><div id="found"></div></span>
  <span id="prog"></span><span id="msg"></span>
 </header>
+<dialog id="keepd"><form method="dialog">
+ <div id="keept"></div>
+ <label>Move (type to search)<input id="keepm" list="movelist" required></label><datalist id="movelist"></datalist>
+ <label>Why / note (optional)<input id="keepn"></label>
+ <button value="ok">keep</button> <button value="cancel" formnovalidate>cancel</button>
+</form></dialog>
 <div id="move"><h1 id="gname">…</h1> <span class="p" id="prompt"></span><div class="note" id="note"></div></div>
 <div id="stage"><canvas id="view"></canvas><div id="heads"></div></div>
 <footer>
- <span><kbd>1</kbd>…<kbd>9</kbd> pick take</span><span><kbd>0</kbd> none: redo prompt</span><span><kbd>X</kbd> all bad</span><span><kbd>U</kbd> clear</span>
+ <span><kbd>1</kbd>…<kbd>9</kbd> pick take</span><span><kbd>0</kbd> none: redo prompt</span><span><kbd>K</kbd> keep for move</span><span><kbd>X</kbd> all bad</span><span><kbd>U</kbd> clear</span>
  <span><kbd>B</kbd> barb bad (selected)</span><span><kbd>N</kbd> note</span><span><kbd>P</kbd> pose from this frame</span>
  <span><kbd>←</kbd><kbd>→</kbd> move</span><span><kbd>Space</kbd> pause</span><span><kbd>,</kbd><kbd>.</kbd> frame</span>
  <span id="frame"></span>
@@ -134,8 +148,9 @@ function heads() {
   $("heads").style.gridTemplateColumns = `repeat(${n}, minmax(0,1fr))`;
   $("heads").innerHTML = g.takes.map((x, i) => {
     const st = status(x), mb = x.mapped.includes("garbage");
+    const kp = (data.kept || []).filter((k) => k.set === data.name && k.clip === x.clip).map((k) => `<span class="lab kept">→ ${k.move.replace(/</g, "")}</span>`).join("");
     return `<div class="col${i === sel ? " sel" : ""}${st === "potential" ? " pick" : ""}" data-i="${i}">
-      <span class="tag"><b>${i + 1}</b>${x.clip.replace(/</g, "")}${st ? `<span class="lab ${st}">${st === "potential" ? "picked" : "bad"}</span>` : ""}${mb ? `<span class="lab garbage">barb bad</span>` : ""}</span>
+      <span class="tag"><b>${i + 1}</b>${x.clip.replace(/</g, "")}${st ? `<span class="lab ${st}">${st === "potential" ? "picked" : "bad"}</span>` : ""}${mb ? `<span class="lab garbage">barb bad</span>` : ""}${kp}</span>
       <span class="row" style="top:30px">stick</span><span class="row" style="top:calc(50% + 4px)">barb</span></div>`;
   }).join("");
   $("gname").innerHTML = g.group.replace(/</g, "") + (g.redo != null ? ` <span class="lab garbage">REDO${g.redo ? ": " + g.redo.replace(/</g, "") : ""}</span>` : "");
@@ -190,10 +205,36 @@ function redoNone(g) {   // no take is good enough: all bad, and the move goes b
   const why = prompt(`None of ${g.group} works: redo with a new prompt. What was wrong? (optional)`, g.redo || ""); if (why === null) return;
   decide(async () => { for (const x of g.takes) if (status(x) !== "garbage") await setStatus(x, "garbage"); await setRedo(g, true, why); });
 }
+function keepFor(g) {   // this take, kept in the roster of another move
+  const x = g.takes[sel]; if (!x) return;
+  const names = new Set([...(data.kept || []).map((k) => k.move), ...data.groups.map((y) => y.group)]);
+  $("movelist").innerHTML = [...names].sort().map((n) => `<option value="${n.replace(/"/g, "&quot;")}">`).join("");
+  $("keept").textContent = `Keep ${x.clip} (${g.group}) for another move`; $("keepm").value = ""; $("keepn").value = "";
+  playing = false; $("keepd").returnValue = ""; $("keepd").showModal();
+  $("keepd").onclose = () => {
+    const move = $("keepm").value.trim(); if ($("keepd").returnValue !== "ok" || !move) { playing = true; return; }
+    playing = true;
+    decide(async () => { const j = await post("/api/review_note", { set: data.name, group: g.group, keep: { clip: x.clip, move }, text: $("keepn").value }); data.kept = j.kept; });
+  };
+}
+function found() {
+  const q = $("find").value.trim().toLowerCase(), box = $("found");
+  const hits = (data?.kept || []).filter((k) => !q || `${k.move} ${k.note} ${k.clip} ${k.group} ${k.set}`.toLowerCase().includes(q));
+  box.innerHTML = hits.length ? hits.map((k, i) => `<div data-i="${data.kept.indexOf(k)}"><span class="m">${k.move.replace(/</g, "")}</span> · ${k.clip} <span class="d">(${k.set}) ${k.note.replace(/</g, "")}</span></div>`).join("")
+    : `<div class="d">${data?.kept?.length ? "no match" : "nothing kept yet (K on a take)"}</div>`;
+  box.style.display = "block";
+}
+async function jump(k) {   // open the kept take: its set, its move, the take selected
+  if (data.name !== k.set) { $("set").value = k.set; data = await (await fetch("/api/review?set=" + enc(k.set))).json(); filter(); }
+  let i = groups.findIndex((g) => g.group === k.group);
+  if (i < 0) { $("pinned").checked = false; filter(); i = groups.findIndex((g) => g.group === k.group); }
+  if (i < 0) { $("msg").textContent = "not in this set any more: " + k.clip; return; }
+  await show(i); sel = Math.max(0, groups[gi].takes.findIndex((x) => x.clip === k.clip)); heads();
+}
 function frameNow() { const s = tiles[sel]?.stick; return s ? Math.round((t % s.dur) / s.dur * (s.n - 1)) : 0; }
 
 addEventListener("keydown", (e) => {
-  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || $("keepd").open) return;
   const g = groups[gi]; if (!g) return;
   const k = e.key.toLowerCase();
   if (/^[1-9]$/.test(k) && +k <= g.takes.length) {
@@ -201,6 +242,7 @@ addEventListener("keydown", (e) => {
     decide(async () => { for (const [j, x] of g.takes.entries()) { const want = j === i ? "potential" : status(x) === "potential" ? "" : status(x); if (want !== status(x)) await setStatus(x, want); } });
   } else if (k === "x") decide(async () => { for (const x of g.takes) await setStatus(x, "garbage"); });
   else if (k === "0") redoNone(g);
+  else if (k === "k") keepFor(g);
   else if (k === "u") decide(async () => { for (const x of g.takes) await setStatus(x, ""); if (g.redo != null) await setRedo(g, false); });
   else if (k === "b") {
     const x = g.takes[sel], on = !x.mapped.includes("garbage");
@@ -222,6 +264,11 @@ addEventListener("keydown", (e) => {
 });
 $("heads").addEventListener("click", (e) => { const c = e.target.closest(".col"); if (c) { sel = +c.dataset.i; heads(); } });
 $("prev").onclick = () => show(gi - 1);
+$("keepb").onclick = (e) => { e.target.blur(); if (groups[gi]) keepFor(groups[gi]); };
+$("find").oninput = found; $("find").onfocus = found;
+$("find").onkeydown = (e) => { if (e.key === "Escape") { $("found").style.display = "none"; $("find").blur(); } };
+$("found").addEventListener("mousedown", (e) => { const d = e.target.closest("[data-i]"); if (!d) return; e.preventDefault(); $("found").style.display = "none"; $("find").blur(); jump(data.kept[+d.dataset.i]); });
+$("find").addEventListener("blur", () => setTimeout(() => { $("found").style.display = "none"; }, 150));
 $("none").onclick = (e) => { e.target.blur(); if (groups[gi]) redoNone(groups[gi]); };
 $("next").onclick = () => show(gi + 1);
 $("todo").onclick = () => { const k = groups.findIndex((g, i) => i > gi && !decided(g)); show(k >= 0 ? k : groups.findIndex((g) => !decided(g))); };

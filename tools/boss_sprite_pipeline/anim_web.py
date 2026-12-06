@@ -420,7 +420,7 @@ def review_sets() -> list[dict]:
 def review_notes() -> dict:
     p = library() / "review_notes.json"
     notes = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
-    return {"notes": {}, "poses": [], "redo": {}, **notes}
+    return {"notes": {}, "poses": [], "redo": {}, "kept": [], **notes}
 
 
 def review_set(name: str) -> dict:
@@ -450,13 +450,19 @@ def review_set(name: str) -> dict:
             "groups": [{"group": g, "prompt": prompts.get(g, ""), "takes": t, "note": notes["notes"].get(f"{name}/{g}", ""),
                         "redo": notes["redo"].get(f"{name}/{g}")}
                        for g, t in groups.items()],
-            "poses": [p for p in notes["poses"] if p.get("set") == name]}
+            "poses": [p for p in notes["poses"] if p.get("set") == name], "kept": notes["kept"]}
 
 
-def review_save_note(name: str, group: str, text: str = "", pose: dict | None = None, redo: bool | None = None) -> dict:
-    """redo: no take of this move is good enough; it is to be generated again with a new prompt (text = why)."""
+def review_save_note(name: str, group: str, text: str = "", pose: dict | None = None, redo: bool | None = None,
+                     keep: dict | None = None) -> dict:
+    """redo: no take of this move is good enough; it is to be generated again with a new prompt (text = why).
+    keep {clip, move, [remove]}: a take kept for another move (its roster), text = why; searchable on the page."""
     notes = review_notes()
-    if redo is not None:
+    if keep is not None:
+        notes["kept"] = [k for k in notes["kept"] if not (k["set"] == name and k["clip"] == keep["clip"] and k["move"] == keep["move"])]
+        if not keep.get("remove"):
+            notes["kept"].append({"move": keep["move"], "set": name, "group": group, "clip": keep["clip"], "note": text.strip()})
+    elif redo is not None:
         key = f"{name}/{group}"
         if redo:
             notes["redo"][key] = text.strip()
@@ -720,7 +726,12 @@ class Handler(BaseHTTPRequestHandler):
                 redo = body.get("redo")
                 if redo is not None and not isinstance(redo, bool):
                     return self._json({"error": "redo is true or false"}, 400)
-                return self._json(review_save_note(name, group, str(body.get("text") or ""), pose, redo))
+                keep = body.get("keep")
+                if keep is not None:
+                    if not (isinstance(keep, dict) and NAME.match(str(keep.get("clip", ""))) and str(keep.get("move", "")).strip()):
+                        return self._json({"error": "keep needs clip, move"}, 400)
+                    keep = {"clip": keep["clip"], "move": " ".join(str(keep["move"]).split())[:80], "remove": bool(keep.get("remove"))}
+                return self._json(review_save_note(name, group, str(body.get("text") or ""), pose, redo, keep))
             if url.path == "/api/tags":
                 clip = str(body.get("clip") or "")
                 cid, ver = body.get("character") or None, body.get("version") or None
