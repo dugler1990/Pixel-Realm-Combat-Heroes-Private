@@ -17,6 +17,9 @@ Visible hold after a scene is decided: 4s. Headless hold: 0. Results: `logs/test
 
 Scenes live in `test_suite_driver.py`. A full run is `SCENARIOS`: knockback_mass, arrows_stop, plate_shove, arrows_where_drawn, points_vs_capsules. A scene a full run must not include goes in `EXTRA_SCENARIOS` and is named with `--scenario` (e.g. `water_hole`, `ice_fog`, `wave`).
 
+Swimming scenes (EXTRA): `run_stamina`, `water_wade`, `water_swim`, `water_edges`, `water_dive`, `water_floe`. See
+`NOTES_water.md`.
+
 EXTRA scenes `carry_cube` and `spell_hurl`:
 
 ```

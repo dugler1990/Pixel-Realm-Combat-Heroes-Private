@@ -7,7 +7,8 @@ drops the shadow); the camera draws it from `player.mesh_skin` and blits the spr
 (CPU backend).
 
 Pack clips (tools/boss_sprite_pipeline/player_clips.py): `idle`, `move` and `run` (one stride each, in place),
-`attack` (weapon) and `cast` (magic), `jump` (the leap). A pack without one plays the clip it stands in for.
+`attack` (weapon) and `cast` (magic), `jump` (the leap); swimming (PLAN_swimming.md): `tread`, `swim`, `swim_fast`,
+`dive`, `climb_out`. A pack without one plays the clip it stands in for.
 """
 from __future__ import annotations
 
@@ -25,7 +26,8 @@ MODEL_FORWARD_DEG = -90.0
 
 
 # A clip a pack may lack (an older pack, a piece not re-exported yet) plays the one it stands in for.
-CLIP_FALLBACK = {"cast": "attack", "run": "move", "jump": "idle"}
+CLIP_FALLBACK = {"cast": "attack", "run": "move", "jump": "idle",
+                 "tread": "idle", "swim": "move", "swim_fast": "run", "dive": "jump", "climb_out": "idle"}
 
 
 def clip_in(ranges, clip):
@@ -35,11 +37,20 @@ def clip_in(ranges, clip):
     return clip
 
 
-def choose_clip(attacking, moving, attack_kind="attack", running=False, jumping=False):
-    """The clip his state plays: the leap (charge or air), then the attack's kind (attack or cast), then run or
-    move, then idle."""
+def choose_clip(attacking, moving, attack_kind="attack", running=False, jumping=False, swimming=False,
+                diving=False, climbing_out=False):
+    """The clip his state plays: the leap (charge or air), the dive, the climb out of the water, swimming (fast,
+    slow, treading), then the attack's kind (attack or cast), then run or move, then idle."""
     if jumping:
         return "jump"
+    if diving:
+        return "dive"
+    if climbing_out:
+        return "climb_out"
+    if swimming:
+        if moving:
+            return "swim_fast" if running else "swim"
+        return "tread"
     if attacking:
         return attack_kind
     if moving:
@@ -118,8 +129,10 @@ class PlayerMesh:
         jumping = charge is not None or leap is not None
         clip = clip_in(skin.pack.ranges, choose_clip(
             attacking, moved > 0.0, getattr(player, "attack_kind", "attack"),
-            bool(getattr(player, "running", False)), jumping))
-        if clip == "jump" and self.jump_timing:
+            bool(getattr(player, "running", False)), jumping, bool(getattr(player, "swimming", False)),
+            getattr(player, "_dive_runtime", None) is not None,
+            getattr(player, "_climb_out_runtime", None) is not None))
+        if clip == "jump" and self.jump_timing and jumping:
             self._jump_pose(charge, leap)
             return
         self._spring_from = None

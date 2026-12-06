@@ -40,10 +40,11 @@ def _body(feet=(100.0, 100.0)):
 
 @pytest.fixture
 def snow(monkeypatch):
-    """Deep snow for x < 500, water from there; the feet point stands for the cells under the feet."""
+    """Deep snow for x < 500, stone from there (no sink; water is deep since PLAN_swimming.md); the feet point
+    stands for the cells under the feet."""
     surfaces.reset()
     surfaces.set_surface((0, 0, 500, 500), "deep_snow")
-    surfaces.set_surface((500, 0, 500, 500), "water")
+    surfaces.set_surface((500, 0, 500, 500), "stone")
     surfaces.enabled = True
     monkeypatch.setattr(Support, "mesh_ground_feet", lambda body: body.feet)
     monkeypatch.setattr(sinking, "_foot_materials", lambda body, skin, cfg: [surfaces.material_at(*body.feet)])
@@ -100,17 +101,17 @@ def test_first_frame_snaps_then_it_eases_at_the_rate(snow):
     assert sinking.drawn_offset(body) == pytest.approx(deep * math.cos(math.radians(VIEW_ELEVATION_DEG)))
     assert sinking.mesh_clip(body) == (pytest.approx(deep), snow["sink_line_px"], tuple(mats["deep_snow"]["shadow"]))
 
-    body.feet = (510.0, 100.0)                  # a step onto water: under teleport_px, so it eases
+    body.feet = (510.0, 100.0)                  # a step onto stone: under teleport_px, so it eases
     sinking.update(body, DT)
     assert sinking.goal(body) == 0.0
     assert sinking.sink_px(body) == pytest.approx(deep - snow["sink_rate_px_s"] * DT)
-    assert sinking.speed_mul(body) == pytest.approx(mats["water"].get("speed_mul", 1.0))
+    assert sinking.speed_mul(body) == pytest.approx(mats["stone"].get("speed_mul", 1.0))
 
 
 def test_teleport_snaps(snow):
     body = _body()
     sinking.update(body, DT)
-    body.feet = (body.feet[0] + 500 + snow["teleport_px"], 100.0)     # onto the water, further than teleport_px
+    body.feet = (body.feet[0] + 500 + snow["teleport_px"], 100.0)     # onto the stone, further than teleport_px
     sinking.update(body, DT)
     assert sinking.sink_px(body) == 0.0
     assert sinking.mesh_clip(body) == (0.0, 0.0, (1.0, 1.0, 1.0))
@@ -157,7 +158,7 @@ def test_landing_buries_and_the_climb_ends_at_the_walking_sink(snow):
 
 
 def test_no_burial_where_the_ground_has_none(snow):
-    body = _body(feet=(600.0, 100.0))           # water
+    body = _body(feet=(600.0, 100.0))           # stone
     assert sinking.land(body, 1.0) is None
     assert not sinking.climbing(body)
     assert sinking.land(_body(), 0.0) is None    # no charge
@@ -206,10 +207,10 @@ def _sprite(feet=(100.0, 100.0)):
 
 @pytest.fixture
 def sprite_snow():
-    """Deep snow for x < 500, water from there; the real cells under the footprint."""
+    """Deep snow for x < 500, stone from there (no sink); the real cells under the footprint."""
     surfaces.reset()
     surfaces.set_surface((0, 0, 500, 500), "deep_snow")
-    surfaces.set_surface((500, 0, 500, 500), "water")
+    surfaces.set_surface((500, 0, 500, 500), "stone")
     surfaces.enabled = True
     yield surfaces.config()
     surfaces.reset()
@@ -246,7 +247,7 @@ def test_sunk_sprite_is_hit_where_it_is_drawn(sprite_snow):
     assert sinking.sunk_shape(body).mask is shape.mask      # the cut mask is kept
 
 
-def test_sprite_on_water_is_whole(sprite_snow):
+def test_sprite_on_stone_is_whole(sprite_snow):
     body = _sprite(feet=(700.0, 100.0))
     sinking.update(body, DT)
     assert sinking.sink_px(body) == 0.0
@@ -259,3 +260,29 @@ def test_mesh_body_has_no_sprite_cut(snow):
     sinking.update(body, DT)
     assert sinking.sink_px(body) > 0
     assert sinking.sprite_cut(body) is None
+
+
+def test_plunge_goes_under_then_comes_up_to_the_swim_sink(snow):
+    """swimming.entry: under to frac x height, then (update) up to the walking sink over dur."""
+    surfaces.set_surface((500, 0, 500, 500), "water")
+    body = _body(feet=(600.0, 100.0))
+    assert sinking.plunge(body, 1.0, 0.5) == (600.0, 100.0)
+    sinking.update(body, DT)                         # the plunge frame keeps it
+    assert sinking.sink_px(body) == pytest.approx(HEIGHT)
+    for _ in range(int(round(0.5 / DT)) + 1):        # + 1: the summed dt lands a hair under 0.5
+        sinking.update(body, DT)
+    swim = snow["materials"]["water"]["sink_frac"] * HEIGHT
+    assert not sinking.climbing(body)
+    assert sinking.sink_px(body) == pytest.approx(swim)
+
+
+def test_rise_climbs_from_the_sink_it_has_to_the_ground_where_it_stands(snow):
+    body = _body(feet=(600.0, 100.0))               # stone: no sink
+    sinking.update(body, DT)
+    body.ground_state.sink_px = 50.0                 # as if it just came out of the water
+    sinking.rise(body, 0.5)
+    sinking.update(body, DT)
+    assert sinking.sink_px(body) == pytest.approx(50.0)
+    for _ in range(int(round(0.5 / DT)) + 1):        # + 1: the summed dt lands a hair under 0.5
+        sinking.update(body, DT)
+    assert sinking.sink_px(body) == pytest.approx(0.0)

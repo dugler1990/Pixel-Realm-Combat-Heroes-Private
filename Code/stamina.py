@@ -11,6 +11,8 @@ constitution attribute yet; vitality is the body stat.
 
 from __future__ import annotations
 
+import math
+
 import temperature
 from Interaction import InteractionContext
 
@@ -19,6 +21,10 @@ HEALTH_PER_UNPAID = 2.0
 # No recovery during a dash, and none until this long after the last spend,
 # so a chain of dashes does not refill between presses.
 RECOVER_DELAY_MS = 450
+# Costs that run while the move lasts (PLAN_swimming.md): running, swimming fast. Paid in whole points, so
+# an empty bar still costs health, and every 1/3 s at the least, inside RECOVER_DELAY_MS: no refill meanwhile.
+RUN_COST_PER_S = 3.0
+SWIM_FAST_COST_PER_S = 6.0
 
 
 def max_stamina(stats) -> float:
@@ -69,6 +75,17 @@ def pay(entity, cost, now_ms) -> dict:
 
     entity._stamina_recover_at = int(now_ms) + RECOVER_DELAY_MS
     return {"paid": paid, "shortfall": shortfall, "health_lost": health_lost}
+
+
+def drain(entity, per_s, dt, now_ms) -> None:
+    """A cost that lasts (running, swimming fast): per_s x dt seconds, paid through pay() in whole points."""
+    if not dt or dt <= 0 or per_s <= 0:
+        return
+    owed = float(getattr(entity, "_stamina_owed", 0.0) or 0.0) + per_s * dt
+    whole = math.floor(owed)
+    entity._stamina_owed = owed - whole
+    if whole > 0:
+        pay(entity, whole, now_ms)
 
 
 def recover(entity, stats, now_ms) -> None:

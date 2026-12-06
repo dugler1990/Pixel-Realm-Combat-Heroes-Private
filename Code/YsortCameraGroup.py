@@ -19,6 +19,7 @@ import contact_debug
 import footprints
 import sinking
 import spray
+import swimming
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from Entity import Entity
@@ -968,6 +969,8 @@ class YSortCameraGroup(pygame.sprite.Group):
             )
             if sprite.sinks:        # the ground under it, after its own update: sink, slow, climb; dead: cleared
                 sinking.update(sprite, dt)
+            if sprite.swims:        # on deep water: swimming, cold water (swimming.py)
+                swimming.update(sprite)
         else:
             sprite.update(dt=dt)
 

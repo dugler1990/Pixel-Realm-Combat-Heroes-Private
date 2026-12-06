@@ -27,6 +27,8 @@ import equipment
 import logging
 from abilities.registry import build_action_controller, load_evasion_loadout
 from stamina import max_stamina, recover
+import stamina
+import swimming
 
 class BasePlayer(Entity):
     # Bare direction names are the walk cycles; every other status ("_idle", "_attack",
@@ -526,6 +528,8 @@ class BasePlayer(Entity):
             self.direction.y = 0
             return
 
+        if self.input_manager.is_key_just_pressed(pygame.K_v) and swimming.try_v(self):   # dive / climb out
+            return
         self._apply_movement_input()
         self.action_controller.handle_input(self, self.input_manager)
 
@@ -559,7 +563,7 @@ class BasePlayer(Entity):
             self.direction.x = 0
             self.direction.y = 0
             return
-        if getattr(self, "_dash_runtime", None) is not None:
+        if getattr(self, "_dash_runtime", None) is not None or swimming.busy(self):
             self.attacking = False
             self.direction.x = 0
             self.direction.y = 0
@@ -696,11 +700,16 @@ class BasePlayer(Entity):
         self.get_status()
         self.animate()
         self.action_controller.tick(self, dt, QuadTree, entity_quad_tree)
-        if not self.action_controller.suppresses_locomotion(self):
+        if swimming.busy(self):                                    # a dive or a climb out moves him
+            swimming.tick(self, dt)
+        elif not self.action_controller.suppresses_locomotion(self):
             speed = speed_of(self)
             if not self.running and self._leap_runtime is None:   # a plain press walks; the leap's air steer as before
                 speed *= WALK_SPEED_FACTOR
             self.move(speed, QuadTree, entity_quad_tree)
+            if self.running and self.distance_moved > 0:           # running, swimming fast: stamina while it lasts
+                cost = stamina.SWIM_FAST_COST_PER_S if self.swimming else stamina.RUN_COST_PER_S
+                stamina.drain(self, cost, dt if dt else 1.0 / FPS, pygame.time.get_ticks())
         if self.mesh_skin is not None:
             self.mesh_skin.update(self, dt)
         self.energy_recovery()
@@ -784,6 +793,7 @@ class BasePlayer(Entity):
 
 class SpecificPlayer(BasePlayer):
     sinks = True        # the local hero stands in the ground (sinking.py); remote puppets don't
+    swims = True        # and wades, swims, dives (swimming.py)
 
     def __init__(self,
                  selected_player_info_dir,
