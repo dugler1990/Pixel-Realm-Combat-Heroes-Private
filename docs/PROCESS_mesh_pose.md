@@ -148,6 +148,17 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Plans: `PLAN_mesh_pose_step2.md`, `_step3.md
   alone on main too; passes after `test_server_players` in one run), and
   `test_server_players::test_server_player_records_damage_without_applying`: mine, from step 3.3 (the wound
   hook read `ctx.source_kind` on a hit that cost no health); fixed b8ca27a8.
+- 2026-12-06 step 6 (crossfade) planned, `docs/PLAN_mesh_pose_step6.md`; his go: "build blending". Branch
+  `feat/crossfade` off main 7a0724c0. Measured for the plan: today's jump of pose on eleven switches (table in
+  the plan; worst attack -> sword idle, one joint 0.97 of his height); one blended pose 0.81 ms in plain numpy.
+- 2026-12-06 step 6.1, the blend: `skeleton.blend_local(a, b, weight)` (rotations the short way: quaternions'
+  weighted mean, normalised; positions straight), `mesh_pose.base_local`, `hero_pose(..., blend=(locals, weight))`
+  before wounds and grip; a blended pose's key holds ("blend", frame, hash of its numbers). Nothing calls it yet.
+  `tests/test_crossfade.py` 26 pass: no blend = the stored frame's bytes; weight 1 and weight 0 within 5e-06 of
+  the two poses; at 0.25 / 0.5 / 0.75 on the eleven switches every bone on its rest place under its parent within
+  1e-06 of his height, each rotation a turn (orthogonal, det 1 to 1e-09); the blend lies on the arc between the
+  two and half-way at 0.5 (within 2e-03 rad: an angle read from float32 frames is no finer, measured 5.2e-04);
+  wounds, grip and weapon slot on a blended pose equal the overrides applied by hand (same bytes).
 
 ## Tried and dropped
 
