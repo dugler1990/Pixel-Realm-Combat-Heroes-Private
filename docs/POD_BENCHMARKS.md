@@ -23,7 +23,7 @@ benchmark. Processes: one row per run, appended, never rewritten (only `note` ma
 | type id | description | unit | bench | bench from |
 |---|---|---|---|---|
 | POD.IDLE | A running pod with no GPU work (waiting on a transfer, on the user, on a fix). | min | 0 | - |
-| XFER | One file to or from a pod. Subject says which file and which way. | MB | 0.067 s | R0002 |
+| XFER | One file to or from a pod. Subject says which file and which way. | MB | 0.062 s | R0010 |
 | LEO.WHOLE | Leonardo Pro Upscaler Creative, one call on a whole level picture, largest factor <= 105 MP (x4 for 3648 x 2000), creativity low. API, not a pod. | call | not timed | R0003 (cost $2.79) |
 | LU.SETUP | level_upscale `pod_setup.sh` on a fresh volume: ComfyUI, Flux.1-dev, jasperai ControlNet, Qwen2.5-VL-7B, one ComfyUI per GPU. | run | 900 s est. | RUNBOOK ~15 min |
 | LU.SETUP.P1 | level_upscale `pod_setup.sh pass1_only` on a fresh volume: as LU.SETUP without Qwen (pass 1 only). | run | 126 s | R0008 |
@@ -34,7 +34,7 @@ benchmark. Processes: one row per run, appended, never rewritten (only `note` ma
 ## Processes
 | id | date | type | subject | hardware | route | units | wall | cost | ratio | outcome | usd | pod | log | note |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| R0001 | â‰¤2026-12-02 | LU.SETUP.P1 | level_upscale `pod_setup.sh pass1_only` on a fresh volume: as LU.SETUP without Qwen (pass 1 only). | run | 126 s | R0008 |
+| R0001 | Ã¢â€°Â¤2026-12-02 | LU.SETUP.P1 | level_upscale `pod_setup.sh pass1_only` on a fresh volume: as LU.SETUP without Qwen (pass 1 only). | run | 126 s | R0008 |
 | LU.PASS1 | 07/02 full level | 1 x A40 | | 220 tile | 3.7 h | 61 GPU-s | 1.00 | ok | | | | all tiles, no land skip (level_upscale/NOTES.md) |
 | R0002 | 2026-12-04 | XFER | get Sunspine pass1.png | | direct | 373 MB | 25 s | 0.067 s | 1.00 | ok | | | | |
 | R0003 | 2026-12-06 | LEO.WHOLE | 07/01 | API | | 1 call | | | | ok | 2.79 | | frostreach_frame_07_01_leo/leonardo_whole/leonardo.json | studio button; time not logged |
@@ -43,3 +43,5 @@ benchmark. Processes: one row per run, appended, never rewritten (only `note` ma
 | R0006 | 2026-12-06 | XFER | put scripts (first contact, direct) | | direct | <1 MB | | | | failed | | bt6zexaanh5urh | | pod.py's direct mkdir / md5sum ssh calls had no StrictHostKeyChecking=accept-new: a new pod's host key refused them (exit 255). Fixed in pod.py |
 | R0007 | 2026-12-06 | XFER | put 07/01 Leonardo input | | direct | 40.5 MB | 4.7 s | 0.116 s | 1.73 | ok | | bt6zexaanh5urh | | over 1.25: ~2 s fixed per file (mkdir + md5sum ssh round trips) on a small file; not the line's speed |
 | R0008 | 2026-12-06 | LU.SETUP.P1 | 07/01 | 1 x A40 | | 1 run | 2.1 min | 126 s | 1.00 | ok | | bt6zexaanh5urh | /workspace/lu/setup.log | 36 GB of models in ~2 min; first bench of this type |
+| R0009 | 2026-12-06 | LU.PASS1 | 07/01, Leonardo x4 input | 1 x A40 | | 68 tile | 70 min | 61.7 GPU-s | 1.01 | ok | | bt6zexaanh5urh | /workspace/lu/pass1_part0.log | draw 4194 s + blend 65 s; land tiles only (68 of 220) |
+| R0010 | 2026-12-06 | XFER | get 07/01 pass1.png | | direct | 130.5 MB | 8.1 s | 0.062 s | 0.93 | ok | | bt6zexaanh5urh | | new bench (was R0002) |
