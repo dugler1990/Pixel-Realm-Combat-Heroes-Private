@@ -255,6 +255,7 @@ Each lock is a recorded number within ±0.1°, not a ceiling.
   (rot = his before settings; ik joint bind, all bound):
   | clip | setting | gap worst (head lengths, his - stick) | left / right | foot slide his / stick (% leg) | pops |
   |---|---|---|---|---|---|
+| bake/kinref: results packed while the pod still runs ("tar: file changed as we read it") | their model load prints "... last_model.pt  DONE"; the follow matched "DONE" anywhere | wait for a line starting "DONE " (fixed 2026-12-06) |
   | shield | rot | hand.L -0.42 f48 (hand into face) | stick never mirrors | 1.9 / 0.5 | none |
   | shield | ik 0.7 | arms -0.26 f14 (wrists closer than the stick's) | stick never mirrors | 3.1 / 0.6 | ankle.R, foot.R |
   | shield | ik 1.0 | arms -0.16 f31 | stick never mirrors | 3.3 / 0.6 | foot.R, forearm.R |

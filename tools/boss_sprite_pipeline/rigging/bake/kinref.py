@@ -108,7 +108,8 @@ def on_pod(pod, stage: str, inp: Path, results: Path, first: str, lines: list) -
     else:
         run = src + f"KINREF_PAIRS=@{K}/in/pairs.txt xvfb-run -a {PY} run_kinref.py {K}/out kin"
     _call(pod.run_detached, run, f"{K}/logs/run.log")
-    text = _follow(pod, f"{K}/logs/run.log", "DONE", (), lines, kill="pkill -f run_kinref")
+    text = _follow(pod, f"{K}/logs/run.log", "\nDONE ", (), lines, kill="pkill -f run_kinref")  # the line, not
+    # their model load's "... last_model.pt  DONE"
     failed = [x for x in text.splitlines() if x.startswith("FAILED")]
     if failed:
         log(len(failed), "clips failed on the pod:", *failed)
