@@ -432,13 +432,15 @@ def review_set(name: str) -> dict:
             prompts[cell["name"]] = cell["prompt"]
             prompts.setdefault(cell["name"].removesuffix("_pin"), cell["prompt"])
     snap = snapshot_dir(rs["character"]) / rs["snapshot"]
+    bvh_root = resolve_rel(rs["bvh_dir"])        # <clip>.bvh there, or one folder down (a pod run's runs/<cell>/)
+    nested = {f.stem: f for f in bvh_root.glob("*/*.bvh")}
     groups = {}
     for d in sorted(x for x in snap.iterdir() if x.is_dir()):
         m = TAKE.match(d.name)
         g = m.group(1) if m else d.name
         groups.setdefault(g, []).append({
             "clip": d.name,
-            "bvh": f"{rs['bvh_dir']}/{d.name}.bvh",
+            "bvh": (bvh_root / f"{d.name}.bvh" if (bvh_root / f"{d.name}.bvh").is_file() else nested.get(d.name, bvh_root / f"{d.name}.bvh")).relative_to(generated()).as_posix(),
             "glb": (d / f"{d.name}.glb").relative_to(generated()).as_posix(),
             "labels": TAGS.get(d.name, None, None)["source"],
             "mapped": TAGS.get(d.name, rs["character"], rs["snapshot"])["mapped"] or []})

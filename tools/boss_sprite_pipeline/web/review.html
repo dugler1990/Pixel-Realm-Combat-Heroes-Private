@@ -219,7 +219,8 @@ $("set").onchange = () => load($("set").value);
 
 function filter() {
   const pinned = $("pinned").checked;
-  groups = data.groups.filter((g) => !pinned || /_pin$|footpin|^guard_|^stand_/.test(g.group));
+  const keep = (g) => /_pin$|footpin|^guard_|^stand_/.test(g.group);
+  groups = data.groups.filter((g) => !pinned || !data.groups.some((x) => /_pin$/.test(x.group)) || keep(g));
 }
 async function load(name) {
   data = await (await fetch("/api/review?set=" + enc(name))).json();
