@@ -159,6 +159,26 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Plans: `PLAN_mesh_pose_step2.md`, `_step3.md
   1e-06 of his height, each rotation a turn (orthogonal, det 1 to 1e-09); the blend lies on the arc between the
   two and half-way at 0.5 (within 2e-03 rad: an angle read from float32 frames is no finer, measured 5.2e-04);
   wounds, grip and weapon slot on a blended pose equal the overrides applied by hand (same bytes).
+- 2026-12-06 step 6.2, the hero uses it: `PlayerMesh.update` keeps the pose shown (its locals) when the pack
+  clip changes or a swing restarts and blends from it (`blend_now`, smoothstep); lengths from `clips.json`
+  `blend` (`character.json` `clips.blend` {ms 133, to: attack 67, cast 67}, written by `clip_sets.py`). Whole ms
+  against 33.3 ms ticks: a blend is over half a ms short of its length (67 ms = 2 ticks, 133 = 4, 267 = 8).
+  - C3 as built: walk <-> run starts the new stride on its frame whose leg bones lie nearest the legs shown
+    (places from the root bone), not on the same share of the stride: the clips are not in step frame for frame
+    (nearest frame minus same-share frame: +0.30 of a stride walk -> run, both heroes' clip pairs). Same foot ahead
+    after the switch, on every frame with the feet clearly apart (over 0.05 of his height), both directions:
+    unarmed 45 of 47, sword 46 of 46; with a start at frame 0: 23 of 47, 21 of 46. Matching leg rotations
+    instead of places: 41 of 47, 45 of 46 (dropped).
+  - Cost, plate chest + sword, 360 blended and 600 plain ticks: update 0.20 ms (plain 0.02), pose 1.04 ms (0.06),
+    depth box 0.70 ms (0.12): about 1.9 ms on a blended tick against 0.2, of a 33 ms tick. Every blended tick is a
+    new pose key: whatever is keyed on the pose is built again on those ticks (4 a switch, 2 into a swing).
+  - `tests/test_crossfade.py` 39 pass (13 new: lengths; no switch no blend over 200 ticks of idle and of walk;
+    idle -> walk 4 ticks and idle -> swing 2 ticks with a rising weight, then the clip's own frame, no tick
+    moving a joint more than 0.75 of the old jump; a switch mid-blend starts from the blended pose within 1e-05;
+    a new swing blends; walk <-> run keeps the foot; `barb_armour` and a pack without `blend` switch at once).
+    `test_mesh_player.py` 27 pass unchanged (frame bookkeeping as before).
+  - Test suite headless, blend on: full run all PASS or PROBE (`knockback_mass`, `plate_stops` PASS this run; they
+    were the two known FAILs: their arrow and shove counts differ run to run); `armed_play`, `armed_reel` PASS.
 
 ## Tried and dropped
 

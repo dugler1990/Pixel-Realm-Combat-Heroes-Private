@@ -1,12 +1,14 @@
 """Write a character's clip sets into his pack: which clips he plays while he holds a weapon of a style, how each
-of those clips plays, and each of his weapons' style (PLAN_armed_in_game.md G1, G2). Json only, no Blender.
+of those clips plays, each of his weapons' style (PLAN_armed_in_game.md G1, G2), and how long a switch of clip
+blends (docs/PLAN_mesh_pose_step6.md). Json only, no Blender.
 
     python -m tools.boss_sprite_pipeline.clip_sets <character> [--dry-run]
 
 Reads outfits/<character>/character.json: clips.sets ({style: {role: pack clip}}), clips.more (each entry's
-optional play: {speed, loop, stretch}), and his weapon outfits' `style` (outfits/<character>/<outfit>.json).
+optional play: {speed, loop, stretch}), clips.blend ({ms, to: {role: ms}}), and his weapon outfits' `style`
+(outfits/<character>/<outfit>.json).
 Writes in Graphics/Meshes/<clips_from>/:
-  clips.json   "sets", and each clips.more clip's play fields (Code/player_mesh.py reads both)
+  clips.json   "sets", "blend", and each clips.more clip's play fields (Code/player_mesh.py reads them)
   grips/<weapon>.json   "style", for each weapon outfit that has one and whose grip is installed
 Stops, writing nothing, when: a set names a clip the pack does not hold; a set's move or run clip has no
 travel_per_frame, or its jump no timing; a weapon's style has no set.
@@ -56,6 +58,11 @@ def main(argv=None) -> None:
             if need and not (clips.get(clip) or {}).get(need):
                 raise SystemExit(f"clip_sets: set {style}: {role} is {clip}, whose clips.json entry has no {need}")
     clips["sets"] = sets
+    blend = characters.clip_blend(a.character)
+    clips.pop("blend", None)
+    if blend:
+        clips["blend"] = blend
+    print(f"BLEND {blend or 'none'}")
     for style, roles in sets.items():
         print(f"SET {style}: " + ", ".join(f"{role} -> {clip}" for role, clip in roles.items()))
         for clip in dict.fromkeys(roles.values()):

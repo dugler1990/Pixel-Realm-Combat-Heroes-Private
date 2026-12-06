@@ -133,3 +133,160 @@ def test_two_blends_have_two_keys_and_the_same_blend_one(barb):
     source = base_local(barb, f0)
     a, b = hero_pose(barb, f1, blend=(source, 0.25)), hero_pose(barb, f1, blend=(source, 0.5))
     assert a.key != b.key and a.key == hero_pose(barb, f1, blend=(source, 0.25)).key
+
+
+# --- the hero uses it (player_mesh.py): a switch of clip starts a blend from the pose shown --------------------
+
+from types import SimpleNamespace  # noqa: E402
+
+from player_mesh import PlayerMesh  # noqa: E402
+
+TICK = 1 / 30
+
+
+def _player(**kw):
+    p = SimpleNamespace(attacking=False, distance_moved=0.0, direction=pygame.math.Vector2(),
+                        status="down_idle", attack_time=None, attack_cooldown=400, weapon="sword")
+    p.__dict__.update(kw)
+    return p
+
+
+def _hero(weapon=None, pack="barb"):
+    mesh = PlayerMesh(pack, figure_px=56)
+    if weapon:
+        mesh.set_pieces([weapon])
+    for _ in range(20):                                              # standing: any blend is over
+        mesh.update(_player(), TICK)
+    return mesh
+
+
+def _joints(mesh):
+    """His bones' places in the pose he shows now (model space)."""
+    sk = mesh.skin.pack.skeleton
+    return (np.asarray(mesh.pose().mats, dtype=np.float64)[:sk.count] @ sk.bind)[:, :3, 3]
+
+
+def _walking(running=False, moved=2.0):
+    return _player(distance_moved=moved, direction=pygame.math.Vector2(1, 0), status="right", running=running)
+
+
+def test_the_barbs_blend_lengths():
+    mesh = _hero()
+    assert mesh.blend == {"ms": 133, "to": {"attack": 67, "cast": 67}}
+    assert [mesh.blend_ms(p) for p in ("idle", "move", "run", "jump", "attack", "cast")] == [133, 133, 133, 133, 67, 67]
+
+
+@pytest.mark.parametrize("weapon", [None, "weapons/sword"])
+def test_no_switch_no_blend(weapon):
+    mesh = _hero(weapon)
+    for _ in range(200):                                             # the idle loops, its seam included
+        mesh.update(_player(), TICK)
+        assert mesh.blend_now() is None and isinstance(mesh.pose().key[1], int)
+    mesh.update(_walking(), TICK)                                    # into the walk: the first switch
+    for _ in range(10):
+        mesh.update(_walking(), TICK)
+    for _ in range(200):                                             # the walk loops
+        mesh.update(_walking(), TICK)
+        assert mesh.blend_now() is None and isinstance(mesh.pose().key[1], int)
+
+
+@pytest.mark.parametrize("weapon", [None, "weapons/sword"])
+@pytest.mark.parametrize("to,ticks", [("move", 4), ("attack", 2)])
+def test_a_switch_eases_from_the_pose_shown_to_the_new_clip(weapon, to, ticks):
+    mesh = _hero(weapon)
+    before = _joints(mesh)
+    step = _walking() if to == "move" else _player(attacking=True, attack_time=1000, status="down_attack")
+    weights, steps, at = [], [], before
+    for _ in range(ticks):
+        mesh.update(step, TICK)
+        weights.append(None if mesh.blend_now() is None else mesh.blend_now()[1])
+        now = _joints(mesh)
+        steps.append(np.linalg.norm(now - at, axis=1).max())
+        at = now
+    # the blend runs `ticks - 1` ticks with a rising weight, then the clip's own frame, byte for byte
+    assert all(w is not None and 0.0 < w < 1.0 for w in weights[:-1]) and weights[:-1] == sorted(weights[:-1])
+    assert weights[-1] is None
+    pack = mesh.skin.pack
+    assert mesh.pose().key[1] == mesh.skin.frame_index
+    assert np.array_equal(mesh.pose().mats[:pack.skeleton.count],
+                          np.asarray(pack.skin_mats[mesh.skin.frame_index])[:pack.skeleton.count]) or weapon
+    # no tick moves a joint as far as the switch alone did before
+    jump = np.linalg.norm((np.asarray(pack.skin_mats[pack.ranges[mesh.skin.action][0]], dtype=np.float64)
+                           [:pack.skeleton.count] @ pack.skeleton.bind)[:, :3, 3] - before, axis=1).max()
+    assert jump > 0.1 * pack.skeleton.height                         # there was a jump to ease
+    assert max(steps) < 0.75 * jump
+
+
+def test_a_second_switch_starts_from_the_blended_pose_shown():
+    mesh = _hero()
+    sk = mesh.skin.pack.skeleton
+    mesh.update(_walking(), TICK)
+    mesh.update(_walking(), TICK)                                    # two ticks into idle -> walk
+    assert mesh.blend_now() is not None
+    shown = sk.to_local(mesh.pose().mats)                            # no wounds, no grip: the pose is its base
+    mesh.update(_player(attacking=True, attack_time=1000, status="right_attack"), TICK)
+    assert mesh.skin.action == "attack"
+    assert np.abs(mesh._blend["from"] - shown).max() < 1e-5
+    assert mesh._blend["len"] == pytest.approx(0.067)
+
+
+def test_a_new_swing_blends_from_the_last_swings_pose():
+    mesh = _hero("weapons/sword")
+    swing = _player(attacking=True, attack_time=1000, status="down_attack")
+    for _ in range(20):
+        mesh.update(swing, TICK)                                     # the swing held on its last frame
+    assert mesh.blend_now() is None
+    swing.attack_time = 2000
+    mesh.update(swing, TICK)                                         # the same clip from its start
+    assert mesh.skin.action == "attack" and mesh.blend_now() is not None
+
+
+@pytest.mark.parametrize("weapon", [None, "weapons/sword"])
+def test_walk_to_run_and_back_keeps_the_same_foot_forward(weapon):
+    mesh = _hero(weapon)
+    pack = mesh.skin.pack
+    sk, roles = pack.skeleton, pack.roles
+    left, right = roles.limb_bones("leg_l")[-1], roles.limb_bones("leg_r")[-1]
+
+    def ahead(frame):
+        """How far his left foot is ahead of his right (he faces -Y), share of his height."""
+        at = (np.asarray(pack.skin_mats[frame], dtype=np.float64)[:sk.count] @ sk.bind)[:, :3, 3]
+        return -(at[left, 1] - at[right, 1]) / sk.height
+
+    kept = clear = 0
+    for a, b in (("move", "run"), ("run", "move")):
+        first, second = mesh.clip_for(a), mesh.clip_for(b)
+        lo, hi = pack.ranges[first]
+        for k in range(hi - lo + 1):
+            mesh._blend = None
+            mesh.skin.set_action(first)
+            mesh.skin.frame = float(k)
+            mesh.update(_walking(running=b == "run", moved=1e-6), TICK)          # the switch, almost no ground
+            assert mesh.skin.action == second and mesh.blend_now() is not None
+            was, now = ahead(lo + k), ahead(mesh.skin.frame_index)
+            if abs(was) > 0.05:                                      # feet clearly apart
+                clear += 1
+                kept += (was > 0) == (now > 0)
+    assert clear >= 45 and kept >= clear - 2                         # measured: 91 of 93 over both heroes
+
+
+def test_a_hero_without_blend_lengths_or_skeleton_switches_at_once():
+    armour = _hero(pack="barb_armour")                               # no skeleton file, no blend entry
+    assert armour.blend == {} and armour.skin.pack.skeleton is None
+    armour.update(_walking(), TICK)
+    assert armour.skin.action == "move" and armour.blend_now() is None
+    mesh = _hero()
+    mesh.blend = {}                                                  # a pack whose clips.json has no "blend"
+    mesh.update(_walking(), TICK)
+    assert mesh.skin.action == "move" and mesh.blend_now() is None and isinstance(mesh.pose().key[1], int)
+    assert mesh.skin.frame == pytest.approx(2.0 / mesh.stride_px["move"])       # the stride from its first frame
+
+
+def test_the_pose_is_kept_within_a_tick_and_new_each_tick_of_a_blend():
+    mesh = _hero("weapons/sword")
+    mesh.update(_walking(), TICK)
+    first = mesh.pose()
+    assert mesh.pose() is first                                      # asked twice in one tick: one pose
+    mesh.update(_walking(), TICK)
+    assert mesh.pose() is not first and mesh.pose().key != first.key
+    assert first.key[2] == "weapons/sword" and "weapons/sword" in first.attach

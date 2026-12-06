@@ -16,6 +16,10 @@ own, or, while he holds a weapon whose grip names a style, the one that style's 
 clip). How a clip plays is read from that pack clip's entry in clips.json: `travel_per_frame` (a stride, phased on
 the ground covered), `timing` (the leap's parts), `speed` (its pace x this), `loop`, `stretch` (played once over
 the attack's time).
+
+A switch of clip is a crossfade (docs/PLAN_mesh_pose_step6.md): his pose eases from the one shown, held still,
+into the new clip over clips.json "blend" {"ms": every switch, "to": {what the new clip plays as: ms}}; a pack
+with no "blend", or a body without a skeleton file, switches at once as before.
 """
 from __future__ import annotations
 
@@ -122,6 +126,13 @@ class PlayerMesh:
         self.px_per_frame = self.stride_px.get("move", 0.0)
         # The jump clip's timed parts (clip_timing): crouch, spring, air, land; None in an older pack (played once).
         self.jump_timing = (self.clip_data.get("jump") or {}).get("timing")
+        # Crossfade lengths (ms): {"ms": every switch, "to": {what the new clip plays as: ms}}; {}: no blend.
+        self.blend = dict(clips.get("blend") or {})
+        self._blend = None               # the blend running now: {"from": locals, "t": s, "len": s, "n": its number}
+        self._blends = 0                 # blends started so far (names a blend in the pose's cache key)
+        self._plays = "idle"             # what the clip shown plays as (update)
+        self._restarted = False          # this tick started the same clip again (a new swing)
+        self._leg_places = {}            # stride clip -> its frames' leg bone places (_stride_start)
         self._landing = False            # the leap just ended: the jump's land part plays out while he stands
         self._spring_from = None         # the crouch frame shown at launch: the spring starts there
         self.facing_deg = 90.0
@@ -138,8 +149,67 @@ class PlayerMesh:
         self._clear_box = None           # (pose key, pieces, box): the box his depth is cleared in
 
     def update(self, player, dt=None):
+        """His clip and frame for this tick (_advance); a switch of clip starts a crossfade from the pose shown."""
         if dt is None or dt <= 0:
             dt = 1.0 / float(FPS)
+        skin = self.skin
+        shown = (skin.action, skin.frame_index, self.blend_now())
+        self._restarted = False
+        self._advance(player, dt)
+        if skin.action != shown[0] or self._restarted:
+            ms = self.blend_ms(self._plays)
+            self._blend = None
+            if ms > 0 and skin.pack.skeleton is not None:
+                from mesh_pose import base_local
+                self._blends += 1
+                self._blend = {"from": base_local(skin.pack, shown[1], shown[2]), "t": 0.0, "len": ms / 1000.0,
+                               "n": self._blends}
+        if self._blend is not None:
+            self._blend["t"] += dt
+            # lengths are whole ms and a tick is 33.3 ms: 67 ms is two ticks (66.7), so half a ms short is over
+            if self._blend["t"] >= self._blend["len"] - 0.0005:
+                self._blend = None
+
+    def blend_ms(self, plays):
+        """How long a switch into a clip that plays as `plays` blends (ms); 0: at once."""
+        return float((self.blend.get("to") or {}).get(plays, self.blend.get("ms", 0.0)) or 0.0)
+
+    def blend_now(self):
+        """(the locals blended from, the weight of his clip's frame) while a crossfade runs, else None. The weight
+        rises from 0 to 1 over the blend, slow at both ends (smoothstep)."""
+        b = self._blend
+        if b is None:
+            return None
+        x = min(1.0, max(0.0, b["t"] / b["len"]))
+        return b["from"], x * x * (3.0 - 2.0 * x)
+
+    def _stride_start(self, clip):
+        """The frame of stride `clip` (a float, from its first) whose legs are nearest the legs shown now (each
+        leg bone's place from the root bone): walk to run and back, the stride goes on in step (the same foot
+        stays forward). The clips are not in step frame for frame (measured 2026-12-06: walk and run about 0.3
+        of a stride apart). 0.0 for a body without roles."""
+        import numpy as np
+        pack = self.skin.pack
+        sk, roles = pack.skeleton, pack.roles
+        if sk is None or roles is None:
+            return 0.0
+        legs = sorted(set(roles.limb_bones("leg_l")) | set(roles.limb_bones("leg_r")))
+        if not legs:
+            return 0.0
+
+        def places(skin):                                        # [frames, legs, 3] from skin matrices [frames, ...]
+            at = (np.asarray(skin, dtype=np.float64)[:, :sk.count] @ sk.bind)[..., :3, 3]
+            return at[:, legs] - at[:, [sk.root]]
+
+        if clip not in self._leg_places:
+            lo, hi = pack.ranges[clip]
+            self._leg_places[clip] = places(pack.skin_mats[lo:hi + 1])
+        from mesh_pose import base_local
+        now = places(sk.from_local(base_local(pack, self.skin.frame_index, self.blend_now()))[None])[0]
+        apart = np.linalg.norm(self._leg_places[clip] - now, axis=2).sum(axis=1)
+        return float(np.argmin(apart))
+
+    def _advance(self, player, dt):
         attacking = bool(getattr(player, "attacking", False))
         moved = float(getattr(player, "distance_moved", 0.0) or 0.0)
         direction = player.direction
@@ -157,7 +227,7 @@ class PlayerMesh:
         clip = self.clip_for(role)
         # What the role plays as: its own clip's name, or the one it stands in for (a pack without swim clips
         # treads as it idles, dives as it jumps). The rules below go by this; the frames come from `clip`.
-        plays = clip_in(skin.pack.ranges, role)
+        plays = self._plays = clip_in(skin.pack.ranges, role)
         data = self.clip_data.get(clip) or {}
         if plays == "jump" and data.get("timing") and jumping:
             self._jump_pose(charge, leap, clip, data["timing"])
@@ -171,6 +241,7 @@ class PlayerMesh:
         if plays in ("attack", "cast"):
             if player.attack_time != self._attack_time:          # a new swing: from its first frame
                 self._attack_time = player.attack_time
+                self._restarted = True
                 skin.set_action(clip)
                 skin.frame = 0.0
             fps = None                                           # "stretch": false: at its own pace
@@ -181,8 +252,14 @@ class PlayerMesh:
                 fps = (hi - lo + 1) / max(ms / 1000.0, 1e-3)
             skin.advance(dt, fps=fps, loop=False)
             return
-        skin.set_action(clip)
         stride = self.stride_px.get(clip, 0.0)
+        if (stride > 0 and clip != skin.action and clip in skin.pack.ranges
+                and self.stride_px.get(skin.action, 0.0) > 0 and self.blend_ms(plays) > 0):
+            start = self._stride_start(clip)                     # walk <-> run: the stride goes on in step
+            skin.set_action(clip)
+            skin.frame = start
+        else:
+            skin.set_action(clip)
         if stride > 0:
             skin.advance_frames(moved / stride)                  # the stride matches the ground covered
         else:
@@ -242,15 +319,17 @@ class PlayerMesh:
         return yaw_for_heading(self.facing_deg, self.forward_deg)
 
     def pose(self):
-        """His pose now (mesh_pose.Pose): the body's frame, his broken limbs hanging or locked, the fingers closed
-        on a held weapon. One per tick: kept until his frame, his broken limbs or the weapon he holds change
-        (docs/ARCHITECTURE_mesh_pose.md R4)."""
+        """His pose now (mesh_pose.Pose): the body's frame, blended from the pose shown before while a crossfade
+        runs, his broken limbs hanging or locked, the fingers closed on a held weapon. One per tick: kept until his
+        frame, the blend, his broken limbs or the weapon he holds change (docs/ARCHITECTURE_mesh_pose.md R4)."""
         from mesh_pose import hero_pose
         body = self.skin.pack
         grip = self.grip()
-        made_for = (body.name, self.skin.frame_index, grip["id"] if grip else None, self.broken)
+        blend = self.blend_now()
+        made_for = (body.name, self.skin.frame_index, grip["id"] if grip else None, self.broken,
+                    None if blend is None else (self._blend["n"], blend[1]))
         if made_for != self._pose_for:
-            self._pose = hero_pose(body, self.skin.frame_index, grip, self.broken)
+            self._pose = hero_pose(body, self.skin.frame_index, grip, self.broken, blend=blend)
             self._pose_for = made_for
         return self._pose
 

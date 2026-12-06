@@ -236,6 +236,13 @@
     "jump": "sword_1h_jump",
     "cast": "sword_1h_cast"
    }
+  },
+  "blend": {
+   "ms": 133,
+   "to": {
+    "attack": 67,
+    "cast": 67
+   }
   }
  },
  "retarget": {

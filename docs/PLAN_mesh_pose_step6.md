@@ -1,4 +1,8 @@
-# Mesh pose step 6: crossfade (plan, 2026-12-06; for the user's check, nothing built)
+# Mesh pose step 6: crossfade (plan, 2026-12-06; user 2026-12-06: "build blending")
+
+Status: steps 1 and 2 built (numbers: `docs/PROCESS_mesh_pose.md` Log). As built, C3: the new stride starts on
+its frame whose legs lie nearest the legs shown, not on the same share of the stride (the walk and run clips are
+about 0.3 of a stride out of step); the same foot stays forward, 91 of 93 measured frames.
 
 Goal: when the hero switches clip (idle to walk, walk to swing, swing back to idle) his pose eases from the one
 shown to the new clip over a short time, in place of today's jump of pose.

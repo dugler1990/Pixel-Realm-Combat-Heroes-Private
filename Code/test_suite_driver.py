@@ -3096,6 +3096,7 @@ class ArmedReel(Scene):
         m.frame = float(int(self.frame) % (hi - lo + 1))
         self.skin.facing_deg = heading
         self.skin.broken = ()
+        self.skin._blend = None                              # the reel shows each clip's own frames
         self.outside += not (lo <= m.frame_index <= hi)
         self.shown[clip] = max(self.shown.get(clip, 0), int(m.frame) + 1)
 
