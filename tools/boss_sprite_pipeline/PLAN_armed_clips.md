@@ -7,6 +7,9 @@ Fault and numbers: `PROCESS_weapons.md` Known errors (weapon inside his body: id
 Not in this plan: attacks from the sword guard (after the guard is picked, in the move library's tree), the
 game switching clips by what he holds (own plan), crossfade (step 6).
 
+Status 2026-12-06: steps 1-4 done (pass 1 and session C generated, pod stopped by him, sheets drawn); numbers in
+`PROCESS_weapons.md` Log. Waits on step 5, his picks. Found: the six wordings gave one wide stance, no relaxed carry.
+
 ## Facts (read 2026-12-05)
 
 - Game clips now (`Graphics/Meshes/barb/clips.json`): idle_v1_00, walk_v1_02, run_v1_02, jump_up_00,

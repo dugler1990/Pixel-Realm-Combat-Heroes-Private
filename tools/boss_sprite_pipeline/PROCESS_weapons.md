@@ -55,6 +55,22 @@ The mesh barb starts wearing it (PlayerSelectionDict barb_mesh). Worn: `player.w
 off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: from `Code`,
 `.\sprite_venv\Scripts\python.exe test_suite.py --scenario sword_swing` (window; `--headless` for the check only).
 
+### Armed takes: pod run and pick sheets (2026-12-06, `PLAN_armed_clips.md`)
+1. Pod: `gpu_box/pod.py address "<RunPod line>"` -> ip, port (key `ppp`). HF token from the clipboard to
+   `/workspace/hf/token` (PROCESS.md 7; check 37 bytes, whoami 200). Up: `kimodo/` tools to `/workspace/kimodo_tools`,
+   `bash install_kimodo.sh` (4 min), then `python driver.py <cells>.json Kimodo-SOMA-RP-v1` (model load 109 s, then
+   9-13 s a cell). One cell alone first. Start long runs with `setsid nohup ... &` and poll the log.
+2. Pull `/workspace/runs` (BVH + npz) by `scp` on the direct line -> `Boss/generated/pod_sync/<date>_<name>/runs/`.
+3. On the barb: all the takes' BVHs flat in one folder, then in the anim-suite worktree, `ANIM_DATA_ROOT=<Boss>`:
+   `python -m tools.boss_sprite_pipeline.rigging.bake.kinref --character barb --pod "<line>" --snapshot <name> <bvh_dir> <out>`
+   (see Known errors: its pod step). Local bake of 72 takes about 12 min -> `<out>/animated.blend`.
+4. Bones per frame in the game pack's order: `.venv-bpy python -u _checks/take_skin.py -- <out>/animated.blend
+   Graphics/Meshes/barb <skin.npz>` (1 min; prints the blend's rest against `skeleton.json`: must be 0.0).
+5. Sheets with the game's renderer: `sprite_venv python _checks/take_sheets.py <repo> <skin.npz> kimodo/cells_armed.json
+   <out dir> sheets` (`probe`: heading and root of each take against the game idle). The take's frames replace the
+   loaded pack's `skin_mats` / `ranges` in memory; travel is taken out (root x, y held). Weapon yellow, hidden part
+   pink; per take the share of the weapon's centre line inside his body capsules (sword arm not counted).
+
 ## Known errors
 
 | Symptom | Cause | Fix |
@@ -73,6 +89,9 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
 | TRELLIS setup "no CUDA torch", then the run waits forever | the pod's GPU: cuInit 999 with nvidia-smi fine (host fault) | new pod, documented image |
 | a pod log line crashed the local driver (UnicodeEncodeError) | plain print to a cp1252 pipe | pod.py / outfit.py print UTF-8 (step 1) |
 | the held weapon runs through his body in idle, run and jump; hard to find in the picture (user 2026-12-05) | measured 2026-12-05, 200 px, full plate, middle frame of each clip (idle: first): share of the weapon's centre line (past the hand, to the tip) inside his bare-body capsules, sword arm not counted: sword idle 38 %, run 88 %, jump 30 %, move / attack / cast 0 %; club_b 45 / 82 / 35 %, cast 28 %. Weapon pixels his body hides: idle facing up 93 % (sword), 97 % (club_b). The weapon is fixed in the hand, so it points where the clip turns the hand. Also: the sword's blade is 2-3 px wide at 200 px. Same before step 4 (old packs: same pictures) | open: the user's call |
+| `rigging.bake.kinref --pod` dies at `tar: .: file changed as we read it` with part of the clips done (2026-12-06, 59 of 72) | it waits for `DONE` in the pod's run.log; line 2 is `load model from : ... DONE`, so it packs while the run is still going (anim-suite's tool, not fixed here) | let the pod finish (`DONE <n> failed <m>` in `/workspace/kr/logs/run.log`), `tar` `/workspace/kr/out`, unpack into `<out>/results`, run the same command without `--pod` (its rebake path) |
+| reading bone matrices from a baked blend takes over 25 min | every `frame_set` re-evaluates the 107k-vertex mesh | remove every object that is not the armature first (nothing is saved): 7,290 frames in about 1 min (`_checks/take_skin.py`) |
+| a stick joint read from the npz is the wrong joint | the BVH lists 78 joints (`Root` first), `posed_joints` has 77 | drop `Root` from the BVH's names, or use `SOMASkeleton77().bone_order_names` on the pod |
 
 ## Log
 
@@ -181,6 +200,23 @@ off for mesh heroes, its piece out of his hurtbox (`PlayerMesh.held`). Look: fro
   write the new files: gladius run again = the converted files, 0.0. The installed sword keeps its old fixed
   fist (120 / 0 / 120): its fingers came from the pack, not from a new grip run.
 - 2026-12-05: weapon inside his body measured (Known errors). Clips in game: only attack has a weapon in its prompt. Blade to forearm 99-129 deg in idle / move / run / jump / attack (a fist hold): no grip fault found. Plan for armed clips: PLAN_armed_clips.md, key poses first (carry, guard: his picks), then moves pinned between them, the move library's way; cells `kimodo/cells_armed.json` (pass 1: 16 cells, 72 takes), `cells_armed_moves.json` (pass 2: 12 cells, 38 takes), for his check; pod not started.
+- 2026-12-06 armed pass 1 on the pod (A40 46 GB, 300 GB disk, fresh; his go). `cells_armed.json`: 16 cells, 72 takes,
+  0 failed, 2 min; the move library's session C run as written after it (`r_session_c.sh`: 11 cells 49 takes, pins
+  built, 9 pinned cells 45 takes, 0 failed). All 166 takes (BVH + npz, logs, `c_cons`, `cells_session_c2.json`) ->
+  `Boss/generated/pod_sync/20261206_armed_and_session_c/runs/`. Kinref kin on the pod: armed 72 / 0 failed ->
+  `pod_sync/20261206_kinref_armed/` (baked, snapshot `armed_pass1` on barb; pose check FAIL 14 of 72: walk, run and
+  two-hand takes, worst LeftShoulder / RightShoulder / RightFoot 40-46 deg; 0 of the 30 idles and guards); session C
+  94 / 0 failed -> `pod_sync/20261206_kinref_session_c/results/` (not baked: the move library's). Pod up about 35 min.
+  Same rig: the blend's rest and armature world against `skeleton.json` 0.0; takes start facing as the game idle
+  (hip line 0.2-2.2 deg off).
+  Sheets -> `Boss/generated/bosses/anim_library/poses/_candidates/sword/` (PICK_1_carry, PICK_2_guard,
+  PICK_3_twohand, LOOK_walk, LOOK_run, LOOK_twohand_moves, `inside_body.txt`).
+  Weapon inside his body, mean over each take: sword 0 % on all 60 one-handed takes (idles, guards, walks, runs; worst
+  frame 0 %); today's idle by the same measure 23 %. Greatsword (right hand only): idles 0-32 %, `twohand_run_02` 31 %.
+  The wording did not set the pose: on the stick at frame 59, takes 0-2, all three carry idles and all three guards
+  are one wide stance (feet 0.46-0.78 of his height apart; `stand_neutral` 0.21-0.24) with the sword hand out to the
+  side (0.27-0.51 of his height from the hips) and above them (+0.00 to +0.20; `stand_neutral` -0.10). No relaxed
+  carry among them. Waits on his eye: the picks.
 
 ## Tried and dropped
 
