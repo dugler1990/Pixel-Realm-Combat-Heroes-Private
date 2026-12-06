@@ -12,6 +12,10 @@ From FINDINGS_kimodo_generation.md (2026-09-27); not yet re-proven for this plan
   `separated 3.0 2.0`, fixed `--seed`, 3 samples per prompt.
 - Cells: `kimodo/cells_*.json` (name, prompt, duration, samples, seed). `driver.py <cells.json> <model>` loads the
   model once (9-12 s a cell against ~80 s through the CLI, kimodo/README.md).
+- A pod session in two commands (`kimodo/move_pod.py`, from the move-library worktree, HF token in the clipboard):
+  `python tools/boss_sprite_pipeline/kimodo/move_pod.py go "<RunPod ssh line>" f` (upload tools / cells / poses / refs,
+  install + run detached, kinref setup beside it, wait, pull to pod_sync/<date>_move_session_f), then
+  `... move_pod.py post f --pod "<line>"` (snap pinned N 6, kinref -> snapshot kinref_session_f, review set). Then stop it.
 - One pod session = as few `driver.py` calls as possible: every cell that needs no earlier output goes in ONE cells file
   (merge e0, e1, paths, kicks...); a second call only for cells built from the first call's takes (pass 2 pins).
   Each call reloads the model (~105 s on an A5000).
