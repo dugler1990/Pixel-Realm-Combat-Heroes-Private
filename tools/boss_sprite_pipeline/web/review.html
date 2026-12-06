@@ -41,7 +41,7 @@ dialog input{font:inherit;color:var(--ink);background:#2a2a35;border:1px solid v
 <body>
 <header>
  <select id="set"></select>
- <label><input type="checkbox" id="pinned" checked> guard-pinned only</label>
+ <label><input type="checkbox" id="pinned" checked> pinned only</label>
  <button id="prev">← prev</button><button id="next">next →</button><button id="todo">next undecided</button>
  <button id="none" title="No take does it: generate this move again with a new prompt (key 0)">none: redo prompt</button>
  <button id="keepb" title="Keep the selected take for another move (key K)">keep for move…</button>
@@ -277,8 +277,8 @@ $("set").onchange = () => load($("set").value);
 
 function filter() {
   const pinned = $("pinned").checked;
-  const keep = (g) => /_pin$|footpin|^guard_|^stand_/.test(g.group);
-  groups = data.groups.filter((g) => !pinned || !data.groups.some((x) => /_pin$/.test(x.group)) || keep(g));
+  const names = new Set(data.groups.map((g) => g.group));   // an unpinned move is hidden only when its _pin twin exists
+  groups = data.groups.filter((g) => !pinned || !names.has(g.group + "_pin"));
 }
 async function load(name) {
   data = await (await fetch("/api/review?set=" + enc(name))).json();
