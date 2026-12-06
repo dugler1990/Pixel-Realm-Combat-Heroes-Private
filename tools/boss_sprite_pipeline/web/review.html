@@ -62,7 +62,7 @@ dialog input{font:inherit;color:var(--ink);background:#2a2a35;border:1px solid v
 <footer>
  <span>click or <kbd>1</kbd>…<kbd>9</kbd> pick take</span><span><kbd>0</kbd> none: redo prompt</span><span><kbd>K</kbd> keep take (note)</span><span><kbd>X</kbd> all bad</span><span><kbd>U</kbd> clear</span>
  <span><kbd>B</kbd> barb bad (selected)</span><span><kbd>N</kbd> note</span><span><kbd>P</kbd> pose from this frame</span>
- <span><kbd>←</kbd><kbd>→</kbd> move</span><span><kbd>Space</kbd> pause</span><span><kbd>,</kbd><kbd>.</kbd> frame</span>
+ <span><kbd>←</kbd><kbd>→</kbd> move</span><span><kbd>Space</kbd> pause</span><span>wheel zoom, <kbd>Z</kbd> reset</span><span><kbd>,</kbd><kbd>.</kbd> frame</span>
  <span id="frame"></span>
 </footer>
 <script type="importmap">
@@ -81,7 +81,7 @@ const renderer = new THREE.WebGLRenderer({ canvas: $("view"), antialias: true })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setScissorTest(true);
 const clock = new THREE.Clock();
-let data = null, groups = [], gi = 0, tiles = [], sel = 0, t = 0, playing = true, seq = 0, base = { path: null, scene: null };
+let data = null, groups = [], gi = 0, tiles = [], sel = 0, t = 0, playing = true, seq = 0, base = { path: null, scene: null }, zoom = 1;   // wheel: camera distance x zoom, all takes; Z resets
 const enc = encodeURIComponent;
 
 function scene() {
@@ -111,13 +111,18 @@ function mannequin(rootBone) {
 // camera on the box the figure sweeps over its clip (sampled), so travel and jumps stay in view
 function aim(tile, obj, mixer, dur) {
   const box = new THREE.Box3();
-  for (let k = 0; k <= 8; k++) { mixer.setTime(dur * k / 8); obj.updateMatrixWorld(true); box.union(new THREE.Box3().setFromObject(obj)); }
+  // + the bones: a skinned mesh's box is its first pose only (three caches it), so a run would leave the view
+  const v = new THREE.Vector3();
+  for (let k = 0; k <= 8; k++) {
+    mixer.setTime(dur * k / 8); obj.updateMatrixWorld(true); box.union(new THREE.Box3().setFromObject(obj));
+    obj.traverse((o) => { if (o.isBone) box.expandByPoint(o.getWorldPosition(v)); });
+  }
   mixer.setTime(0);
   const size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
   const span = Math.max(size.x, size.y, size.z, 0.2);
   tile.cam = new THREE.PerspectiveCamera(38, 1, 0.01, span * 80);
   tile.cam.position.set(mid.x + span * 0.8, mid.y + span * 0.35, mid.z + span * 2.6);
-  tile.cam.lookAt(mid);
+  tile.cam.lookAt(mid); tile.mid = mid; tile.off = tile.cam.position.clone().sub(mid);
   const grid = new THREE.GridHelper(span * 3, 12, 0x3a3a48, 0x25252f); grid.position.y = box.min.y; tile.scene.add(grid);
 }
 async function loadBase(path) {
@@ -235,6 +240,7 @@ function draw() {
     [[m.stick, rh], [m.barb, 0]].forEach(([tile, y]) => {
       if (!tile) return;
       tile.mixer.setTime(t % tile.dur); if (tile.pose) tile.pose();
+      tile.cam.position.copy(tile.mid).addScaledVector(tile.off, zoom); tile.cam.lookAt(tile.mid);
       tile.cam.aspect = cw / rh; tile.cam.updateProjectionMatrix();
       renderer.setViewport(i * cw + 2, y + 2, cw - 4, rh - 4); renderer.setScissor(i * cw + 2, y + 2, cw - 4, rh - 4);
       renderer.render(tile.scene, tile.cam);
@@ -305,6 +311,7 @@ addEventListener("keydown", (e) => {
   if (/^[1-9]$/.test(k) && +k <= g.takes.length) pick(g, +k - 1); else if (k === "x") decide(async () => { for (const x of g.takes) await setStatus(x, "garbage"); });
   else if (k === "0") redoNone(g);
   else if (k === "k") keepFor(g);
+  else if (k === "z") zoom = 1;
   else if (k === "u") decide(async () => { for (const x of g.takes) await setStatus(x, ""); if (g.redo != null) await setRedo(g, false); });
   else if (k === "b") {
     const x = g.takes[sel], on = !x.mapped.includes("garbage");
@@ -326,6 +333,7 @@ addEventListener("keydown", (e) => {
 });
 $("heads").addEventListener("click", (e) => { const c = e.target.closest(".col"); if (c && groups[gi]) pick(groups[gi], +c.dataset.i); });
 $("prev").onclick = () => show(gi - 1);
+$("stage").addEventListener("wheel", (e) => { e.preventDefault(); zoom = Math.min(Math.max(zoom * Math.pow(1.15, Math.sign(e.deltaY)), 0.25), 8); }, { passive: false });
 $("keepb").onclick = (e) => { e.target.blur(); if (groups[gi]) keepFor(groups[gi]); };
 $("find").oninput = found;
 $("keptb").onclick = (e) => { e.target.blur(); $("keptp").classList.toggle("on"); found(); };
