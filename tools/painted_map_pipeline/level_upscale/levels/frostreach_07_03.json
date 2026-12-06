@@ -1,0 +1,56 @@
+{
+    "_note":  "Frostreach chunk 07 (Bitter Floe Coast), level 03: frozen sea with snow-capped ice floes, a snowy rocky corner in the south-west. Original = the studio\u0027s accepted compose (3648 x 2000); map size from the studio\u0027s Scale (82.6, 155 x 85 tiles). Pass 1 only so far (pass1_only); keyword person = the studio\u0027s player markers left in the compose. Land tiles from the picture (land_keep).",
+    "slug":  "frostreach_07_03_refined",
+    "title":  "Frostreach 07/03 Refined",
+    "original":  "C:/Users/Douglas/Pixel-Realm-Combat-Heroes-Private/generated/world_levels/frostreach_frame/subs/07/levels/03/composed/composed.png",
+    "map_px":  [
+                   23250,
+                   12750
+               ],
+    "land_keep":  "frostreach_07_03_keep.json",
+    "objects":  {
+                    "person":  {
+                                   "ask":  "small person standing on the ground",
+                                   "gate":  "Is there a small human figure in this picture?",
+                                   "colour":  [
+                                                  255,
+                                                  0,
+                                                  255
+                                              ]
+                               }
+                },
+    "confusable":  [
+
+                   ],
+    "checklist":  [
+                      [
+                          "floe",
+                          "Are there snow-covered ice floes in this picture?",
+                          "snow-capped ice floes with cracked edges"
+                      ],
+                      [
+                          "ice",
+                          "Is most of the ground dark frozen sea ice in this picture?",
+                          "dark blue cracked sea ice"
+                      ],
+                      [
+                          "rock",
+                          "Are there snowy rocks or cliffs in this picture?",
+                          "snowy grey rocks"
+                      ]
+                  ],
+    "prompt":  {
+                   "head":  "Top-down fantasy RPG game art, hand-painted. ",
+                   "land":  "A frozen sea: ",
+                   "fallback":  "dark cracked sea ice",
+                   "tail":  " Clean, crisp, detailed, finished game-art quality. No people, no characters, no creatures. No text, no letters, no writing."
+               },
+    "review_keywords":  [
+                            "person"
+                        ],
+    "spawn":  null,
+    "publish":  {
+                    "repo":  "C:/Users/Douglas/Pixel-Realm-Combat-Heroes-Private",
+                    "slot":  null
+                }
+}
