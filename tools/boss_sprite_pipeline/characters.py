@@ -109,14 +109,3 @@ def clip_choice(character: str) -> dict:
     c = load(character)
     return {k: need(c, character, f"clips.{k}") for k in CLIP_FIELDS}
 
-
-def clip_blend(character: str) -> dict:
-    """How long a switch of clip blends (character file "clips.blend"): {"ms": every switch, "to": {what the new
-    clip plays as (a role's name): ms}}; {} without the field: no blend (Code/player_mesh.py)."""
-    blend = (load(character).get("clips") or {}).get("blend") or {}
-    ok = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0          # noqa: E731
-    if blend and (set(blend) - {"ms", "to"} or not ok(blend.get("ms", 0))
-                  or not all(isinstance(k, str) and ok(v) for k, v in (blend.get("to") or {}).items())):
-        raise SystemExit(f"outfits/{character}/character.json clips.blend: ms and each of to's values are "
-                         "milliseconds, 0 or more")
-    return blend

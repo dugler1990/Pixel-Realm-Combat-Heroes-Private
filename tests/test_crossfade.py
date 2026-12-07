@@ -170,12 +170,10 @@ def _walking(running=False, moved=2.0):
     return _player(distance_moved=moved, direction=pygame.math.Vector2(1, 0), status="right", running=running)
 
 
-def test_the_barbs_blend_lengths():
+def test_the_hero_reads_the_games_transition_table():
     mesh = _hero()
-    assert mesh.blend == {"ms": 267}                                 # one length for every switch (user 2026-12-07)
-    assert [mesh.blend_ms(p) for p in ("idle", "move", "run", "jump", "attack", "cast")] == [267] * 6
-    mesh.blend = {"ms": 133, "to": {"attack": 67}}                   # a length of its own for one kind of switch
-    assert [mesh.blend_ms(p) for p in ("idle", "attack", "cast")] == [133, 67, 133]
+    assert mesh.blend is None                                        # no look's time over the table
+    assert mesh.transitions.frames("attack", "idle") == (8.0, "attack>idle")    # tests/test_transitions.py: the rest
 
 
 @pytest.mark.parametrize("weapon", [None, "weapons/sword"])
@@ -193,7 +191,7 @@ def test_no_switch_no_blend(weapon):
 
 
 @pytest.mark.parametrize("weapon", [None, "weapons/sword"])
-@pytest.mark.parametrize("to,ticks", [("move", 8), ("attack", 8)])               # 267 ms: eight ticks
+@pytest.mark.parametrize("to,ticks", [("move", 4), ("attack", 2)])               # the table: default 4, * > attack 2
 def test_a_switch_eases_from_the_pose_shown_to_the_new_clip(weapon, to, ticks):
     mesh = _hero(weapon)
     before = _joints(mesh)
@@ -216,7 +214,7 @@ def test_a_switch_eases_from_the_pose_shown_to_the_new_clip(weapon, to, ticks):
     jump = np.linalg.norm((np.asarray(pack.skin_mats[pack.ranges[mesh.skin.action][0]], dtype=np.float64)
                            [:pack.skeleton.count] @ pack.skeleton.bind)[:, :3, 3] - before, axis=1).max()
     assert jump > 0.1 * pack.skeleton.height                         # there was a jump to ease
-    assert steps[0] < 0.25 * jump                                    # the tick of the switch no longer jumps
+    assert steps[0] < 0.6 * jump                                     # the tick of the switch no longer jumps
     assert max(steps) < jump                                         # and no later tick moves as far as it did
 
 
@@ -230,7 +228,8 @@ def test_a_second_switch_starts_from_the_blended_pose_shown():
     mesh.update(_player(attacking=True, attack_time=1000, status="right_attack"), TICK)
     assert mesh.skin.action == "attack"
     assert np.abs(mesh._blend["from"] - shown).max() < 1e-5
-    assert mesh._blend["len"] == pytest.approx(0.267)
+    assert mesh._blend["len"] == pytest.approx(2 / 30)               # * > attack: 2 frames
+    assert mesh.last_transition[:4] == ("walk", "attack", 2.0, "*>attack")
 
 
 def test_a_new_swing_blends_from_the_last_swings_pose():
@@ -275,11 +274,11 @@ def test_walk_to_run_and_back_keeps_the_same_foot_forward(weapon):
 
 def test_a_hero_without_blend_lengths_or_skeleton_switches_at_once():
     armour = _hero(pack="barb_armour")                               # no skeleton file, no blend entry
-    assert armour.blend == {} and armour.skin.pack.skeleton is None
+    assert armour.skin.pack.skeleton is None
     armour.update(_walking(), TICK)
     assert armour.skin.action == "move" and armour.blend_now() is None
     mesh = _hero()
-    mesh.blend = {}                                                  # a pack whose clips.json has no "blend"
+    mesh.transitions = None                                          # no table: Code/config/animation.json missing
     mesh.update(_walking(), TICK)
     assert mesh.skin.action == "move" and mesh.blend_now() is None and isinstance(mesh.pose().key[1], int)
     assert mesh.skin.frame == pytest.approx(2.0 / mesh.stride_px["move"])       # the stride from its first frame

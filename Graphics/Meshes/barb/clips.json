@@ -304,8 +304,5 @@
       "jump": "sword_1h_jump",
       "cast": "sword_1h_cast"
     }
-  },
-  "blend": {
-    "ms": 267
   }
 }

@@ -755,41 +755,45 @@ def pressed_once(level, key):
     return True
 
 
-# The crossfade's look (docs/PLAN_mesh_pose_step6.md step 3): keys change how long a switch of clip blends, for
-# the user's pick. One length for every switch (user 2026-12-07). The lengths the keys step through, ms (a tick
-# is 33.3 ms: 2, 4, 6, 8 ticks).
+# The crossfade's look (docs/PLAN_mesh_pose_step6.md step 3). The game's transition times are its table
+# (Code/config/animation.json, docs/PLAN_transitions.md); these keys put one time over it for a look: B blend
+# on / off; comma and full stop one length for every switch, stepping through BLEND_STEPS (ms; a tick is 33.3 ms).
 BLEND_STEPS = (67, 133, 200, 267)
-BLEND_KEYS = "B blend on/off   , . blend length"
+BLEND_KEYS = "B blend on/off   , . one length for every switch (over the game's table)"
 
 
 def blend_keys(level):
-    """The look's keys on the mesh hero's crossfade: B on / off, comma and full stop step its length. Returns the
-    line that says where they stand ("" for a hero that has no crossfade). What his pack's clips.json says is put
-    back by blend_keys_off."""
+    """The look's keys on the mesh hero's crossfade (above). Returns the line that says what is in use ("" for a
+    hero that has no crossfade). blend_keys_off puts the game's table back."""
     skin = getattr(level.player, "mesh_skin", None)
-    if skin is None or not (skin.blend or hasattr(skin, "_blend_look")):
+    if skin is None or skin.skin.pack.skeleton is None or (skin.transitions is None and skin.blend is None):
         return ""
     look = getattr(skin, "_blend_look", None)
     if look is None:
-        look = skin._blend_look = {"file": dict(skin.blend), "on": True, "ms": skin.blend.get("ms", 0)}
+        look = skin._blend_look = {"file": skin.blend, "on": True, "ms": None}      # ms None: the game's table
     if pressed_once(level, pygame.K_b):
         look["on"] = not look["on"]
     for key, by in ((pygame.K_COMMA, -1), (pygame.K_PERIOD, 1)):
         if pressed_once(level, key):
-            nearest = min(range(len(BLEND_STEPS)), key=lambda i: abs(BLEND_STEPS[i] - look["ms"]))
+            now = look["ms"] if look["ms"] is not None else 133
+            nearest = min(range(len(BLEND_STEPS)), key=lambda i: abs(BLEND_STEPS[i] - now))
             look["ms"] = BLEND_STEPS[max(0, min(len(BLEND_STEPS) - 1, nearest + by))]
-    skin.blend = {"ms": look["ms"]} if look["on"] else {}
+    skin.blend = {} if not look["on"] else (None if look["ms"] is None else {"ms": look["ms"]})
     if not look["on"]:
         return "blend OFF   (B)"
-    return f"blend ON   {look['ms']} ms"
+    if look["ms"] is not None:
+        return f"blend ON   {look['ms']} ms for every switch (keys)"
+    last = skin.last_transition
+    if not last:
+        return "blend ON   the game's table"
+    return f"blend ON   table   {last[0]} > {last[1]}: {last[5]} frames (row {last[3]})"
 
 
 def blend_keys_off(level):
-    """After a scene that took blend_keys: the hero's crossfade lengths as his pack's clips.json has them."""
+    """After a scene that took blend_keys: the hero's crossfade times are the game's table again."""
     skin = getattr(level.player, "mesh_skin", None)
-    look = getattr(skin, "_blend_look", None) if skin is not None else None
-    if look is not None:
-        skin.blend = look["file"]
+    if skin is not None and hasattr(skin, "_blend_look"):
+        skin.blend = skin._blend_look["file"]
         del skin._blend_look
 
 
@@ -3315,7 +3319,7 @@ class BlendLook(Scene):
         self.speed = float(hero.stats["speed"])       # px a tick at the game's run; a walk is WALK_SPEED_FACTOR of it
         if skin is None:
             return
-        self.file_blend = dict(skin.blend)
+        self.file_blend = skin.blend                  # None: the game's table
         self.height_px, skin.height_px = skin.height_px, skin.height_px * self.BIG
         self.real_update = type(skin).update
         skin.update = self._drive                     # in place of the call from Player.update, until teardown
@@ -3339,7 +3343,8 @@ class BlendLook(Scene):
         look = getattr(skin, "_blend_look", None)
         if look is not None:
             look["on"] = on
-        skin.blend = ({"ms": look["ms"]} if look is not None else self.file_blend) if on else {}
+        own = look is not None and look["ms"] is not None        # a length from the keys, over the table
+        skin.blend = ({"ms": look["ms"]} if own else self.file_blend) if on else {}
         acting = what in ("swing", "cast")
         if acting and not st.attacking and t < 0.1:
             self.swings += 1
@@ -3371,7 +3376,7 @@ class BlendLook(Scene):
         m = self.skin.skin
         mode = (f">>>  BLEND ON   {lengths.split('ON', 1)[-1].strip()}  <<<" if on else ">>>  BLEND OFF  (today's snap)  <<<")
         self.lines = [mode, f"pass {n + 1}   {what}   clip {m.action}   frame {int(m.frame) + 1}",
-                      f"S slow motion: {'ON' if self.slow else 'off'}   , . blend length"]
+                      f"S slow motion: {'ON' if self.slow else 'off'}   , . one length for every switch"]
 
     on_hold = tick
 

@@ -62,8 +62,7 @@ FIELDS = (
           "with the charge, spring {frames, ms: [weakest, strongest leap]} from launch, air {hold: the spring's last "
           "frame} for the rest of the flight, land {frames} at the clip's pace). more: the clips beside the six "
           "(player_clips.py --more), each with an optional play {speed, loop, stretch}. sets: {style: {role: pack "
-          "clip}}, the clips he plays while he holds a weapon of that style (clip_sets.py). blend: {ms, to: {role: "
-          "ms}}, how long a switch of clip blends (docs/PLAN_mesh_pose_step6.md)."),
+          "clip}}, the clips he plays while he holds a weapon of that style (clip_sets.py)."),
     Field("retarget", "character", (), "dict", "retarget_bvh.py's quirks: bind_match, arm_elev_cap, digitigrade."),
     # --- outfit ----------------------------------------------------------------------------------------------
     Field("character", "outfit", KINDS, "text", "The character folder this outfit belongs to."),
