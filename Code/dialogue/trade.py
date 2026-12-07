@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pygame
 
+import hero_rules
 import legion_ui as L
 from ImageCache import ImageCache
 from Inventory import BACKPACK_COLS
@@ -155,7 +156,7 @@ class TradeWindow:
         good = rows[self.shop_index]
         price = int(good.get("price") or 0)
         name = good.get("name") or _pretty(good["item_id"])
-        if int(getattr(player, "gold", 0)) < price:
+        if not hero_rules.can_afford(player, price):
             self.notice = "Not enough gold"
             return False
         item = make_item(good["item_id"])
@@ -166,7 +167,7 @@ class TradeWindow:
         if inventory is None or not inventory.add_item(item):
             self.notice = "Pack is full"
             return False
-        player.gold = int(player.gold) - price
+        hero_rules.spend_gold(player, price)
         self.notice = f"Bought {name}"
         return True
 
@@ -191,7 +192,7 @@ class TradeWindow:
         if slot.quantity <= 0:
             slot.item = None
             slot.quantity = 0
-        player.gold = int(getattr(player, "gold", 0)) + price
+        hero_rules.gain_gold(player, price)
         self.notice = f"Sold {_pretty_known(self.goods, item_id)} for {price}"
         return True
 

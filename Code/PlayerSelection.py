@@ -91,7 +91,7 @@ class PlayerSelection:
         L.draw(backend, kit.panel(panel.w, panel.h), panel.topleft)
         inner = panel.w - 2 * pad
         x, y = panel.x + pad, panel.y + pad
-        kicker = kit.label("Local co-op" if self.game.multiplayer_pending else "Single player",
+        kicker = kit.label("Local co-op" if self.game.multiplayer_pending else "Single map",
                            "body", 13, L.GOLD, spacing=0.22, upper=True)
         L.draw(backend, kicker, (x, y))
         y += kicker.get_height()

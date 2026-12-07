@@ -36,6 +36,8 @@ from meteor_strike import MeteorStrike
 from gpu_fluid_smoke import GpuFluidSmoke
 from Upgrade import Upgrade
 import copy
+import hero_record
+import hero_rules
 import os
 import sys
 import random
@@ -260,8 +262,10 @@ from level_layouts import LAYOUT_TO_LEVEL
 
 
 class Level4:
-    def __init__(self, input_manager, selected_player_info_dir, layouts_dir, player_stats, level_number=None, game_settings=None, backend=None, is_server=False, mesh_pack=None):
+    def __init__(self, input_manager, selected_player_info_dir, layouts_dir, player_stats, level_number=None, game_settings=None, backend=None, is_server=False, mesh_pack=None, hero=None):
         self.level_number = level_number
+        # The hero record (hero_record.py) the player is built from; None: a hero of these stats.
+        self.hero = hero
         # Graphics/Meshes/<pack> the player draws as (draw-only, over the sprite body); None = sprite.
         self.mesh_pack = mesh_pack
         self.game_settings = game_settings
@@ -489,7 +493,9 @@ class Level4:
                 layout_callback_update_quad_tree = self.layout_manager.add_obstacle_sprite_to_quad_tree,  ## TODO : rename this, its for entities, obstacles are done in the init only.
                 mesh_pack=getattr(self, "mesh_pack", None),
             )
-           
+            if getattr(self, "hero", None) is not None:
+                hero_record.apply(self.hero, self.player, self.make_item)
+
             # Pass the player to the LayoutManager for interaction handling
             self.layout_manager.set_player(self.player)
         
@@ -1402,16 +1408,13 @@ class Level4:
         self._apply_loot_container_open_visual(chest, center, cx, bottom)
 
     def get_level_up_threshold(self, level):
-        return 1000 * level ** 2
+        return hero_rules.level_up_threshold(level)
 
     def check_level_up(self):
-        threshold = self.get_level_up_threshold(self.player.power_level)
-        if self.player.exp >= threshold:
-            self.player.power_level += 1
-            self.player.exp = 0  # Reset experience
-            # Increase player stats here, if desired
+        if hero_rules.try_level_up(self.player):
             self.trigger_level_up_effect()
-            self.player.player_config.add_remaining_points(20)
+            # The points are spent on the stats he has now (upgrades bought since included).
+            self.player.player_config.reopen(self.player.stats)
             self.toggle_player_config()
 
 
@@ -1714,7 +1717,7 @@ class Level4:
         # both full) -- the parked sentinel never accrues it.
         if self.is_server:
             return
-        self.player.exp += amount
+        hero_rules.gain_exp(self.player, amount)
         self.check_level_up()
 
 
@@ -1724,20 +1727,22 @@ class Level4:
 
     def _seed_start_equipment(self):
         """The hero's start gear (equipment.start_equipment: its PlayerSelectionDict.json entry's
-        "start_equipment", else the simple belt), only into an empty body: an inventory already worn keeps its own."""
+        "start_equipment", else the simple belt), once per hero (`start_gear_given`, kept in his record): a hero
+        brought into this level, naked or not, gets none again."""
         if not getattr(self, "player", None):
             return
         inv = self.player.inventory
-        if all(s.empty for s in inv.body_slots()):
+        if not getattr(self.player, "start_gear_given", False):
             start = equipment.start_equipment(getattr(self, "mesh_pack", None), self.selected_player_info_dir)
-
-            def make(item_id):
-                cfg = self.item_spawner.item_mapping.get(item_id)
-                return None if cfg is None else self.item_spawner.create_item(copy.deepcopy(cfg), [0, 0])
-
-            for item_id in equipment.give_start_equipment(inv, start, make):
+            for item_id in equipment.give_start_equipment(inv, start, self.make_item):
                 _game_flow_log.warning("start_equipment: no item %r", item_id)
+            self.player.start_gear_given = True
         inv.sync_belt_from_waist()
+
+    def make_item(self, item_id):
+        """A new item of this id from the item list (not in the world); None if there is none."""
+        cfg = self.item_spawner.item_mapping.get(item_id)
+        return None if cfg is None else self.item_spawner.create_item(copy.deepcopy(cfg), [0, 0])
 
     def toggle_inventory(self):
         self.game_paused = not self.game_paused
@@ -1784,8 +1789,7 @@ class Level4:
     def update_player_stats(self): # TODO: bit messy in terms of calling player from level,,, i do interaction issues in level often but 
                                    # really this can be a player method, the only this is that the player config screen recieves level
                                    # so we call it from level as opposed to level.player....
-        new_stats = self.player.player_config.final_stats 
-        self.player.stats = new_stats
+        self.player.stats = dict(self.player.player_config.final_stats)
         temperature.settle(self.player, pygame.time.get_ticks())   # vitality is the thermostat
         
         # Define a method to get the direction vector from an angle

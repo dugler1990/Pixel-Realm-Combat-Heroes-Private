@@ -13,6 +13,8 @@ _game_flow_log = get_debug_logger("game_flow")
 from Settings import *
 from Level4_tmxdev import Level4
 from StartMenu import StartMenu
+from game_session import Match
+import hero_record
 from PlayerSelection import (PlayerSelection, unlocked_player_base_stats, unlocked_player_directory,
                              unlocked_player_display_names, unlocked_player_names)
 from inputManager import InputManager
@@ -92,7 +94,7 @@ class Game:
         self.death_menu = DeathMenu(self, self.input_manager)
         #self.player_configuration = PlayerConfiguration(self, self.input_manager)    
         self.in_level_selection = False  # New state for level selection
-        self.current_level_number = None
+        self.session = None  # what is being played (game_session)
         self.show_debug_info = SHOW_DEBUG_OVERLAY
 
         # Debug info update variables
@@ -137,7 +139,7 @@ class Game:
         self.in_start_menu = False
         self.in_player_selection = False
         self.in_level_selection = False
-        self.start_level(6)
+        self.start_level(Match(level=6))
 
     def _bootstrap_test_suite_run(self):
         """Straight into the benchmark arena as the mesh hero (TEST_SUITE_MESH_PACK)."""
@@ -158,7 +160,7 @@ class Game:
         self.in_start_menu = False
         self.in_player_selection = False
         self.in_level_selection = False
-        self.start_level(6)
+        self.start_level(Match(level=6))
 
     def _bootstrap_benchmark_run(self):
         if not unlocked_player_directory:
@@ -175,7 +177,7 @@ class Game:
         self.in_start_menu = False
         self.in_player_selection = False
         self.in_level_selection = False
-        self.start_level(6)
+        self.start_level(Match(level=6))
 
     def _bootstrap_multiplayer_run(self):
         # Env-var launch path (PRCH_MULTIPLAYER_ENABLED=1): character/player_id
@@ -211,7 +213,7 @@ class Game:
         self.in_player_selection = False
         self.in_level_selection = False
         self.multiplayer_pending = False
-        self.start_level(level_number)
+        self.start_level(Match(level=level_number))
 
         # Apply the per-player spawn offset to the ACTUAL local player, not just
         # the position we report. Every client bootstraps to the same fixed
@@ -289,7 +291,7 @@ class Game:
 
     def _back_to_start_menu(self):
         self.in_start_menu = True
-        self.start_menu.selected_option = 0
+        self.start_menu.reset()
         self.set_state("start_menu")
 
     def _enter_find(self, notice=""):
@@ -476,7 +478,10 @@ class Game:
 
 
 
-    def start_level(self, level_number, dev_restore=None):
+    def start_level(self, session, dev_restore=None, hero=None):
+        """Build the session's level with `hero` (a hero record, hero_record.py) in it. No record: a new
+        hero from the hero and attribute screens, a copy, so what happens to him in the level stays there."""
+        level_number = session.level
         if dev_restore:
             player_info_dir = dev_restore['player_info_dir']
             player_stats = dev_restore['player_stats']
@@ -487,6 +492,10 @@ class Game:
             player_info_dir = self.player_selection.selected_player_info_dir
             player_stats = self.player_configuration.final_stats
             mesh_pack = getattr(self.player_selection, "selected_mesh_pack", None)
+        if hero is None:
+            hero = hero_record.fresh(player_info_dir, mesh_pack, player_stats)
+        player_info_dir, player_stats, mesh_pack = hero["class"], hero["stats"], hero.get("mesh_pack")
+        if not dev_restore:
             if RTS_VALIDATION_RUNTIME.enabled:
                 layouts_dir = RTS_VALIDATION_RUNTIME.layout_dir
             elif TEST_SUITE_RUNTIME.enabled:
@@ -507,6 +516,7 @@ class Game:
                 game_settings=self.settings,
                 backend=self.backend,
                 mesh_pack=mesh_pack,
+                hero=hero,
             )
             if dev_restore and player_position is not None:
                 self.level.player.rect.topleft = tuple(player_position)
@@ -516,7 +526,7 @@ class Game:
                     QuadTree=self.level.layout_manager.obstacle_quad_tree,
                     entity_quad_tree=self.level.layout_manager.entity_quad_tree
                 )
-            self.current_level_number = level_number
+            self.session = session
             self.set_state("level")
 
     def set_state(self, new_state):
@@ -622,7 +632,7 @@ class Game:
         self.level_selection.draw()
         if not self.in_level_selection:
             if self.level_selection.chosen is None:
-                self.start_level(self.level_selection.selected_level)
+                self.start_level(Match(level=self.level_selection.selected_level))
                 return
             picture, card = self.level_selection.chosen
             self.grow = Grow(self.level_selection._kit, picture, card)
@@ -636,7 +646,7 @@ class Game:
         if self.grow.done:
             if getattr(self.grow, "shown", False):
                 self.grow = None
-                self.start_level(self.level_selection.selected_level)
+                self.start_level(Match(level=self.level_selection.selected_level))
             else:
                 self.grow.shown = True  # one frame at full size reaches the screen first
 
@@ -659,9 +669,9 @@ class Game:
             action = "main_menu"
         # Restart and main menu go through the gate; a level is built while it is shut.
         if action == "restart":
-            if self.current_level_number is not None:
-                level_number = self.current_level_number
-                self.gate.start(self.death_menu.draw, lambda: self.start_level(level_number))
+            if self.session is not None:
+                session = self.session
+                self.gate.start(self.death_menu.draw, lambda: self.start_level(session))
         elif action == "main_menu" and in_match:
             self.gate.start(self.death_menu.draw, lambda: self._end_match(""))
         elif action == "main_menu":
@@ -676,7 +686,7 @@ class Game:
         self.in_start_menu = True
         self.in_player_selection = False
         self.in_level_selection = False
-        self.start_menu.selected_option = 0
+        self.start_menu.reset()
         self.level_selection.selected_level = None
         self.set_state("start_menu")
 
@@ -688,7 +698,7 @@ class Game:
                 with open(DEV_STATE_PATH, 'r') as f:
                     dev_state = json.load(f)
                 os.remove(DEV_STATE_PATH)
-                self.start_level(dev_state['level_number'], dev_restore=dev_state)
+                self.start_level(Match(level=dev_state['level_number']), dev_restore=dev_state)
             except (json.JSONDecodeError, KeyError) as e:
                 _game_flow_log.debug("Dev reload state invalid, ignoring: %s", e)
                 if os.path.exists(DEV_STATE_PATH):
