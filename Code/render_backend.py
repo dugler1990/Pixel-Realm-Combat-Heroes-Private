@@ -56,6 +56,14 @@ class RenderBackend:
         """Release backend GPU resources. No-op on backends without any."""
         pass
 
+    def resident_keys(self):
+        """The keys of the textures kept resident for large surfaces (none without a GPU cache)."""
+        return frozenset()
+
+    def drop_resident_textures(self, keep=()):
+        """Delete every resident texture whose key is not in `keep`. No-op without a GPU cache."""
+        pass
+
     # Footprints print mode (GPUBackend only). Callers check this before using print_target & co.
     supports_prints = False
 
@@ -1378,6 +1386,17 @@ class GPUBackend(RenderBackend):
         gl_tex = self._large_cache.pop(key, None)
         if gl_tex is not None:
             glDeleteTextures([gl_tex])
+
+    def resident_keys(self):
+        return frozenset(self._large_cache)
+
+    def drop_resident_textures(self, keep=()):
+        """Delete every resident texture whose key is not in `keep`: a level's, when the level goes. Its
+        surfaces die with it, and a new surface given a dead one's id would otherwise draw the old texture.
+        A surface still alive is uploaded again the next time it is drawn."""
+        gone = [key for key in self._large_cache if key not in keep]
+        if gone:
+            glDeleteTextures([self._large_cache.pop(key) for key in gone])
 
     def shutdown(self):
         for t in getattr(self, "_print_targets", {}).values():

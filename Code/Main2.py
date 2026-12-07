@@ -100,6 +100,7 @@ class Game:
         self.session = None  # what is being played (game_session)
         # A journey's border crossings fire only after the hero has been out of every strip.
         self._crossing_latch = world_file.CrossingLatch()
+        self._textures_before_level = frozenset()  # resident GPU textures not the level's
         self.show_debug_info = SHOW_DEBUG_OVERLAY
 
         # Debug info update variables
@@ -542,6 +543,9 @@ class Game:
             player_position = None
 
         if player_info_dir is not None:
+            # A level already here (Restart, a crossing) goes before the next is built.
+            self._release_level()
+            self._textures_before_level = self.backend.resident_keys()
             self.level = Level4(
                 self.input_manager,
                 player_info_dir,
@@ -744,7 +748,9 @@ class Game:
         place_feet(self.level.player, arrival)
 
     def _release_level(self):
-        """Drop the level before the next is built: every reference Main2 holds, then collect."""
+        """Drop the level before the next is built: every reference Main2 holds, the GPU textures made for
+        it (its ground alone is about 1.2 GB of them), then collect."""
+        self.backend.drop_resident_textures(keep=self._textures_before_level)
         self.level = None
         gc.collect()
 
@@ -771,7 +777,7 @@ class Game:
             sys.exit()
 
     def _death_to_start_menu(self):
-        self.level = None
+        self._release_level()
         self.in_start_menu = True
         self.in_player_selection = False
         self.in_level_selection = False
