@@ -28,6 +28,13 @@ comma, full stop: the length of every switch (67 / 133 / 200 / 267 ms); K, L: th
 (0 / 33 / 67 / 100 / 133 ms). They work while the scene runs and while its result is held; with
 `--hold-seconds 600` the hero is on the keyboard after the script.
 
+EXTRA scene `blend_look` (2026-12-07): the crossfade for a look. The barb in full plate with the sword, three
+times his size, from his right side, in place: stand, walk, run, walk, stand, swing, stand, cast, stand; six
+passes, alternating blend OFF and blend ON, the mode as the first line. S: slow motion (a quarter of the pace);
+comma / full stop, K / L: the lengths. His clip, frame and blend are `PlayerMesh.update`'s own, fed a stand-in
+state at the game's walking and running speeds. Pass: switches seen in both modes, no blended tick with the blend
+off, some with it on. `python test_suite.py --scenario blend_look --hold-seconds 600` (it keeps looping while held).
+
 EXTRA scene `armed_reel` (2026-12-06): the barb in full plate with the sword, three times his size, plays every
 `sword_1h_*` clip of his pack from the front and from his right side, then idle -> walk -> run -> walk -> idle,
 then today's six; clip name and frame on screen; about 80 s. The scene sets his clip itself (no game rule plays

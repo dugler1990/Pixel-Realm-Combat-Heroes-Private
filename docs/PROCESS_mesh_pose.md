@@ -33,7 +33,9 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Plans: `PLAN_mesh_pose_step2.md`, `_step3.md
   new clip plays as: ms}}, then `python -m tools.boss_sprite_pipeline.clip_sets <character>` writes them into
   the pack's `clips.json` `blend`. No `blend`, or no `skeleton.json` beside the pack: switches at once.
   Walk <-> run: the new stride starts on its frame whose legs lie nearest the legs shown.
-  Look: from `Code`, `.\sprite_venv\Scripts\python.exe test_suite.py --scenario armed_play --hold-seconds 600`
+  Look, big and in place, blend OFF and ON by turns, S slow motion: from `Code`,
+  `.\sprite_venv\Scripts\python.exe test_suite.py --scenario blend_look --hold-seconds 600`.
+  In the game's own size and rules: `... --scenario armed_play --hold-seconds 600`
   (keys: B on / off; comma, full stop: every switch 67 / 133 / 200 / 267 ms; K, L: into a swing or cast
   0 / 33 / 67 / 100 / 133 ms; after the 30 s script the hero is on the keyboard).
   Check: `pytest tests/test_crossfade.py tests/test_mesh_player.py`.
@@ -205,6 +207,16 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Plans: `PLAN_mesh_pose_step2.md`, `_step3.md
     `test_wall_collision_perf.py::test_a_hundred_walkers_...` (a timing test: median 15.9 ms against 8.3; fails
     alone x3 at that load; it imports none of the files this step changed: `mesh_pose`, `player_mesh`,
     `skeleton`, `test_suite_driver`).
+- 2026-12-07 his look at `armed_play` with the keys: "literally no difference", and he did not see which mode
+  was on. Checked: the mode line was on screen (frame captured), small, sixth of eight lines; key events posted
+  inside the windowed game change it (B off / on, full stop 200 ms, K 33 ms); keys sent from outside with
+  `WScript.Shell.SendKeys` did not arrive (the game window in front; cause not found, so his keyboard is not
+  proven either way). At game size he is about 80 px tall and a blend is 2-4 frames: too little to see.
+  Answer: scene `blend_look` (three times his size, in place, passes alternate OFF / ON, mode as the first line,
+  S slow motion). Headless PASS (switches off 26, on 24; blended ticks off 0, on 65); windowed frame looked at.
+  - Seen, not fixed (old, the initial commit): with the debug overlay on, `Main2.update_debug_info` counts the
+    event queue with `pygame.event.get()` every 3 s, which empties it: a key press that arrives in that frame is
+    lost (one of four posted presses in a windowed run, the one at t = 3.03 s).
 
 ## Tried and dropped
 

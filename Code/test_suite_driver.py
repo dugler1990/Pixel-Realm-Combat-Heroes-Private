@@ -3290,6 +3290,121 @@ class ArmedPlay(Scene):
         blend_keys_off(level)
 
 
+class BlendLook(Scene):
+    """The crossfade for a look (docs/PLAN_mesh_pose_step6.md step 3): full plate and the sword, three times his
+    size, seen from his right side, in place. One pass: stand, walk, run, walk, stand, swing, stand, cast, stand.
+    The passes alternate blend OFF and blend ON; the mode is the first line. S: slow motion. Comma / full stop,
+    K / L: the lengths (blend_keys). His clip, frame and blend are PlayerMesh.update's own, fed a stand-in for
+    the player's state at the game's walking and running speeds; only his size and his place are the scene's."""
+
+    NAME = "blend_look"
+    WATCH = "the same switches, passes alternate BLEND OFF / BLEND ON (first line). S slow motion"
+    SWORD, PIECE = "barb_weapons_sword", "weapons/sword"
+    BIG = 3.0                       # the look only: his drawn size during the scene (as armed_reel)
+    SIDE = 0.0                      # screen heading: to the right, his sword side to the camera
+    SLOW = 0.25                     # S: this share of the game's pace
+    # (what he does, seconds): one pass
+    PASS = (("stand", 1.2), ("walk", 1.5), ("run", 1.5), ("walk", 1.0), ("stand", 1.0), ("swing", 0.9),
+            ("stand", 0.8), ("cast", 0.9), ("stand", 0.8))
+    PASSES = 6
+    SECONDS = FAST_SECONDS = PASSES * sum(sec for _, sec in PASS)
+
+    def setup(self, level):
+        from types import SimpleNamespace
+        wear(level, FULL_PLATE + (self.SWORD,))
+        hero = level.player
+        self.skin = skin = getattr(hero, "mesh_skin", None)
+        self.clock, self.slow, self.swings = 0.0, False, 0
+        self.switches = {False: 0, True: 0}          # blend off / on: switches of clip seen
+        self.blended = {False: 0, True: 0}           # ticks a blend was running
+        self.state = SimpleNamespace(attacking=False, attack_time=None, attack_kind="attack", attack_cooldown=400,
+                                     weapon="sword", distance_moved=0.0, running=False, status="right",
+                                     direction=pygame.math.Vector2(), wounds=None)
+        self.speed = float(hero.stats["speed"])       # px a tick at the game's run; a walk is WALK_SPEED_FACTOR of it
+        if skin is None:
+            return
+        self.file_blend = dict(skin.blend)
+        self.height_px, skin.height_px = skin.height_px, skin.height_px * self.BIG
+        self.real_update = type(skin).update
+        skin.update = self._drive                     # in place of the call from Player.update, until teardown
+
+    def _now(self):
+        """(pass number, what he does, seconds into it) at the scene's own clock."""
+        length = sum(sec for _, sec in self.PASS)
+        n, t = divmod(self.clock, length)
+        for what, sec in self.PASS:
+            if t < sec:
+                return int(n), what, t
+            t -= sec
+        return int(n), self.PASS[-1][0], 0.0
+
+    def _drive(self, player, dt=None):
+        """Called by Player.update: PlayerMesh.update on the scene's stand-in state, at the scene's pace."""
+        skin, st = self.skin, self.state
+        dt = (dt if dt and dt > 0 else 1.0 / 30.0) * (self.SLOW if self.slow else 1.0)
+        n, what, t = self._now()
+        on = n % 2 == 1                               # passes: OFF, ON, OFF, ON ...
+        look = getattr(skin, "_blend_look", None)
+        if look is not None:
+            look["on"] = on
+        skin.blend = ({"ms": look["ms"], "to": {"attack": look["swing"], "cast": look["swing"]}}
+                      if on and look is not None else (self.file_blend if on else {}))
+        acting = what in ("swing", "cast")
+        if acting and not st.attacking and t < 0.1:
+            self.swings += 1
+            st.attacking, st.attack_time, st.attack_kind = True, self.swings, "cast" if what == "cast" else "attack"
+        if st.attacking and (not acting or t >= 0.5):                # the sword's 500 ms
+            st.attacking = False
+        moving = what in ("walk", "run")
+        st.running = what == "run"
+        pace = self.speed * (1.0 if st.running else WALK_SPEED_FACTOR) * (dt * 30.0)
+        st.distance_moved = pace if moving else 0.0
+        st.direction.update(1 if moving else 0, 0)
+        st.status = "right_attack" if st.attacking else ("right" if moving else "right_idle")
+        before = skin.skin.action
+        self.real_update(skin, st, dt)
+        skin.facing_deg = self.SIDE
+        self.switches[on] += skin.skin.action != before
+        self.blended[on] += skin.blend_now() is not None
+        self.clock += dt
+
+    def tick(self, level, dt):
+        level.player.direction.update(0, 0)
+        if self.skin is None:
+            return
+        if pressed_once(level, pygame.K_s):
+            self.slow = not self.slow
+        lengths = blend_keys(level)
+        n, what, _ = self._now()
+        on = n % 2 == 1
+        m = self.skin.skin
+        mode = (f">>>  BLEND ON   {lengths.split('ON', 1)[-1].strip()}  <<<" if on else ">>>  BLEND OFF  (today's snap)  <<<")
+        self.lines = [mode, f"pass {n + 1}   {what}   clip {m.action}   frame {int(m.frame) + 1}",
+                      f"S slow motion: {'ON' if self.slow else 'off'}   , . switch length   K L swing/cast length"]
+
+    on_hold = tick
+
+    def decide(self, level):
+        if self.skin is None:
+            return "fail", "no mesh hero"
+        off, on = self.switches[False], self.switches[True]
+        ok = (self.PIECE in self.skin.pieces and off > 0 and on > 0 and self.blended[False] == 0
+              and self.blended[True] > 0)
+        return ("pass" if ok else "fail"), (
+            f"switches of clip with the blend off {off}, on {on}; ticks a blend ran: off {self.blended[False]}, "
+            f"on {self.blended[True]}")
+
+    def teardown(self, level):
+        if self.skin is not None:
+            self.skin.__dict__.pop("update", None)           # PlayerMesh.update again
+            self.skin.height_px = self.height_px
+            self.skin.blend = self.file_blend
+            self.skin._blend = None
+        blend_keys_off(level)
+        if self.skin is not None:
+            self.skin.blend = self.file_blend
+
+
 # --- swimming (Code/PLAN_swimming.md) ----------------------------------------------------------------
 
 SWIM_CELL_PX = 4            # the water hole as ground: one class per 4 px (footprints mask_px)
@@ -4022,7 +4137,7 @@ class WaterFloe(_Steps):
 # Named only. A full combat run does not dig a hole or open the fog circle.
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
                    PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk, SnowLand, SnowMonsters, Wave, IceFog,
-                   ArmedReel, ArmedPlay, RunStamina, WaterWade, WaterSwim, WaterEdges, WaterDive, WaterFloe)
+                   ArmedReel, ArmedPlay, BlendLook, RunStamina, WaterWade, WaterSwim, WaterEdges, WaterDive, WaterFloe)
 
 
 # --- conditions ------------------------------------------------------------------------------------
