@@ -304,15 +304,18 @@ Settled by Douglas, 2026-12-07:
 - Release the old level before building the next.
 - The plan is split: section 7's items get their own plans. Online Skirmish later; co-op for now.
 - A level opens when the hero first walks into it (his "ok" to the recommended list).
+- A crossing shows a loading screen; its length is not a blocker (after step 0's 25 s). The memory
+  that grows on every level build still has to be fixed in the crossing step.
+- Greyed menu entries cannot be selected until built: as intended.
 
 Decided in the plan, not by Douglas; say so if wrong:
 - Past the edge of a level: black in the first version.
 - A hero is a named hero of a class, one per save slot, several slots.
 - Enemies and the hero's own units do not cross a border in the first version.
 
+
 Open:
 1. **Central place for level folders** (and other big assets not in git). Recommended in 5.3.
-2. **Crossing time** that is acceptable. After step 0's numbers.
 
 ## 9. Risks
 
