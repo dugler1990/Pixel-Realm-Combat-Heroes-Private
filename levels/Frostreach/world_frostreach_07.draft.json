@@ -1,0 +1,993 @@
+{
+  "draft": true,
+  "region": "frostreach",
+  "area": "07",
+  "made_by": "C:\\Users\\Douglas\\AppData\\Local\\Temp\\claude\\s\\198256304114\\scratchpad\\area07\\world\\measure.py",
+  "spaces": {
+    "game_px": "a level's own map px (map.tmx width*tilewidth x height*tileheight)",
+    "canvas_px": "the split's canvas (compose size)",
+    "area_px": "area-07 art px (plan.csv space): C:\\Users\\Douglas\\Pixel-Realm-Combat-Heroes-Private\\generated\\world_levels\\frostreach_frame\\subs\\07\\config.json world_map",
+    "world_px": "world map px: frostreach_frame world_map ('Generated_image the one.png', 1536x1024)"
+  },
+  "chain": "canvas = game * canvas_size / map_size; area = (canvas - canvas_offset + scaled_crop_origin) / split_scale; world = (area - chunk_canvas_offset + chunk_scaled_crop_origin) / world_scale",
+  "chunk_to_world": {
+    "world_scale": 5.0,
+    "chunk_scaled_crop_origin": [
+      5420,
+      1420
+    ],
+    "chunk_canvas_offset": [
+      678,
+      719
+    ],
+    "source": "C:\\Users\\Douglas\\Pixel-Realm-Combat-Heroes-Private\\generated\\world_levels\\frostreach_frame\\levels\\07\\manifest.json"
+  },
+  "levels": {
+    "frostreach/07/01": {
+      "level_folder": "frostreach_07_01_pass1",
+      "level_number": 16,
+      "map_px": [
+        23250,
+        12750
+      ],
+      "map_source": "C:\\Users\\Douglas\\Pixel-Realm-area07\\levels\\Frostreach\\frostreach_07_01_pass1\\map.tmx",
+      "canvas_px": [
+        3648,
+        2000
+      ],
+      "game_px_per_canvas_px": [
+        6.373355263157895,
+        6.375
+      ],
+      "canvas_source": "C:\\Users\\Douglas\\Pixel-Realm-Combat-Heroes-Private\\generated\\world_levels\\frostreach_frame\\subs\\07\\levels\\01\\manifest.json (canvas_size); compose C:\\Users\\Douglas\\Pixel-Realm-Combat-Heroes-Private\\generated\\world_levels\\frostreach_frame\\subs\\07\\levels\\01\\composed\\attempt_005\\composed.png",
+      "map_size_source": "C:\\Users\\Douglas\\Pixel-Realm-Combat-Heroes-Private\\generated\\world_levels\\frostreach_frame_07_01\\studio.json (map_px)",
+      "split_scale_canvas_px_per_area_px": 2.5872,
+      "scaled_crop_origin": [
+        1744,
+        3317
+      ],
+      "canvas_offset": [
+        5,
+        609
+      ],
+      "split_source": "C:\\Users\\Douglas\\Pixel-Realm-Combat-Heroes-Private\\generated\\world_levels\\frostreach_frame\\subs\\07\\levels\\01\\manifest.json",
+      "game_to_area_px": {
+        "x": [
+          0.06064595926347078,
+          672.1552257266543
+        ],
+        "y": [
+          0.06063031273115306,
+          1046.6914038342609
+        ],
+        "form": "area = a * game + b"
+      },
+      "game_to_world_px": {
+        "x": [
+          0.012129191852694156,
+          1082.8310451453308
+        ],
+        "y": [
+          0.012126062546230613,
+          349.53828076685215
+        ],
+        "form": "world = a * game + b"
+      },
+      "game_px_per_world_px": [
+        82.44572368421053,
+        82.467
+      ],
+      "plan_outline_game_px": [
+        [
+          23148.0,
+          7905.0
+        ],
+        [
+          23097.0,
+          7841.2
+        ],
+        [
+          22555.3,
+          7656.4
+        ],
+        [
+          16124.6,
+          5578.1
+        ],
+        [
+          15200.5,
+          4621.9
+        ],
+        [
+          15181.3,
+          4494.4
+        ],
+        [
+          13403.2,
+          4373.2
+        ],
+        [
+          10420.4,
+          3946.1
+        ],
+        [
+          10203.7,
+          3946.1
+        ],
+        [
+          8259.9,
+          4392.4
+        ],
+        [
+          6609.2,
+          4558.1
+        ],
+        [
+          344.2,
+          4373.2
+        ],
+        [
+          95.6,
+          5214.8
+        ],
+        [
+          159.3,
+          5380.5
+        ],
+        [
+          509.9,
+          5992.5
+        ],
+        [
+          1414.9,
+          6324.0
+        ],
+        [
+          9547.3,
+          6324.0
+        ],
+        [
+          16175.6,
+          8797.5
+        ],
+        [
+          23033.3,
+          7968.8
+        ]
+      ],
+      "land_outline_game_px": [
+        {
+          "area_game_px2": 48519800,
+          "points": [
+            [
+              280,
+              4670
+            ],
+            [
+              580,
+              5660
+            ],
+            [
+              1740,
+              6330
+            ],
+            [
+              9570,
+              6330
+            ],
+            [
+              16230,
+              8780
+            ],
+            [
+              22400,
+              8040
+            ],
+            [
+              21190,
+              7210
+            ],
+            [
+              16810,
+              5800
+            ],
+            [
+              16730,
+              5830
+            ],
+            [
+              16720,
+              5780
+            ],
+            [
+              16670,
+              5750
+            ],
+            [
+              16580,
+              5750
+            ],
+            [
+              16540,
+              5710
+            ],
+            [
+              16150,
+              5590
+            ],
+            [
+              15190,
+              4610
+            ],
+            [
+              15180,
+              4510
+            ],
+            [
+              13720,
+              4410
+            ],
+            [
+              10460,
+              3960
+            ],
+            [
+              8490,
+              4420
+            ],
+            [
+              6820,
+              4590
+            ],
+            [
+              360,
+              4410
+            ]
+          ]
+        }
+      ],
+      "land_outline_note": "traced at 1/10 from background.png (RGB sum > 40, holes not touching the edge filled), simplified 20 game px; precision about 10 game px",
+      "neighbours": {
+        "frostreach/07/02": {
+          "add_game_px": [
+            -280.428,
+            6795.75
+          ]
+        },
+        "frostreach/07/03": {
+          "add_game_px": [
+            -10120.888,
+            4762.125
+          ]
+        }
+      }
+    },
+    "frostreach/07/02": {
+      "level_folder": "frostreach_07_02_refined",
+      "level_number": 15,
+      "map_px": [
+        23250,
+        12750
+      ],
+      "map_source": "C:\\Users\\Douglas\\Pixel-Realm-area07\\levels\\Frostreach\\frostreach_07_02_refined\\map.tmx",
+      "canvas_px": [
+        3648,
+        2000
+      ],
+      "game_px_per_canvas_px": [
+        6.373355263157895,
+        6.375
+      ],
+      "canvas_source": "C:\\Users\\Douglas\\Pixel-Realm-Combat-Heroes-Private\\generated\\world_levels\\frostreach_frame\\subs\\07\\levels\\02\\manifest.json (canvas_size); compose C:\\Users\\Douglas\\Pixel-Realm-Combat-Heroes-Private\\generated\\world_levels\\frostreach_frame\\subs\\07\\levels\\02\\composed\\composed.png",
+      "map_size_source": "C:\\Users\\Douglas\\Pixel-Realm-Combat-Heroes-Private\\generated\\world_levels\\frostreach_frame_07_02\\studio.json (map_px)",
+      "split_scale_canvas_px_per_area_px": 2.5872,
+      "scaled_crop_origin": [
+        1783,
+        1850
+      ],
+      "canvas_offset": [
+        0,
+        208
+      ],
+      "split_source": "C:\\Users\\Douglas\\Pixel-Realm-Combat-Heroes-Private\\generated\\world_levels\\frostreach_frame\\subs\\07\\levels\\02\\manifest.json",
+      "game_to_area_px": {
+        "x": [
+          0.06064595926347078,
+          689.1620284477427
+        ],
+        "y": [
+          0.06063031273115306,
+          634.6629560915275
+        ],
+        "form": "area = a * game + b"
+      },
+      "game_to_world_px": {
+        "x": [
+          0.012129191852694156,
+          1086.2324056895486
+        ],
+        "y": [
+          0.012126062546230613,
+          267.1325912183055
+        ],
+        "form": "world = a * game + b"
+      },
+      "game_px_per_world_px": [
+        82.44572368421053,
+        82.467
+      ],
+      "plan_outline_game_px": [
+        [
+          63.7,
+          11169.0
+        ],
+        [
+          6328.7,
+          11353.9
+        ],
+        [
+          7979.4,
+          11188.1
+        ],
+        [
+          9923.3,
+          10741.9
+        ],
+        [
+          10140.0,
+          10741.9
+        ],
+        [
+          13122.7,
+          11169.0
+        ],
+        [
+          14900.9,
+          11290.1
+        ],
+        [
+          15461.8,
+          11188.1
+        ],
+        [
+          15710.3,
+          10888.5
+        ],
+        [
+          16653.6,
+          6700.1
+        ],
+        [
+          21682.2,
+          3455.2
+        ],
+        [
+          23033.3,
+          2167.5
+        ],
+        [
+          23179.9,
+          2116.5
+        ],
+        [
+          22918.6,
+          1887.0
+        ],
+        [
+          21745.9,
+          1389.8
+        ],
+        [
+          7482.3,
+          3863.2
+        ],
+        [
+          6825.9,
+          4194.8
+        ],
+        [
+          146.6,
+          10875.8
+        ]
+      ],
+      "land_outline_game_px": [
+        {
+          "area_game_px2": 112981000,
+          "points": [
+            [
+              23050,
+              2000
+            ],
+            [
+              22890,
+              1870
+            ],
+            [
+              21720,
+              1390
+            ],
+            [
+              7470,
+              3860
+            ],
+            [
+              6830,
+              4180
+            ],
+            [
+              6030,
+              4980
+            ],
+            [
+              2900,
+              8370
+            ],
+            [
+              640,
+              10670
+            ],
+            [
+              550,
+              11000
+            ],
+            [
+              7220,
+              11100
+            ],
+            [
+              8570,
+              10880
+            ],
+            [
+              10410,
+              10380
+            ],
+            [
+              12090,
+              10680
+            ],
+            [
+              13620,
+              10880
+            ],
+            [
+              14620,
+              10970
+            ],
+            [
+              15620,
+              11000
+            ],
+            [
+              15730,
+              10810
+            ],
+            [
+              16650,
+              6710
+            ],
+            [
+              21690,
+              3300
+            ]
+          ]
+        }
+      ],
+      "land_outline_note": "traced at 1/10 from background.png (RGB sum > 40, holes not touching the edge filled), simplified 20 game px; precision about 10 game px",
+      "neighbours": {
+        "frostreach/07/01": {
+          "add_game_px": [
+            280.428,
+            -6795.75
+          ]
+        },
+        "frostreach/07/03": {
+          "add_game_px": [
+            -9840.461,
+            -2033.625
+          ]
+        }
+      }
+    },
+    "frostreach/07/03": {
+      "level_folder": "frostreach_07_03_pass1",
+      "level_number": 17,
+      "map_px": [
+        23250,
+        12750
+      ],
+      "map_source": "C:\\Users\\Douglas\\Pixel-Realm-area07\\levels\\Frostreach\\frostreach_07_03_pass1\\map.tmx",
+      "canvas_px": [
+        3648,
+        2000
+      ],
+      "game_px_per_canvas_px": [
+        6.373355263157895,
+        6.375
+      ],
+      "canvas_source": "C:\\Users\\Douglas\\Pixel-Realm-Combat-Heroes-Private\\generated\\world_levels\\frostreach_frame\\subs\\07\\levels\\03\\manifest.json (canvas_size); compose C:\\Users\\Douglas\\Pixel-Realm-Combat-Heroes-Private\\generated\\world_levels\\frostreach_frame\\subs\\07\\levels\\03\\composed\\attempt_002\\composed.png",
+      "map_size_source": "C:\\Users\\Douglas\\Pixel-Realm-Combat-Heroes-Private\\generated\\world_levels\\frostreach_frame_07_03\\studio.json (map_px)",
+      "split_scale_canvas_px_per_area_px": 2.5872,
+      "scaled_crop_origin": [
+        4111,
+        1964
+      ],
+      "canvas_offset": [
+        784,
+        3
+      ],
+      "split_source": "C:\\Users\\Douglas\\Pixel-Realm-Combat-Heroes-Private\\generated\\world_levels\\frostreach_frame\\subs\\07\\levels\\03\\manifest.json",
+      "game_to_area_px": {
+        "x": [
+          0.06064595926347078,
+          1285.9461966604822
+        ],
+        "y": [
+          0.06063031273115306,
+          757.9622758194187
+        ],
+        "form": "area = a * game + b"
+      },
+      "game_to_world_px": {
+        "x": [
+          0.012129191852694156,
+          1205.5892393320964
+        ],
+        "y": [
+          0.012126062546230613,
+          291.79245516388374
+        ],
+        "form": "world = a * game + b"
+      },
+      "game_px_per_world_px": [
+        82.44572368421053,
+        82.467
+      ],
+      "plan_outline_game_px": [
+        [
+          5060.4,
+          9256.5
+        ],
+        [
+          5079.6,
+          9384.0
+        ],
+        [
+          6003.7,
+          10340.2
+        ],
+        [
+          12434.4,
+          12418.5
+        ],
+        [
+          12976.2,
+          12603.4
+        ],
+        [
+          13027.1,
+          12667.1
+        ],
+        [
+          13619.9,
+          12418.5
+        ],
+        [
+          13702.7,
+          12335.6
+        ],
+        [
+          17839.0,
+          5839.5
+        ],
+        [
+          18189.6,
+          4583.6
+        ],
+        [
+          17494.9,
+          3531.8
+        ],
+        [
+          13339.4,
+          82.9
+        ],
+        [
+          13192.8,
+          133.9
+        ],
+        [
+          11841.7,
+          1421.6
+        ],
+        [
+          6813.1,
+          4666.5
+        ],
+        [
+          5869.9,
+          8854.9
+        ],
+        [
+          5621.3,
+          9154.5
+        ]
+      ],
+      "land_outline_game_px": [
+        {
+          "area_game_px2": 96876100,
+          "points": [
+            [
+              13310,
+              100
+            ],
+            [
+              13190,
+              130
+            ],
+            [
+              11800,
+              1450
+            ],
+            [
+              6810,
+              4670
+            ],
+            [
+              5900,
+              8820
+            ],
+            [
+              5600,
+              9160
+            ],
+            [
+              5070,
+              9250
+            ],
+            [
+              5100,
+              9370
+            ],
+            [
+              6070,
+              10330
+            ],
+            [
+              12960,
+              12580
+            ],
+            [
+              13030,
+              12660
+            ],
+            [
+              13620,
+              12420
+            ],
+            [
+              14080,
+              11750
+            ],
+            [
+              17820,
+              5870
+            ],
+            [
+              18180,
+              4600
+            ],
+            [
+              17450,
+              3490
+            ],
+            [
+              15660,
+              2010
+            ],
+            [
+              14450,
+              1060
+            ]
+          ]
+        }
+      ],
+      "land_outline_note": "traced at 1/10 from background.png (RGB sum > 40, holes not touching the edge filled), simplified 20 game px; precision about 10 game px",
+      "neighbours": {
+        "frostreach/07/02": {
+          "add_game_px": [
+            9840.461,
+            2033.625
+          ]
+        },
+        "frostreach/07/01": {
+          "add_game_px": [
+            10120.888,
+            -4762.125
+          ]
+        }
+      }
+    }
+  },
+  "borders": [
+    {
+      "pair": [
+        "frostreach/07/01",
+        "frostreach/07/02"
+      ],
+      "kind": "land",
+      "area_px": [
+        [
+          1593,
+          1319
+        ],
+        [
+          1485,
+          1312
+        ],
+        [
+          1304,
+          1286
+        ],
+        [
+          1291,
+          1286
+        ],
+        [
+          1173,
+          1313
+        ],
+        [
+          1073,
+          1323
+        ],
+        [
+          693,
+          1312
+        ]
+      ],
+      "game_px_in_01": [
+        [
+          15181.3,
+          4494.4
+        ],
+        [
+          13403.2,
+          4373.2
+        ],
+        [
+          10420.4,
+          3946.1
+        ],
+        [
+          10203.7,
+          3946.1
+        ],
+        [
+          8259.9,
+          4392.4
+        ],
+        [
+          6609.2,
+          4558.1
+        ],
+        [
+          344.2,
+          4373.2
+        ]
+      ],
+      "game_px_in_02": [
+        [
+          14900.9,
+          11290.1
+        ],
+        [
+          13122.7,
+          11169.0
+        ],
+        [
+          10140.0,
+          10741.9
+        ],
+        [
+          9923.3,
+          10741.9
+        ],
+        [
+          7979.4,
+          11188.1
+        ],
+        [
+          6328.7,
+          11353.9
+        ],
+        [
+          63.7,
+          11169.0
+        ]
+      ]
+    },
+    {
+      "pair": [
+        "frostreach/07/02",
+        "frostreach/07/03"
+      ],
+      "kind": "land",
+      "area_px": [
+        [
+          1593,
+          1319
+        ],
+        [
+          1627,
+          1313
+        ],
+        [
+          1642,
+          1295
+        ],
+        [
+          1699,
+          1041
+        ],
+        [
+          2004,
+          844
+        ],
+        [
+          2086,
+          766
+        ],
+        [
+          2095,
+          763
+        ]
+      ],
+      "game_px_in_02": [
+        [
+          14900.9,
+          11290.1
+        ],
+        [
+          15461.8,
+          11188.1
+        ],
+        [
+          15710.3,
+          10888.5
+        ],
+        [
+          16653.6,
+          6700.1
+        ],
+        [
+          21682.2,
+          3455.2
+        ],
+        [
+          23033.3,
+          2167.5
+        ],
+        [
+          23179.9,
+          2116.5
+        ]
+      ],
+      "game_px_in_03": [
+        [
+          5060.4,
+          9256.5
+        ],
+        [
+          5621.3,
+          9154.5
+        ],
+        [
+          5869.9,
+          8854.9
+        ],
+        [
+          6813.1,
+          4666.5
+        ],
+        [
+          11841.7,
+          1421.6
+        ],
+        [
+          13192.8,
+          133.9
+        ],
+        [
+          13339.4,
+          82.9
+        ]
+      ]
+    },
+    {
+      "pair": [
+        "frostreach/07/01",
+        "frostreach/07/03"
+      ],
+      "kind": "land",
+      "area_px": [
+        [
+          2076,
+          1526
+        ],
+        [
+          2073,
+          1522
+        ],
+        [
+          2040,
+          1511
+        ],
+        [
+          1650,
+          1385
+        ],
+        [
+          1594,
+          1327
+        ],
+        [
+          1593,
+          1319
+        ]
+      ],
+      "game_px_in_01": [
+        [
+          23148.0,
+          7905.0
+        ],
+        [
+          23097.0,
+          7841.2
+        ],
+        [
+          22555.3,
+          7656.4
+        ],
+        [
+          16124.6,
+          5578.1
+        ],
+        [
+          15200.5,
+          4621.9
+        ],
+        [
+          15181.3,
+          4494.4
+        ]
+      ],
+      "game_px_in_03": [
+        [
+          13027.1,
+          12667.1
+        ],
+        [
+          12976.2,
+          12603.4
+        ],
+        [
+          12434.4,
+          12418.5
+        ],
+        [
+          6003.7,
+          10340.2
+        ],
+        [
+          5079.6,
+          9384.0
+        ],
+        [
+          5060.4,
+          9256.5
+        ]
+      ]
+    }
+  ]
+}
