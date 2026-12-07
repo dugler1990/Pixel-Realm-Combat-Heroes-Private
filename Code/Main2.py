@@ -14,6 +14,7 @@ from Settings import *
 from Level4_tmxdev import Level4
 from StartMenu import StartMenu
 from game_session import Match
+import hero_record
 from PlayerSelection import (PlayerSelection, unlocked_player_base_stats, unlocked_player_directory,
                              unlocked_player_display_names, unlocked_player_names)
 from inputManager import InputManager
@@ -477,7 +478,9 @@ class Game:
 
 
 
-    def start_level(self, session, dev_restore=None):
+    def start_level(self, session, dev_restore=None, hero=None):
+        """Build the session's level with `hero` (a hero record, hero_record.py) in it. No record: a new
+        hero from the hero and attribute screens, a copy, so what happens to him in the level stays there."""
         level_number = session.level
         if dev_restore:
             player_info_dir = dev_restore['player_info_dir']
@@ -489,6 +492,10 @@ class Game:
             player_info_dir = self.player_selection.selected_player_info_dir
             player_stats = self.player_configuration.final_stats
             mesh_pack = getattr(self.player_selection, "selected_mesh_pack", None)
+        if hero is None:
+            hero = hero_record.fresh(player_info_dir, mesh_pack, player_stats)
+        player_info_dir, player_stats, mesh_pack = hero["class"], hero["stats"], hero.get("mesh_pack")
+        if not dev_restore:
             if RTS_VALIDATION_RUNTIME.enabled:
                 layouts_dir = RTS_VALIDATION_RUNTIME.layout_dir
             elif TEST_SUITE_RUNTIME.enabled:
@@ -509,6 +516,7 @@ class Game:
                 game_settings=self.settings,
                 backend=self.backend,
                 mesh_pack=mesh_pack,
+                hero=hero,
             )
             if dev_restore and player_position is not None:
                 self.level.player.rect.topleft = tuple(player_position)

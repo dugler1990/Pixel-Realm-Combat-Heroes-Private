@@ -141,7 +141,7 @@ class BasePlayer(Entity):
         
         
         
-        self.stats  = initial_stats 
+        self.stats = dict(initial_stats)   # his own: upgrades and level-ups change him, not the stats he was built from
         self.player_config = PlayerConfiguration( input_manager = input_manager,
                                                   base_stats = self.stats,
                                                   remaining_points=2,

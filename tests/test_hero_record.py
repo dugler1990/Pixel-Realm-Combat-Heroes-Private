@@ -137,6 +137,47 @@ def test_start_gear_is_given_once():
     assert all(s.empty for s in other.player.inventory.slots)
 
 
+def _level_with(hero):
+    """A level built the way Main2.start_level builds it: from a hero record."""
+    from game_settings import GameSettings
+    from headless_level import ensure_headless_display
+    from inputManager import InputManager
+    from level_layouts import LEVEL_TO_LAYOUT
+    from Level4_tmxdev import Level4
+    from render_backend import StubBackend
+    ensure_headless_display()
+    return Level4(InputManager(), hero["class"], LEVEL_TO_LAYOUT[6], hero["stats"], level_number=6,
+                  game_settings=GameSettings(), backend=StubBackend(1280, 720), mesh_pack=hero.get("mesh_pack"),
+                  hero=hero)
+
+
+def test_level_built_from_a_record_is_that_hero():
+    first = _level()
+    record = hero_record.write(_changed_hero(first), now=pygame.time.get_ticks())
+    second = _level_with(json.loads(json.dumps(record)))
+    _same(record["items"], hero_record.write(second.player)["items"])
+    assert (second.player.gold, second.player.power_level, second.player.exp) == (77, 4, 1234)
+    assert second.player.wounds.broken == {"leg_r"}
+
+
+def test_fresh_hero_restarts_from_the_chosen_stats():
+    """Trap A: upgrades bought in a run change that hero only; a Restart builds from the chosen stats."""
+    from PlayerSelection import unlocked_player_base_stats, unlocked_player_directory
+    chosen = dict(unlocked_player_base_stats[0], strength=25)
+    fresh = hero_record.fresh(unlocked_player_directory[0], None, chosen)
+    level = _level_with(fresh)
+    hero = level.player
+    assert hero.stats == chosen and hero.stats is not fresh["stats"] and fresh["stats"] is not chosen
+    hero.exp = 10_000
+    hero.max_stats["attack"] = 10_000
+    import hero_rules
+    hero_rules.buy_upgrade(hero, "attack")
+    assert hero.stats["attack"] != chosen["attack"]
+    assert fresh["stats"] == chosen and level.player_base_stats == chosen
+    again = _level_with(fresh)                              # Restart after death
+    assert again.player.stats == chosen and again.player.exp == 0
+
+
 def test_unknown_item_is_dropped_not_fatal():
     level = _level()
     record = hero_record.write(_changed_hero(level), now=pygame.time.get_ticks())

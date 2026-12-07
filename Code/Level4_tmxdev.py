@@ -36,6 +36,7 @@ from meteor_strike import MeteorStrike
 from gpu_fluid_smoke import GpuFluidSmoke
 from Upgrade import Upgrade
 import copy
+import hero_record
 import hero_rules
 import os
 import sys
@@ -261,8 +262,10 @@ from level_layouts import LAYOUT_TO_LEVEL
 
 
 class Level4:
-    def __init__(self, input_manager, selected_player_info_dir, layouts_dir, player_stats, level_number=None, game_settings=None, backend=None, is_server=False, mesh_pack=None):
+    def __init__(self, input_manager, selected_player_info_dir, layouts_dir, player_stats, level_number=None, game_settings=None, backend=None, is_server=False, mesh_pack=None, hero=None):
         self.level_number = level_number
+        # The hero record (hero_record.py) the player is built from; None: a hero of these stats.
+        self.hero = hero
         # Graphics/Meshes/<pack> the player draws as (draw-only, over the sprite body); None = sprite.
         self.mesh_pack = mesh_pack
         self.game_settings = game_settings
@@ -490,7 +493,9 @@ class Level4:
                 layout_callback_update_quad_tree = self.layout_manager.add_obstacle_sprite_to_quad_tree,  ## TODO : rename this, its for entities, obstacles are done in the init only.
                 mesh_pack=getattr(self, "mesh_pack", None),
             )
-           
+            if getattr(self, "hero", None) is not None:
+                hero_record.apply(self.hero, self.player, self.make_item)
+
             # Pass the player to the LayoutManager for interaction handling
             self.layout_manager.set_player(self.player)
         
