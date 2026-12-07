@@ -453,7 +453,8 @@ class Level4:
         self.spawner = Spawner( self, self.persistent_enemy_data,self.fire_projectile )
         self.layout_manager.set_spawner( self.spawner, self.layout_manager.add_obstacle_sprite_to_quad_tree )
         self.layout_manager.set_item_spawner(self.item_spawner)
-        
+        self._build_land_edge()
+
         
         #print("JUST SET DISPLAY SCREEN ")
         #print(self.display_surface)
@@ -588,6 +589,14 @@ class Level4:
             if self.layout_manager.lighting:
                 self.layout_manager.lighting.set_backend(self.backend)
             self._bind_layout_heightmap()
+
+    def _build_land_edge(self):
+        """A level in a world file: a wall ring along its land outline (land_edge.py), handed to the
+        layout manager before it builds the obstacle quad tree and the walk grids from its walls.
+        Other levels: none (land_edge None)."""
+        from land_edge import LandEdge
+        self.land_edge = LandEdge.for_level(self.layouts_dir)
+        self.layout_manager.land_wall_items = self.land_edge.wall_items if self.land_edge is not None else []
 
     def _bind_layout_heightmap(self):
         from terrain_height import try_load_chunk_00_01, world_scale_for_layout

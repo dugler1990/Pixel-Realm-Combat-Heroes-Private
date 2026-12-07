@@ -2145,7 +2145,9 @@ class LayoutManager:
         items = []
         for sprite in self.obstacle_sprites:
             items.append(self.register_obstacle_sprite(sprite, live=False))
-            
+        # The wall ring along a world level's land edge (Level4._build_land_edge, land_edge.py).
+        items.extend(getattr(self, "land_wall_items", ()))
+
         self.obstacle_quad_tree_manager = QuadTreeManager()
         self.obstacle_quad_tree = QuadTree(items = items,
                                            depth=8,
