@@ -100,8 +100,13 @@
       <h2>2 Compose: add style to one level of the split</h2>
       <p class="muted">Pick a level of this chunk's split on the left. Compose works on its accepted art: a level without it is generated first on the review page (Generate level). One gpt-image-2 pass over the whole level, same size. The prompt keeps the outline and says what may be added. Plain ASCII.</p>
       <div class="row"><button id="genlevel" title="This level has no art yet: opens the level review page on the split to generate it.">Generate level (review page on the split)</button></div>
-      <label>Style prompt</label>
-      <textarea id="prompt" spellcheck="false"></textarea>
+      <label title="Base: the same for every level (quality, keep the layout, black outside). Never 'pixel-art' or pixel sizes: they turn rock into blocks.">Prompt = base + ground + this level's lines</label>
+      <details><summary id="pbasesum">Base (every level)</summary><textarea id="pbase" spellcheck="false" readonly></textarea></details>
+      <div class="row" id="paddons"></div>
+      <label>This level only: colours, what lies where, relative sizes</label>
+      <textarea id="plevel" spellcheck="false" placeholder="e.g. Colour runs cold to warm: snow and slate in the north, bare tan rock along the south edge."></textarea>
+      <label title="Exactly what the Compose button sends. Built from the boxes above unless you write it by hand.">Sent to the model <label style="display:inline"><input id="phand" type="checkbox"> write it by hand</label></label>
+      <textarea id="prompt" spellcheck="false" readonly></textarea>
       <div class="row">
         <label title="Image-model quality for this call: low is cheap for trying prompts, high for the one you keep.">Quality <select id="quality"><option>low</option><option selected>medium</option><option>high</option></select></label>
         <label title="The image model used. Only gpt-image-2 is supported.">Model <select id="model"><option>gpt-image-2</option></select></label>
@@ -410,6 +415,54 @@ function showPair() {
   $("retry").disabled = !attempt;
 }
 let composeAttempts = [];
+let promptLibrary = null;
+
+// The prompt's layers: base head, the ground add-ons ticked (library order), this level's lines, base tail.
+// Same join as compose_prompts.build on the server, which builds the prompt it sends from the same layers.
+function promptLayers() {
+  return { addons: [...document.querySelectorAll("#paddons input:checked")].map((box) => box.value), level: $("plevel").value.trim() };
+}
+function buildPrompt() {
+  if (!promptLibrary || $("phand").checked) return;
+  const layers = promptLayers();
+  const parts = [promptLibrary.base.head,
+    ...promptLibrary.addons.filter((item) => layers.addons.includes(item.key)).map((item) => item.text),
+    ...(layers.level ? [layers.level] : []), promptLibrary.base.tail];
+  $("prompt").value = parts.map((part) => part.trim()).join("\n\n");
+}
+function handMode(on) {
+  $("phand").checked = on;
+  $("prompt").readOnly = !on;
+  ["plevel"].forEach((id) => { $(id).disabled = on; });
+  document.querySelectorAll("#paddons input").forEach((box) => { box.disabled = on; });
+  buildPrompt();
+}
+function showLayers(data) {
+  promptLibrary = data.library;
+  $("pbase").value = `${promptLibrary.base.head}\n\n[ground add-ons, this level's lines]\n\n${promptLibrary.base.tail}`;
+  $("pbasesum").textContent = `Base (every level)${promptLibrary.base.tested ? ", tested: " + promptLibrary.base.tested : ""}`;
+  const saved = data.layers || {};
+  $("paddons").innerHTML = "";
+  promptLibrary.addons.forEach((item) => {
+    const label = document.createElement("label");
+    label.title = `${item.text}\n\n${item.tested ? "Tested: " + item.tested : "Not tested yet"}`;
+    const box = document.createElement("input");
+    box.type = "checkbox"; box.value = item.key; box.checked = (saved.addons || []).includes(item.key);
+    box.onchange = buildPrompt;
+    label.append(box, ` ${item.label}${item.tested ? "" : " (untested)"}`);
+    $("paddons").appendChild(label);
+  });
+  $("plevel").value = saved.level || "";
+  // A level composed before the layers existed keeps its hand-written prompt.
+  const byHand = !data.layers || !Object.keys(data.layers).length ? Boolean(data.prompt) : false;
+  if (byHand) $("prompt").value = data.prompt;
+  handMode(byHand);
+}
+$("plevel").oninput = buildPrompt;
+$("phand").onchange = () => handMode($("phand").checked);
+function promptFields() {
+  return $("phand").checked ? { prompt: $("prompt").value } : { prompt: $("prompt").value, layers: promptLayers() };
+}
 
 async function loadCompose() {
   $("attempt").innerHTML = "";
@@ -419,7 +472,7 @@ async function loadCompose() {
   $("go").disabled = $("accept").disabled = !ready;
   if (!ready) { $("msg").textContent = `Level ${state.level} has no accepted art yet: Generate level first.`; $("msg").className = "muted"; showPair(); return; }
   const data = await api(`/api/studio/compose?run=${q(splitRun())}&level=${state.level}`);
-  if (data.prompt && !$("prompt").value) $("prompt").value = data.prompt;
+  showLayers(data);
   composeAttempts = data.attempts;
   data.attempts.forEach((item) => {
     const option = document.createElement("option");
@@ -524,7 +577,7 @@ async function openReview(run, where) {
 }
 $("genlevel").onclick = () => (chunk() && chunk().split ? openReview(splitRun(), "msg") : fail(new Error("split the chunk first")));
 $("go").onclick = () => post("/api/studio/compose", {
-  run: splitRun(), level: state.level, prompt: $("prompt").value,
+  run: splitRun(), level: state.level, ...promptFields(),
   quality: $("quality").value, model: $("model").value, player_px: Number($("player").value),
 });
 $("retry").onclick = () => {
@@ -532,7 +585,7 @@ $("retry").onclick = () => {
   if (String($("attempt").value) !== String(latest)) { fail(new Error(`a retry builds on the newest attempt (${latest}); pick it first`)); return; }
   if (!confirm(`Retry level ${state.level} from attempt ${latest}? This is an API call.`)) return;
   post("/api/studio/compose", {
-    run: splitRun(), level: state.level, prompt: $("prompt").value,
+    run: splitRun(), level: state.level, ...promptFields(),
     quality: $("quality").value, model: $("model").value, player_px: Number($("player").value),
     retry: true, r1: $("r1").checked, reason: $("reason").value, image: $("rimage").value, note: $("rnote").value,
   });
