@@ -123,6 +123,35 @@ class Game:
             self._bootstrap_benchmark_run()
         elif MULTIPLAYER_RUNTIME.enabled:
             self._bootstrap_multiplayer_run()
+        elif START_LEVEL:
+            self._bootstrap_start_level(START_LEVEL)
+
+    def _bootstrap_start_level(self, number):
+        """PRCH_START_LEVEL (Settings): straight into level `number` with the first hero, as a journey
+        when the level is in a world file (Adventure is not open yet), else as a match."""
+        if not unlocked_player_directory:
+            raise RuntimeError("PRCH_START_LEVEL needs at least one selectable player.")
+        from PlayerSelection import unlocked_player_mesh_packs
+        self.player_selection.selected_player_info_dir = unlocked_player_directory[0]
+        self.player_selection.selected_mesh_pack = unlocked_player_mesh_packs[0]
+        base = unlocked_player_base_stats[0].copy()
+        self.player_configuration = PlayerConfiguration(
+            input_manager=self.input_manager,
+            base_stats=base,
+            remaining_points=0,
+            game=self,
+        )
+        self.player_configuration.final_stats = base.copy()
+        self.in_start_menu = False
+        self.in_player_selection = False
+        self.in_level_selection = False
+        session = Match(level=number)
+        layout = LEVEL_TO_LAYOUT.get(number)
+        found = world_file.find_level(layout) if layout else None
+        if found is not None:
+            world, piece = found
+            session = Journey(world.id, piece, number)
+        self.start_level(session)
 
     def _bootstrap_rts_validation_run(self):
         if not unlocked_player_directory:
