@@ -1,267 +1,310 @@
-# Master plan: game modes, adventure, worlds, social
+# Master plan: game modes and adventure
 
-Written 2026-12-07. Douglas settled coin, border look and hero separation the same day (section 7).
-The rest is not reviewed yet. Nothing is built.
+Written 2026-12-07. Reworked the same day after four reviews and Douglas's answers (section 8).
+Douglas has not read this version. Nothing is built.
 
-This is the map of the whole change. It is adapted as we build. Each chunk in "Build order" gets
-its own smaller plan in this folder (`PLAN_<chunk>.md`), checked by Douglas before any code.
+This is the map of the change. It is adapted as we build. Each step in "Build order" gets its own
+smaller plan in this folder (`PLAN_<step>.md`), checked by Douglas before any code.
+
+Lines marked (review) come from the reviewers' reading of the code and were not re-checked.
 
 ## 1. Words
 
 | Word | Meaning |
 |---|---|
-| Level | One playable map: a folder under `levels/`, a number in `Code/level_layouts.py`. |
-| World map | The painted picture of a whole region, cut into levels (Frostreach: 25 areas in `levels/Frostreach/proposed_25_level_areas.csv`). |
-| Border | The line where one level's area ends and a neighbour's begins. |
-| Single map | Play one level, one mode, then it is over. Alone, with AIs, with people, or a mix. |
-| Adventure | One player's saved journey across the world map. Levels unlock. Crossing a border loads the next level. |
-| World | A saved Adventure world on the server that many players are in at once. |
-| Mode | The rules of play: Skirmish, Stronghold, Arcade, Story. |
-| Hero rule | Fresh: every hero starts equal. Carried: you bring your saved hero. |
+| Area | One of the 25 parts of the Frostreach world map (`levels/Frostreach/proposed_25_level_areas.csv`). The level tools call it a chunk. |
+| Level | One playable map. A level is a **piece of an area**, named area/piece: 07/02. An area has several. |
+| World map | The painted picture of a whole region. |
+| Border | The line where one level ends and a neighbour begins. |
+| Single map | Menu entry: play one level, one mode, then it is over. |
+| Adventure | Menu entry: one player's saved journey across the world map. |
+| Shared World | A saved Adventure world on the server that many players are in at once. Not the world map. Own plan, later. |
+| Mode | The rules of a match: Skirmish, Stronghold, Arcade. |
+| Hero rule | Fresh: every hero starts at the same level, set by the host. Carried: you bring your saved hero, level and gear. |
 | Seat | One place in a lobby: you, an AI, an open place for a person, or closed. |
-| Save | What is kept between sessions: the hero, the progress, the state of levels. |
+| Session | The record that describes what is being played. Two kinds: match and journey (section 4). |
+| Hero record | Everything about a hero that is kept: attributes, experience, level, gold, items, gear. |
+| Spawn point | A place the hero returns to on death. The last one walked on counts. |
+| Gold | Money inside a game. Exists today. |
+| Coin | The managed currency, kept between games, on a server ledger. Not gold. Own plan, later. |
 
 ## 2. What exists today
 
 Read on `main`, 2026-12-07.
 
+Menus and flow
 - Title menu: `Start Game`, `Play online`, `Local co-op (dev)`, `Settings` (`Code/StartMenu.py`).
 - Start Game: hero (`PlayerSelection`) → attribute points (`PlayerConfiguration`) → level cards
-  (`LevelSelection`) → level. One flow, in `Code/Main2.py` (`_state_*` methods).
-- A level card shows when its picture exists in `Graphics/Level/`. No other meaning of "unlocked".
-- No save of any kind. No experience kept between runs.
-- Play online: sign in → Find / Create → Lobby (seats, chat, ready, hero pick) → match. Nakama backend
-  (`Code/online/`, `Code/online_menus.py`). The launcher starts one `Server/server.py` process per
-  match and gives each player a signed ticket (`Server/launcher.py`, `Server/tickets.py`).
-- The server builds the real level without a window (`Server/headless_level.py`). It accepts only
-  maps in `MP_MAPS`, which holds level 6 only (`Code/level_layouts.py`).
-- Portal: `Trigger` (a rectangle, a destination level folder, a landing position) and
-  `Level4_tmxdev.check_triggers`, which reloads the level through `start_map`. The loader in use
-  (`tmx_layout_manager.py`) never creates a trigger; only the old `tmx_layout_manager_dev.py` does.
-- World plan: each of the 25 Frostreach areas has a name, an outline (`core_polygon_points_px`) and
-  its neighbours (`connections`) in the csv. Only the level tools read it. The game does not.
-- Enemy state per level folder is kept in memory (`persistent_enemy_data`). Bases and units are not.
-- No opponent AI (searched class names for AI / Opponent / Commander; not a full read).
-- No friends, messages, trade or currency code (searched `Main2.py`, `online_menus.py`, `Code/online/`).
+  (`LevelSelection`) → level. One flow in `Code/Main2.py` (`_state_*`, `start_level`).
+- A level card shows when its picture exists in `Graphics/Level/`. The card grid holds 12.
+- A "hero" today is a character class picked on the hero screen. Nothing of it is kept.
+
+Hero and saving
+- No save. Experience, level-up, gold and an inventory exist inside a level and end with it
+  (`Player.py`, `Level4_tmxdev.py`, `Upgrade.py`).
+- Dialogue flags and an NPC shop window exist (`Code/dialogue/flags.py`, `trade.py`). Flags are
+  rebuilt on every level start (review).
+
+Levels and the world map
+- An area is split into pieces; each piece becomes a level. Area 07 has three: 07/01, 07/02, 07/03
+  (`generated/world_levels/frostreach_frame/subs/07/plan.csv`, main folder only).
+- 07/02 is built three times: level 13 (`bitter_floe_7x6_play`), 14 (`frostreach_07_02_leo`),
+  15 (`frostreach_07_02_refined`, newest). The folders of 14 and 15 are only in
+  `..\Pixel-Realm-leo-level`, not in the main folder.
+- 07/01 and 07/03 have art in progress and no playable level folder.
+- Sunspine (level 12) is 19/01.
+- Nothing records where a built level sits on the world map. Built levels differ in scale: about
+  103 game px per world-map px (Sunspine) against about 80 (07/02); the level studio's own figure
+  is 82.6 (review).
+- Level art is black outside its shape. The hero camera does not stop at the edge. 07/02 has no
+  walls at its edge (review).
+- One level's painted ground is about 1 GB in memory (comment in `tmx_layout_manager.py`).
+- No minimap.
+
+Crossing and level state
+- `Trigger` and `Level4_tmxdev.check_triggers` reload a level through `start_map`. The loader in
+  use never creates a trigger, so this path does not run today.
+- That path also empties the kept enemy state, drops the hero's base stats, and leaves the game
+  thinking it is in the old level (review).
+- Enemy state is written every frame and never read back by the loader in use (review).
+- Bases, units, resources and items have no lasting ids to save them by (review).
+
+Online
+- Sign in → Find / Create → Lobby (seats, chat, ready, hero pick) → match. Nakama; the lobby is a
+  TypeScript module (`deploy/nakama/src/lobby.ts`), 4 human seats.
+- The launcher starts one `Server/server.py` process per match and gives signed tickets. Only
+  level 6 is allowed (`MP_MAPS`).
+- The server builds the real level, art included, without a window (`Server/headless_level.py`).
+- The server syncs players and enemies. Bases and units are not synced: each computer runs its own
+  copy (review).
+- The client tells the server its own damage, health, experience and pickups (review).
+- No match end: a match stops on time or when empty; the client has only the death menu (review).
+- No opponent AI. No friends or messages between players.
 
 ## 3. Target menu
 
 ```
 Title
 ├─ Adventure       Continue · New (hero → attributes → world map → start level) · Load
-├─ Single map      map → mode → hero rule → lobby (seats) → play
-├─ Worlds          sign in → list / create / join → hero → world map → enter
-├─ Social          sign in → friends · messages · trade
+├─ Single map      level → mode → hero rule → lobby (seats) → play
+├─ Worlds          (greyed: own plan)
+├─ Social          sign in → friends · messages · (trade greyed: own plan)
 └─ Settings
 ```
 
 - Today's `Start Game` becomes Single map with no opponents. Nothing is lost.
-- Today's `Play online` becomes the online side of Single map: Host (Create) or Find.
+- Today's `Play online` becomes the online side of Single map: Host or Find.
 - `Local co-op (dev)` stays, shown only with a dev flag.
-- Worlds and Social appear in the menu from the first chunk, greyed out until built.
+- An entry is greyed until its step is built. Adventure is greyed after step 1 and opens at step 5.
 
-## 4. Three choices
+## 4. Two kinds of session
 
-Every game is described by three independent choices. The menu, the lobby and the server all read
-the same description.
+| Kind | Holds | Used by |
+|---|---|---|
+| Match | level, mode, hero rule, seats | Single map, alone or online |
+| Journey | world, save slot, where the save lives (this computer / server) | Adventure; later Shared Worlds |
 
-| Choice | Options |
-|---|---|
-| Where | one level / the world map (alone) / a World (shared) |
-| Mode | Skirmish / Stronghold / Arcade / Story |
-| Hero rule | Fresh / Carried |
-
-| Where | Modes | Hero rule | Runs on |
-|---|---|---|---|
-| Single map, alone or with AIs | Skirmish, Stronghold, Arcade | either | this computer |
-| Single map, with people | Skirmish, Stronghold, Arcade | either | match server |
-| Adventure | Story, plus free roaming | Carried | this computer |
-| World | free roaming, shared objectives | Carried | world server |
-
-A level lists the modes it supports. Stronghold needs a point to defend; a level without one does
-not offer it.
+- `Main2.start_level` takes a session instead of a bare level number. The server gets the same record.
+- Hero rule exists only on a match. A journey always carries its hero.
+- A mode is also usable as an event inside a journey: a Stronghold defence or an Arcade trial that a
+  level can start. This is how Adventure gets game modes. Story (own plan) decides when.
+- Dropped: three independent choices (where / mode / hero rule). They were not independent.
 
 ## 5. Design
 
-### 5.1 Mode table and session
-- One data file lists the modes: id, name, how it is won or lost, what it needs from a level.
-- One data file per level (or one table) lists: supported modes, start positions per seat, the
-  defended point for Stronghold.
-- A **session** is one small record: where, mode, hero rule, seats, save slot. `Main2.start_level`
-  takes a session instead of a bare level number. The match server gets the same record.
-- Why: adding a mode or a level becomes a data change, and the server and the client cannot disagree.
+### 5.1 Mode table, level table, match end
+- One data file lists the modes: id, name, what it needs from a level, **how it ends** (won, lost).
+- Per level: the modes it supports, start places, the defended point for Stronghold.
+- Start places come from the map (the thrones already carry a faction). The lobby lists them.
+- A match ends with a result screen: outcome, score, back to the lobby or the menu. Online, the
+  server decides the end.
+- Quitting a Single map match ends it. Nothing of a match is saved except the score table.
 
-### 5.2 Save
-Three things are saved, separately:
+### 5.2 Hero record and save
+- **Hero record**: one function writes it from a live hero and one builds a live hero from it.
+  Saving, border crossing and later the server all use these two. Holds attributes, experience,
+  level, gold, items, gear, unspent attribute points.
+- The attribute screen: a new hero spends its starting points once. A Carried hero skips it. A
+  Fresh hero gets it every match.
+- Saved separately: the hero record; progress (visited levels, last spawn point, story flags, score
+  tables); **one record per level** for level state. Never one big file.
+- Behind one storage interface with two back ends: files on this computer now, the server later.
+  Same JSON shape in both.
+- Offline and online heroes are separate. An offline hero never goes online.
 
-| What | Holds | Belongs to |
-|---|---|---|
-| Hero | name, attributes, experience, gear | the player |
-| Progress | unlocked levels, story flags, where the hero stands | one Adventure, or one hero in one World |
-| Level state | enemies, bases, units, resources, picked-up items, per level | one Adventure, or one World |
+Safety
+- JSON with a version number; old saves are upgraded by small steps; one old save is kept as a test
+  for each step.
+- Written to a temporary file, flushed, then renamed over the old one; the previous file kept as a
+  backup; a checksum so a damaged file is noticed and the backup used.
+- Saves live in the user's data folder, not the game folder.
+- Everything is stored by id. A rule for an id that no longer exists (an item removed from the
+  game): drop it, log it, never crash.
+- Each level record names the version of the map it was saved against. Map changed: drop that
+  level's state, keep the hero and progress.
+- Autosave on crossing, on reaching a spawn point, on quit.
 
-- Format: JSON with a version number. A newer game reads older saves through small upgrade steps.
-- Written to a temporary file, then renamed over the old one, so a crash cannot leave half a save.
-  The previous save is kept as a backup.
-- Adventure saves live on this computer. World saves live on the server (Nakama storage / Postgres).
-- **Same format in both places.** A level's state is written the same way whether the computer or the
-  server writes it. This is what lets Adventure code be reused for Worlds.
-- A save file on a player's computer can be edited. So a hero used online (Worlds, Carried matches,
-  trade) is created on the server and only the server changes it. Offline heroes and online heroes
-  are separate: an offline hero never goes online, an online hero is never written to this computer.
+### 5.3 Where a level sits on the world map
+- The level tools' build step writes a placement file into each level folder: area, piece, outline
+  in world-map px, game px per world-map px, offset.
+- One scale per region. A level at another scale is rebuilt or stays out of Adventure.
+- A tool collects the placement files into one world file per region: levels, outlines, and
+  borders worked out as shared edges, with a tolerance. It reports gaps and overlaps.
+- One art version per piece is the Adventure level. For 07/02: the newest.
+- A border may be "by boat" in the plan csv (18 ↔ 24). Not a walking border.
 
-### 5.3 World data in the game
-- New file per region, built by a tool from the plan csv: for each area its id, name, outline,
-  neighbours, its level number (if built), and how a world-map point converts to a level position.
-- Which registered level is which area of the plan is not recorded anywhere found. This file records it.
-- `LevelSelection`'s card table and `LEVEL_NAMES` stay for Single map.
+### 5.4 Border crossing
+- Found automatically: the hero steps over a shared edge into a neighbour that is built.
+- Goes through `Main2`, not the trigger path: write the hero record, save the level being left,
+  build the new level from the session, build the hero from the record, place it.
+- The hero arrives a little inside the new level, so it cannot bounce on the line.
+- Shown as a clear red line along a crossable border, in the level. No minimap line (there is no minimap).
+- An edge with no built neighbour is a wall, on every level. No line.
+- Enemies and units treat every border as a wall in the first version. Leaving while on the throne
+  leaves the throne first.
+- Past the edge the screen is black today. To settle in step 3 with a picture: leave it black, or
+  draw the neighbour's small picture dimmed.
 
-### 5.4 World map screen
-- The region's painting, each area outlined. Unlocked: lit, selectable. Locked: dark. Not built: no outline.
-- The hero's current level is marked. Enter starts there.
-- First version: keyboard moves between unlocked neighbours, as the level cards do now.
-- What unlocks a level: open decision 1 (section 7).
+### 5.5 Level state
+- A level's state is written on leaving and read on entering. A level you are not in is frozen.
+- Written as "what differs from the map": map objects removed, objects added in play.
+- Everything saved has a lasting id: the map's own object id, or an id given when it is created.
+  Items get an id each from the first save, so trade later needs no migration.
+- Timers are stored as time remaining.
+- Built as two methods on the level (write state, read state), so the server can use them unchanged.
+- First version: enemies, opened chests, items on the ground. Bases, units and resources follow.
 
-### 5.5 Border crossing
-- Automatic from the world data: when the hero steps outside the level's outline, find the neighbour
-  whose outline holds that world-map point, convert the position, load that level, place the hero.
-  No per-level marking.
-- A border with no built neighbour, or a locked one, does not let the hero through.
-- Hand-placed triggers return for doors and caves (the loader in use has to create them again).
-- On crossing: the level being left is saved, then the new one is loaded behind a fade.
-- A short pause after arrival before another crossing can fire, so the hero cannot bounce on the line.
-- Enemies do not follow across a border in the first version.
+### 5.6 World map screen and unlock
+- The region's painting; areas outlined, their built levels inside. Visited: lit, selectable.
+  Not visited: dark. Not built: no outline.
+- A hero has a starting level, set per hero in the world file. At first only that one is visited.
+- Unlock: open (section 8). Recommended: a level opens when the hero first walks into it.
 
-How the border is shown:
-- First version: a clear red line along every crossable border, in the level and on the minimap.
-  It only has to say "the level changes here".
-- A border that cannot be crossed gets no line.
-- Later, if wanted: the next level's name when the hero is near. Not in the first version.
-- Not checked: how much of the neighbour's art a level's picture already shows past its outline.
+### 5.7 Death in Adventure
+- The hero returns to the last valid spawn point it walked on, as with the town in Diablo 2.
+- The level stays as it is; no reload of an older save.
+- Spawn points are marked in the level. Which points count may become more dynamic later.
+- Today's death menu (restart / main menu) stays for Single map.
 
-### 5.6 The level you leave
-- Today, leaving a level and coming back rebuilds it from scratch: a base you built is gone, dead
-  enemies are back.
-- Target: a level's state is written to the save on leaving and read on entering.
-- First version: a level you are not in is frozen. Time passing while away is later work.
-- Covered in order: enemies (partly there), then bases, units and resources, then items and objectives.
+### 5.8 Modes in this plan
+- **Skirmish** offline with no opponents: today's free play. Against AI: after the opponent AI plan.
+- **Stronghold**: waves attack a point; lost when it falls. There is no wave spawner yet; the
+  spawner's spawn areas and limits are the hooks (review).
+- **Arcade**: score for kills and objectives; ends on death or a timer. Score table kept in progress.
+- Scores, wave sizes and timers are set in the step's own plan.
 
-### 5.7 Modes
-- **Skirmish**: each seat starts at a start position; last faction standing wins. Needs opponent AI
-  for AI seats. With no opponents it is today's free play.
-- **Stronghold**: waves attack a point; lost when it falls. Uses the enemy spawner. No opponent AI needed.
-- **Arcade**: score for kills and objectives; a run ends on death or a timer. Score table kept in the save.
-- **Story**: per hero. Objectives, flags that change levels, cutscene hooks. Lives in Adventure.
-- Scoring values, wave sizes and timers are set in each mode's own plan, not here.
+### 5.9 Lobby and server
+- One lobby screen for Single map. Each seat: you / AI (with a difficulty) / open / closed. The AI
+  option is hidden until the opponent AI exists.
+- The host picks level, mode, hero rule and the Fresh starting level.
+- Alone: the lobby starts the level on this computer. With an open seat: today's online lobby.
+- Online in this plan is co-op only: Stronghold, Arcade, free play. Fresh heroes only.
+- The server takes any level that lists an online mode. It needs changes in the server, the
+  launcher and the Nakama lobby module.
+- The server skips art it never draws, then RAM is measured, Nakama and Postgres included.
+- Client and server exchange a content version, so both load the same maps and items.
 
-### 5.8 Lobby and seats
-- One lobby screen for Single map, alone or with people. Each seat: you / AI (with a level) / open / closed.
-- Each seat picks a hero and a faction. The host picks map, mode, hero rule.
-- Alone: the lobby starts the level on this computer. With any open seat: it is today's online lobby.
-- Opponent AI is built in steps, each usable: first an AI that only builds and defends, then one
-  that attacks. Its own plan.
-
-### 5.9 Server
-- Step 1: the match server accepts any level that lists a multiplayer mode (today: level 6 only).
-- Step 2: the server reads and writes level state in the save format of 5.2.
-- Before either: measure RAM and start time of one server process per level size. The Linode has
-  3 GB; that number decides how many matches or world levels run at once.
-
-### 5.10 Worlds
-- A World is a named save on the server: its level states, and each member's hero and progress.
-- A level of a World runs as one server process, started when the first player enters it and stopped
-  (after saving) when the last one leaves. The launcher already starts processes and gives tickets.
-- Crossing a border: the client asks for a ticket to the neighbour level of the same World, the
-  launcher starts it if needed, the client connects there. Same border logic as Adventure (5.5);
-  only who loads and who saves differs.
-- A World has an owner, a member list or a password, and a member limit.
-- Built last of the play chunks: it needs the save, the border crossing and the generalised server.
-
-### 5.11 Social
-- Friends (add, find by name, accept, remove, online status) and direct messages: Nakama has both
-  built in (from its docs; not tested here). The game needs the screens and the calls.
-- Trade: two players each offer items, both confirm, the server swaps. Server-held heroes only.
-- Market (listings anyone can buy) comes after direct trade works.
-
-### 5.12 Coin
-- A ledger on our server. Every change to a player's coin goes through one server function that
-  writes a row (who, how much, why, when). Nothing else touches a balance.
-- Left open: a chain can later replace where the rows are kept without changing the game, for
-  example for a release outside Steam.
-- "Mined" is an in-game act (a mine, a process that takes time and resources) that calls that function.
-- Steam's rule, as reported in October 2021 (the live page was not read): no "applications built on
-  blockchain technology that issue or allow exchange of cryptocurrencies or NFTs". Issuing counts,
-  not only selling.
+### 5.10 Money
+- Gold: inside a game, as now. On the hero record for a journey.
+- Faction resources: inside the base-building side, as now.
+- Coin: separate, kept between games, server ledger. Own plan.
 
 ## 6. Build order
 
-Each chunk ships on its own and leaves the game playable. Each gets its own plan first.
+Each step leaves the game playable. Each gets its own plan first.
 
-| # | Chunk | Needs | Done when |
+| # | Step | Needs | Done when |
 |---|---|---|---|
-| 1 | Menu, session, mode table | — | New title menu; Single map plays exactly as Start Game does now; online path unchanged. |
-| 2 | Local save: hero and progress | 1 | Quit and Continue returns the same hero, experience and unlocked levels. A half-written save is survived. |
-| 3 | World data and world map screen | 2 | Adventure shows the Frostreach map; only unlocked levels can be entered. |
-| 4 | Border crossing and level state | 3 | Walk from one built level into its neighbour and back; the first level is as it was left. |
-| 5 | Stronghold and Arcade | 1 | Both playable on at least one level each; score kept. |
-| 6 | Lobby seats, hero rule, server takes any level | 1, 2 | A match on a level other than 6, with Fresh or Carried chosen in the lobby. |
-| 7 | Opponent AI, first version | 6 | Skirmish against one AI seat can be won and lost. |
-| 8 | Story | 4 | One hero's first objective chain, with one flag that changes a level, kept in the save. |
-| 9 | Friends and messages | — | Two accounts add each other and exchange messages in the game. |
-| 10 | Worlds | 4, 6, 9 | Two accounts in one World, in different levels, cross to meet; the World is as left after both quit. |
-| 11 | Trade, then coin | 10 | Two server-held heroes swap an item; neither can lose or copy one. |
+| 0 | Measure | — | Written down: time to start level 13 and level 15 in the game; peak RAM of the server building one; whether the server loads the painted ground. Douglas says what crossing time is acceptable. |
+| 1 | Menu and session | — | New title menu. Single map: hero → attributes → level cards → level, as Start Game does now. Host / Find, create, join, start work as Play online does now. |
+| 2 | Hero record and save | 1 | A hero written and rebuilt is the same (attributes, experience, level, gold, items, gear). Quit and Continue returns it. Killing the game during a save loads the backup. |
+| 3 | Crossing proof on area 07 | 0, 2 | 07/01 and 07/03 are playable at 07/02's scale (rough art is enough). Placement files for all three. Walk 07/01 → 07/02 → 07/03 and back; the hero keeps everything; the red line shows; no bounce; the edge is a wall elsewhere. |
+| 4 | Level state, first version | 3 | Kill enemies, open a chest, drop an item in 07/02; cross and return; all three are as left. Same after quit and Continue. |
+| 5 | World map, unlock, spawn points | 4 | Adventure opens the Frostreach map; only visited levels can be entered; a new hero starts on its starting level; death returns the hero to the last spawn point walked on. |
+| 6 | Stronghold, Arcade, match end | 1 (score table: 2) | Each playable on one level; a result screen ends the match; score kept. |
+| 7 | Lobby seats; server takes any level | 1, 0 | A co-op match on a level other than 6, hosted from the new lobby; RAM per match written down. |
+| 8 | Friends and messages | 1 | Two accounts find each other by name, add each other, exchange messages in the game. |
 
-Chunks 5 and 9 do not depend on the Adventure line and can run beside it in another folder.
+Steps 6, 7 and 8 do not depend on steps 2-5 (except the score table) and can run beside them in
+another folder.
 
-## 7. Decisions
+## 7. Own plans, later
+
+Each is too big to be a step. What this plan fixes for them now: the session kinds, the hero
+record, one record per level, the storage interface, ids on items, story flags in progress.
+
+| Plan | Needs from here | Main work found by the reviews |
+|---|---|---|
+| Opponent AI | 6 | Must drive the base-building side and attacks. Built in steps: build and defend, then attack. |
+| Online Skirmish | 7 | Bases and units synced by the server; player against player. Neither exists. |
+| Story | 5 | Objectives (today a stub), cutscenes (none), content per hero. Builds on the dialogue flags. Decides when a level starts a Stronghold or Arcade event. |
+| Server owns the hero | 2, 7 | Server loads the hero record, works out damage, grants experience, items and gold, writes it back. Opens Carried heroes online. |
+| Shared Worlds | 4, 7, server owns the hero | One server process per level, started on demand. Launcher: join a running level, save before stop, no time limit. One owner of a hero at a time across a crossing. RAM decides how many levels run. |
+| Trade and coin | server owns the hero | Swap in one server transaction. Coin on the ledger: every change through one server function with a row (who, how much, why, when), applied once. A chain can replace the storage later. |
+
+## 8. Decisions
 
 Settled by Douglas, 2026-12-07:
-- **Coin**: server ledger. Kept open for a chain later (5.12).
-- **Border look**: a clear red line. Nothing fancier needed (5.5).
-- **Heroes**: offline and online heroes are separate (5.2).
-- **Saves**: one format on this computer and on the server (5.2).
+- Coin: server ledger, a chain left possible later. **Separate from gold**; kept between games.
+- Border: found automatically from the world plan; shown as a clear red line.
+- Saves: one format on this computer and on the server. Offline and online heroes separate.
+- Death in Adventure: back to the last valid spawn point walked on.
+- Crossing is tested on area 07's three pieces, newest art of each.
+- The plan is split: section 7's items get their own plans.
+- Online Skirmish later; online is co-op for now.
 
 Open:
-1. **What unlocks a level**: crossing into it, finishing an objective in a neighbour, or the story.
-2. **Death in Adventure**: back to the last save, or a penalty. Today death offers restart or main menu.
+1. **Unlock**: recommended, a level opens when the hero first walks into it; Story can lock a border.
+2. **Past the edge of a level**: black, or the neighbour's picture dimmed. Picture in step 3's plan.
+3. **A hero**: today a class. Is an Adventure hero a class with one save, or a named hero of a class
+   (several of the same class)?
+4. **Crossing time** that is acceptable. After step 0's numbers.
 
-## 8. Risks
+## 9. Risks
 
-- Size. Eleven chunks. The order keeps each one small and the game playable between them.
-- Server RAM on a 3 GB Linode limits Worlds. Measured in chunk 6 before chunk 10 is planned.
-- Level load time at a border. Not measured. The fade hides it; a long one breaks the feel.
-- Saves must survive game updates. The version number and upgrade steps are in from the first save.
-- Levels not yet built leave holes in the world map. Borders into them stay closed.
-- Coin with real value brings law, bots and cheating. The ledger has no real value; this returns
-  only if a chain is added.
+- Level size. If a crossing takes many seconds, or the server needs about 1 GB per level, steps 3
+  and 7 change shape. Step 0 answers this first.
+- 07/01 and 07/03 are not built. Step 3 waits on them.
+- Scale. Levels built at other scales need a rebuild to join Adventure.
+- Saves must survive game updates. Version and upgrade steps are in from the first save.
+- Two sets of rules (alone / on the server) already exist for experience, loot, pickups and death
+  (review). The hero record and the level's write/read methods are shared so they do not drift further.
 
-## 9. Not checked
+## 10. Not checked
 
-- Whether a built level's picture maps cleanly back to its outline on the world map (scale, offset).
-  Chunk 3 starts by proving this on two neighbouring built levels.
-- Which of the 25 plan areas the built Frostreach levels are.
-- RAM and start time of a server process per level.
-- Nakama friends, messages, storage and wallet against our server version.
-- Steam's rule on its live page; other stores' rules.
+- Everything marked (review).
+- Whether 07/01, 07/02 and 07/03 share clean edges once placed.
+- Whether enemies can attack a structure (Stronghold).
+- Nakama friends and messages against our server version (3.42, from its documentation).
+- Steam's rule on its live page.
 
-## 10. Odd things seen in the code (not changed)
+## 11. Odd things seen in the code (not changed)
 
-- `Level4_tmxdev.start_map` sets `persistent_enemy_data = {}` on every call, and a trigger crossing
-  calls `start_map`. Reads as: kept enemy state is wiped on each crossing. Not run.
-- `Level4_tmxdev` defines `save_enemy_states` twice with different arguments. The second replaces the first.
-- `check_triggers` multiplies the trigger's own landing position by the tile size in place. Reads as:
-  a trigger used twice lands the hero in the wrong place. Not run.
-- `tools/painted_map_pipeline/world_levels/register_level.py` adds a level by editing Python source
-  with regular expressions.
-- `Server/NOTES_multiplayer.md`, "Where things stand", says no lobby code exists and the server lets
-  anyone in. The lobby, the launcher and tickets are in the repo.
+- `Level4_tmxdev.start_map` sets `persistent_enemy_data = {}` on every call.
+- `Level4_tmxdev` defines `save_enemy_states` twice; the second replaces the first.
+- `check_triggers` multiplies the trigger's own landing position by the tile size in place.
+- `start_map` resets the trigger cooldown that `check_triggers` has just set (review).
+- These four sit on the trigger path, which does not run today.
+- Levels 14 and 15 are registered on `main` but their folders are not in the main folder.
+- `register_level.py` adds a level by editing Python source with regular expressions.
+- `Server/NOTES_multiplayer.md`, "Where things stand", is out of date (lobby, launcher, tickets exist).
+- Level-up gives 20 attribute points; a new hero gets 10 (review).
 
 ## Log
 
 - 2026-12-07: plan written from a read of the menu, level, trigger, server and world-plan code on `main`.
-- 2026-12-07: Douglas settled coin (ledger), border look (red line), separate offline and online
-  heroes, one save format.
+- 2026-12-07: Douglas settled coin (ledger), border look (red line), separate heroes, one save format.
+- 2026-12-07: four reviews (two Sonnet, Opus medium, Opus high). Main findings: a level is a piece
+  of an area, not an area; no built neighbours and no placement data; level size unmeasured; the
+  server does not own the hero or sync bases; level state has no ids.
+- 2026-12-07: reworked. Two session kinds; step 0 (measure); crossing proof on area 07; six items
+  moved to own plans; Douglas's answers on coin, death, test area, split, Skirmish.
 
 ## Tried and dropped
 
-- Nothing yet.
+- Level = one of the 25 areas. Wrong: a level is a piece of an area.
+- Three independent choices (where / mode / hero rule). Not independent; replaced by match and journey.
+- Border crossing on the `Trigger` / `start_map` path. Loses hero and level state; crossing goes through `Main2`.
+- Red line on the minimap. There is no minimap.
+- Hand-placed triggers for doors. Interiors are already entered in place (review).
+- Coin = the existing gold. Douglas: the coin is something else, kept between games.
