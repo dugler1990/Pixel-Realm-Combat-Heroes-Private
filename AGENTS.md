@@ -49,6 +49,10 @@ starting. Terse lines, no narrative: facts, commands, numbers.
 Maintain it as you go, don't just append: a retry with small changes merges into its existing
 line; a wrong claim is replaced; what proved out moves into Method.
 
+## Pods
+Any RunPod / GPU-box work: [docs/POD_RULES.md](docs/POD_RULES.md) first. Every pod step's timing goes in
+[docs/POD_BENCHMARKS.md](docs/POD_BENCHMARKS.md), compared with its benchmark; inefficiencies are reported unasked.
+
 ## Dev servers
 New local web app, port change, or its branch merged/removed → update
 [docs/DEV_SERVERS.md](docs/DEV_SERVERS.md).
