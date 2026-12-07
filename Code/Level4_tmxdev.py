@@ -1728,14 +1728,15 @@ class Level4:
         inv = self.player.inventory
         if all(s.empty for s in inv.body_slots()):
             start = equipment.start_equipment(getattr(self, "mesh_pack", None), self.selected_player_info_dir)
-
-            def make(item_id):
-                cfg = self.item_spawner.item_mapping.get(item_id)
-                return None if cfg is None else self.item_spawner.create_item(copy.deepcopy(cfg), [0, 0])
-
-            for item_id in equipment.give_start_equipment(inv, start, make):
+            for item_id in equipment.give_start_equipment(inv, start, self.make_item):
                 _game_flow_log.warning("start_equipment: no item %r", item_id)
+            self.player.start_gear_given = True
         inv.sync_belt_from_waist()
+
+    def make_item(self, item_id):
+        """A new item of this id from the item list (not in the world); None if there is none."""
+        cfg = self.item_spawner.item_mapping.get(item_id)
+        return None if cfg is None else self.item_spawner.create_item(copy.deepcopy(cfg), [0, 0])
 
     def toggle_inventory(self):
         self.game_paused = not self.game_paused

@@ -171,6 +171,7 @@ class BasePlayer(Entity):
         self._stamina_recover_at = 0
         self.exp = 0
         self.gold = 0
+        self.start_gear_given = False     # his class's start gear is handed out once (Level4._seed_start_equipment)
         self.has_belt = False
         self.belt_capacity = 0
         self.speed = self.stats["speed"]
