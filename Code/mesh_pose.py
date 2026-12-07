@@ -137,16 +137,34 @@ def _break(mats, pack, limb):
     mats[list(roles.limb_bones(limb))] = held.astype(np.float32)
 
 
-def hero_pose(pack, frame, grip=None, broken=()):
+def base_local(pack, frame, blend=None):
+    """The hero's pose before wounds and grip, each bone relative to its parent ([bones, 4, 4]): stored frame
+    `frame` of his body `pack`, or with `blend` (locals to blend from, weight of the frame: 0 the locals, 1 the
+    frame) the pose between the two (skeleton.blend_local). What a later blend starts from."""
+    from skeleton import blend_local
+    local = pack.skeleton.to_local(pack.skin_mats[int(frame)])
+    return local if blend is None else blend_local(blend[0], local, blend[1])
+
+
+def hero_pose(pack, frame, grip=None, broken=(), blend=None):
     """A hero's pose on stored frame `frame` of his body `pack`. In this order (R4):
+    - `blend` (None, or (locals to blend from, weight of the frame), base_local): the crossfade, relative to the
+      parent, before every override below; a body without a skeleton takes none;
     - `broken`: his broken limbs (wounds.py; names from roles.py) hang or lock (_break);
     - `grip` (his grip for the weapon he holds, grips.py, or None): each finger bone's matrix is the hand's times
       the grip's closed matrix, so the fingers follow the hand through the clip;
     - the weapon: one more slot, the carrying hand's finished matrix x the grip's socket x its size (R4 step 5,
       R7), so a hanging hand keeps its weapon. `attach` names the slot.
-    Key: (body, frame, the grip's id or None, the broken limbs)."""
+    Key: (body, frame, the grip's id or None, the broken limbs); for a blended pose the frame's place holds
+    ("blend", frame, a hash of the blended numbers) (R9)."""
     frame = int(frame)
     mats = np.array(pack.skin_mats[frame], dtype=np.float32)          # a copy: the pack's frame is not touched
+    shown = frame
+    if blend is not None and getattr(pack, "skeleton", None) is not None:
+        sk = pack.skeleton
+        local = base_local(pack, frame, blend)
+        mats[:sk.count] = sk.from_local(local)
+        shown = ("blend", frame, hash(local.tobytes()))
     broken = broken_limbs(pack, broken)
     for limb in broken:
         _break(mats, pack, limb)
@@ -165,4 +183,4 @@ def hero_pose(pack, frame, grip=None, broken=()):
         placed[:3, :3] *= float(grip.get("size", 1.0))
         attach[grip["id"]] = attach_slot(pack)
         mats = np.concatenate([mats, placed[None].astype(np.float32)])
-    return Pose(mats, (pack.name, frame, grip["id"] if hands else None, broken), attach)
+    return Pose(mats, (pack.name, shown, grip["id"] if hands else None, broken), attach)
