@@ -1,6 +1,7 @@
 # Transition times: one table, tuned in the animation reviewer (plan, version 2, 2026-12-07)
 
-For the user's check; nothing here is built. Version 1 (77b4b1e2) was reviewed by two Sonnet agents and one
+User 2026-12-07: "go ahead with the plan". Step 1 built (numbers: `docs/PROCESS_mesh_pose.md` Log); step 2
+waits on step 0 (the move library chat's answers to M1-M5). Version 1 (77b4b1e2) was reviewed by two Sonnet agents and one
 Opus (high). The user then decided (2026-12-07): the time is keyed from one animation to another (not "into"
 alone); attack speed becomes an explicit number in the game; the test suite's look stays as it is; the web
 reviewer is the tuning tool; the plan must be agreed with the move library first.
@@ -80,7 +81,7 @@ during a transition, bosses, what raises attack speed in play (agility, haste, g
 | # | Question | Decided / proposed |
 |---|---|---|
 | T1 | The structure (user: yes) | a default, and rows "from > to". The most specific row wins: family > family, then category > family or family > category, then `* > family`, then `family > *`, then the default |
-| T2 | Attack speed (user: explicit) | `attack_speed` in the hero's stats, 1 for every hero today. The attack and the cast take their normal time divided by it. Nothing in play raises it yet |
+| T2 | Attack speed (user: explicit; "should increase with agility and be defined by weapon") | the weapon gives the attack its normal time (today's 400 ms + the weapon's own); attack speed = 1 + agility x `Settings.ATTACK_SPEED_PER_AGILITY`; the attack and the cast take the normal time / attack speed (`Code/attack_speed.py`). Built 2026-12-07 with the number at 0 (agility changes nothing yet): his number is open |
 | T3 | Which transitions follow it | a transition into a timed action is divided by that action's speed; a transition out of a timed action into anything that is not one, by the speed of the action it leaves. Timed into timed (attack into attack): the new one's. Everything else: not scaled |
 | T4 | Part frames | the scaled time is rounded to whole ticks, half up; under half a tick there is no blend |
 | T5 | Values until he has tuned them | default 4 frames; attack > idle 8; cast > idle 8; * > attack 2; * > cast 2 |

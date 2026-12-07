@@ -247,8 +247,8 @@ class PlayerMesh:
             fps = None                                           # "stretch": false: at its own pace
             if data.get("stretch", True):                        # once over the attack's time
                 lo, hi = skin.pack.ranges[skin.action]
-                from Settings import weapon_data
-                ms = player.attack_cooldown + weapon_data[player.weapon]["cooldown"]
+                from attack_speed import attack_time_ms
+                ms = attack_time_ms(player)                      # the weapon's time / his attack speed
                 fps = (hi - lo + 1) / max(ms / 1000.0, 1e-3)
             skin.advance(dt, fps=fps, loop=False)
             return

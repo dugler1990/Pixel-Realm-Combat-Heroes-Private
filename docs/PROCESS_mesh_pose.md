@@ -217,6 +217,26 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Plans: `PLAN_mesh_pose_step2.md`, `_step3.md
   - Seen, not fixed (old, the initial commit): with the debug overlay on, `Main2.update_debug_info` counts the
     event queue with `pygame.event.get()` every 3 s, which empties it: a key press that arrives in that frame is
     lost (one of four posted presses in a windowed run, the one at t = 3.03 s).
+- 2026-12-07 his decisions after the look: one transition value per switch, keyed from one animation to
+  another; tuned on chains in the animation reviewer (the move library chat builds that), the test suite stays
+  as it is; attack speed explicit, "should increase with agility and be defined by weapon". Plan
+  `docs/PLAN_transitions.md` v2 (02c54a6d; v1 reviewed by two Sonnet and one Opus high). His go: "go ahead with
+  the plan". The morning's change kept and committed (c3cee74f): one blend length, 267 ms, keys B and
+  comma / full stop.
+- 2026-12-07 `PLAN_transitions.md` step 1, attack speed: new `Code/attack_speed.py` (`attack_speed_of` = 1 +
+  agility (stat + buffs, venoms) x `Settings.ATTACK_SPEED_PER_AGILITY`; `normal_attack_ms` = the hero's 400 +
+  the weapon's "cooldown"; `attack_time_ms` = normal / speed). `Player.cooldowns` ends the attack on it;
+  `PlayerMesh` plays the attack and cast clips over it. `ATTACK_SPEED_PER_AGILITY` is 0.0: his number is not
+  given, so no attack time changes yet.
+  - `tests/test_attack_speed.py` 9 pass: as shipped every weapon's time is 400 + its own at agility 0, 4, 30;
+    with 0.25 a point and agility 4 (speed 2) the sword's attack is 250 ms and the lance's 400; a buff adds, a
+    debuff cannot go under speed 1; `Player.cooldowns` ends the attack at 500 ms (0) and 250 ms (0.25), not one
+    ms earlier; the attack and the sword cast clips are half-way at half the time and on their last frame at
+    its end, at both speeds.
+  - Test suite headless: `armed_play`, `blend_look`, `sword_swing`, `mesh_wounds` PASS; full run as before
+    (`knockback_mass` FAIL this run, one of the two that differ run to run; 6 PASS, 10 probes).
+  - Whole `tests` folder (the SAM test that crashes deselected), 10 min: 70 failed, 7 errors, 1699 passed. By
+    id: the 77 that failed before (78 less the deselected one), none new.
 
 ## Tried and dropped
 
