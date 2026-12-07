@@ -131,6 +131,8 @@ Title
 - Behind one storage interface with two back ends: files on this computer now, the server later.
   Same JSON shape in both.
 - Offline and online heroes are separate. An offline hero never goes online.
+- A save slot holds one hero of one class and its journey. Several slots, so several heroes, of
+  the same class or not. Each has a name.
 
 Safety
 - JSON with a version number; old saves are upgraded by small steps; one old save is kept as a test
@@ -162,8 +164,8 @@ Safety
 - An edge with no built neighbour is a wall, on every level. No line.
 - Enemies and units treat every border as a wall in the first version. Leaving while on the throne
   leaves the throne first.
-- Past the edge the screen is black today. To settle in step 3 with a picture: leave it black, or
-  draw the neighbour's small picture dimmed.
+- Past the edge the screen is black today. First version: left black. Drawing the neighbour's
+  small picture dimmed is a later improvement, shown to Douglas as a picture before it is built.
 
 ### 5.5 Level state
 - A level's state is written on leaving and read on entering. A level you are not in is frozen.
@@ -178,7 +180,8 @@ Safety
 - The region's painting; areas outlined, their built levels inside. Visited: lit, selectable.
   Not visited: dark. Not built: no outline.
 - A hero has a starting level, set per hero in the world file. At first only that one is visited.
-- Unlock: open (section 8). Recommended: a level opens when the hero first walks into it.
+- Unlock: a level opens when the hero first walks into it. Story (own plan) can lock a border.
+- Entering from the world map puts the hero on that level's last spawn point walked on.
 
 ### 5.7 Death in Adventure
 - The hero returns to the last valid spawn point it walked on, as with the town in Diablo 2.
@@ -253,12 +256,15 @@ Settled by Douglas, 2026-12-07:
 - The plan is split: section 7's items get their own plans.
 - Online Skirmish later; online is co-op for now.
 
+Taken as agreed (Douglas answered "ok" to the reworked plan and its open list, 2026-12-07):
+- Unlock: a level opens when the hero first walks into it.
+
+Decided in the plan, not by Douglas; say so if wrong:
+- Past the edge of a level: black in the first version.
+- A hero is a named hero of a class, one per save slot, several slots.
+
 Open:
-1. **Unlock**: recommended, a level opens when the hero first walks into it; Story can lock a border.
-2. **Past the edge of a level**: black, or the neighbour's picture dimmed. Picture in step 3's plan.
-3. **A hero**: today a class. Is an Adventure hero a class with one save, or a named hero of a class
-   (several of the same class)?
-4. **Crossing time** that is acceptable. After step 0's numbers.
+1. **Crossing time** that is acceptable. After step 0's numbers.
 
 ## 9. Risks
 
@@ -299,6 +305,8 @@ Open:
   server does not own the hero or sync bases; level state has no ids.
 - 2026-12-07: reworked. Two session kinds; step 0 (measure); crossing proof on area 07; six items
   moved to own plans; Douglas's answers on coin, death, test area, split, Skirmish.
+- 2026-12-07: open list closed except crossing time: unlock on first walk in; black past the edge;
+  named hero per save slot.
 
 ## Tried and dropped
 
