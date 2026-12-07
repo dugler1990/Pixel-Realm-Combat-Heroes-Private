@@ -238,11 +238,7 @@
    }
   },
   "blend": {
-   "ms": 133,
-   "to": {
-    "attack": 67,
-    "cast": 67
-   }
+   "ms": 267
   }
  },
  "retarget": {

@@ -172,8 +172,10 @@ def _walking(running=False, moved=2.0):
 
 def test_the_barbs_blend_lengths():
     mesh = _hero()
-    assert mesh.blend == {"ms": 133, "to": {"attack": 67, "cast": 67}}
-    assert [mesh.blend_ms(p) for p in ("idle", "move", "run", "jump", "attack", "cast")] == [133, 133, 133, 133, 67, 67]
+    assert mesh.blend == {"ms": 267}                                 # one length for every switch (user 2026-12-07)
+    assert [mesh.blend_ms(p) for p in ("idle", "move", "run", "jump", "attack", "cast")] == [267] * 6
+    mesh.blend = {"ms": 133, "to": {"attack": 67}}                   # a length of its own for one kind of switch
+    assert [mesh.blend_ms(p) for p in ("idle", "attack", "cast")] == [133, 67, 133]
 
 
 @pytest.mark.parametrize("weapon", [None, "weapons/sword"])
@@ -191,7 +193,7 @@ def test_no_switch_no_blend(weapon):
 
 
 @pytest.mark.parametrize("weapon", [None, "weapons/sword"])
-@pytest.mark.parametrize("to,ticks", [("move", 4), ("attack", 2)])
+@pytest.mark.parametrize("to,ticks", [("move", 8), ("attack", 8)])               # 267 ms: eight ticks
 def test_a_switch_eases_from_the_pose_shown_to_the_new_clip(weapon, to, ticks):
     mesh = _hero(weapon)
     before = _joints(mesh)
@@ -214,7 +216,8 @@ def test_a_switch_eases_from_the_pose_shown_to_the_new_clip(weapon, to, ticks):
     jump = np.linalg.norm((np.asarray(pack.skin_mats[pack.ranges[mesh.skin.action][0]], dtype=np.float64)
                            [:pack.skeleton.count] @ pack.skeleton.bind)[:, :3, 3] - before, axis=1).max()
     assert jump > 0.1 * pack.skeleton.height                         # there was a jump to ease
-    assert max(steps) < 0.75 * jump
+    assert steps[0] < 0.25 * jump                                    # the tick of the switch no longer jumps
+    assert max(steps) < jump                                         # and no later tick moves as far as it did
 
 
 def test_a_second_switch_starts_from_the_blended_pose_shown():
@@ -227,7 +230,7 @@ def test_a_second_switch_starts_from_the_blended_pose_shown():
     mesh.update(_player(attacking=True, attack_time=1000, status="right_attack"), TICK)
     assert mesh.skin.action == "attack"
     assert np.abs(mesh._blend["from"] - shown).max() < 1e-5
-    assert mesh._blend["len"] == pytest.approx(0.067)
+    assert mesh._blend["len"] == pytest.approx(0.267)
 
 
 def test_a_new_swing_blends_from_the_last_swings_pose():
