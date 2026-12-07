@@ -301,6 +301,33 @@ def test_one_input_image_any_picture_and_the_leonardo_upscale_is_one_of_them(tmp
         flux.save_settings(name, str(tmp_path / "missing.png"), {})
 
 
+def test_whole_level_one_call_no_grid_in_any_folder_and_paid_once(tmp_path, monkeypatch):
+    _identity(monkeypatch)
+    runs, name = _level(tmp_path)
+    calls = []
+
+    def leonardo(*, input_image, output_path, factor, creativity, config):
+        with Image.open(input_image) as sent:
+            calls.append((sent.size, factor, creativity))
+            sent.resize((sent.width * factor, sent.height * factor)).save(output_path, format="JPEG")
+        return {"generation_id": "g1", "cost_usd": 2.79}
+
+    claimed = []
+    flux = flux_run.FluxRuns(runs, leonardo=leonardo, claim=claimed.append)
+    w = flux.whole_state(name)
+    assert w["made"] is None and w["plan"] == {"factor": 8, "sent": [400, 288], "returned": [3200, 2304]}
+    flux.make_whole_level(name, "low")
+    assert calls == [((400, 288), 8, "low")] and claimed == []          # same call as Flux's; no method claimed
+    folder = runs / name / "leonardo_whole"
+    with Image.open(folder / "leonardo_whole.png") as made, Image.open(folder / "overview_10pct.png") as small:
+        assert made.format == "PNG" and made.size == (3200, 2304) and small.size == (320, 230)
+    w = flux.whole_state(name)
+    assert w["made"]["cost_usd"] == 2.79 and w["path"].endswith("leonardo_whole.png")
+    with pytest.raises(ValueError, match="already made"):
+        flux.make_whole_level(name, "low")
+    assert len(calls) == 1
+
+
 def test_upscale_exact_holds_the_sizes_and_writes_png(tmp_path):
     from tools.painted_map_pipeline.leonardo_api import LeonardoApiError, upscale_exact
 

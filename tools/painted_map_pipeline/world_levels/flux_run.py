@@ -184,36 +184,73 @@ class FluxRuns:
     # -- the Leonardo whole-level upscale: makes one more picture to pick as input ----------------------
 
     def make_leonardo_input(self, name: str, creativity: str = fx.TESTED_CREATIVITY, label=None) -> str:
-        from ..leonardo_api import UPSCALE_CREATIVITY
+        self.claim(name)
+        rec = self._leonardo_whole(name, self.folder(name), "input_leonardo.png", creativity, label)
+        return (f"Leonardo whole-level upscale {rec['returned'][0]}x{rec['returned'][1]}, ${rec['cost_usd']}: "
+                f"pick it as the input image to use it")
+
+    def whole_folder(self, name: str) -> Path:
+        """The Cells window's whole-level Leonardo upscale (no grid): ``<cell folder>/leonardo_whole/``."""
+        return self.runs_root / name / "leonardo_whole"
+
+    def make_whole_level(self, name: str, creativity: str = fx.TESTED_CREATIVITY, label=None) -> str:
+        """The Cells window's "whole level, one call": the same one Leonardo call as above, no grid, no padding,
+        for any folder (no method claimed). Writes ``leonardo_whole/leonardo_whole.png``, ``leonardo.json`` and
+        ``overview_10pct.png``. Refused when already made: each call is paid."""
+        folder = self.whole_folder(name)
+        if (folder / "leonardo_whole.png").is_file():
+            raise ValueError(f"already made: {folder / 'leonardo_whole.png'} (delete it to pay for a new call)")
+        rec = self._leonardo_whole(name, folder, "leonardo_whole.png", creativity, label)
+        with Image.open(folder / "leonardo_whole.png") as opened:
+            opened.convert("RGB").resize((opened.width // 10, opened.height // 10), Image.LANCZOS).save(
+                folder / "overview_10pct.png")
+        return (f"Leonardo whole level {rec['returned'][0]}x{rec['returned'][1]}, ${rec['cost_usd']}: "
+                f"{folder / 'leonardo_whole.png'}")
+
+    def _leonardo_whole(self, name: str, folder: Path, file: str, creativity: str, label) -> dict[str, Any]:
+        """One Leonardo call on the whole composed picture, as big as one call allows (fx.leonardo_input);
+        the result written to ``folder/file`` (exact size checked), the call to ``folder/leonardo.json``."""
+        from ..leonardo_api import UPSCALE_CREATIVITY, LeonardoApiError, upscale_exact
 
         creativity = str(creativity or fx.TESTED_CREATIVITY).lower()
         if creativity not in UPSCALE_CREATIVITY:
             raise ValueError(f"creativity is one of {', '.join(UPSCALE_CREATIVITY)}")
-        self.claim(name)
         source = self.composed(name)
-        from ..leonardo_api import LeonardoApiError, upscale_exact
-
         with Image.open(source) as opened:
             composed = opened.convert("RGB")
         factor, size = fx.leonardo_input(composed.size)
         expected = (size[0] * factor, size[1] * factor)
-        folder = self.folder(name)
         if label:
             label(f"Leonardo: {size[0]}x{size[1]} x{factor} -> {expected[0]}x{expected[1]} (a few minutes)")
+        folder.mkdir(parents=True, exist_ok=True)
         try:
             result = upscale_exact(picture=composed, sent_size=size, factor=factor, creativity=creativity,
-                                   dest=folder / "input_leonardo.png", upscale=self.leonardo,
+                                   dest=folder / file, upscale=self.leonardo,
                                    config={"base_url": "https://cloud.leonardo.ai/api/rest/v2",
                                            "upload_base_url": "https://cloud.leonardo.ai/api/rest/v1",
                                            "poll_timeout_seconds": 3000})
         except LeonardoApiError as exc:
             raise ValueError(str(exc)) from None
-        self._write(folder / "leonardo.json", {
-            "generation_id": result.get("generation_id"), "cost_usd": result.get("cost_usd"),
-            "factor": factor, "sent": list(size), "returned": list(expected), "creativity": creativity,
-            "source": str(source), "at": fx.now()})
-        return (f"Leonardo whole-level upscale {expected[0]}x{expected[1]}, ${result.get('cost_usd')}: "
-                f"pick it as the input image to use it")
+        rec = {"generation_id": result.get("generation_id"), "cost_usd": result.get("cost_usd"),
+               "factor": factor, "sent": list(size), "returned": list(expected), "creativity": creativity,
+               "source": str(source), "at": fx.now()}
+        self._write(folder / "leonardo.json", rec)
+        return rec
+
+    def whole_state(self, name: str) -> dict[str, Any]:
+        """For the Cells window: what the one call will send and return, and the call when made."""
+        out: dict[str, Any] = {"made": self._json(self.whole_folder(name) / "leonardo.json") or None}
+        if out["made"] and not (self.whole_folder(name) / "leonardo_whole.png").is_file():
+            out["made"] = None
+        try:
+            with Image.open(self.composed(name)) as opened:
+                factor, size = fx.leonardo_input(opened.size)
+            out["plan"] = {"factor": factor, "sent": list(size), "returned": [size[0] * factor, size[1] * factor]}
+        except (ValueError, OSError) as exc:
+            out["error"] = str(exc)
+        if out["made"]:
+            out["path"] = str(self.whole_folder(name) / "leonardo_whole.png")
+        return out
 
     # -- launching ------------------------------------------------------------------------------
 
