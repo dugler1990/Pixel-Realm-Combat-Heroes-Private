@@ -407,6 +407,33 @@ Open:
   - Clash at merge: number 16 and cell row 3 column 2 are also used by the uncommitted Sunspine
     Refined in the main folder.
 
+- 2026-12-07: assets rule added to `docs/WORKTREES.md`; levels 14-17 hard-linked into the main
+  folder's `levels\Frostreach\`.
+- 2026-12-07: step 3b built on `feat/crossing` (`..\Pixel-Realm-area07`; `feat/area07-levels` plus
+  `feat/hero-record`), seven commits: `Code/world_file.py`, wall ring along the land outline,
+  crossing strips, red line, the crossing through `Main2` with a `Journey` session and the gate as
+  loading screen (destination's name on it), `PRCH_START_LEVEL`, GPU textures freed with the level.
+  - Try: from `Code`, `$env:PRCH_START_LEVEL='16'` then `.\sprite_venv\Scripts\python.exe Main2.py`;
+    in level 16 stand at (5560, 4750) and walk up into the red line.
+  - Checked by scratch scripts through pygame's event queue: all three borders cross and land on
+    land 150 px inside; no bounce back while standing 180 frames; back across after leaving the
+    strip; the ring stops the hero away from a strip; hero record equal field by field over ten
+    crossings except warmth (still changing during the build, by up to 0.05); clock and weather
+    carried. Build time per crossing 13-35 s (115 s once, right after a cold start).
+  - Memory over six crossings: before the fix 4.0 → 7.3 GB (peak 9.8); after, 4.0 GB every hop
+    (peak 6.8, flat). Cause: GPU textures were never deleted.
+  - Server path: level 15 built headless has the ring (19 of 19 edge points blocked).
+  - Tests: 26 passed (17 before, plus `test_world_file.py` 7 and `test_land_edge.py` 2).
+  - Numbers chosen, to confirm: `CROSSING_REACH` 300, `CROSSING_ARRIVAL_MARGIN_PX` 150,
+    `LAND_WALL_THICKNESS_PX` 40, `LAND_WALL_PIECE_PX` 200, `STRIP_SAMPLE_PX` 20,
+    `CROSSING_TOUCH_SLACK_PX` 8, line (230, 30, 30) 10 px wide.
+  - Not done: leaving the throne on crossing (crossing is blocked while seated); the level timer
+    still resets on a build; no play-through by hand yet.
+  - Seen, not fixed: an obstacle added after the map is built can be missed by the quad tree when
+    it straddles a boundary; the pathfinding grid ignores the map's own walls (same id −1); the
+    quad tree's sub-areas are built the wrong size; the spray module holds the old camera group
+    until the next level's first frame.
+
 ## Tried and dropped
 
 - Level = one of the 25 areas. Wrong: a level is a piece of an area.
