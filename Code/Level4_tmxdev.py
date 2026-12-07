@@ -597,6 +597,9 @@ class Level4:
         from land_edge import LandEdge
         self.land_edge = LandEdge.for_level(self.layouts_dir)
         self.layout_manager.land_wall_items = self.land_edge.wall_items if self.land_edge is not None else []
+        # The red line along each crossing strip, on the ground.
+        self.layout_manager.visible_sprites.ground_lines = (
+            self.land_edge.red_lines() if self.land_edge is not None else [])
 
     def _bind_layout_heightmap(self):
         from terrain_height import try_load_chunk_00_01, world_scale_for_layout

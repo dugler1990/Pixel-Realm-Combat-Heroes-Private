@@ -28,6 +28,10 @@ LAND_WALL_PIECE_PX = 200
 # items with id -1 (the map's own walls) never block the walk grid.
 LAND_WALL_ITEM_ID = -900_000
 
+# The red line along a crossing strip, drawn on the land outline (game px wide).
+CROSSING_LINE_COLOUR = (230, 30, 30)
+CROSSING_LINE_WIDTH_PX = 10
+
 # The hero is in a crossing strip when his feet are within (half the ring + his foot radius + this)
 # of its line: he is touching the ring there.
 CROSSING_TOUCH_SLACK_PX = 8
@@ -92,6 +96,10 @@ class LandEdge:
         """How near his feet must come to a strip's line for `entity` to be touching the ring there."""
         _, _, w, h = entity.wall_foot()
         return LAND_WALL_THICKNESS_PX / 2.0 + max(w, h) / 2.0 + CROSSING_TOUCH_SLACK_PX
+
+    def red_lines(self):
+        """The red line along each crossing strip, for YsortCameraGroup.ground_lines."""
+        return [(CROSSING_LINE_COLOUR, CROSSING_LINE_WIDTH_PX, strip.points) for strip in self.strips]
 
     def strip_at(self, point, within):
         """The nearest strip within `within` of `point`, or None."""

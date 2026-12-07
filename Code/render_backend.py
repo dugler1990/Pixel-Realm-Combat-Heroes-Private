@@ -13,6 +13,21 @@ from ImageCache import ImageCache
 from mesh_boss import project_model_points
 
 
+def _line_corners(start, end, width):
+    """The four corners (along one side, then back the other) of a line `width` wide from `start`
+    to `end`, both ends pushed out by half the width; None for a line of no length."""
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    length = math.hypot(dx, dy)
+    if length == 0 or width <= 0:
+        return None
+    ux, uy = dx / length, dy / length
+    h = width / 2.0
+    nx, ny = -uy * h, ux * h
+    ax, ay = start[0] - ux * h, start[1] - uy * h
+    bx, by = end[0] + ux * h, end[1] + uy * h
+    return ((ax + nx, ay + ny), (bx + nx, by + ny), (bx - nx, by - ny), (ax - nx, ay - ny))
+
+
 class RenderBackend:
     def get_size(self) -> tuple[int, int]:
         raise NotImplementedError
@@ -61,6 +76,18 @@ class RenderBackend:
         tmp = pygame.Surface(rect.size, pygame.SRCALPHA)
         pygame.draw.rect(tmp, color, tmp.get_rect(), width)
         self.blit(tmp, rect.topleft)
+
+    def draw_line(self, color, start, end, width=1):
+        """A straight line `width` px wide from `start` to `end` (screen px), square ends reaching
+        half its width past both, so lines meeting at an angle leave no notch."""
+        corners = _line_corners(start, end, width)
+        if corners is None:
+            return
+        xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+        left, top = math.floor(min(xs)), math.floor(min(ys))
+        tmp = pygame.Surface((math.ceil(max(xs)) - left + 1, math.ceil(max(ys)) - top + 1), pygame.SRCALPHA)
+        pygame.draw.polygon(tmp, color, [(x - left, y - top) for x, y in corners])
+        self.blit(tmp, (left, top))
 
     def draw_circle(self, color, center, radius, width=0):
         size = (radius * 2, radius * 2)
@@ -1315,6 +1342,15 @@ class GPUBackend(RenderBackend):
             glBlendFunc(*_DEFAULT_BLEND_FUNC)
         else:
             self._push_batch(self._atlas_texture, dest_rect, self._white_uv, tint)
+
+    def draw_line(self, color, start, end, width=1):
+        """As RenderBackend.draw_line, as one quad of the white texel tinted: batches with sprites."""
+        corners = _line_corners(start, end, width)
+        if corners is None:
+            return
+        c = pygame.Color(color)
+        self._push_quad(self._atlas_texture, corners, self._white_uv,
+                        (c.r / 255.0, c.g / 255.0, c.b / 255.0, c.a / 255.0))
 
     def draw_rect(self, color, rect, width=0):
         r = pygame.Rect(rect)

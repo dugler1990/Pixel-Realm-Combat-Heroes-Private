@@ -112,6 +112,9 @@ class YSortCameraGroup(pygame.sprite.Group):
         self.door_covers = door_covers if door_covers is not None else []
         self.debug_effect_areas = []  # For debug visualization of effect collision rects
         self.floor_patches = []       # (world rect, colour): filled on the ground, under the sprites
+        # (colour, width, [world points]): lines painted on the ground, under the sprites; the red
+        # line along a crossing strip (land_edge.py).
+        self.ground_lines = []
         self.runtime_debug_effect_rects = DEBUG_DRAW_EFFECT_RECTS
         self.runtime_debug_player_highlight = DEBUG_DRAW_MASKS
         self.runtime_debug_faction_outlines = DEBUG_DRAW_FACTION_OUTLINES
@@ -396,7 +399,10 @@ class YSortCameraGroup(pygame.sprite.Group):
                     (ox - self.offset.x, oy - self.offset.y),
                     cache_key=id(self.height_overlay),
                 )
-            
+
+        if self.ground_lines:
+            self._draw_ground_lines()
+
         # Shared wind mode keeps one base sway angle for visible grass; legacy mode
         # preserves the current position-dependent wave across the field.
         self.t += dt*120*wind_intensity
@@ -621,8 +627,20 @@ class YSortCameraGroup(pygame.sprite.Group):
                     color, (int(x - self.offset.x), int(y - self.offset.y)), 3
                 )
 
+    def _draw_ground_lines(self):
+        """The segments of ground_lines the camera can see, in screen px."""
+        ox, oy = self.offset.x, self.offset.y
+        view = pygame.Rect(ox, oy, self.window_width, self.window_height)
+        for colour, width, points in self.ground_lines:
+            seen = view.inflate(2 * width, 2 * width)
+            for a, b in zip(points, points[1:]):
+                left, top = min(a[0], b[0]), min(a[1], b[1])
+                if not seen.colliderect(pygame.Rect(left, top, abs(b[0] - a[0]) + 1, abs(b[1] - a[1]) + 1)):
+                    continue
+                self.backend.draw_line(colour, (a[0] - ox, a[1] - oy), (b[0] - ox, b[1] - oy), width)
+
     #@profile
-    
+
     def set_overhead_areas(self, overhead_areas):
         self.overhead_areas = overhead_areas
 
