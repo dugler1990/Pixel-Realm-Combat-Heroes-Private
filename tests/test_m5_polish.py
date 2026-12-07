@@ -61,24 +61,54 @@ def _fake_game():
     return SimpleNamespace(in_start_menu=True, multiplayer_pending=False)
 
 
-def test_start_menu_lists_multiplayer_entry():
-    menu = StartMenu(_fake_game(), _FakeInput([]))
-    assert "Multiplayer (dev)" in menu.options
-
-
-def test_selecting_multiplayer_arms_the_bootstrap():
-    game = _fake_game()
-    menu = StartMenu(game, _FakeInput([pygame.K_RETURN]))
-    menu.selected_option = menu.options.index("Multiplayer (dev)")
+def _press(menu, key):
+    menu.input_manager = _FakeInput([key])
     menu.handle_events()
+
+
+def _single_map(game, monkeypatch, dev=False):
+    """The menu, opened on Single map's list."""
+    if dev:
+        monkeypatch.setenv("PRCH_DEV_MENU", "1")
+    else:
+        monkeypatch.delenv("PRCH_DEV_MENU", raising=False)
+    menu = StartMenu(game, _FakeInput([]))
+    _press(menu, pygame.K_RETURN)
+    return menu
+
+
+def test_main_list_opens_on_single_map_and_steps_over_greyed_entries(monkeypatch):
+    monkeypatch.delenv("PRCH_DEV_MENU", raising=False)
+    menu = StartMenu(_fake_game(), _FakeInput([]))
+    assert menu.options == ["Adventure", "Single map", "Worlds", "Social", "Settings"]
+    assert menu.options[menu.selected_option] == "Single map"
+    _press(menu, pygame.K_UP)       # Adventure is greyed: stays
+    assert menu.options[menu.selected_option] == "Single map"
+    _press(menu, pygame.K_DOWN)     # over Worlds and Social
+    assert menu.options[menu.selected_option] == "Settings"
+
+
+def test_single_map_lists_alone_and_online_and_back_returns(monkeypatch):
+    menu = _single_map(_fake_game(), monkeypatch)
+    assert menu.options == ["Play alone", "Play online", "Back"]
+    _press(menu, pygame.K_ESCAPE)
+    assert menu.options[menu.selected_option] == "Single map"
+
+
+def test_local_coop_shows_only_with_the_dev_flag_and_arms_the_bootstrap(monkeypatch):
+    game = _fake_game()
+    menu = _single_map(game, monkeypatch, dev=True)
+    menu.selected_option = menu.options.index("Local co-op (dev)")
+    _press(menu, pygame.K_RETURN)
     assert game.multiplayer_pending is True
     assert game.in_start_menu is False
 
 
-def test_selecting_start_game_does_not_arm_multiplayer():
+def test_play_alone_does_not_arm_multiplayer(monkeypatch):
     game = _fake_game()
-    menu = StartMenu(game, _FakeInput([pygame.K_RETURN]))
-    menu.selected_option = menu.options.index("Start Game")
-    menu.handle_events()
+    menu = _single_map(game, monkeypatch)
+    assert "Local co-op (dev)" not in menu.options
+    menu.selected_option = menu.options.index("Play alone")
+    _press(menu, pygame.K_RETURN)
     assert game.multiplayer_pending is False
     assert game.in_start_menu is False
