@@ -1,6 +1,7 @@
 # Master plan: game modes, adventure, worlds, social
 
-Written 2026-12-07. Not checked by Douglas yet. Nothing is built.
+Written 2026-12-07. Douglas settled coin, border look and hero separation the same day (section 7).
+The rest is not reviewed yet. Nothing is built.
 
 This is the map of the whole change. It is adapted as we build. Each chunk in "Build order" gets
 its own smaller plan in this folder (`PLAN_<chunk>.md`), checked by Douglas before any code.
@@ -107,7 +108,7 @@ Three things are saved, separately:
   server writes it. This is what lets Adventure code be reused for Worlds.
 - A save file on a player's computer can be edited. So a hero used online (Worlds, Carried matches,
   trade) is created on the server and only the server changes it. Offline heroes and online heroes
-  are separate. (Open decision 3.)
+  are separate: an offline hero never goes online, an online hero is never written to this computer.
 
 ### 5.3 World data in the game
 - New file per region, built by a tool from the plan csv: for each area its id, name, outline,
@@ -119,7 +120,7 @@ Three things are saved, separately:
 - The region's painting, each area outlined. Unlocked: lit, selectable. Locked: dark. Not built: no outline.
 - The hero's current level is marked. Enter starts there.
 - First version: keyboard moves between unlocked neighbours, as the level cards do now.
-- What unlocks a level: open decision 4.
+- What unlocks a level: open decision 1 (section 7).
 
 ### 5.5 Border crossing
 - Automatic from the world data: when the hero steps outside the level's outline, find the neighbour
@@ -131,11 +132,12 @@ Three things are saved, separately:
 - A short pause after arrival before another crossing can fire, so the hero cannot bounce on the line.
 - Enemies do not follow across a border in the first version.
 
-How the border is shown (to settle in the chunk's plan, with pictures for Douglas to pick):
-- In the level: a marked band along a crossable border, and the next level's name when the hero is near.
-- On the minimap: crossable borders in one colour, closed ones in another.
+How the border is shown:
+- First version: a clear red line along every crossable border, in the level and on the minimap.
+  It only has to say "the level changes here".
+- A border that cannot be crossed gets no line.
+- Later, if wanted: the next level's name when the hero is near. Not in the first version.
 - Not checked: how much of the neighbour's art a level's picture already shows past its outline.
-  If it does, the hero sees the next level before crossing and the band can be faint.
 
 ### 5.6 The level you leave
 - Today, leaving a level and coming back rebuilds it from scratch: a base you built is gone, dead
@@ -182,9 +184,10 @@ How the border is shown (to settle in the chunk's plan, with pictures for Dougla
 - Market (listings anyone can buy) comes after direct trade works.
 
 ### 5.12 Coin
-- Not decided (open decision 1). Whatever is chosen, one rule holds: every change to a player's coin
-  goes through one server function that writes a row (who, how much, why, when). Nothing else touches
-  a balance. A chain can later replace where the rows are kept without changing the game.
+- A ledger on our server. Every change to a player's coin goes through one server function that
+  writes a row (who, how much, why, when). Nothing else touches a balance.
+- Left open: a chain can later replace where the rows are kept without changing the game, for
+  example for a release outside Steam.
 - "Mined" is an in-game act (a mine, a process that takes time and resources) that calls that function.
 - Steam's rule, as reported in October 2021 (the live page was not read): no "applications built on
   blockchain technology that issue or allow exchange of cryptocurrencies or NFTs". Issuing counts,
@@ -210,15 +213,17 @@ Each chunk ships on its own and leaves the game playable. Each gets its own plan
 
 Chunks 5 and 9 do not depend on the Adventure line and can run beside it in another folder.
 
-## 7. Open decisions (Douglas)
+## 7. Decisions
 
-1. **Coin.** Server ledger (recommended to start: allowed on Steam, bugs can be undone) or a real
-   chain (coins exist outside the game and we cannot edit them; not allowed on Steam as the rule reads).
-2. **How the border looks** in the level and on the minimap. Options with pictures come in chunk 4's plan.
-3. **Offline and online heroes separate?** Recommended yes. Otherwise an edited save file enters
-   Worlds and trade.
-4. **What unlocks a level**: crossing into it, finishing an objective in a neighbour, or the story.
-5. **Death in Adventure**: back to the last save, or a penalty. Today death offers restart or main menu.
+Settled by Douglas, 2026-12-07:
+- **Coin**: server ledger. Kept open for a chain later (5.12).
+- **Border look**: a clear red line. Nothing fancier needed (5.5).
+- **Heroes**: offline and online heroes are separate (5.2).
+- **Saves**: one format on this computer and on the server (5.2).
+
+Open:
+1. **What unlocks a level**: crossing into it, finishing an objective in a neighbour, or the story.
+2. **Death in Adventure**: back to the last save, or a penalty. Today death offers restart or main menu.
 
 ## 8. Risks
 
@@ -227,7 +232,8 @@ Chunks 5 and 9 do not depend on the Adventure line and can run beside it in anot
 - Level load time at a border. Not measured. The fade hides it; a long one breaks the feel.
 - Saves must survive game updates. The version number and upgrade steps are in from the first save.
 - Levels not yet built leave holes in the world map. Borders into them stay closed.
-- Coin with real value brings law, bots and cheating. Kept out until decision 1.
+- Coin with real value brings law, bots and cheating. The ledger has no real value; this returns
+  only if a chain is added.
 
 ## 9. Not checked
 
@@ -253,6 +259,8 @@ Chunks 5 and 9 do not depend on the Adventure line and can run beside it in anot
 ## Log
 
 - 2026-12-07: plan written from a read of the menu, level, trigger, server and world-plan code on `main`.
+- 2026-12-07: Douglas settled coin (ledger), border look (red line), separate offline and online
+  heroes, one save format.
 
 ## Tried and dropped
 
