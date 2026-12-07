@@ -1,4 +1,5 @@
 import pygame
+import hero_rules
 import legion_ui as L
 
 
@@ -56,16 +57,7 @@ class Upgrade:
                     self.pause_debounce_time = current_time
 
     def trigger(self, index):
-        player = self.player
-        upgrade_attribute = player.upgrade_stat_order[index]
-        cur = player.stats.get(upgrade_attribute, 0)
-        cap = player.max_stats[upgrade_attribute]
-        if player.exp >= player.upgrade_cost[upgrade_attribute] and cur < cap:
-            player.exp -= player.upgrade_cost[upgrade_attribute]
-            player.stats[upgrade_attribute] = cur * 1.2
-            player.upgrade_cost[upgrade_attribute] *= 1.4
-        if player.stats.get(upgrade_attribute, 0) > cap:
-            player.stats[upgrade_attribute] = cap
+        hero_rules.buy_upgrade(self.player, self.player.upgrade_stat_order[index])
 
     def selection_cooldown(self):
         if not self.can_move:

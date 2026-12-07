@@ -36,6 +36,7 @@ from meteor_strike import MeteorStrike
 from gpu_fluid_smoke import GpuFluidSmoke
 from Upgrade import Upgrade
 import copy
+import hero_rules
 import os
 import sys
 import random
@@ -1402,16 +1403,13 @@ class Level4:
         self._apply_loot_container_open_visual(chest, center, cx, bottom)
 
     def get_level_up_threshold(self, level):
-        return 1000 * level ** 2
+        return hero_rules.level_up_threshold(level)
 
     def check_level_up(self):
-        threshold = self.get_level_up_threshold(self.player.power_level)
-        if self.player.exp >= threshold:
-            self.player.power_level += 1
-            self.player.exp = 0  # Reset experience
-            # Increase player stats here, if desired
+        if hero_rules.try_level_up(self.player):
             self.trigger_level_up_effect()
-            self.player.player_config.add_remaining_points(20)
+            # The points are spent on the stats he has now (upgrades bought since included).
+            self.player.player_config.reopen(self.player.stats)
             self.toggle_player_config()
 
 
@@ -1714,7 +1712,7 @@ class Level4:
         # both full) -- the parked sentinel never accrues it.
         if self.is_server:
             return
-        self.player.exp += amount
+        hero_rules.gain_exp(self.player, amount)
         self.check_level_up()
 
 
@@ -1784,8 +1782,7 @@ class Level4:
     def update_player_stats(self): # TODO: bit messy in terms of calling player from level,,, i do interaction issues in level often but 
                                    # really this can be a player method, the only this is that the player config screen recieves level
                                    # so we call it from level as opposed to level.player....
-        new_stats = self.player.player_config.final_stats 
-        self.player.stats = new_stats
+        self.player.stats = dict(self.player.player_config.final_stats)
         temperature.settle(self.player, pygame.time.get_ticks())   # vitality is the thermostat
         
         # Define a method to get the direction vector from an angle

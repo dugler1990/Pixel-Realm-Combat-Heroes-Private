@@ -16,6 +16,7 @@ from AttackSelection import AttackSelection
 from Settings import *
 from Support import frames_to_masks, mesh_feet_world
 import hit_core
+import hero_rules
 import math
 import mesh_points
 import sinking
@@ -143,7 +144,8 @@ class BasePlayer(Entity):
         self.stats  = initial_stats 
         self.player_config = PlayerConfiguration( input_manager = input_manager,
                                                   base_stats = self.stats,
-                                                  remaining_points=2)   
+                                                  remaining_points=2,
+                                                  level_up=True)
         
         
         ## WL 
@@ -350,16 +352,12 @@ class BasePlayer(Entity):
         _player_item_log.debug("item.effect_type:%s", item.effect_type)
         if hasattr(self, "TILESIZE"):
             _player_item_log.debug("%s", self.TILESIZE)
-        if getattr(item, "effect_type", None) == "gold":
-            effect = getattr(item, "effect", None) or {}
-            amt = int(effect.get("gold", 0))
-            if amt <= 0:
-                return False
-            self.gold += amt
+        taken = hero_rules.pick_up(self, item)
+        gold = hero_rules.gold_of(item)
+        if taken and gold is not None:
             if getattr(self, "level", None) is not None and hasattr(self.level, "notify_gold_pickup"):
-                self.level.notify_gold_pickup(amt)
-            return True
-        return self.inventory.add_item(item)
+                self.level.notify_gold_pickup(gold)
+        return taken
 
     # --- what attacks hit (hit_core) --------------------------------------------------------
     # A mesh hero is hit where he is drawn: his posed body capsules, at the frame, yaw and size the
@@ -486,9 +484,7 @@ class BasePlayer(Entity):
     def can_pickup(self, item):
         """Non-mutating: would pickup_item() succeed? Gold always fits; other
         items need inventory room. Used by co-op to pre-check a shared pickup."""
-        if getattr(item, "effect_type", None) == "gold":
-            return True
-        return self.inventory.has_room_for(item)
+        return hero_rules.can_pick_up(self, item)
 
     def _apply_air_steering_input(self):
         if self.input_manager.is_key_pressed(pygame.K_LEFT):
