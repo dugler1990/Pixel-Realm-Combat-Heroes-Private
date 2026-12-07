@@ -33,8 +33,10 @@ what broke, what was tried. Detail per test: the PLAN_*.md files in this folder 
   Fixed: it calls the page's create_review_state directly. Sunspine's 150 finds: same review.json as before (only the
   folder path differs), 0.4 s instead of 10.2 s warm.
 - Pass 1 tiles kept only on the pod, downloaded after the end: blend killed (memory, ComfyUI still loaded), pod gone,
-  70 min of tiles lost (07/01b, 2026-12-06). Now: copy each tile home as it is drawn (every 2 min), `/free` ComfyUI
-  before the blend; the container limit is 100 GB (`/sys/fs/cgroup/memory.max`), blend + loaded ComfyUI passes it.
+  70 min of tiles lost (07/01b, 2026-12-06). Fix needed, NOT yet in pod_pass1.sh / tiles_run.py: copy each tile home as
+  it is drawn, `/free` ComfyUI before the blend; the container limit is 100 GB (`/sys/fs/cgroup/memory.max`), blend +
+  loaded ComfyUI passes it. 07/01b and 07/03b (2026-12-06) were run by a one-off PC script that does both (scratch
+  run_01c.ps1: draw per GPU, scp new pieces every 2 min, /free, blend, md5 check).
 - `~/.ssh/id_ed25519` does not exist on this PC: the pod key is `Pixel-Realm-Combat-Heroes-Private\ppp`.
 - `podio.py run` crashes on non-cp1252 output (ComfyUI log colours, tqdm): set `PYTHONIOENCODING=utf-8`.
 - Big PNGs (13 MB+) open slowly or not at all in Photos: save a JPEG q92 copy and open that.
