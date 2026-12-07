@@ -15,8 +15,6 @@ LEVEL_AT = {
     (0, 2): 9,
     (0, 3): 10,  # Frostreach Expanse (PNG bootstrap)
     (1, 0): 11,  # Frostreach Sunspine Dunes 01 (painted desert)
-             (2, 2): 17,  # frostreach_07_03_pass1
-             (2, 1): 16,  # frostreach_07_01_pass1
              (2, 0): 15,  # frostreach_07_02_refined
              (1, 3): 14,  # frostreach_07_02_leo
              (2, 3): 13,  # bitter_floe_7x6_play
