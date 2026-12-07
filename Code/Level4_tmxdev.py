@@ -262,8 +262,11 @@ from level_layouts import LAYOUT_TO_LEVEL
 
 
 class Level4:
-    def __init__(self, input_manager, selected_player_info_dir, layouts_dir, player_stats, level_number=None, game_settings=None, backend=None, is_server=False, mesh_pack=None, hero=None):
+    def __init__(self, input_manager, selected_player_info_dir, layouts_dir, player_stats, level_number=None, game_settings=None, backend=None, is_server=False, mesh_pack=None, hero=None, world_clock=None):
         self.level_number = level_number
+        # The Weather of the level he came from (a border crossing): the world's clock and weather go on
+        # instead of starting again. None: a new Weather.
+        self.world_clock = world_clock
         # The hero record (hero_record.py) the player is built from; None: a hero of these stats.
         self.hero = hero
         # Graphics/Meshes/<pack> the player draws as (draw-only, over the sprite body); None = sprite.
@@ -508,7 +511,12 @@ class Level4:
             self._lay_floor_items()
         # Level-authored climate when the layout specifies one (tmx 'climate_name'
         # property surfaces as layout_manager.climate_name), else the Settings default.
-        self.weather = Weather(climate_by_name(getattr(self.layout_manager, 'climate_name', None)))
+        climate = climate_by_name(getattr(self.layout_manager, 'climate_name', None))
+        if getattr(self, "world_clock", None) is not None:
+            self.weather = self.world_clock   # crossed a border: the clock and weather go on
+            self.weather.set_climate(climate)
+        else:
+            self.weather = Weather(climate)
         if BENCHMARK_RUNTIME.enabled:
             self.weather.weather_type = 'clear'
         if self.game_settings:

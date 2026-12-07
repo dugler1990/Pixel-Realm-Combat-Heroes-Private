@@ -762,7 +762,8 @@ class Grow:
 
 
 class Gate:
-    """The painted gate between screens: when leaving the start menu, and after death.
+    """The painted gate between screens: when leaving the start menu, after death, and at a border
+    crossing (with the next level's name on it while it is shut).
 
     It closes over the old screen, which Main2 draws with no input (`behind`); slams, with a
     shudder, dust off the seam and the seal on its leaves kindling; runs the switch's heavy work
@@ -778,6 +779,7 @@ class Gate:
         self.kit = kit_for(backend)
         self.behind = None
         self.at_slam = None
+        self.caption = None  # text on the shut gate: where a border crossing leads
         self.t0 = None      # closing began
         self.t_shut = None  # the leaves met and the switch's work was done
 
@@ -789,13 +791,34 @@ class Gate:
     def closing(self):
         return self.busy and self.t_shut is None
 
-    def start(self, behind, at_slam=None):
-        """Close over `behind`, a call that draws the old screen. False if a gate is running."""
+    def start(self, behind, at_slam=None, caption=None):
+        """Close over `behind`, a call that draws the old screen. `caption` is shown on the gate while it
+        is shut. False if a gate is running."""
         if self.busy:
             return False
-        self.behind, self.at_slam = behind, at_slam
+        self.behind, self.at_slam, self.caption = behind, at_slam, caption
         self.t0, self.t_shut = now(), None
         return True
+
+    def show_shut(self):
+        """Put the shut gate and its caption on screen now: for `at_slam` work that holds the loop (a
+        level build), so the window shows the loading screen, not the last frame of the closing."""
+        self._flat()
+        self.backend.present()
+
+    def _flat(self, dy=0.0):
+        left, right = self._leaves()
+        half = left.get_width()
+        draw(self.backend, left, (0, dy))
+        draw(self.backend, right, (self.kit.width - half, dy))
+        self._draw_caption(dy)
+
+    def _draw_caption(self, dy):
+        if not self.caption:
+            return
+        title = self.kit.label(self.caption, "display", 40, GOLD)
+        draw(self.backend, title, (self.kit.width / 2 - title.get_width() / 2,
+                                   self.kit.height / 2 - title.get_height() / 2 + dy))
 
     def update(self):
         if not self.busy:
@@ -808,6 +831,7 @@ class Gate:
                 self.t_shut = now()  # the hold starts once the work is done
         elif now() - self.t_shut >= self.HOLD + self.OPEN:
             self.t0 = self.t_shut = None
+            self.caption = None
 
     # -- the pieces, kept --------------------------------------------------------------------
 
@@ -911,6 +935,8 @@ class Gate:
         glow = _pick(self._glow(), kindle)
         if glow is not None:
             draw(backend, glow, (kit.width / 2 - glow.get_width() / 2, kit.height / 2 - glow.get_height() / 2 + dy))
+        if since < self.HOLD:
+            self._draw_caption(dy)
         # Light shows at the seam just before they part, and goes with the left leaf's edge.
         if since < self.HOLD:
             light = max(0.0, (since / self.HOLD - 0.55) / 0.45)

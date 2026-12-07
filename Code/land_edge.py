@@ -36,6 +36,10 @@ CROSSING_LINE_WIDTH_PX = 10
 # of its line: he is touching the ring there.
 CROSSING_TOUCH_SLACK_PX = 8
 
+# Arriving in the neighbour, the hero's feet stand this far inward from its land edge (game px):
+# clear of its ring.
+CROSSING_ARRIVAL_MARGIN_PX = 150
+
 
 def _capsule(a, b, half):
     """(rect, mask) of the band of half-width `half` round the segment a-b, round at both ends."""

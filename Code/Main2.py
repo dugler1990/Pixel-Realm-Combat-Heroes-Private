@@ -13,8 +13,11 @@ _game_flow_log = get_debug_logger("game_flow")
 from Settings import *
 from Level4_tmxdev import Level4
 from StartMenu import StartMenu
-from game_session import Match
+import gc
+from game_session import Journey, Match
 import hero_record
+import world_file
+from land_edge import CROSSING_ARRIVAL_MARGIN_PX, feet_point, place_feet
 from PlayerSelection import (PlayerSelection, unlocked_player_base_stats, unlocked_player_directory,
                              unlocked_player_display_names, unlocked_player_names)
 from inputManager import InputManager
@@ -95,6 +98,8 @@ class Game:
         #self.player_configuration = PlayerConfiguration(self, self.input_manager)    
         self.in_level_selection = False  # New state for level selection
         self.session = None  # what is being played (game_session)
+        # A journey's border crossings fire only after the hero has been out of every strip.
+        self._crossing_latch = world_file.CrossingLatch()
         self.show_debug_info = SHOW_DEBUG_OVERLAY
 
         # Debug info update variables
@@ -478,9 +483,10 @@ class Game:
 
 
 
-    def start_level(self, session, dev_restore=None, hero=None):
+    def start_level(self, session, dev_restore=None, hero=None, world_clock=None):
         """Build the session's level with `hero` (a hero record, hero_record.py) in it. No record: a new
-        hero from the hero and attribute screens, a copy, so what happens to him in the level stays there."""
+        hero from the hero and attribute screens, a copy, so what happens to him in the level stays there.
+        `world_clock`: the Weather of the level he came from, kept (a border crossing)."""
         level_number = session.level
         if dev_restore:
             player_info_dir = dev_restore['player_info_dir']
@@ -517,7 +523,9 @@ class Game:
                 backend=self.backend,
                 mesh_pack=mesh_pack,
                 hero=hero,
+                world_clock=world_clock,
             )
+            self._crossing_latch = world_file.CrossingLatch()
             if dev_restore and player_position is not None:
                 self.level.player.rect.topleft = tuple(player_position)
                 self.level.player.hitbox.topleft = tuple(player_position)
@@ -658,6 +666,58 @@ class Game:
             return
         if getattr(self.level, "player_dead", False):
             self.set_state("death_menu")
+            return
+        self._check_crossing()
+
+    # -- border crossing (PLAN_game_modes.md 5.4) ----------------------------------------------------
+
+    def _check_crossing(self):
+        """On a journey: the hero touching the ring at a crossing strip crosses to that neighbour, once
+        he has been out of every strip since he arrived (the latch). Not from the throne."""
+        level = self.level
+        edge = getattr(level, "land_edge", None)
+        if not isinstance(self.session, Journey) or edge is None or not edge.strips or self.gate.busy:
+            return
+        player = level.player
+        rts = getattr(level, "rts_session", None)
+        if (getattr(player, "seated_object", None) is not None
+                or str(getattr(player, "status", "")).startswith("sit_")
+                or (rts is not None and rts.is_active())):
+            return
+        feet = feet_point(player)
+        strip = edge.strip_at(feet, edge.touch_distance(player))
+        if self._crossing_latch.step(strip is not None):
+            world, piece = edge.world, edge.piece
+            neighbour = strip.neighbour
+            self.gate.start(self._draw_level_still,
+                            lambda: self._cross(world, piece, neighbour, feet),
+                            caption=world.display_name(neighbour))
+
+    def _draw_level_still(self):
+        """The level as it stands, nothing moving: under the closing gate."""
+        self.backend.fill((0, 0, 0))
+        self._draw_screen_only(0)
+
+    def _cross(self, world, piece, neighbour, feet):
+        """Run while the gate is shut: write the hero, let the old level go, build the neighbour with
+        him in it and stand him where he arrives."""
+        level = self.level
+        before = level.hero or {}
+        hero = hero_record.write(level.player, hero_id=before.get("id"), revision=before.get("revision", 0),
+                                 name=before.get("name"))
+        clock = level.weather
+        arrival = world.arrival(piece, neighbour, feet, CROSSING_ARRIVAL_MARGIN_PX)
+        self.gate.show_shut()
+        del level
+        self._release_level()
+        self.start_level(Journey(world.id, neighbour, world.level_number(neighbour)),
+                         hero=hero, world_clock=clock)
+        place_feet(self.level.player, arrival)
+
+    def _release_level(self):
+        """Drop the level before the next is built: every reference Main2 holds, then collect."""
+        self.level = None
+        gc.collect()
 
     def _state_death_menu(self, dt):
         self.death_menu.draw()
