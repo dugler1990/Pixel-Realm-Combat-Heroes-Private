@@ -353,6 +353,29 @@ Open:
 - 2026-12-07: Douglas: everything carries; killed enemies stay dead; release the old level first;
   all three 07 pieces are already through Leonardo and pass 1; a central place for assets is needed.
 
+- 2026-12-07: step 0 measured (level 15, this PC, GTX 1050; scratch scripts, one run each; other
+  game windows were open at the time, so times are upper bounds):
+
+  | What | Seconds | RAM after (MB) | Peak (MB) |
+  |---|---|---|---|
+  | Game, level 15, first build | 25 | 2,836 | 4,057 |
+  | Game, level 15, 2nd / 3rd / 4th build in the same run | 24 / 59 / 66 | 3,754 / 4,439 / 5,796 | 6,120 / 6,120 / 6,991 |
+  | Game, after dropping the level and collecting | – | 3,699 | – |
+  | Server, level 15 | 43 | 2,698 | 3,829 |
+  | Game, level 6 | 12 | 784 | 845 |
+
+  - A crossing as built today is about 25 s. Douglas to say what is acceptable (section 8).
+  - The old level is held while the new one builds, and about 3.7 GB is never given back.
+    Releasing the old level first (5.4) is needed, and what still holds the memory must be found.
+  - The server loads the painted ground (no server check in the loader; `painted.png` 23250×12750
+    = 1.19 GB decoded). One level does not fit the 3 GB Linode until the server skips the art (5.9).
+  - Level 15 does not build in a new folder: 12 `Graphics/Standard_Items/outfits/barb_weapons_*.png`
+    floor-item pictures are missing there (the scripts used placeholders).
+- 2026-12-07: step 1 built on `feat/menu-session` (`..\Pixel-Realm-menu-session`): new title menu,
+  Single map → Play alone / Play online, level start from `game_session.Match`.
+  `tests/test_m5_polish.py` 6 passed; framebuffer pictures of the main list and Single map's list
+  looked at; level 6 started and restarted through the session by a scratch script.
+
 ## Tried and dropped
 
 - Level = one of the 25 areas. Wrong: a level is a piece of an area.
