@@ -379,6 +379,34 @@ Open:
   `tests/test_m5_polish.py` 6 passed; framebuffer pictures of the main list and Single map's list
   looked at; level 6 started and restarted through the session by a scratch script.
 
+- 2026-12-07: step 2a built on `feat/hero-record` (on top of `feat/menu-session`), four commits:
+  `Code/hero_rules.py` (experience, level-up, points, upgrades, gold, pickups),
+  `Code/hero_record.py` (write / apply), start gear by flag, `start_level` builds the hero from a
+  record with his own copy of the stats.
+  - The record also carries conditions, venoms and warmth, as time left.
+  - Fixed: level-up applied an old copy of the stats and counted strength and agility twice
+    (attack 102 where 62 is right, in the new test); upgrades survived a death restart through a
+    shared dict.
+  - Not done: one shared loot roll. The four copies give different results (chest scatter draws
+    random numbers between the item roll and the gold roll; the server keeps unknown item ids).
+  - Not done: `Server/headless_level.py` still builds the hero the old way.
+  - Checks: 8 pytest files, 4 failed / 46 passed before and after each commit (the 4 fail on the
+    unchanged code); new `test_hero_rules.py` 6 passed, `test_hero_record.py` 5 passed.
+    `test_suite.py --headless`: 2 FAIL (`knockback_mass`, `plate_stops`), 5 PASS, 10 PROBE; the
+    same 2 FAIL with the same numbers on unchanged `main` code (run in `..\Pixel-Realm-area07`).
+- 2026-12-07: step 3a on `feat/area07-levels` (`..\Pixel-Realm-area07`): 07/01 and 07/03 published
+  from their pass 1 pictures as levels 16 and 17 (about 2 min each); each started once in the game
+  (22 s, 20 s). Draft world file `levels/Frostreach/world_frostreach_07.draft.json`.
+  - Each built picture sits exactly on its piece's canvas (best fit: scale 1.000, shift 0; land
+    overlap with its compose 0.995-0.999). The shift between neighbours has no residual on the
+    shared vertices: 01→02 (−280, +6796), 02→03 (−9840, −2034), 01→03 (−10121, +4762) game px.
+  - Border with land within 300 game px on both sides: 01|02 67 % (07/02's land sits back
+    160-520 px), 02|03 99 %, 01|03 88 % (07/01's east tip stops up to 776 px short).
+  - Not done: the tool that builds the world file (scratch scripts so far); the card pictures of
+    16 and 17 (a small folder does not stage pictures).
+  - Clash at merge: number 16 and cell row 3 column 2 are also used by the uncommitted Sunspine
+    Refined in the main folder.
+
 ## Tried and dropped
 
 - Level = one of the 25 areas. Wrong: a level is a piece of an area.
