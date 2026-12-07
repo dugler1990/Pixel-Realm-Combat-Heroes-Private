@@ -119,6 +119,24 @@ def test_record_round_trip_between_two_levels():
     assert rebuilt.venom_wake is not None                  # the new level settles his venom
 
 
+def test_start_gear_is_given_once():
+    """A new hero gets his start gear; a hero brought in by his record gets none again, even naked."""
+    level = _level()
+    hero = level.player
+    assert hero.start_gear_given and not hero.inventory.slot("waist").empty   # the simple belt
+    for slot in hero.inventory.slots:
+        slot.clear()
+    hero.inventory._changed()
+    record = hero_record.write(hero, now=pygame.time.get_ticks())
+    assert record["start_gear_given"] and record["items"] == []
+
+    other = _level()
+    hero_record.apply(record, other.player, other.make_item, now=pygame.time.get_ticks())
+    other._seed_start_equipment()                       # what a level build does after the hero is in
+    other._seed_start_equipment()
+    assert all(s.empty for s in other.player.inventory.slots)
+
+
 def test_unknown_item_is_dropped_not_fatal():
     level = _level()
     record = hero_record.write(_changed_hero(level), now=pygame.time.get_ticks())

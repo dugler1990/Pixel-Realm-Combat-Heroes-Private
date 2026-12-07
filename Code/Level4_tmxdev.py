@@ -1722,11 +1722,12 @@ class Level4:
 
     def _seed_start_equipment(self):
         """The hero's start gear (equipment.start_equipment: its PlayerSelectionDict.json entry's
-        "start_equipment", else the simple belt), only into an empty body: an inventory already worn keeps its own."""
+        "start_equipment", else the simple belt), once per hero (`start_gear_given`, kept in his record): a hero
+        brought into this level, naked or not, gets none again."""
         if not getattr(self, "player", None):
             return
         inv = self.player.inventory
-        if all(s.empty for s in inv.body_slots()):
+        if not getattr(self.player, "start_gear_given", False):
             start = equipment.start_equipment(getattr(self, "mesh_pack", None), self.selected_player_info_dir)
             for item_id in equipment.give_start_equipment(inv, start, self.make_item):
                 _game_flow_log.warning("start_equipment: no item %r", item_id)
