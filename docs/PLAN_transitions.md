@@ -2,7 +2,9 @@
 
 User 2026-12-07: "go ahead with the plan". Steps 1 and 2 built (numbers: `docs/PROCESS_mesh_pose.md` Log). Step 2
 on his word "use the proposed ones": M1 and M2 as proposed here; the move library chat's answers (step 0) are
-still open, and a different answer means renaming rows or moving the file. Next: step 3. Version 1 (77b4b1e2) was reviewed by two Sonnet agents and one
+still open, and a different answer means renaming rows or moving the file. Step 3 built:
+`docs/RULE_transitions.md`, `tests/fixtures/transition_fixture.json`. Next: step 4 (into main) on his word;
+step 5 is the move library chat's. Version 1 (77b4b1e2) was reviewed by two Sonnet agents and one
 Opus (high). The user then decided (2026-12-07): the time is keyed from one animation to another (not "into"
 alone); attack speed becomes an explicit number in the game; the test suite's look stays as it is; the web
 reviewer is the tuning tool; the plan must be agreed with the move library first.

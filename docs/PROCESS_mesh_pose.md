@@ -264,6 +264,19 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Plans: `PLAN_mesh_pose_step2.md`, `_step3.md
   - Test suite headless: `armed_play`, `blend_look` (blended ticks: off 0, on 89), `sword_swing`, `mesh_wounds`
     PASS; one windowed `blend_look` run, no traceback, a frame looked at. Whole `tests` folder not run (his
     word: not per step; before the merge).
+- 2026-12-07 `PLAN_transitions.md` step 3: the rule, `docs/RULE_transitions.md` (11 points: ticks, when, the
+  table's order, speed, whole ticks, the held source, the weight per tick, the blend per bone, the stride
+  match, a switch during a transition, grip and wounds after), and the comparison file
+  `tests/fixtures/transition_fixture.json` (80 KB) from `python -m tools.boss_sprite_pipeline.transition_fixture`
+  (`--check` compares). It runs `PlayerMesh.update` itself on stand-in states with its own copy of the table,
+  so tuning the game's table does not change it. Five cases, every tick, each bone's place from the root in
+  shares of his height: attack > idle 8 ticks (weights 0.043 .. 0.957, then none); idle > attack 2 (0.5);
+  walk > run 4 (the run starts on its frame 18, not 0); idle > walk then > attack after two ticks; attack >
+  idle at attack speed 1.6: 5 ticks.
+  - `tests/test_transition_fixture.py` 2 pass: the file equals what the game computes now (1e-06); its weights
+    are smoothstep(k / n) for k = 1 .. n - 1 and none from tick n on. With the four other files: 93 pass.
+  - Not measured: the reviewer against the file (its clips are baked at 24 frames a second; the move library
+    chat measures the bound when its player first runs the file).
 
 ## Tried and dropped
 
