@@ -237,6 +237,11 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Plans: `PLAN_mesh_pose_step2.md`, `_step3.md
     (`knockback_mass` FAIL this run, one of the two that differ run to run; 6 PASS, 10 probes).
   - Whole `tests` folder (the SAM test that crashes deselected), 10 min: 70 failed, 7 errors, 1699 passed. By
     id: the 77 that failed before (78 less the deselected one), none new.
+- 2026-12-07 his number: "plus 1% per point for now": `ATTACK_SPEED_PER_AGILITY` 0.01. The barb (agility 4):
+  attack speed 1.04, the sword's attack 480.8 ms (was 500), the club's 721 ms (was 750). His word on tests the
+  same day: the whole folder (1,700 tests, 10 min, up to 27 on a busy machine) is not to be run per step.
+  Run for this change: `test_attack_speed.py` (10), `test_crossfade.py`, `test_mesh_player.py`,
+  `tests/abilities`; test suite headless `sword_swing`, `armed_play`, `blend_look`.
 
 ## Tried and dropped
 

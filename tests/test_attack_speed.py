@@ -43,8 +43,15 @@ def per_agility(monkeypatch):
     return lambda value: monkeypatch.setattr(Settings, "ATTACK_SPEED_PER_AGILITY", value)
 
 
-def test_as_shipped_agility_changes_nothing_and_every_weapon_keeps_its_time():
-    assert Settings.ATTACK_SPEED_PER_AGILITY == 0.0                  # the user's number is not set yet
+def test_as_shipped_one_percent_a_point():
+    assert Settings.ATTACK_SPEED_PER_AGILITY == 0.01                 # user 2026-12-07: "plus 1% per point for now"
+    assert attack_speed_of(_hero(agility=4)) == pytest.approx(1.04)
+    assert attack_time_ms(_hero("sword", 4)) == pytest.approx(500 / 1.04)       # 480.8 ms
+    assert attack_time_ms(_hero("sword", 0)) == 500
+
+
+def test_with_no_agility_effect_every_weapon_keeps_its_time(per_agility):
+    per_agility(0.0)
     assert len(Settings.weapon_data) >= 9
     for weapon, data in Settings.weapon_data.items():
         for agility in (0, 4, 30):

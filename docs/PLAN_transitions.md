@@ -81,7 +81,7 @@ during a transition, bosses, what raises attack speed in play (agility, haste, g
 | # | Question | Decided / proposed |
 |---|---|---|
 | T1 | The structure (user: yes) | a default, and rows "from > to". The most specific row wins: family > family, then category > family or family > category, then `* > family`, then `family > *`, then the default |
-| T2 | Attack speed (user: explicit; "should increase with agility and be defined by weapon") | the weapon gives the attack its normal time (today's 400 ms + the weapon's own); attack speed = 1 + agility x `Settings.ATTACK_SPEED_PER_AGILITY`; the attack and the cast take the normal time / attack speed (`Code/attack_speed.py`). Built 2026-12-07 with the number at 0 (agility changes nothing yet): his number is open |
+| T2 | Attack speed (user: explicit; "should increase with agility and be defined by weapon") | the weapon gives the attack its normal time (today's 400 ms + the weapon's own); attack speed = 1 + agility x `Settings.ATTACK_SPEED_PER_AGILITY`; the attack and the cast take the normal time / attack speed (`Code/attack_speed.py`). Built 2026-12-07. His number: "plus 1% per point for now" (0.01) |
 | T3 | Which transitions follow it | a transition into a timed action is divided by that action's speed; a transition out of a timed action into anything that is not one, by the speed of the action it leaves. Timed into timed (attack into attack): the new one's. Everything else: not scaled |
 | T4 | Part frames | the scaled time is rounded to whole ticks, half up; under half a tick there is no blend |
 | T5 | Values until he has tuned them | default 4 frames; attack > idle 8; cast > idle 8; * > attack 2; * > cast 2 |

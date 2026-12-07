@@ -16,8 +16,9 @@ FPS = 30
 # pressed again within RUN_DOUBLE_TAP_MS of its last press, he runs at full speed until no direction is held.
 WALK_SPEED_FACTOR = 0.5
 # Attack speed (attack_speed.py, docs/PLAN_transitions.md T2): 1 + the hero's agility x this; an attack lasts its
-# weapon's normal time / attack speed. 0: agility does not change it (the user's number, not given yet 2026-12-07).
-ATTACK_SPEED_PER_AGILITY = 0.0
+# weapon's normal time / attack speed. User 2026-12-07: "plus 1% per point for now" (agility 4: the sword's 500 ms
+# attack lasts 481 ms).
+ATTACK_SPEED_PER_AGILITY = 0.01
 RUN_DOUBLE_TAP_MS = 250
 # Movement keeps the part of a px each step did not take and adds it to the next (Entity.move), so
 # speeds between whole px (deep snow x 0.6, a walk of 2.5) are kept on average. Open decision
