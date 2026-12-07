@@ -28,6 +28,13 @@ what broke, what was tried. Detail per test: the PLAN_*.md files in this folder 
 
 ## Known errors
 - Started a run before its input finished uploading (8.4 of 11.5 MB): compare md5 pod vs local before every run.
+- review.py took 4.6-8 min before the page opened (07/01b, 07/03b, 2026-12-06): review_prefill imported ReviewSession,
+  i.e. torch + transformers (2,839 files; 10 s warm, minutes cold after big image work) for 0.07 s of state writing.
+  Fixed: it calls the page's create_review_state directly. Sunspine's 150 finds: same review.json as before (only the
+  folder path differs), 0.4 s instead of 10.2 s warm.
+- Pass 1 tiles kept only on the pod, downloaded after the end: blend killed (memory, ComfyUI still loaded), pod gone,
+  70 min of tiles lost (07/01b, 2026-12-06). Now: copy each tile home as it is drawn (every 2 min), `/free` ComfyUI
+  before the blend; the container limit is 100 GB (`/sys/fs/cgroup/memory.max`), blend + loaded ComfyUI passes it.
 - `~/.ssh/id_ed25519` does not exist on this PC: the pod key is `Pixel-Realm-Combat-Heroes-Private\ppp`.
 - `podio.py run` crashes on non-cp1252 output (ComfyUI log colours, tqdm): set `PYTHONIOENCODING=utf-8`.
 - Big PNGs (13 MB+) open slowly or not at all in Photos: save a JPEG q92 copy and open that.
