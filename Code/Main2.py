@@ -31,6 +31,8 @@ from PlayerConfiguration import PlayerConfiguration
 from game_settings import GameSettings
 from SettingsMenu import SettingsMenu
 from DeathMenu import DeathMenu
+from GameMenu import GameMenu
+from level_layouts import LEVEL_NAMES
 from benchmark_runtime import BENCHMARK_RUNTIME
 from rts_validation_runtime import RTS_VALIDATION_RUNTIME
 from test_suite_runtime import TEST_SUITE_MESH_PACK, TEST_SUITE_RUNTIME
@@ -116,6 +118,7 @@ class Game:
         self.music_channel.play(self.main_music, loops=-1)
         self.level_selection = LevelSelection(self, self.input_manager)
         self.death_menu = DeathMenu(self, self.input_manager)
+        self.game_menu = GameMenu(self, self.input_manager)   # Esc in a level
         #self.player_configuration = PlayerConfiguration(self, self.input_manager)    
         self.in_level_selection = False  # New state for level selection
         self.session = None  # what is being played (game_session)
@@ -611,17 +614,10 @@ class Game:
     def _draw_screen_only(self, dt):
         """The current screen's picture with no input: under the settings overlay."""
         state = self.state
-        if state == "level" and self.level and hasattr(self.level, "display_surface"):
-            self.level.display_surface.fill((0, 0, 0))
-            rts_session = getattr(self.level, "rts_session", None)
-            camera_focus = (
-                rts_session.camera_focus()
-                if rts_session is not None and rts_session.is_active()
-                else self.level.player
-            )
-            self.level.layout_manager.visible_sprites.custom_draw(
-                self.level.player, dt, 0, 0.5, camera_focus=camera_focus
-            )
+        if state in ("level", "game_menu") and self.level is not None:
+            self._draw_level_frame()
+            if state == "game_menu":
+                self.game_menu.draw()
         elif state == "death_menu":
             self.death_menu.draw()
         elif state == "start_menu":
@@ -641,6 +637,17 @@ class Game:
             }.get(state)
             if screen is not None:
                 self._draw_screen(screen)
+
+    def _draw_level_frame(self):
+        """The level as it stands, nothing moving: under an overlay, the in-game menu or the closing
+        gate. Drawn through the backend, so the frame is new each time (Level4 has no display_surface;
+        until 2026-12-08 this drew nothing and the last frame, an old panel included, showed through)."""
+        level = self.level
+        self.backend.fill((0, 0, 0))
+        rts_session = getattr(level, "rts_session", None)
+        camera_focus = (rts_session.camera_focus() if rts_session is not None and rts_session.is_active()
+                        else level.player)
+        level.layout_manager.visible_sprites.custom_draw(level.player, 0, 0, 0.5, camera_focus=camera_focus)
 
     def _state_start_menu(self, dt):
         self.start_menu.handle_events()
@@ -731,7 +738,57 @@ class Game:
             else:
                 self.grow.shown = True  # one frame at full size reaches the screen first
 
+    def _esc_is_free(self):
+        """Esc in the level belongs to nothing else now: no inventory, upgrade, attack or attribute screen
+        (they pause the level), no conversation, whisper or trade, no RTS command mode, no test-suite wave
+        menu; alive, no gate running. Not in an online match: it cannot pause."""
+        level = self.level
+        if level is None or self.gate.busy or getattr(level, "player_dead", False):
+            return False
+        if getattr(level, "game_paused", False) or getattr(level, "wave_menu_open", False):
+            return False
+        if getattr(level, "mp_client", None) is not None:
+            return False
+        dialogue = getattr(level, "dialogue", None)
+        if dialogue is not None and (dialogue.blocks_gameplay() or dialogue.whisper_active()
+                                     or dialogue.trade.visible):
+            return False
+        rts = getattr(level, "rts_session", None)
+        return rts is None or not rts.is_active()
+
+    def _open_game_menu(self):
+        if isinstance(self.session, Journey):
+            title = world_file.piece_name(self.session.piece)
+        else:
+            title = LEVEL_NAMES.get(getattr(self.session, "level", None), "")
+        self.game_menu.open(title)
+        self.set_state("game_menu")
+        self._draw_screen_only(0)
+
+    def _state_game_menu(self, dt):
+        """The level paused under the in-game menu."""
+        choice = self.game_menu.handle_events()
+        if choice == journey.RESUME:
+            self.set_state("level")
+        elif choice == journey.SETTINGS:
+            self.settings_menu.toggle()
+        elif choice == journey.EXIT_TO_MENU:
+            self.gate.start(self._draw_level_still, self._exit_to_menu)
+        self._draw_screen_only(dt)
+
+    def _exit_to_menu(self):
+        """Exit to menu: a journey is saved first (hero, progress, the level); a match just ends."""
+        if isinstance(self.session, Journey):
+            self.leave_to_menu()
+        else:
+            self._death_to_start_menu()
+
     def _state_level(self, dt):
+        # Esc is the in-game menu's only when nothing in the level uses it now (checked before the level
+        # runs: a screen that Esc closes this frame is still open here).
+        if self.input_manager.is_key_just_pressed(pygame.K_ESCAPE) and self._esc_is_free():
+            self._open_game_menu()
+            return
         self.level.run(dt)
         hero_rules.add_play_time(self.level.player, dt)
         end_reason = getattr(self.level, "mp_end_reason", None)
@@ -1042,20 +1099,22 @@ class Game:
                         exit_code = RTS_VALIDATION_RUNTIME.shutdown_exit_code
                     elif TEST_SUITE_RUNTIME.shutdown_requested:
                         exit_code = TEST_SUITE_RUNTIME.shutdown_exit_code
-                    if self.state == "level":
+                    if self.state in ("level", "game_menu"):
                         self._save_journey()   # window closed on a journey: saved first
                     self._close_multiplayer()
                     pygame.quit()
                     sys.exit(exit_code)
 
-            if self.settings_menu.visible:
+            settings_open = self.settings_menu.visible
+            if settings_open:
                 self.settings_menu.handle_events(events)
 
             self.apply_settings()
             self.gate.update()
 
-            if self.settings_menu.visible:
-                # Pause normal state handlers while settings menu is active.
+            if settings_open or self.settings_menu.visible:
+                # Pause normal state handlers while settings menu is active (and in the frame it closes,
+                # so the key that closed it does not reach the screen beneath).
                 self._draw_screen_only(dt)
             elif self.gate.closing:
                 # The old screen, with no input, until the leaves meet.
