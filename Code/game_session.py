@@ -27,3 +27,4 @@ class Journey:
     world: str             # the world file's id, "frostreach/07"
     piece: str             # the level he is in, "frostreach/07/02"
     level: int             # its level number (level_layouts): what Main2.start_level builds
+    slot: str = None       # the save slot (save_store); None: nothing is saved (PRCH_START_LEVEL)

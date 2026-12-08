@@ -16,7 +16,10 @@ from StartMenu import StartMenu
 import gc
 from game_session import Journey, Match
 import hero_record
+import save_store
+import uuid
 import world_file
+from Weather import Weather
 from land_edge import CROSSING_ARRIVAL_MARGIN_PX, feet_point, place_feet
 from PlayerSelection import (PlayerSelection, unlocked_player_base_stats, unlocked_player_directory,
                              unlocked_player_display_names, unlocked_player_names)
@@ -43,6 +46,9 @@ import psutil
 
 
 DEV_STATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.dev_reload_state.json')
+
+# The world a new Adventure journey is in (its world file names the starting level). Until the world map.
+ADVENTURE_WORLD = "frostreach/07"
 
 class Game:
     def __init__(self):
@@ -74,6 +80,13 @@ class Game:
         self.in_start_menu = True
         self.in_player_selection = False
         self.multiplayer_pending = False  # set by the "Local co-op (dev)" menu entry
+        # Adventure: the save slots, a slot chosen in the menu to open, a new journey's hero being
+        # picked (Adventure -> New), and the journey's progress record as last saved.
+        self.saves = save_store.LocalFiles()
+        self.start_menu.class_names = dict(zip(unlocked_player_directory, unlocked_player_display_names))
+        self._slot_to_open = None
+        self.adventure_pending = False
+        self.journey_progress = None
         # Online play (Play online): the Nakama session, the lobby websocket, and the
         # four screens. The network calls live here; the screens are pure UI.
         self.online = None
@@ -524,7 +537,7 @@ class Game:
             layouts_dir = dev_restore['layouts_dir']
             player_position = dev_restore['player_position']
             mesh_pack = dev_restore.get('mesh_pack')
-        else:
+        elif hero is None:
             player_info_dir = self.player_selection.selected_player_info_dir
             player_stats = self.player_configuration.final_stats
             mesh_pack = getattr(self.player_selection, "selected_mesh_pack", None)
@@ -622,6 +635,14 @@ class Game:
             self.gate.start(self.start_menu.draw)
             return
         self.start_menu.draw()
+        if self._slot_to_open is not None:
+            # Continue / Load: the gate closes over the title, the slot's level is built behind it.
+            slot, records = self._slot_to_open
+            self._slot_to_open = None
+            piece = (records.get(save_store.PROGRESS) or {}).get("piece")
+            self.gate.start(self.start_menu.draw, lambda: self._resume_journey(slot, records),
+                            caption=world_file.piece_name(piece) if piece else None)
+            return
         if not self.in_start_menu:
             self.set_state("player_selection")
             self.in_player_selection = True
@@ -665,6 +686,11 @@ class Game:
             "in main finished indicattor: %s", self.player_configuration.finished
         )
         if self.player_configuration.finished:
+            if self.adventure_pending:
+                # Adventure -> New: no level cards; the journey starts in the world's starting level.
+                self.adventure_pending = False
+                self.gate.start(self._draw_player_configuration, self._new_journey)
+                return
             self.set_state("level_selection")
             self.in_level_selection = True
 
@@ -743,9 +769,10 @@ class Game:
         self.gate.show_shut()
         del level
         self._release_level()
-        self.start_level(Journey(world.id, neighbour, world.level_number(neighbour)),
+        self.start_level(Journey(world.id, neighbour, world.level_number(neighbour), slot=self.session.slot),
                          hero=hero, world_clock=clock)
         place_feet(self.level.player, arrival)
+        self._save_journey()   # autosave on a crossing (a journey with a save slot)
 
     def _release_level(self):
         """Drop the level before the next is built: every reference Main2 holds, the GPU textures made for
@@ -764,7 +791,11 @@ class Game:
             action = "main_menu"
         # Restart and main menu go through the gate; a level is built while it is shut.
         if action == "restart":
-            if self.session is not None:
+            if isinstance(self.session, Journey) and self.session.slot is not None:
+                # A journey with a save: back to the slot's last save (spawn points are a later step).
+                slot = self.session.slot
+                self.gate.start(self.death_menu.draw, lambda: self._restart_from_save(slot))
+            elif self.session is not None:
                 session = self.session
                 self.gate.start(self.death_menu.draw, lambda: self.start_level(session))
         elif action == "main_menu" and in_match:
@@ -781,9 +812,120 @@ class Game:
         self.in_start_menu = True
         self.in_player_selection = False
         self.in_level_selection = False
+        self.adventure_pending = False
         self.start_menu.reset()
         self.level_selection.selected_level = None
         self.set_state("start_menu")
+
+    # -- Adventure: save slots (PLAN_game_modes.md 5.2 "Save", step 2b) --------------------------------
+
+    def leave_to_menu(self):
+        """Leave the level for the title menu; a journey is saved first."""
+        self._save_journey()
+        self._death_to_start_menu()
+
+    def open_slot(self, slot):
+        """Continue / Load (StartMenu): read the slot now, so a save that cannot be loaded says why in
+        the menu; the level is built behind the gate (_state_start_menu)."""
+        try:
+            records = self.saves.read(slot)
+        except save_store.SaveError as exc:
+            self.start_menu.notice = str(exc)
+            return
+        self.start_menu.notice = ""
+        self._slot_to_open = (slot, records)
+
+    def _resume_journey(self, slot, records):
+        """Build the level the slot stands in with its hero, stand him where he stood, the world clock as
+        it was. Run while the gate is shut."""
+        self.gate.show_shut()
+        progress = dict(records.get(save_store.PROGRESS) or {})
+        hero = records.get(save_store.HERO)
+        world = world_file.find_world(progress.get("world"))
+        if world is None or hero is None:
+            self._back_to_menu_with(f"This save's world {progress.get('world')!r} is not in the game.")
+            return
+        records = save_store.drop_unknown_pieces(records, set(world.levels))
+        progress = dict(records[save_store.PROGRESS])
+        piece, position = progress.get("piece"), progress.get("position")
+        if piece not in world.levels or not world_file.level_built(world, piece):
+            _game_flow_log.debug("save: level %r is not in the game; the journey goes on from the start", piece)
+            start = world.start()
+            if start is None:
+                self._back_to_menu_with(f"This save's level {piece!r} is not in the game.")
+                return
+            piece, position = start[0], None
+        clock = progress.get("world_clock")
+        self.journey_progress = progress
+        self.start_level(Journey(world.id, piece, world.level_number(piece), slot=slot), hero=hero,
+                         world_clock=Weather.from_record(clock) if clock else None)
+        if position is not None:
+            place_feet(self.level.player, position)
+
+    def _new_journey(self):
+        """Adventure -> New, after the hero and attribute screens: a new slot, the hero named after his
+        class, the journey in the world's starting level at its own player spawn, saved at once."""
+        world = world_file.find_world(ADVENTURE_WORLD)
+        start = world.start() if world is not None else None
+        if start is None:
+            self._back_to_menu_with(f"No starting level for {ADVENTURE_WORLD!r} in its world file.")
+            return
+        piece, _at = start          # "player_spawn": where the level puts a new hero anyway
+        self.gate.caption = world.display_name(piece)
+        self.gate.show_shut()
+        index = self.player_selection.selected_option
+        name = save_store.hero_name(unlocked_player_display_names[index],
+                                    [s.name for s in self.saves.list_slots() if s.name])
+        hero = hero_record.fresh(self.player_selection.selected_player_info_dir,
+                                 getattr(self.player_selection, "selected_mesh_pack", None),
+                                 self.player_configuration.final_stats, name=name)
+        hero["id"], hero["revision"] = uuid.uuid4().hex, 0
+        slot = self.saves.new_slot()
+        self.journey_progress = {"world": world.id, "visited": [], "story_flags": {}, "scores": {}}
+        self.start_level(Journey(world.id, piece, world.level_number(piece), slot=slot), hero=hero)
+        self._save_journey()
+
+    def _restart_from_save(self, slot):
+        """Death on a journey: the slot's last save, as Continue."""
+        try:
+            records = self.saves.read(slot)
+        except save_store.SaveError as exc:
+            self._back_to_menu_with(str(exc))
+            return
+        self._resume_journey(slot, records)
+
+    def _back_to_menu_with(self, notice):
+        _game_flow_log.debug("adventure: %s", notice)
+        self._death_to_start_menu()
+        self.start_menu.notice = notice
+
+    def _save_journey(self):
+        """A journey with a save slot: the hero and the progress, as one commit (the slot's level records
+        stay). Not for a dead hero: his slot keeps the last save. True when written."""
+        session, level = self.session, self.level
+        if not isinstance(session, Journey) or session.slot is None or level is None:
+            return False
+        if getattr(level, "player_dead", False):
+            return False
+        before = level.hero or {}
+        hero = hero_record.write(level.player, hero_id=before.get("id"), revision=before.get("revision", 0) + 1,
+                                 name=before.get("name"))
+        progress = dict(self.journey_progress or {})
+        visited = list(progress.get("visited", []))
+        if session.piece not in visited:
+            visited.append(session.piece)
+        progress.update(world=session.world, piece=session.piece, position=list(feet_point(level.player)),
+                        visited=visited, world_clock=level.weather.to_record())
+        progress.setdefault("story_flags", {})
+        progress.setdefault("scores", {})
+        try:
+            self.saves.commit(session.slot, {save_store.HERO: hero, save_store.PROGRESS: progress})
+        except (OSError, save_store.SaveError) as exc:
+            print(f"[save] slot {session.slot} not saved: {exc}", flush=True)
+            return False
+        level.hero = hero
+        self.journey_progress = progress
+        return True
 
     #@profile
     def run(self):
@@ -816,6 +958,8 @@ class Game:
                         exit_code = RTS_VALIDATION_RUNTIME.shutdown_exit_code
                     elif TEST_SUITE_RUNTIME.shutdown_requested:
                         exit_code = TEST_SUITE_RUNTIME.shutdown_exit_code
+                    if self.state == "level":
+                        self._save_journey()   # window closed on a journey: saved first
                     self._close_multiplayer()
                     pygame.quit()
                     sys.exit(exit_code)

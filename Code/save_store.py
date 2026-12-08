@@ -113,8 +113,9 @@ class SlotInfo:
     """One line of the Load list."""
 
     def __init__(self, slot, saved_at=None, name=None, hero_class=None, hero_level=None, piece=None,
-                 error=None):
+                 error=None, too_new=False):
         self.slot = slot
+        self.too_new = too_new        # the error is a save from a newer game
         self.saved_at = saved_at      # seconds since the epoch, when last played (saved)
         self.name = name
         self.hero_class = hero_class  # the hero record's "class" (the class folder)
@@ -255,7 +256,7 @@ class LocalFiles(SaveStore):
             try:
                 head, _, records = self._read(slot)
             except SaveError as exc:
-                out.append(SlotInfo(slot, error=str(exc)))
+                out.append(SlotInfo(slot, error=str(exc), too_new=isinstance(exc, SaveTooNew)))
                 continue
             hero = records.get(HERO, {})
             progress = records.get(PROGRESS, {})

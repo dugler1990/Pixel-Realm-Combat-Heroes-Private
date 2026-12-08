@@ -158,7 +158,7 @@ def test_a_save_from_a_newer_game_is_refused(tmp_path):
     with pytest.raises(SaveTooNew):              # and not written over
         store.commit(slot, {HERO: _hero(gold=5)})
     info = store.list_slots()[0]
-    assert "newer version" in info.error
+    assert "newer version" in info.error and info.too_new
 
 
 def test_old_formats_are_upgraded_step_by_step(tmp_path, monkeypatch):

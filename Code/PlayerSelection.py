@@ -91,8 +91,9 @@ class PlayerSelection:
         L.draw(backend, kit.panel(panel.w, panel.h), panel.topleft)
         inner = panel.w - 2 * pad
         x, y = panel.x + pad, panel.y + pad
-        kicker = kit.label("Local co-op" if self.game.multiplayer_pending else "Single map",
-                           "body", 13, L.GOLD, spacing=0.22, upper=True)
+        mode = ("Local co-op" if self.game.multiplayer_pending
+                else "Adventure" if getattr(self.game, "adventure_pending", False) else "Single map")
+        kicker = kit.label(mode, "body", 13, L.GOLD, spacing=0.22, upper=True)
         L.draw(backend, kicker, (x, y))
         y += kicker.get_height()
         for row in kit.lines(unlocked_player_display_names[self.selected_option], "display", 32, L.GOLD, inner):

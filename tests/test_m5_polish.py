@@ -73,16 +73,19 @@ def _single_map(game, monkeypatch, dev=False):
     else:
         monkeypatch.delenv("PRCH_DEV_MENU", raising=False)
     menu = StartMenu(game, _FakeInput([]))
+    menu.selected_option = menu.options.index("Single map")
     _press(menu, pygame.K_RETURN)
     return menu
 
 
-def test_main_list_opens_on_single_map_and_steps_over_greyed_entries(monkeypatch):
+def test_main_list_opens_on_adventure_and_steps_over_greyed_entries(monkeypatch):
     monkeypatch.delenv("PRCH_DEV_MENU", raising=False)
     menu = StartMenu(_fake_game(), _FakeInput([]))
     assert menu.options == ["Adventure", "Single map", "Worlds", "Social", "Settings"]
-    assert menu.options[menu.selected_option] == "Single map"
-    _press(menu, pygame.K_UP)       # Adventure is greyed: stays
+    assert menu.options[menu.selected_option] == "Adventure"
+    _press(menu, pygame.K_UP)       # the top: stays
+    assert menu.options[menu.selected_option] == "Adventure"
+    _press(menu, pygame.K_DOWN)
     assert menu.options[menu.selected_option] == "Single map"
     _press(menu, pygame.K_DOWN)     # over Worlds and Social
     assert menu.options[menu.selected_option] == "Settings"
