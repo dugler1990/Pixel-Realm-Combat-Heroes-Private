@@ -499,6 +499,29 @@ Open:
     `Graphics/barb/` ("Barbarian (armour, mesh)"); the paused frame has no lighting; timers keep
     running while paused.
 
+- 2026-12-08: step 6 built on `feat/modes` (`..\Pixel-Realm-area07`, from `main` e0f370dc), plan
+  `PLAN_step6_modes.md`, nine commits: Sunspine Refined = level 18; `Code/heart.py` and the test suite's
+  `heart` scene; `Code/match_rules.py` + `Code/config/level_modes.json` (Stronghold, Endless, Arcade);
+  straight march (`CombatUnit._march`); kill credit (`last_hit_by`, set in `Interaction.land`); match end,
+  revives, `Code/score_table.py` (`<saves>/scores.json`), `Code/MatchResult.py`, `Code/mode_hud.py`;
+  `Code/ModeList.py` after the level cards; `PRCH_START_MODE`.
+  - Try: from `Code`, `$env:PRCH_START_LEVEL='18'; $env:PRCH_START_MODE='endless_stronghold'` then
+    `.\sprite_venv\Scripts\python.exe Main2.py`; or Single map → Play alone → level 15's card → mode.
+  - Checked: `test_suite.py --headless --scenario heart` PASS (ice ghost, heart fell at 7.7 s, moved 0 px).
+    Level 15 headless, rules clock run ahead: waves at 20/80/140/200/260 s, 8-24 bodies, all on land;
+    73 of 80 reached the heart, 7 raccoons held back by the crowd (133-432 px), none stuck; 80 alive:
+    37 ms median frame (headless, no draw). Through Main2's loop: Stronghold won, lost by the heart, lost
+    after 3 revives (back 0.0 px from the revive point), Endless lost at wave 6, Arcade time up and death;
+    Play again / Choose level / Main menu reach their screens; the mode list on 15-18, level 6 straight in.
+    Tests 104 passed (80 before, `test_match_rules.py` 24).
+  - Level 18's text files hard-linked from the main folder (only its pictures were linked here).
+  - Chosen in the build, to confirm: first wave at 20 s; wave make-up (ghosts, spirits, raccoons, one
+    or two ice mages from wave 4); entry 2000 px; hearts 300 px west of each player spawn; Endless cap 60
+    per wave; revive 120 px below the heart; Arcade uses the same waves round the hero.
+  - Not done: cards for 16, 17, 18 (no pictures in a small folder); online (step 7).
+  - Seen, not fixed: `tests/abilities/test_enemy_dash.py::test_enemy_update_ticks_dash_without_move` and
+    `tests/damage/test_bodies.py::test_layer_fields_are_item_properties` fail (the first also on `main`).
+
 ## Tried and dropped
 
 - Level = one of the 25 areas. Wrong: a level is a piece of an area.
