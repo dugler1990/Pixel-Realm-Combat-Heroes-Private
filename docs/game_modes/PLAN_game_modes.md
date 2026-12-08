@@ -450,6 +450,17 @@ Open:
     the Load list does not scroll; a saved hero in a Single map match.
   - Seen, not fixed: the attribute screen's Ready needs all 10 points spent.
 
+- 2026-12-08: step 4 built on `feat/level-state` (on top of `feat/save`), two commits:
+  `Code/level_state.py` and `Level4.write_state` / `read_state` (enemies, spawn-area timers,
+  opened chests, ground items, floor items; lasting ids `map:` / `floor:` / `run:`; version = hash
+  of `map.tmx` + world entry); Main2 writes the left level in the same commit as hero and progress.
+  - Checked in the game by scratch script: 5 enemies spawned in 15, 2 killed, 1 hurt, chest opened,
+    item taken, coin dropped; after 15 → 16 → 15 and after Continue in a new process, all as left.
+    `_cross` called directly, not by walking. Tests 52 passed (45 before), `test_level_state.py` 4.
+  - Open (Douglas): spawn areas keep their timers, so killed enemies never return by id, but an
+    area still spawns new enemies when its timer fires. Stopping that is a new rule.
+  - Left out: bases, units, resources, neutrals, flyers, traps, enemy facing / conditions.
+
 ## Tried and dropped
 
 - Level = one of the 25 areas. Wrong: a level is a piece of an area.
