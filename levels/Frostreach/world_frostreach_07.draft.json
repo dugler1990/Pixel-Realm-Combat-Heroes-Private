@@ -2,6 +2,10 @@
   "draft": true,
   "region": "frostreach",
   "area": "07",
+  "start": {
+    "piece": "frostreach/07/01",
+    "at": "player_spawn"
+  },
   "made_by": "C:\\Users\\Douglas\\AppData\\Local\\Temp\\claude\\s\\198256304114\\scratchpad\\area07\\world\\measure.py",
   "spaces": {
     "game_px": "a level's own map px (map.tmx width*tilewidth x height*tileheight)",

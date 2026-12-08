@@ -131,6 +131,26 @@ def test_world_files_prefer_finished_over_draft(tmp_path):
     assert world_file.find_level("../levels/Test/nowhere", levels_dir=str(tmp_path)) is None
 
 
+def test_start_names_a_piece_of_the_world(tmp_path):
+    data = _world()
+    assert World(data).start() is None
+    data["start"] = {"piece": A, "at": "player_spawn"}
+    assert World(data).start() == (A, "player_spawn")
+    data["start"] = {"piece": "test/09/09"}
+    assert World(data).start() is None
+    region = tmp_path / "Test"
+    region.mkdir()
+    (region / "world_test_01.draft.json").write_text(json.dumps(_world()), encoding="utf-8")
+    assert world_file.find_world("test/01", levels_dir=str(tmp_path)).id == "test/01"
+    assert world_file.find_world("test/02", levels_dir=str(tmp_path)) is None
+
+
+def test_the_real_area_07_starts_in_07_01():
+    world = world_file.find_world("frostreach/07")
+    assert world.start() == ("frostreach/07/01", "player_spawn")
+    assert world.level_number("frostreach/07/01") == 16
+
+
 def test_latch_fires_once_until_he_leaves_the_strip():
     latch = CrossingLatch()          # just arrived: not armed
     assert latch.step(True) is False  # arrived standing in the strip

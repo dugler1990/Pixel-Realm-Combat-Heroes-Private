@@ -231,8 +231,21 @@ class World:
 
     def display_name(self, piece):
         """"frostreach/07/02" -> "Frostreach 07/02"."""
-        region, _, rest = piece.partition("/")
-        return f"{region.capitalize()} {rest}".strip()
+        return piece_name(piece)
+
+    def start(self):
+        """Where a new journey starts: (piece, place). Place "player_spawn" is the level's own player
+        spawn. None when the world file names no start, or a piece it does not hold."""
+        row = self.data.get("start")
+        if not row or row.get("piece") not in self.levels:
+            return None
+        return row["piece"], row.get("at", "player_spawn")
+
+
+def piece_name(piece):
+    """"frostreach/07/02" -> "Frostreach 07/02"."""
+    region, _, rest = piece.partition("/")
+    return f"{region.capitalize()} {rest}".strip()
 
 
 def _runs(marks):
@@ -291,6 +304,15 @@ def world_files(levels_dir=LEVELS_DIR):
 def load(path):
     with open(path, encoding="utf-8") as fh:
         return World(json.load(fh), path)
+
+
+def find_world(world_id, levels_dir=LEVELS_DIR):
+    """The World with this id ("frostreach/07"), else None."""
+    for path in world_files(levels_dir):
+        world = load(path)
+        if world.id == world_id:
+            return world
+    return None
 
 
 def find_level(layout_folder, levels_dir=LEVELS_DIR):
