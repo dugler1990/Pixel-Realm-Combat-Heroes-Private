@@ -264,6 +264,28 @@ def _seed_trade_pack(player):
             inventory.add_item(item)
 
 
+def _ice_fog_status(level):
+    """Live lines for the fog walk: is he trapped, is the fog on, where is he."""
+    regions = getattr(level, "fog_regions", None) or []
+    player = getattr(level, "player", None)
+    if not regions or player is None:
+        return ["no fog region on this layout"]
+    region = regions[0]
+    ordeal = region.ordeal
+    circle = ordeal.circle
+    fluid = getattr(level, "fluid_smoke", None)
+    weather = getattr(level, "weather", None)
+    dist = circle.distance(*player.hitbox.center)
+    return [
+        f"trapped={int(ordeal.tangled)} freed={int(ordeal.released)} wraps={region.teleports} "
+        f"steps={','.join(ordeal.path.steps) or '-'} next wind={ordeal.next_step()}",
+        f"from centre {int(dist)} px (trap {region.config.trap_radius}, ring {int(circle.r)}) "
+        f"white={region.whiteout:.2f}",
+        f"fog on={int(region._fog_on)} fluid enabled={int(bool(getattr(fluid, 'enabled', False)))} "
+        f"hour={getattr(weather, 'current_time', 0):.1f}",
+    ]
+
+
 def _install_ice_fog_walk(level):
     """Heavy snow and wind; the hero at the centre of the layout's first fog region."""
     from Settings import DEBUG_PIN_WIND_DIRECTION, DEBUG_PIN_WIND_INTENSITY
@@ -284,6 +306,7 @@ def _install_ice_fog_walk(level):
         weather.force_weather("snow", intensity=2, duration_s=60 * 60)
         weather.wind_direction = float(DEBUG_PIN_WIND_DIRECTION)
         weather.wind_intensity = float(DEBUG_PIN_WIND_INTENSITY)
+        weather.pinned_hour = 14.0          # daylight, as the suite's fog scenes (HOUR = 14)
 
     region = regions[0]
     circle = region.ordeal.circle
@@ -569,7 +592,7 @@ class RtsValidationDriver:
                     "The layout's fog region: walk out of the fog to wrap.",
                     "Wind whisper uses the conversation panel.",
                     "Close the window to finish.",
-                ],
+                ] + _ice_fog_status(level),
                 phase=phase,
             )
             return
