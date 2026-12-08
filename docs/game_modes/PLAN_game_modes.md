@@ -480,6 +480,25 @@ Open:
   - Seen, not fixed: with Settings open in a level, the page under it is not redrawn (the old
     root panel shows through the Map page).
 
+- 2026-12-08: step 5 built on `feat/world-map` (on top of `feat/minimap`), seven commits: hero
+  counters (deaths, kills, time played, levels visited); spawn points, class starts and the world
+  map in the world file, rules in `Code/journey.py`; spawn mark on the ground; death on a journey
+  (gate "You died", back at the last spawn point, wounds kept, health and energy full); Esc menu
+  (Resume / Settings / Exit to menu); world map after Continue / Load (`WorldMap.py`); minimap
+  shows red line and spawn points, explored fog kept per level.
+  - Fixed on the way: the screen under the settings overlay was never redrawn in a level
+    (`_draw_screen_only` tested for a `display_surface` the level does not have).
+  - Checked by scratch scripts through Main2's own loop: spawn set by walking onto it; cross; die
+    in 15 → back in 16 at 0.5 px from the spawn point, wounds equal, deaths 1, 15's record kept;
+    Esc → Exit to menu; Load → world map → 07/02 → arrives 0.6 px from the last arrival; fog of 16
+    identical (265 cells) after leaving and coming back. Tests 80 passed (59 before).
+  - Chosen in the build, to confirm: spawn point radius 75 px; world map arrows go to the nearest
+    lit level within 45°; a kill = an enemy death that gives experience; time played counts only
+    while not paused; no spawn point yet → the class's start level; no Esc menu in online matches.
+  - Seen, not fixed: the Load line can show the wrong class name for heroes sharing
+    `Graphics/barb/` ("Barbarian (armour, mesh)"); the paused frame has no lighting; timers keep
+    running while paused.
+
 ## Tried and dropped
 
 - Level = one of the 25 areas. Wrong: a level is a piece of an area.
