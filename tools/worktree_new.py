@@ -3,8 +3,10 @@
 Run from anywhere inside the repo:
     python tools/worktree_new.py <task> [--branch fix/<task>] [--link generated/building_interiors]
     python tools/worktree_new.py --relink ..\\Pixel-Realm-<task> [--link ...]
+    python tools/worktree_new.py --main
 
 The folder is ..\\Pixel-Realm-<task> beside the main folder, on a new branch from main (default feat/<task>).
+--main makes the merge folder ..\\Pixel-Realm-main on branch main itself, small and linked like the others.
 What the links mean and when to use a full folder instead: docs/WORKTREES.md.
 """
 import argparse
@@ -81,9 +83,10 @@ def main():
     ap.add_argument("--relink", metavar="FOLDER", help="only add the links missing in an existing small folder")
     ap.add_argument("--link", action="append", default=[], metavar="PATH",
                     help="also link the main folder's ignored files under PATH (levels is always linked)")
+    ap.add_argument("--main", action="store_true", help="the merge folder ..\\Pixel-Realm-main, on branch main")
     args = ap.parse_args()
-    if bool(args.task) == bool(args.relink):
-        ap.error("give a task name, or --relink FOLDER")
+    if sum(map(bool, (args.task, args.relink, args.main))) != 1:
+        ap.error("give a task name, or --relink FOLDER, or --main")
     here = os.path.dirname(os.path.abspath(__file__))
     main_folder = os.path.dirname(os.path.normpath(git(here, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()))
     extra = ["levels"] + [p.replace("\\", "/") for p in args.link]
@@ -97,15 +100,16 @@ def main():
         report(folder)
         return
 
-    branch = args.branch or f"feat/{args.task}"
-    folder = os.path.join(os.path.dirname(main_folder), f"Pixel-Realm-{args.task}")
+    branch = "main" if args.main else args.branch or f"feat/{args.task}"
+    folder = os.path.join(os.path.dirname(main_folder), f"Pixel-Realm-{'main' if args.main else args.task}")
     if os.path.exists(folder):
         sys.exit(f"STOP: {folder} exists")
-    if git(main_folder, "branch", "--list", branch).strip():
+    if not args.main and git(main_folder, "branch", "--list", branch).strip():
         sys.exit(f"STOP: branch {branch} exists")
     if "extensions.worktreeconfig=true" not in git(main_folder, "config", "--local", "--list").lower():
         sys.exit("STOP: extensions.worktreeConfig is not set in the shared config. Setting it changes every folder: ask the user.")
-    git(main_folder, "worktree", "add", "--no-checkout", "-b", branch, folder, "main")
+    # --main: branch main as it is (git refuses if another folder has it checked out); else a new branch from main
+    git(main_folder, "worktree", "add", "--no-checkout", *([folder, "main"] if args.main else ["-b", branch, folder, "main"]))
     git(folder, "sparse-checkout", "set", "--no-cone", *PATTERNS)
     git(folder, "config", "--worktree", FLAG, "true")   # before any link: without it git unlinks them at the next merge
     git(folder, "read-tree", "-mu", "HEAD")
