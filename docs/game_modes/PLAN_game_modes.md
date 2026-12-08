@@ -500,7 +500,7 @@ Open:
     running while paused.
 
 - 2026-12-08: step 6 built on `feat/modes` (`..\Pixel-Realm-area07`, from `main` e0f370dc), plan
-  `PLAN_step6_modes.md`, nine commits: Sunspine Refined = level 18; `Code/heart.py` and the test suite's
+  `PLAN_step6_modes.md`, ten commits: Sunspine Refined = level 18; `Code/heart.py` and the test suite's
   `heart` scene; `Code/match_rules.py` + `Code/config/level_modes.json` (Stronghold, Endless, Arcade);
   straight march (`CombatUnit._march`); kill credit (`last_hit_by`, set in `Interaction.land`); match end,
   revives, `Code/score_table.py` (`<saves>/scores.json`), `Code/MatchResult.py`, `Code/mode_hud.py`;
