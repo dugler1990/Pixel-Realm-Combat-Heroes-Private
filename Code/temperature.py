@@ -179,6 +179,29 @@ def outer(body, now):
     return 0.0 if state is None else _values(state, now)[-1]
 
 
+def carried(body, now):
+    """The body's warmth as plain data (hero_record): each layer's value now and the damage owed.
+    Sources stay with the level that placed them. None: no store."""
+    state = _state(body)
+    if state is None:
+        return None
+    return {"layers": [float(v) for v in _values(state, now)], "owed": float(state.owed)}
+
+
+def carry_in(body, data, now):
+    """Put warmth written by `carried` back on `body`, after it joined its new level and its gear is
+    on: the layers go on from where they were, under this level's air and sun."""
+    state = _state(body)
+    if state is None or not data or not data.get("layers"):
+        return
+    layers = list(data["layers"])
+    n = _layers(state)
+    values = (layers + [layers[-1]] * n)[:n]
+    state.owed = float(data.get("owed", 0.0))
+    state.paid_ms = max(state.paid_ms, now)   # the time since it joined is not his: nothing to pay
+    _change(body, state, now, None, new_values=lambda: values)
+
+
 def tick(level, now):
     """Wake every body that is due. Stale entries (re-scheduled, dead) are skipped."""
     heap = getattr(level, "warmth_wakes", None)

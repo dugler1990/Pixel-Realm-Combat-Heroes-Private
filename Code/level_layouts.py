@@ -15,6 +15,8 @@ level_12_layout_path = '../levels/Frostreach/sunspine_7x6_play'
 level_13_layout_path = '../levels/Frostreach/bitter_floe_7x6_play'
 level_14_layout_path = '../levels/Frostreach/frostreach_07_02_leo'
 level_15_layout_path = '../levels/Frostreach/frostreach_07_02_refined'
+level_16_layout_path = '../levels/Frostreach/frostreach_07_01_pass1'
+level_17_layout_path = '../levels/Frostreach/frostreach_07_03_pass1'
 
 LAYOUT_TO_LEVEL = {
     level_6_layout_path: 6,
@@ -27,6 +29,8 @@ LAYOUT_TO_LEVEL = {
     level_13_layout_path: 13,
     level_14_layout_path: 14,
     level_15_layout_path: 15,
+    level_16_layout_path: 16,
+    level_17_layout_path: 17,
 }
 
 # Inverted so a level number resolves to its folder in one lookup.
@@ -57,4 +61,8 @@ LEVEL_NAMES = {
     14: "Frostreach 07/02 Leonardo",
 
     15: "Frostreach 07/02 Refined",
+
+    16: "Frostreach 07/01",
+
+    17: "Frostreach 07/03",
 }

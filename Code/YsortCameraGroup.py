@@ -1,4 +1,3 @@
-import hashlib
 import os
 import random
 import pygame
@@ -28,6 +27,7 @@ from AnimatedEnvironmentSprite import AnimatedEnvironmentSprite
 from Torch import Torch
 from Building import VIEW_DOOR, VIEW_IN, VIEW_OUT
 from benchmark_runtime import BENCHMARK_RUNTIME
+from faction_colors import faction_outline_color
 from game_logging import get_debug_logger
 
 _grass_log = get_debug_logger("grass")
@@ -49,25 +49,6 @@ def _feet_row(image):
         entry = (size, row)
         _FEET_ROW_CACHE[key] = entry
     return entry[1]
-
-_KNOWN_FACTION_OUTLINE_COLORS = {
-    "player": (72, 220, 120),
-    "enemy": (255, 72, 72),
-    "friendly": (90, 170, 255),
-    "neutral": (220, 200, 90),
-}
-
-
-def _faction_outline_color(team_id):
-    if team_id is None:
-        return (160, 160, 160)
-    sid = str(team_id)
-    if sid in _KNOWN_FACTION_OUTLINE_COLORS:
-        return _KNOWN_FACTION_OUTLINE_COLORS[sid]
-    digest = hashlib.md5(sid.encode("utf-8")).digest()
-    r, g, b = digest[0], digest[1], digest[2]
-    return (max(72, r), max(72, g), max(72, b))
-
 
 class YSortCameraGroup(pygame.sprite.Group):
     def __init__(self, ground_sprites, grass_manager, overhead_areas, backend=None,
@@ -112,6 +93,12 @@ class YSortCameraGroup(pygame.sprite.Group):
         self.door_covers = door_covers if door_covers is not None else []
         self.debug_effect_areas = []  # For debug visualization of effect collision rects
         self.floor_patches = []       # (world rect, colour): filled on the ground, under the sprites
+        # (colour, width, [world points]): lines painted on the ground, under the sprites; the red
+        # line along a crossing strip (land_edge.py).
+        self.ground_lines = []
+        # (surface, world centre): pictures laid flat on the ground, under the sprites; a journey's
+        # spawn points (Level4._build_land_edge).
+        self.ground_marks = []
         self.runtime_debug_effect_rects = DEBUG_DRAW_EFFECT_RECTS
         self.runtime_debug_player_highlight = DEBUG_DRAW_MASKS
         self.runtime_debug_faction_outlines = DEBUG_DRAW_FACTION_OUTLINES
@@ -396,7 +383,12 @@ class YSortCameraGroup(pygame.sprite.Group):
                     (ox - self.offset.x, oy - self.offset.y),
                     cache_key=id(self.height_overlay),
                 )
-            
+
+        if self.ground_lines:
+            self._draw_ground_lines()
+        if self.ground_marks:
+            self._draw_ground_marks()
+
         # Shared wind mode keeps one base sway angle for visible grass; legacy mode
         # preserves the current position-dependent wave across the field.
         self.t += dt*120*wind_intensity
@@ -610,7 +602,7 @@ class YSortCameraGroup(pygame.sprite.Group):
                     hb.height,
                 )
                 team_id = getattr(sprite, "team_id", None)
-                self.backend.draw_rect(_faction_outline_color(team_id), rect_screen, 2)
+                self.backend.draw_rect(faction_outline_color(team_id), rect_screen, 2)
 
         # Where recent hits landed (InteractionContext.contact).
         if self.runtime_debug_contacts:
@@ -621,8 +613,29 @@ class YSortCameraGroup(pygame.sprite.Group):
                     color, (int(x - self.offset.x), int(y - self.offset.y)), 3
                 )
 
+    def _draw_ground_lines(self):
+        """The segments of ground_lines the camera can see, in screen px."""
+        ox, oy = self.offset.x, self.offset.y
+        view = pygame.Rect(ox, oy, self.window_width, self.window_height)
+        for colour, width, points in self.ground_lines:
+            seen = view.inflate(2 * width, 2 * width)
+            for a, b in zip(points, points[1:]):
+                left, top = min(a[0], b[0]), min(a[1], b[1])
+                if not seen.colliderect(pygame.Rect(left, top, abs(b[0] - a[0]) + 1, abs(b[1] - a[1]) + 1)):
+                    continue
+                self.backend.draw_line(colour, (a[0] - ox, a[1] - oy), (b[0] - ox, b[1] - oy), width)
+
+    def _draw_ground_marks(self):
+        """The ground_marks the camera can see, centred on their world points."""
+        ox, oy = self.offset.x, self.offset.y
+        view = pygame.Rect(ox, oy, self.window_width, self.window_height)
+        for surface, (cx, cy) in self.ground_marks:
+            rect = surface.get_rect(center=(round(cx), round(cy)))
+            if view.colliderect(rect):
+                self.backend.blit(surface, (rect.x - ox, rect.y - oy), cache_key=id(surface))
+
     #@profile
-    
+
     def set_overhead_areas(self, overhead_areas):
         self.overhead_areas = overhead_areas
 

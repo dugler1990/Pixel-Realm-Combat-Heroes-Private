@@ -1,6 +1,6 @@
 import pygame
+import hero_rules
 import legion_ui as L
-from stamina import max_stamina
 
 ATTRIBUTES = ("magic", "strength", "vitality", "agility", "charisma")
 DERIVED = ("health", "attack", "energy", "speed")
@@ -23,9 +23,13 @@ class PlayerConfiguration:
                  base_stats,
                  remaining_points,
                  game=None,
-                 title=None):
+                 title=None,
+                 level_up=False):
 
         self.input_manager = input_manager
+        # False: a new hero (hero_rules.derive_stats from its class stats); True: the level-up panel
+        # (hero_rules.raise_stats from the stats he has when it opens, see reopen).
+        self.level_up = level_up
         self.base_stats = base_stats
         self.final_stats = base_stats.copy()
         self.remaining_points = remaining_points
@@ -39,6 +43,13 @@ class PlayerConfiguration:
 
     def add_remaining_points(self, n):
         self.remaining_points += n
+
+    def reopen(self, stats):
+        """The level-up panel opens on the hero's stats now: points are added to these, once."""
+        self.base_stats = dict(stats)
+        self.final_stats = dict(stats)
+        self.finished = False
+        self.update_game_variables()
 
     def handle_events(self, level=None):
         if self.input_manager.is_key_just_pressed(pygame.K_DOWN):
@@ -66,11 +77,8 @@ class PlayerConfiguration:
                 self.update_game_variables()
 
     def update_game_variables(self):
-        self.final_stats["attack"] = self.base_stats["attack"] + self.final_stats["strength"] * 2
-        self.final_stats["energy"] = self.base_stats["magic"] + self.final_stats["magic"] * 50
-        self.final_stats["health"] = self.base_stats["vitality"] + self.final_stats["vitality"] * 50
-        self.final_stats["speed"] = self.base_stats["speed"] + self.final_stats["agility"] * 0.2
-        self.final_stats["stamina"] = max_stamina(self.final_stats)
+        rule = hero_rules.raise_stats if self.level_up else hero_rules.derive_stats
+        self.final_stats.update(rule(self.base_stats, self.final_stats))
 
     def draw(self, backend):
         kit = L.kit_for(backend)

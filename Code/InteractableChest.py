@@ -37,6 +37,8 @@ class InteractableChest(pygame.sprite.Sprite):
         self.image_open_path = image_open_path
         self.opened = False
         self.tmx_folder = tmx_folder
+        # Its lasting id in a level record (level_state.py): "map:<object id>", set by the layout manager.
+        self.state_id = None
 
         self._idle_surface = idle_surface
         self.hit_frames = hit_frames
@@ -130,6 +132,17 @@ class InteractableChest(pygame.sprite.Sprite):
             self.profile_id,
             len(self.open_frames),
             self.frame_ms,
+        )
+
+    def finish_open(self):
+        """Jump to the end of the open animation: shown open at once."""
+        if not self.open_playing:
+            return
+        self.open_playing = False
+        self._apply_surface(
+            self._open_final_surface,
+            keep_topleft=False,
+            anchor_midbottom=self._open_anchor_midbottom,
         )
 
     def _advance_open(self, now):

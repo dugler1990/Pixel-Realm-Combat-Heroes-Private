@@ -97,6 +97,28 @@ class Weather:
             default_dur = random.uniform(*self.climate.precip_duration_s)
         self._spell_timer = default_dur if duration_s is None else duration_s
 
+    # ---- the world clock in a save ------------------------------------------
+    def to_record(self):
+        """The clock and the weather as plain data (a journey's progress record). The climate is the
+        level's and comes back with it; temperature and light follow from the hour on the next update."""
+        return {"current_time": self.current_time, "pinned_hour": self.pinned_hour,
+                "weather_type": self.weather_type, "weather_intensity": self.weather_intensity,
+                "wind_direction": self.wind_direction, "wind_intensity": self.wind_intensity,
+                "spell_left_s": self._spell_timer}
+
+    @classmethod
+    def from_record(cls, record, climate=None):
+        """A Weather standing where `record` (to_record) left it."""
+        weather = cls(climate)
+        weather.current_time = float(record.get("current_time", weather.current_time))
+        weather.pinned_hour = record.get("pinned_hour")
+        weather.weather_type = record.get("weather_type", weather.weather_type)
+        weather.weather_intensity = record.get("weather_intensity", weather.weather_intensity)
+        weather.wind_direction = record.get("wind_direction", weather.wind_direction)
+        weather.wind_intensity = record.get("wind_intensity", weather.wind_intensity)
+        weather._spell_timer = record.get("spell_left_s", weather._spell_timer)
+        return weather
+
     # ---- per-frame update --------------------------------------------------
     def update(self, dt):
         self._advance_time(dt)

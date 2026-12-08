@@ -33,6 +33,8 @@ VIEW_ELEVATION_DEG = 45.0
 RENDER_BACKEND = os.environ.get("RENDER_BACKEND", "gpu")  # "cpu" | "gpu" — override via env for profiling
 # Point the camera at the first enemy (boss close-up / A/B shots).
 CAMERA_ENEMY = os.environ.get("PRCH_CAMERA_ENEMY", "0") != "0"
+# PRCH_START_LEVEL=<n>: skip the menus, start in level n with the first hero; a journey (border crossings on) when n is in a world file.
+START_LEVEL = int(os.environ.get("PRCH_START_LEVEL", "0") or 0)
 DISPLAY_FLAGS = pygame.SRCALPHA
 TILESIZE =150#150
 # Inside a building the building is black but for its floor, and the floor stays black until
