@@ -31,6 +31,21 @@ LOCAL_COOP = ("Local co-op (dev)", True)
 PLAYED_AT_FORMAT = "%Y-%m-%d %H:%M"
 
 
+def _count(n, word):
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def counter_parts(counters):
+    """A hero's counters (hero_rules.COUNTERS) on his Load line: kills, deaths, levels, time played.
+    None for a save written before the hero had counters."""
+    if not counters:
+        return []
+    minutes = int(counters.get("played_s", 0) // 60)
+    return [_count(int(counters.get("kills", 0)), "kill"), _count(int(counters.get("deaths", 0)), "death"),
+            _count(int(counters.get("levels_visited", 0)), "level"),
+            f"{minutes // 60} h {minutes % 60:02d} min played"]
+
+
 class StartMenu:
     """The title screen: the fortress gate in the rain, the logo, and the options as steel bars.
     Lists: the main one, Single map's (alone or online), Adventure's (Continue, New, Load) and Load's
@@ -98,6 +113,7 @@ class StartMenu:
         parts = [hero_class, f"Level {info.hero_level}"]
         if info.piece:
             parts.append(piece_name(info.piece))
+        parts.extend(counter_parts(info.counters))
         if info.saved_at:
             parts.append(time.strftime(PLAYED_AT_FORMAT, time.localtime(info.saved_at)))
         return " · ".join(parts)

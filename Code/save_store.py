@@ -113,7 +113,7 @@ class SlotInfo:
     """One line of the Load list."""
 
     def __init__(self, slot, saved_at=None, name=None, hero_class=None, hero_level=None, piece=None,
-                 error=None, too_new=False):
+                 error=None, too_new=False, counters=None):
         self.slot = slot
         self.too_new = too_new        # the error is a save from a newer game
         self.saved_at = saved_at      # seconds since the epoch, when last played (saved)
@@ -121,6 +121,7 @@ class SlotInfo:
         self.hero_class = hero_class  # the hero record's "class" (the class folder)
         self.hero_level = hero_level
         self.piece = piece
+        self.counters = dict(counters or {})   # the hero record's counters (hero_rules.COUNTERS)
         self.error = error            # why it cannot be loaded, else None
 
     def __repr__(self):
@@ -262,7 +263,7 @@ class LocalFiles(SaveStore):
             progress = records.get(PROGRESS, {})
             out.append(SlotInfo(slot, saved_at=head.get("saved_at"), name=hero.get("name"),
                                 hero_class=hero.get("class"), hero_level=hero.get("power_level"),
-                                piece=progress.get("piece")))
+                                piece=progress.get("piece"), counters=hero.get("counters")))
         out.sort(key=lambda s: s.saved_at or 0, reverse=True)
         return out
 

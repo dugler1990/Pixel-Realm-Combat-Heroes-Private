@@ -90,6 +90,40 @@ def spend_gold(player, price):
     player.gold = int(player.gold) - price
 
 
+# --- counters ---------------------------------------------------------------------------------------
+# Kept in the hero record ("counters") and shown on the Load list: deaths, kills, seconds played, and
+# how many levels of his journey he has been in (Main2 sets it from the journey's visited list).
+
+COUNTERS = ("deaths", "kills", "played_s", "levels_visited")
+
+
+def counters(player):
+    """The hero's counters, a dict on the live hero, made at zero the first time."""
+    out = getattr(player, "counters", None)
+    if out is None:
+        out = player.counters = {}
+    for key in COUNTERS:
+        out.setdefault(key, 0)
+    return out
+
+
+def count_kill(player):
+    """An enemy died and gave him its experience."""
+    counters(player)["kills"] += 1
+
+
+def count_death(player):
+    counters(player)["deaths"] += 1
+
+
+def add_play_time(player, seconds):
+    counters(player)["played_s"] += float(seconds)
+
+
+def set_levels_visited(player, count):
+    counters(player)["levels_visited"] = int(count)
+
+
 # --- pickups --------------------------------------------------------------------------------------
 
 def gold_of(item):

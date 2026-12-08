@@ -16,6 +16,7 @@ from StartMenu import StartMenu
 import gc
 from game_session import Journey, Match
 import hero_record
+import hero_rules
 import save_store
 import uuid
 import world_file
@@ -725,6 +726,7 @@ class Game:
 
     def _state_level(self, dt):
         self.level.run(dt)
+        hero_rules.add_play_time(self.level.player, dt)
         end_reason = getattr(self.level, "mp_end_reason", None)
         if end_reason:
             self._end_match(end_reason)
@@ -926,13 +928,14 @@ class Game:
         self.journey_levels[session.piece] = level.write_state()
         if session.slot is None:
             return False
-        before = level.hero or {}
-        hero = hero_record.write(level.player, hero_id=before.get("id"), revision=before.get("revision", 0) + 1,
-                                 name=before.get("name"))
         progress = dict(self.journey_progress or {})
         visited = list(progress.get("visited", []))
         if session.piece not in visited:
             visited.append(session.piece)
+        hero_rules.set_levels_visited(level.player, len(visited))
+        before = level.hero or {}
+        hero = hero_record.write(level.player, hero_id=before.get("id"), revision=before.get("revision", 0) + 1,
+                                 name=before.get("name"))
         progress.update(world=session.world, piece=session.piece, position=list(feet_point(level.player)),
                         visited=visited, world_clock=level.weather.to_record())
         progress.setdefault("story_flags", {})

@@ -1778,6 +1778,7 @@ class Level4:
         # both full) -- the parked sentinel never accrues it.
         if self.is_server:
             return
+        hero_rules.count_kill(self.player)   # every enemy death gives him its experience: a kill
         hero_rules.gain_exp(self.player, amount)
         self.check_level_up()
 

@@ -79,6 +79,7 @@ def write(player, hero_id=None, revision=0, name=None, now=None):
         "conditions": _conditions_out(player, level, now),
         "venoms": _venom().carried(player, now),
         "warmth": _temperature().carried(player, now),
+        "counters": dict(_rules().counters(player)),
     }
     return record
 
@@ -128,10 +129,17 @@ def apply(record, player, make_item, now=None):
         _venom().carry_in(player, record["venoms"], now)
     if record.get("warmth"):
         _temperature().carry_in(player, record["warmth"], now)
+    if "counters" in record:
+        player.counters = dict(record["counters"])
     return player
 
 
 # --- inside -----------------------------------------------------------------------------------------
+
+def _rules():
+    import hero_rules
+    return hero_rules
+
 
 def _venom():
     import venom
