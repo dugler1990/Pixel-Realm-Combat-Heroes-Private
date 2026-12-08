@@ -13,6 +13,8 @@ and leave the user in charge of it.
 ## Your work, your branch, your folder
 - Work on your own branch in your own worktree ([docs/WORKTREES.md](docs/WORKTREES.md)). Never
   edit files in a folder that has another branch checked out.
+- Read the folder, asset and merge rules from main, never your folder's copy (it may be an old branch):
+  `git show main:docs/WORKTREES.md`. Make folders only with `tools/worktree_new.py`, never by hand.
 - Changes you didn't make belong to someone else. Never stage, commit, stash, reset, discard
   or delete them.
 
@@ -48,6 +50,10 @@ starting. Terse lines, no narrative: facts, commands, numbers.
 
 Maintain it as you go, don't just append: a retry with small changes merges into its existing
 line; a wrong claim is replaced; what proved out moves into Method.
+
+## Pods
+Any RunPod / GPU-box work: [docs/POD_RULES.md](docs/POD_RULES.md) first. Every pod step's timing goes in
+[docs/POD_BENCHMARKS.md](docs/POD_BENCHMARKS.md), compared with its benchmark; inefficiencies are reported unasked.
 
 ## Dev servers
 New local web app, port change, or its branch merged/removed → update
