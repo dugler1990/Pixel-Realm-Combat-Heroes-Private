@@ -171,6 +171,29 @@ def test_endless_rounds_come_on_one_period_each_larger_by_the_growth_capped():
     assert sum(c for _, c, _ in far) <= match_rules.load()["numbers"]["max_wave_enemies"]
 
 
+# --- score ------------------------------------------------------------------------------------------
+
+def test_a_heros_kill_scores_its_experience_for_him_anything_else_nothing_a_cleared_wave_all():
+    rules = match_rules.rules_for(STRONGHOLD, 15)
+    level = FakeLevel(_world_land(15))
+    level.bodies = {"a": object(), "b": object()}          # two heroes: score per hero id
+    rules.start(level)
+    _run(rules, level, 21)                                  # wave 1: 8 bodies
+    wave = list(level.spawned)
+    assert len(wave) == 8
+    rules.on_kill(wave[0], level.bodies["a"])
+    rules.on_kill(wave[1], level.bodies["b"])
+    rules.on_kill(wave[2], level.bodies["a"])
+    rules.on_kill(wave[3], object())                         # another enemy, a summon
+    rules.on_kill(wave[4], None)                             # the ground's heat, nobody known
+    assert rules.scores == {"a": 20, "b": 10} and rules.kills == {"a": 2, "b": 1}
+    assert rules.cleared == 0
+    for enemy in wave[5:]:
+        rules.on_kill(enemy, None)
+    assert rules.cleared == 1                                # the wave cleared: 100 each
+    assert rules.scores == {"a": 120, "b": 110} and rules.total_score() == 230
+
+
 # --- in a real level (level 6, headless) ------------------------------------------------------------
 
 @pytest.fixture
@@ -195,3 +218,56 @@ def test_a_mode_turns_the_spawn_areas_off_skirmish_keeps_them(level6):
         level6.run(1 / 60)
     assert calls == [1]                                   # a mode: never
     assert rules.time == pytest.approx(3 / 60)
+
+
+def _level6_stronghold(level):
+    """Stronghold on level 6 with a heart 300 px right of the hero and no waves of its own."""
+    data = {"numbers": match_rules.load()["numbers"], "waves": [],
+            "levels": {"6": {"modes": [STRONGHOLD], "entry_directions_deg": [0],
+                             "heart": [level.player.hitbox.centerx + 300, level.player.hitbox.centery]}}}
+    rules = match_rules.rules_for(STRONGHOLD, 6, data)
+    level.rules = rules
+    rules.start(level)
+    return rules
+
+
+def test_the_killing_hit_is_credited_to_the_hero_whose_hit_it_was(level6):
+    from Interaction import InteractionContext
+
+    rules = _level6_stronghold(level6)
+    hero = level6.player
+    hx, hy = hero.hitbox.midbottom
+    by_hero = level6.spawn_wave_enemy("raccoon", (hx - 200, hy), 0, rules.march_goal)
+    by_heat = level6.spawn_wave_enemy("raccoon", (hx - 400, hy), 0, rules.march_goal)
+    assert by_hero.state_id is None and by_hero.team_id == "enemy"
+    resolver = level6.interaction_resolver
+    resolver.apply(InteractionContext(kind="damage", source_kind="player_weapon", source=hero, owner=hero,
+                                      source_team=hero.team_id, target=by_hero, amount=by_hero.health + 1,
+                                      attack_type="physical"))
+    resolver.apply(InteractionContext(kind="damage", source_kind="environment", source=object(),
+                                      source_team="environment", target=by_heat, amount=by_heat.health + 1,
+                                      attack_type="heat"))
+    assert by_hero.is_dead and by_heat.is_dead and by_hero.last_hit_by is hero
+    level6.check_enemy_deaths()
+    assert rules.kills == {"local": 1}
+    exp = by_hero.exp
+    assert exp > 0 and rules.scores == {"local": exp}       # its experience; the heat's kill nothing
+
+
+def test_the_heart_is_hit_by_enemies_not_by_the_hero_and_is_never_shoved(level6):
+    from Interaction import InteractionContext
+
+    rules = _level6_stronghold(level6)
+    heart, hero = rules.heart, level6.player
+    before = heart.rect.topleft
+    resolver = level6.interaction_resolver
+    resolver.apply(InteractionContext(kind="damage", source_kind="player_weapon", source=hero, owner=hero,
+                                      source_team=hero.team_id, target=heart, amount=50, attack_type="physical"))
+    assert heart.health == 1000                              # his own swing passes it
+    resolver.apply(InteractionContext(kind="damage", source_kind="enemy_melee", source=None,
+                                      source_team="enemy", target=heart, amount=50, attack_type="physical"))
+    assert heart.health == 950
+    resolver.apply(InteractionContext(kind="impulse", source_kind="enemy_melee", source_team="enemy",
+                                      target=heart, impulse_x=500, impulse_y=0))
+    level6.run(1 / 60)
+    assert heart.rect.topleft == before and heart.alive()

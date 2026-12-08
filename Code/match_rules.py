@@ -75,16 +75,53 @@ class MatchRules:
         self.time = 0.0           # seconds of play in this mode, pauses left out
         self.result = None        # None while it runs; then a dict (outcome, ...)
         self.level = None
+        # Per hero id, from the start (co-op needs no change): points, and enemies his hits killed.
+        self.scores = {}
+        self.kills = {}
 
     def start(self, level):
         """The level is built and the heroes are in it."""
         self.level = level
+        for hero_id in level.heroes():
+            self.scores.setdefault(hero_id, 0)
+            self.kills.setdefault(hero_id, 0)
 
     def tick(self, level, dt):
         self.time += max(0.0, float(dt or 0.0))
 
+    # -- score --
+
+    def points(self, source, thing=None):
+        """What one `source` of points is worth (the data's "points" table): a number, or "experience" (the
+        killed enemy's). A source not in the table is worth nothing."""
+        value = (self.numbers.get("points") or {}).get(source, 0)
+        if value == "experience":
+            return int(getattr(thing, "exp", 0) or 0)
+        return int(value or 0)
+
+    def score(self, hero_id, amount):
+        self.scores[hero_id] = self.scores.get(hero_id, 0) + int(amount)
+
+    def hero_of(self, body):
+        """The id of the hero `body` is, or None (an enemy, a summon, the ground's heat, nobody)."""
+        if body is None or self.level is None:
+            return None
+        for hero_id, hero in self.level.heroes().items():
+            if hero is body:
+                return hero_id
+        return None
+
     def on_kill(self, enemy, killer):
-        """An enemy died; `killer` is the body whose hit killed it (None: unknown)."""
+        """An enemy died; `killer` is the body whose hit killed it (None: unknown). A hero's kill scores the
+        enemy's points for him; anything else's scores nothing."""
+        hero_id = self.hero_of(killer)
+        if hero_id is None:
+            return
+        self.kills[hero_id] = self.kills.get(hero_id, 0) + 1
+        self.score(hero_id, self.points("kill", enemy))
+
+    def total_score(self):
+        return sum(self.scores.values())
 
     def on_hero_down(self, hero):
         """A hero fell."""
@@ -97,7 +134,8 @@ class MatchRules:
     def view(self):
         """What the screen shows: the mode, the timer (its label and seconds) and the result once there."""
         return {"mode": self.mode, "time_s": self.time, "timer_s": self.time, "timer_label": "Time",
-                "result": self.result}
+                "result": self.result, "scores": dict(self.scores), "kills": dict(self.kills),
+                "score": self.total_score()}
 
 
 class WaveRules(MatchRules):
@@ -188,6 +226,7 @@ class WaveRules(MatchRules):
         self.waves.append(wave)
 
     def on_kill(self, enemy, killer):
+        super().on_kill(enemy, killer)
         number = getattr(enemy, "match_wave", None)
         for wave in self.waves:
             if wave["number"] == number and enemy in wave["alive"]:
@@ -198,7 +237,9 @@ class WaveRules(MatchRules):
                 return
 
     def on_wave_cleared(self, wave):
-        """Every enemy of `wave` is dead."""
+        """Every enemy of `wave` is dead: its points to every hero in play."""
+        for hero_id in self.level.heroes() if self.level is not None else ():
+            self.score(hero_id, self.points("wave_cleared"))
 
     def alive_count(self):
         return sum(len(w["alive"]) for w in self.waves)
