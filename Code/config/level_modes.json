@@ -11,6 +11,7 @@
     "max_wave_enemies": 60,
     "entry_distance_px": 2000,
     "entry_land_margin_px": 150,
+    "arcade_entry_tries": 16,
     "group_columns": 5,
     "group_step_px": 48,
     "points": {"kill": "experience", "wave_cleared": 100}

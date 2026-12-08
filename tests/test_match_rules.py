@@ -2,9 +2,11 @@
 looked up from the match's mode and the level, run against a stand-in level (pure rules), and on level 6
 built headless where the real level is needed (the smallest level the headless tests build)."""
 
+import math
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -287,6 +289,61 @@ def test_the_score_table_keeps_the_best_per_level_mode_and_hero_rule(tmp_path):
     with open(score_table.path(root), "w", encoding="utf-8") as fh:
         fh.write("{broken")
     assert score_table.read(root) == {}                  # damaged: empty, logged, no crash
+
+
+# --- arcade -----------------------------------------------------------------------------------------
+
+class FakeHero:
+    def __init__(self, feet):
+        self.feet = feet
+        self.is_dead = False
+
+
+@pytest.mark.parametrize("number", NEW_LEVELS)
+def test_arcade_waves_come_round_the_hero_on_land_and_walk_to_the_nearest_hero(number):
+    import world_file
+    rules = match_rules.rules_for(ARCADE, number)
+    level = _fake(number)
+    spawn = {15: (13000, 4800), 16: (1810, 5793), 17: (11400, 6075), 18: (8590, 5220)}[number]
+    hero = FakeHero(spawn)
+    level.bodies = {"local": hero}
+    rules.random.seed(number)
+    rules.start(level)
+    assert level.heart is None                         # no heart in Arcade
+    _run(rules, level, 299)
+    assert [w["size"] for w in rules.waves] == [8, 12, 16, 20, 24] and rules.result is None
+    distance = rules.numbers["entry_distance_px"]
+    for enemy in level.spawned:
+        assert world_file.distance_to_land(enemy.feet, rules.land) == 0, (number, enemy.feet)
+        d = math.hypot(enemy.feet[0] - spawn[0], enemy.feet[1] - spawn[1])
+        assert distance - 300 < d < distance + 300
+    enemy = level.spawned[0]
+    enemy.rect = SimpleNamespace(center=(spawn[0] + 50, spawn[1]))
+    assert enemy.march_goal(enemy) == spawn
+    other = FakeHero((spawn[0] + 70, spawn[1]))
+    level.bodies["b"] = other
+    assert enemy.march_goal(enemy) == other.feet       # the nearest hero
+    hero.is_dead = other.is_dead = True
+    assert enemy.march_goal(enemy) is None
+
+
+def test_arcade_ends_at_time_up_or_when_the_hero_falls():
+    rules = match_rules.rules_for(ARCADE, 15)
+    level = _fake()
+    level.bodies = {"local": FakeHero((13000, 4800))}
+    rules.start(level)
+    _run(rules, level, 120)
+    assert rules.view()["timer_label"] == "Time left" and rules.view()["timer_s"] == pytest.approx(180)
+    _run(rules, level, 180)
+    assert rules.result["outcome"] == match_rules.TIME_UP and rules.result["time_s"] == pytest.approx(300)
+
+    rules = match_rules.rules_for(ARCADE, 15)
+    level = _fake()
+    level.bodies = {"local": FakeHero((13000, 4800))}
+    rules.start(level)
+    _run(rules, level, 30)
+    rules.on_hero_down(level.bodies["local"])
+    assert rules.result["outcome"] == match_rules.LOST and rules.result["reason"] == "fallen"
 
 
 # --- in a real level (level 6, headless) ------------------------------------------------------------

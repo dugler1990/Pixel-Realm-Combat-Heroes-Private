@@ -16,6 +16,7 @@ level's own methods.
 import json
 import math
 import os
+import random
 
 import world_file
 from game_session import ARCADE, ENDLESS, SKIRMISH, STRONGHOLD
@@ -367,7 +368,92 @@ class EndlessStronghold(Stronghold):
     endless = True
 
 
-class Arcade(MatchRules):
-    """Score against the clock; time up or death ends the run."""
+class Arcade(WaveRules):
+    """Score against the clock: the data's waves, each coming in round the hero on land at the entry distance,
+    walking to the nearest hero; time up or a hero's death ends the run."""
 
     mode = ARCADE
+
+    def __init__(self, level_number, data):
+        super().__init__(level_number, data)
+        self.random = random.Random()
+
+    def tick(self, level, dt):
+        super().tick(level, dt)
+        if self.result is None and self.time >= float(self.numbers["arcade_seconds"]):
+            self._end(TIME_UP)
+
+    def on_hero_down(self, hero):
+        if self.hero_of(hero) is not None:
+            self._end(LOST, reason="fallen")
+
+    def time_left(self):
+        return max(0.0, float(self.numbers["arcade_seconds"]) - self.time)
+
+    def _clear_way(self, a, b):
+        """Every point from a to b on land, `entry_land_margin_px` from its edge (sampled every group step)."""
+        land = self.land
+        if not land:
+            return True
+        margin = float(self.numbers.get("entry_land_margin_px", 150))
+        step = float(self.numbers.get("group_step_px", 48))
+        n = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) // step))
+        for k in range(n + 1):
+            p = (a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)
+            if world_file.distance_to_land(p, land) > 0:
+                return False
+            if min(world_file.nearest_on_line(p, poly, closed=True)[0] for poly in land) < margin:
+                return False
+        return True
+
+    def entry_points(self, level, number):
+        """Per entry index, a point the entry distance from a hero (the first alive), in a random direction
+        whose straight way to him is land; tried round the circle `arcade_entry_tries` times from a random
+        start; none clear: the first, moved onto the land."""
+        heroes = [b for b in level.heroes().values() if not getattr(b, "is_dead", False)]
+        if not heroes:
+            return [self._on_land(self.place["heart"])]
+        hx, hy = _feet(heroes[0])
+        distance = float(self.numbers["entry_distance_px"])
+        tries = max(1, int(self.numbers.get("arcade_entry_tries", 16)))
+        count = 1 + max((g.get("entry", 0) for w in self.wave_data for g in w["groups"]), default=0)
+        points = []
+        for _ in range(count):
+            start = self.random.uniform(0.0, 2 * math.pi)
+            chosen = None
+            for k in range(tries):
+                a = start + 2 * math.pi * k / tries
+                p = (hx + distance * math.cos(a), hy + distance * math.sin(a))
+                if self._clear_way((hx, hy), p):
+                    chosen = p
+                    break
+            if chosen is None:
+                chosen = self._on_land((hx + distance * math.cos(start), hy + distance * math.sin(start)))
+            points.append(chosen)
+        return points
+
+    def march_goal(self, enemy):
+        """The nearest hero alive."""
+        best = None
+        ex, ey = enemy.rect.center if hasattr(enemy, "rect") else enemy.feet
+        for body in (self.level.heroes().values() if self.level is not None else ()):
+            if getattr(body, "is_dead", False):
+                continue
+            fx, fy = _feet(body)
+            d = (fx - ex) ** 2 + (fy - ey) ** 2
+            if best is None or d < best[0]:
+                best = (d, (fx, fy))
+        return None if best is None else best[1]
+
+    def view(self):
+        out = super().view()
+        out.update(timer_s=self.time_left(), timer_label="Time left")
+        return out
+
+
+def _feet(body):
+    """A body's feet, game px: its hitbox's bottom middle (a stand-in in the tests: `feet`)."""
+    box = getattr(body, "hitbox", None)
+    if box is not None:
+        return box.midbottom
+    return body.feet
