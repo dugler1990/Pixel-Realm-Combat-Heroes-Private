@@ -784,7 +784,10 @@ class Game:
 
     def _release_level(self):
         """Drop the level before the next is built: every reference Main2 holds, the GPU textures made for
-        it (its ground alone is about 1.2 GB of them), then collect."""
+        it (its ground alone is about 1.2 GB of them; the minimap's own first), then collect."""
+        minimap = getattr(self.level, "minimap", None) if self.level is not None else None
+        if minimap is not None:
+            minimap.release()
         self.backend.drop_resident_textures(keep=self._textures_before_level)
         self.level = None
         gc.collect()

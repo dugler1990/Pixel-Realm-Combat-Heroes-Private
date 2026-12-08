@@ -260,6 +260,7 @@ def mask_to_surface(mask, color, size):
 DEV_STATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.dev_reload_state.json')
 
 from level_layouts import LAYOUT_TO_LEVEL
+from minimap import Minimap
 
 
 class Level4:
@@ -304,6 +305,7 @@ class Level4:
                        layouts_dir=layouts_dir,
                        player_stats=player_stats,
                        backend=backend)
+        self.minimap = None if self.is_server else Minimap(self.backend)
 
 
     def _player_spawn(self):
@@ -2442,6 +2444,43 @@ class Level4:
             attack_type=attack_type,
         ))
 
+    def _draw_minimap(self):
+        if self.minimap is None:
+            return
+        faction_id = None
+        session = getattr(self, "rts_session", None)
+        faction = getattr(session, "faction", None) if session is not None else None
+        if faction is not None:
+            faction_id = faction.id
+        settings = self.game_settings
+        color_mode = "factions" if settings is None else settings.minimap_color_mode
+        corner = "bottom_right" if settings is None else settings.minimap_corner
+        # Friendly is a team, not a faction: today that is every faction's chief. Filtered
+        # by team rather than kind, so a unit made friendly later counts with no change here.
+        registry = getattr(self.layout_manager, "rts_registry", None)
+        friendly_units = []
+        if registry is not None:
+            units = list(registry.chiefs.values())
+            for workers in registry.workers_by_faction.values():
+                units.extend(workers)
+            friendly_units = [
+                u for u in units
+                if getattr(u, "team_id", None) == "friendly" and u.alive() and not getattr(u, "is_dead", False)
+            ]
+        # Co-op clients keep spawner.enemies empty; their enemies are the server's puppets.
+        enemies = list(self.spawner.enemies) + list(getattr(self, "enemy_puppets", {}).values())
+        enemies = [e for e in enemies if e.alive() and not getattr(e, "is_dead", False)]
+        self.minimap.draw(
+            self.layout_manager.visible_sprites,
+            self.player.rect.center,
+            faction_id,
+            getattr(self.layout_manager, "environment_interactables", ()),
+            friendly_units,
+            enemies,
+            color_mode,
+            corner,
+        )
+
     #@profile
     def run(self,dt):
 
@@ -2740,6 +2779,7 @@ class Level4:
                     self.rts_session.draw()
                 else:
                     self._draw_interact_prompt()
+            self._draw_minimap()
             self._draw_dialogue()
         self.player_dead = getattr(self.player, "is_dead", False)
 
