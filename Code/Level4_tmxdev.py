@@ -1564,6 +1564,10 @@ class Level4:
 
     def check_enemy_deaths(self):
         dead_enemies = [enemy for enemy in self.spawner.enemies if enemy.is_dead]
+        if self.rules is not None:
+            # A mode hears of each death with the body whose hit killed it (Interaction: last_hit_by).
+            for enemy in dead_enemies:
+                self.rules.on_kill(enemy, getattr(enemy, "last_hit_by", None))
 
         # Server-authoritative: capture each death as an enemy_died event (FX/XP
         # ride it to every client, awarded there) + roll loot WITHOUT building
@@ -1817,6 +1821,47 @@ class Level4:
         hero_rules.gain_exp(self.player, amount)
         self.check_level_up()
 
+
+    # -- what a mode's rules act on (match_rules.py; PLAN_step6_modes.md) -----------------------------------
+
+    def heroes(self):
+        """{hero id: body} of the heroes in play: alone, the player; on the server, every connected player's
+        hero (the server's own player is a parked stand-in)."""
+        if self.is_server:
+            return dict(self.server_players)
+        return {self.hero_id(): self.player}
+
+    def hero_id(self):
+        """The local hero's id: his record's, else "local" (a Fresh match hero has none)."""
+        return (getattr(self, "hero", None) or {}).get("id") or "local"
+
+    def land_outline(self):
+        """The level's land (polygons, game px) from its world file, or None for a level in none."""
+        edge = getattr(self, "land_edge", None)
+        return edge.world.land(edge.piece) if edge is not None else None
+
+    def add_heart(self, centre, health):
+        """Stronghold's heart at `centre` (heart.py)."""
+        from heart import Heart
+        return Heart(self, centre, health)
+
+    def spawn_wave_enemy(self, monster, feet, wave, goal):
+        """A wave's enemy with its feet at `feet`, on team "enemy", seen by targeting at once (in the entity
+        tree), walking to `goal()` when nothing is in reach (CombatUnit._march), tagged with its wave and left
+        out of the level's saved state. None where enemies are not simulated (an online client)."""
+        enemy = self.spawner.spawn_enemy({"type": monster, "pos": (feet[0] / TILESIZE, feet[1] / TILESIZE)})
+        if enemy is None:
+            return None
+        enemy.hitbox.midbottom = (int(round(feet[0])), int(round(feet[1])))
+        enemy.plant_sprite_on_hitbox()
+        enemy.match_wave = wave
+        enemy.state_id = None
+        enemy.march_goal = goal
+        enemy.layout_callback_update_quad_tree(
+            HashableRect(enemy.rect, enemy.id, enemy.direction, enemy.sprite_type, enemy.mask, owner=enemy),
+            alive=True, remove_existing=False)
+        enemy.move_not_called_before = False   # its first move replaces this entry
+        return enemy
 
     def toggle_menu(self):
         self.game_paused = not self.game_paused

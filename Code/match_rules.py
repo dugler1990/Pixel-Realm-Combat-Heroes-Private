@@ -14,8 +14,10 @@ Pure Python: no pygame, so the server and the tests can use it. It acts on the l
 level's own methods.
 """
 import json
+import math
 import os
 
+import world_file
 from game_session import ARCADE, ENDLESS, SKIRMISH, STRONGHOLD
 
 MODES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "level_modes.json")
@@ -98,16 +100,183 @@ class MatchRules:
                 "result": self.result}
 
 
-class Stronghold(MatchRules):
+class WaveRules(MatchRules):
+    """Waves from the data: each at its time, its groups laid out at their entry points (`entry_points`, per
+    mode), every enemy walking to the mode's goal (`march_goal`) when nothing is in reach. A wave is cleared
+    when every enemy it brought is dead. `endless`: after the last wave they come again, round after round,
+    each `endless_growth` larger, the same time apart."""
+
+    endless = False
+
+    def __init__(self, level_number, data):
+        super().__init__(level_number, data)
+        self.wave_data = list(data.get("waves", []))
+        self.next_wave = 0        # the next wave's number, from 0 (in Endless it counts on through the rounds)
+        self.waves = []           # per wave spawned: {"number", "at_s", "spawned_s", "size", "alive", "points"}
+        self.cleared = 0
+
+    # -- the schedule --
+
+    def _round_period(self):
+        """Seconds from one round's first wave to the next round's: the waves' span plus one more gap."""
+        times = [w["at_s"] for w in self.wave_data]
+        gap = times[-1] - times[-2] if len(times) > 1 else times[0]
+        return times[-1] - times[0] + gap
+
+    def wave_plan(self, number):
+        """(at_s, [(type, count, entry)]) of wave `number`, or None when there is none (past the last wave,
+        not endless). Endless: wave k of round r comes `r` round periods later, its counts times
+        (1 + growth) ** r rounded up, all scaled down together to max_wave_enemies at most."""
+        k = len(self.wave_data)
+        if k == 0 or (number >= k and not self.endless):
+            return None
+        rnd, i = divmod(number, k)
+        wave = self.wave_data[i]
+        at = wave["at_s"] + rnd * self._round_period()
+        grow = (1.0 + float(self.numbers.get("endless_growth", 0.0))) ** rnd
+        groups = [(g["type"], int(math.ceil(g["count"] * grow - 1e-9)), int(g.get("entry", 0)))
+                  for g in wave["groups"]]
+        cap = int(self.numbers.get("max_wave_enemies", 0) or 0)
+        total = sum(c for _, c, _ in groups)
+        if cap and total > cap:
+            scale = cap / float(total)
+            groups = [(t, max(1, int(c * scale)), e) for t, c, e in groups]
+        return at, groups
+
+    def waves_total(self):
+        """How many waves there are: None when endless."""
+        return None if self.endless else len(self.wave_data)
+
+    def next_wave_in(self):
+        """Seconds until the next wave, or None when no more come."""
+        plan = self.wave_plan(self.next_wave)
+        return None if plan is None else max(0.0, plan[0] - self.time)
+
+    # -- in play --
+
+    def tick(self, level, dt):
+        super().tick(level, dt)
+        if self.result is not None:
+            return
+        while True:
+            plan = self.wave_plan(self.next_wave)
+            if plan is None or self.time < plan[0]:
+                break
+            self._spawn_wave(level, self.next_wave, plan[1])
+            self.next_wave += 1
+
+    def _spawn_wave(self, level, number, groups):
+        points = self.entry_points(level, number)
+        cols = max(1, int(self.numbers.get("group_columns", 5)))
+        step = float(self.numbers.get("group_step_px", 48))
+        used = {}                 # per entry, how many bodies are laid out there already
+        wave = {"number": number, "at_s": self.wave_plan(number)[0], "spawned_s": self.time, "size": 0,
+                "alive": set(), "feet": []}
+        for monster, count, entry in groups:
+            cx, cy = points[entry % len(points)]
+            for _ in range(count):
+                n = used.get(entry, 0)
+                used[entry] = n + 1
+                row, col = divmod(n, cols)
+                feet = (cx + (col - (cols - 1) / 2.0) * step, cy + row * step)
+                enemy = level.spawn_wave_enemy(monster, feet, number, self.march_goal)
+                if enemy is None:
+                    continue
+                wave["alive"].add(enemy)
+                wave["feet"].append(feet)
+                wave["size"] += 1
+        self.waves.append(wave)
+
+    def on_kill(self, enemy, killer):
+        number = getattr(enemy, "match_wave", None)
+        for wave in self.waves:
+            if wave["number"] == number and enemy in wave["alive"]:
+                wave["alive"].discard(enemy)
+                if not wave["alive"]:
+                    self.cleared += 1
+                    self.on_wave_cleared(wave)
+                return
+
+    def on_wave_cleared(self, wave):
+        """Every enemy of `wave` is dead."""
+
+    def alive_count(self):
+        return sum(len(w["alive"]) for w in self.waves)
+
+    # -- per mode --
+
+    def entry_points(self, level, number):
+        """[(x, y)] per entry index, where wave `number` comes in."""
+        raise NotImplementedError
+
+    def march_goal(self, enemy):
+        """Where `enemy`, a wave enemy with nothing in reach, walks; None: it stands."""
+        return None
+
+    def _on_land(self, p):
+        land = self.land
+        if not land:
+            return (float(p[0]), float(p[1]))
+        return world_file.onto_land(p, land, float(self.numbers.get("entry_land_margin_px", 150)))
+
+    def start(self, level):
+        super().start(level)
+        land = level.land_outline() if hasattr(level, "land_outline") else None
+        if not land and self.place.get("land_outline_game_px"):
+            land = [[(float(x), float(y)) for x, y in poly] for poly in self.place["land_outline_game_px"]]
+        self.land = land or None
+
+    def view(self):
+        out = super().view()
+        out.update(wave=len(self.waves), waves_total=self.waves_total(), cleared=self.cleared,
+                   alive=self.alive_count(), next_wave_s=self.next_wave_in())
+        return out
+
+
+class Stronghold(WaveRules):
     """A fixed set of waves at the heart; won when the last wave is dead, lost when the heart falls."""
 
     mode = STRONGHOLD
+
+    def __init__(self, level_number, data):
+        super().__init__(level_number, data)
+        self.heart = None
+        self.entries = []
+
+    def start(self, level):
+        super().start(level)
+        self.heart = level.add_heart(self.place["heart"], self.numbers["heart_health"])
+        distance = float(self.numbers["entry_distance_px"])
+        hx, hy = self.heart.centre
+        self.entries = [self._on_land((hx + distance * math.cos(math.radians(deg)),
+                                       hy + distance * math.sin(math.radians(deg))))
+                        for deg in self.place["entry_directions_deg"]]
+
+    def entry_points(self, level, number):
+        return self.entries
+
+    def march_goal(self, enemy):
+        heart = self.heart
+        if heart is None or heart.is_dead:
+            return None
+        return heart.centre
+
+    def view(self):
+        out = super().view()
+        heart = self.heart
+        if heart is not None:
+            out.update(heart=max(0.0, heart.health), heart_max=heart.max_health)
+        nxt = out.get("next_wave_s")
+        if nxt is not None:
+            out.update(timer_s=nxt, timer_label="Next wave")
+        return out
 
 
 class EndlessStronghold(Stronghold):
     """The waves, then again, each round larger, until the heart falls."""
 
     mode = ENDLESS
+    endless = True
 
 
 class Arcade(MatchRules):
