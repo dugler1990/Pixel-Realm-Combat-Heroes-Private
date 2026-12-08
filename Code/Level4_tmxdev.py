@@ -1863,6 +1863,28 @@ class Level4:
         enemy.move_not_called_before = False   # its first move replaces this entry
         return enemy
 
+    def revive_hero(self, body, feet):
+        """A mode brings a fallen hero back (Stronghold, at the heart): alive, health and energy full, his
+        conditions as he fell, standing at `feet`."""
+        hero_rules.revive(body)
+        hero_record.restore_afflictions(body, getattr(body, "afflictions_at_death", None) or {})
+        body.afflictions_at_death = None
+        from land_edge import place_feet
+        place_feet(body, feet)
+        if body is self.player:
+            self.player_dead = False
+            self._hero_down_told = False
+
+    def _tell_rules_hero_down(self):
+        """The rules hear once each time the hero falls."""
+        if self.rules is None:
+            return
+        if self.player_dead and not self._hero_down_told:
+            self._hero_down_told = True
+            self.rules.on_hero_down(self.player)
+        elif not self.player_dead:
+            self._hero_down_told = False
+
     def toggle_menu(self):
         self.game_paused = not self.game_paused
         self.upgrade_menu_open = not self.upgrade_menu_open
@@ -2845,7 +2867,15 @@ class Level4:
         self.save_enemy_states(self.current_layout)  # mkght be a big inefficiency
         if not self.is_server:
             # The HUD stays under nothing: not drawn while an overlay pauses the level.
-            if not self.game_paused:
+            if not self.game_paused and self.rules is not None:
+                # A mode: its own timer, and its line under it (mode_hud.py).
+                view = self.rules.view()
+                self.layout_manager.display_time(self.backend, seconds=view["timer_s"])
+                if getattr(self, "_mode_hud", None) is None:
+                    from mode_hud import ModeHud
+                    self._mode_hud = ModeHud()
+                self._mode_hud.draw(self.backend, view, self.hero_id())
+            elif not self.game_paused:
                 self.layout_manager.display_time(self.backend)
             self._draw_gold_pickup_popup()
             rts_active = (
@@ -2867,6 +2897,7 @@ class Level4:
             self._draw_minimap()
             self._draw_dialogue()
         self.player_dead = getattr(self.player, "is_dead", False)
+        self._tell_rules_hero_down()
 
         # Multiplayer (additive, inert unless PRCH_MULTIPLAYER_ENABLED=1 -- see
         # Code/multiplayer_runtime.py): report this frame's local player state to

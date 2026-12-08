@@ -200,8 +200,9 @@ def _replace(src, dst):
             time.sleep(REPLACE_WAIT_S)
 
 
-def _write_json(path, obj):
-    """A temporary file, flushed and fsynced, renamed over `path`."""
+def write_json(path, obj):
+    """A temporary file, flushed and fsynced, renamed over `path`. Public: the score table writes this way
+    too (score_table.py)."""
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(obj, fh, ensure_ascii=False, indent=1)
@@ -210,7 +211,7 @@ def _write_json(path, obj):
     _replace(tmp, path)
 
 
-def _read_sealed(path):
+def read_sealed(path):
     """The envelope in `path` if its checksum holds; SaveTooNew for a newer format; else None."""
     try:
         with open(path, encoding="utf-8") as fh:
@@ -301,13 +302,13 @@ class LocalFiles(SaveStore):
         for key in sorted(merged):
             name = _file_name(key)
             files[key] = name
-            _write_json(os.path.join(gen_dir, name), seal({"format": FORMAT, "key": key, "data": merged[key]}))
+            write_json(os.path.join(gen_dir, name), seal({"format": FORMAT, "key": key, "data": merged[key]}))
         new_head = seal({"format": FORMAT, "slot": slot, "generation": gen, "previous": used,
                          "saved_at": _now(), "records": files})
         head_path = os.path.join(folder, HEAD)
         if head is not None and used == head["generation"] and os.path.exists(head_path):
-            _write_json(os.path.join(folder, HEAD_BACKUP), head)
-        _write_json(head_path, new_head)
+            write_json(os.path.join(folder, HEAD_BACKUP), head)
+        write_json(head_path, new_head)
         for old_gen in self._generations(folder):
             if old_gen not in (gen, used):
                 shutil.rmtree(os.path.join(folder, self._gen_name(old_gen)), ignore_errors=True)
@@ -323,8 +324,8 @@ class LocalFiles(SaveStore):
         folder = self._slot_dir(slot)
         if not os.path.isdir(folder):
             raise SaveDamaged(f"no save slot {slot!r}")
-        main = _read_sealed(os.path.join(folder, HEAD))
-        heads = [h for h in (main, _read_sealed(os.path.join(folder, HEAD_BACKUP))) if h is not None]
+        main = read_sealed(os.path.join(folder, HEAD))
+        heads = [h for h in (main, read_sealed(os.path.join(folder, HEAD_BACKUP))) if h is not None]
         # The head's generation, the backup head's, then the generation each names as the one before.
         candidates = [(h, h.get("generation"), h.get("records")) for h in heads]
         candidates += [(h, h.get("previous"), None) for h in heads]
@@ -356,7 +357,7 @@ class LocalFiles(SaveStore):
             names = list(files.values())
         records = {}
         for name in names:
-            envelope = _read_sealed(os.path.join(gen_dir, name))
+            envelope = read_sealed(os.path.join(gen_dir, name))
             if envelope is None:
                 return None
             key = envelope.get("key")

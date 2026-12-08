@@ -73,6 +73,7 @@ class FakeLevel:
         self.land = land
         self.heart = None
         self.spawned = []
+        self.revived = []
         self.bodies = {"local": object()}
 
     def land_outline(self):
@@ -89,6 +90,13 @@ class FakeLevel:
 
     def heroes(self):
         return dict(self.bodies)
+
+    def revive_hero(self, body, feet):
+        self.revived.append((body, feet))
+
+
+def _fake(number=15):
+    return FakeLevel(_world_land(number))
 
 
 def _world_land(number):
@@ -192,6 +200,93 @@ def test_a_heros_kill_scores_its_experience_for_him_anything_else_nothing_a_clea
         rules.on_kill(enemy, None)
     assert rules.cleared == 1                                # the wave cleared: 100 each
     assert rules.scores == {"a": 120, "b": 110} and rules.total_score() == 230
+
+
+# --- match end --------------------------------------------------------------------------------------
+
+def _kill_all(rules, level, killer=None):
+    for enemy in list(level.spawned):
+        rules.on_kill(enemy, killer)
+    level.spawned.clear()
+
+
+def test_stronghold_is_won_when_the_last_wave_is_dead():
+    rules = match_rules.rules_for(STRONGHOLD, 15)
+    level = _fake()
+    rules.start(level)
+    hero = level.bodies["local"]
+    for _ in range(4):
+        _run(rules, level, 60)
+        _kill_all(rules, level, hero)
+        assert rules.result is None                   # waves still to come
+    _run(rules, level, 60)                             # the fifth
+    assert rules.result is None                        # its enemies alive
+    _kill_all(rules, level, hero)
+    rules.tick(level, 0.5)
+    r = rules.result
+    assert r["outcome"] == match_rules.WON and r["waves"] == 5 and r["waves_total"] == 5
+    assert r["kills"] == 80 and r["score"] == 80 * 10 + 5 * 100
+
+
+def test_stronghold_is_lost_when_the_heart_falls():
+    rules = match_rules.rules_for(STRONGHOLD, 16)
+    level = _fake(16)
+    rules.start(level)
+    _run(rules, level, 30)
+    level.heart.health, level.heart.is_dead = 0, True
+    rules.tick(level, 0.5)
+    assert rules.result["outcome"] == match_rules.LOST and rules.result["reason"] == "heart"
+
+
+def test_a_fallen_hero_comes_back_at_the_heart_until_his_revives_are_used_then_it_is_lost():
+    rules = match_rules.rules_for(STRONGHOLD, 15)
+    level = _fake()
+    rules.start(level)
+    hero = level.bodies["local"]
+    hx, hy = level.heart.centre
+    for n in range(3):
+        rules.on_hero_down(hero)
+        assert rules.view()["revives_left"] == {"local": 2 - n}
+        _run(rules, level, 4.5)
+        assert len(level.revived) == n                 # not before 5 s
+        _run(rules, level, 1.0)
+        assert len(level.revived) == n + 1
+        assert level.revived[-1] == (hero, (hx, hy + 120))
+    assert rules.result is None
+    rules.on_hero_down(hero)
+    assert rules.result["outcome"] == match_rules.LOST and rules.result["reason"] == "fallen"
+
+
+def test_endless_is_never_won_and_ends_when_the_heart_falls_with_the_waves_held():
+    rules = match_rules.rules_for(ENDLESS, 15)
+    level = _fake()
+    rules.start(level)
+    for _ in range(7):
+        _run(rules, level, 60)
+        _kill_all(rules, level)
+    assert rules.result is None and len(rules.waves) == 7 and rules.cleared == 7
+    level.heart.is_dead = True
+    rules.tick(level, 0.5)
+    r = rules.result
+    assert r["outcome"] == match_rules.LOST and r["waves"] == 7 and r["waves_total"] is None
+
+
+def test_the_score_table_keeps_the_best_per_level_mode_and_hero_rule(tmp_path):
+    import score_table
+    root = str(tmp_path)
+    size = match_rules.load()["numbers"]["score_table_size"]
+    places = [score_table.record(15, STRONGHOLD, "fresh", {"score": s, "time_s": 100.0}, size, root=root)[0]
+              for s in (300, 900, 100, 900)]
+    assert places == [1, 1, 3, 2]                      # an equal score with the same time goes after
+    assert score_table.best(15, STRONGHOLD, "fresh", root=root)["score"] == 900
+    assert score_table.best(15, ARCADE, "fresh", root=root) is None
+    for s in range(20):
+        score_table.record(15, STRONGHOLD, "fresh", {"score": 1000 + s, "time_s": 1.0}, size, root=root)
+    table = score_table.read(root)["15/stronghold/fresh"]
+    assert len(table) == size == 10 and table[0]["score"] == 1019
+    with open(score_table.path(root), "w", encoding="utf-8") as fh:
+        fh.write("{broken")
+    assert score_table.read(root) == {}                  # damaged: empty, logged, no crash
 
 
 # --- in a real level (level 6, headless) ------------------------------------------------------------

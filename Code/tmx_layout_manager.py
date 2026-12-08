@@ -201,10 +201,14 @@ class LayoutManager:
     
     
     
-    def display_time(self, backend):
-        # Calculate elapsed time in milliseconds
-        elapsed_ticks = pygame.time.get_ticks() - self.start_ticks
-        elapsed_seconds = elapsed_ticks // 1000
+    def display_time(self, backend, seconds=None):
+        """The top timer: time since the level was built, or `seconds` when given (a mode's own timer:
+        match_rules view()["timer_s"])."""
+        if seconds is not None:
+            elapsed_seconds = int(math.ceil(max(0.0, seconds) - 1e-9))
+        else:
+            elapsed_ticks = pygame.time.get_ticks() - self.start_ticks
+            elapsed_seconds = elapsed_ticks // 1000
         minutes = elapsed_seconds // 60
         seconds = elapsed_seconds % 60
     

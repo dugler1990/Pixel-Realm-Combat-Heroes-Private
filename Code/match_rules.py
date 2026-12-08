@@ -127,9 +127,11 @@ class MatchRules:
         """A hero fell."""
 
     def _end(self, outcome, **extra):
+        """The match is over: the result, once (Main2 ends the match on it)."""
         if self.result is None:
-            self.result = dict(outcome=outcome, mode=self.mode, level=self.level_number,
-                               time_s=self.time, **extra)
+            self.result = dict(outcome=outcome, mode=self.mode, level=self.level_number, time_s=self.time,
+                               score=self.total_score(), kills=sum(self.kills.values()),
+                               scores=dict(self.scores), **extra)
 
     def view(self):
         """What the screen shows: the mode, the timer (its label and seconds) and the result once there."""
@@ -267,6 +269,9 @@ class WaveRules(MatchRules):
             land = [[(float(x), float(y)) for x, y in poly] for poly in self.place["land_outline_game_px"]]
         self.land = land or None
 
+    def _end(self, outcome, **extra):
+        super()._end(outcome, waves=self.cleared, waves_total=self.waves_total(), **extra)
+
     def view(self):
         out = super().view()
         out.update(wave=len(self.waves), waves_total=self.waves_total(), cleared=self.cleared,
@@ -283,9 +288,49 @@ class Stronghold(WaveRules):
         super().__init__(level_number, data)
         self.heart = None
         self.entries = []
+        self.revives_left = {}    # per hero id
+        self.revive_at = {}       # per hero id down and coming back: the rules' time he comes back
+
+    def tick(self, level, dt):
+        super().tick(level, dt)
+        if self.result is not None:
+            return
+        if self.heart is not None and (self.heart.is_dead or self.heart.health <= 0):
+            self._end(LOST, reason="heart")
+            return
+        heroes = level.heroes()
+        for hero_id, at in list(self.revive_at.items()):
+            if self.time >= at:
+                del self.revive_at[hero_id]
+                body = heroes.get(hero_id)
+                if body is not None:
+                    level.revive_hero(body, self.revive_point())
+        if (not self.endless and self.waves and self.wave_plan(self.next_wave) is None
+                and self.alive_count() == 0):
+            self._end(WON)
+
+    def on_hero_down(self, hero):
+        """Back at the heart after revive_after_s while he has revives left (each hero his own); with
+        none left his death ends the match, lost."""
+        hero_id = self.hero_of(hero)
+        if hero_id is None or self.result is not None:
+            return
+        left = self.revives_left.setdefault(hero_id, int(self.numbers.get("revives", 0)))
+        if left > 0:
+            self.revives_left[hero_id] = left - 1
+            self.revive_at[hero_id] = self.time + float(self.numbers.get("revive_after_s", 0))
+        else:
+            self._end(LOST, reason="fallen")
+
+    def revive_point(self):
+        """Where a hero comes back: beside the heart, one body below its centre."""
+        hx, hy = self.heart.centre
+        return (hx, hy + float(self.numbers.get("revive_below_heart_px", 0)))
 
     def start(self, level):
         super().start(level)
+        for hero_id in level.heroes():
+            self.revives_left.setdefault(hero_id, int(self.numbers.get("revives", 0)))
         self.heart = level.add_heart(self.place["heart"], self.numbers["heart_health"])
         distance = float(self.numbers["entry_distance_px"])
         hx, hy = self.heart.centre
@@ -307,6 +352,8 @@ class Stronghold(WaveRules):
         heart = self.heart
         if heart is not None:
             out.update(heart=max(0.0, heart.health), heart_max=heart.max_health)
+        out.update(revives_left=dict(self.revives_left),
+                   revive_in={h: max(0.0, at - self.time) for h, at in self.revive_at.items()})
         nxt = out.get("next_wave_s")
         if nxt is not None:
             out.update(timer_s=nxt, timer_label="Next wave")

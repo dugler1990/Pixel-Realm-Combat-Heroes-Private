@@ -6,6 +6,7 @@
     "score_table_size": 10,
     "revives": 3,
     "revive_after_s": 5,
+    "revive_below_heart_px": 120,
     "endless_growth": 0.25,
     "max_wave_enemies": 60,
     "entry_distance_px": 2000,
