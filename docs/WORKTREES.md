@@ -64,8 +64,14 @@ git push -u origin feat/<task>
 
 ## 5. Merge into main
 
-In the folder that has `main` checked out (see `git worktree list`; if none does, run
-`git worktree add ..\Pixel-Realm-main main`):
+Only with the user's go-ahead, every time. In `..\Pixel-Realm-main`, the one folder that has `main` checked
+out (see `git worktree list`). If it is missing, make it with the script, never by hand:
+
+```powershell
+python tools\worktree_new.py --main
+```
+
+Then:
 
 ```powershell
 git merge --no-ff feat/<task> -m "Merge feat/<task> into main."
