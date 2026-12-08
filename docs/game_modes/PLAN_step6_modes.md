@@ -1,12 +1,23 @@
 # Step 6: Stronghold, Arcade, match end
 
 Part of `PLAN_game_modes.md` (step 6). Written 2026-12-08; second version after three reviews
-(fact-check, coverage, judgement) the same day. Not checked by Douglas yet: decisions at the end.
+(fact-check, coverage, judgement); third version the same day with Douglas's decisions (end).
+
+**Levels: only the new ones.** Area 07's three levels (15 = 07/02, 16 = 07/01, 17 = 07/03) and
+Sunspine Refined. Level 6 and the older levels are not used for these modes.
+- Sunspine Refined (`levels/Frostreach/sunspine_7x6_refined`, 22,500 × 12,300 px, built 2026-12-06
+  by the level-upscale pipeline) is in the main folder but registered nowhere in git: only
+  uncommitted lines in the main folder (another chat's) list it, as level 16, which main now uses
+  for 07/01. This step registers it in git as level 18. Those uncommitted lines then become stale.
+- None of these four levels has objects (no throne, no spawner, no inside walls): only the painted
+  ground, the player spawn, and the land-edge ring from step 3b. So the heart's place and the wave
+  entry points are data, chosen on the land and shown to Douglas in a picture.
 Single map, played alone. Built so the same code runs on the match server in step 7.
 Code read on `main` (43bb0f46) / `feat/world-map` (3364e273, the same code).
 
 ## Words
-- **Mode**: the rules of a Single map match: Skirmish (free play, no mode rules), Stronghold, Arcade.
+- **Mode**: the rules of a Single map match: Skirmish (free play, no mode rules), Stronghold (a fixed
+  set of waves, won by surviving), Endless Stronghold (waves never stop; the main idea), Arcade.
 - **Heart**: the point the hero defends in Stronghold. A new object.
 - **Wave**: a group of enemies the mode sends at a set time.
 - **Rules object**: the one place a mode's rules live (section 2).
@@ -31,7 +42,8 @@ Code read on `main` (43bb0f46) / `feat/world-map` (3364e273, the same code).
 - The list shows Skirmish plus the modes `level_modes.json` gives that level. A level not in the
   file offers Skirmish only, and the list is skipped.
 - The mode goes into `Match(level, mode)`; Restart and Play again reuse it.
-- Hero rule in these modes: decision 4.
+- Hero rule in these modes: Fresh only for now. Saved heroes come later on their own leaderboard
+  (the score table is already keyed by hero rule).
 
 ## 2. One rules object per mode
 - `Code/match_rules.py`, no pygame. A base `MatchRules`: `spawn_areas` (off for both modes),
@@ -52,8 +64,8 @@ Code read on `main` (43bb0f46) / `feat/world-map` (3364e273, the same code).
   bar are drawn only, in code; no new picture.
 - Put in `visible_sprites` and once in the entity tree (it never moves, so it must be inserted by
   hand). Falling to 0: Stronghold lost.
-- Level 6: at the eskimo throne, if that spot is playable ground (to check first: it lies below the
-  tile layer's edge). Otherwise the nearest open ground; the place is data.
+- Its place is data per level, on open land (first proposal: near the level's player spawn), shown
+  to Douglas in a picture before the waves are tuned.
 
 ## 4. Waves
 - The rules object runs the waves from data: start time, groups (enemy type, count, entry point in
@@ -61,19 +73,23 @@ Code read on `main` (43bb0f46) / `feat/world-map` (3364e273, the same code).
   entity tree at once, all on team "enemy" (level 6's own enemy teams fight each other).
 - Counts are capped in the wave data; `spawn_enemy` applies no limit.
 - Wave enemies with no target in reach walk to their goal: the heart in Stronghold, the nearest hero
-  in Arcade. First version: straight line, with entry points that have a clear line to the heart.
-  One branch in `CombatUnit.combat_update` where today it stands still.
-- Pathfinding only if enemies get stuck on level 6 (counted headless): then fix the grid's wall bug
-  (and re-run `rts_validation`, since workers use the same grid) and compute one shared route field
-  from the heart, not a path per enemy.
-- Arcade on level 15: enemies spawn around the hero on land at a set distance, not at fixed points
-  (the map is 23,250 px wide).
-- Stronghold ending: decision 1.
+  in Arcade. Straight line: these levels have no walls inside the land, and the land-edge ring keeps
+  enemies on land. One branch in `CombatUnit.combat_update` where today it stands still.
+- No pathfinding in this step. If a later level has inside walls, the grid's wall bug and its
+  6000 px limit are fixed then (and one shared route field from the heart, not a path per enemy).
+- Entry points: Stronghold, at a set distance from the heart on land, in the directions the level
+  data gives; Arcade, around the hero on land at a set distance (the maps are 22,500 px wide).
+- Enemy types: the Frostreach maps' own (ice_ghost, ice_mage, raccoon, spirit).
+- **Stronghold**: the data's waves; won when the last wave is dead.
+- **Endless Stronghold**: the data's waves, then they repeat, each round larger by the data's step,
+  until the heart falls. Score and waves held are the result.
 
 ## 5. Score
 - The hit that kills is credited to its source body, kept next to the team. Score is kept per hero
   id from the start, so co-op needs no change; online, the server will pass the hitting player.
-- What scores: decision 2.
+- Points come from a table of point sources in the data, so more sources are added without code
+  changes. Version 1: a kill is worth its experience; a wave cleared is worth a set number of points.
+  The full point system is still to be designed with Douglas.
 - Score table: best 10 per level, mode and hero rule, on this computer, beside the save slots,
   written the way the save store writes (its writer is made public for this).
 
@@ -82,8 +98,11 @@ Code read on `main` (43bb0f46) / `feat/world-map` (3364e273, the same code).
   timer shows it in a mode: time left in Arcade, time to the next wave in Stronghold.
 
 ## 7. Match end
-- One match-end function: result, score table, Carried write-back if decision 4 allows it (the hero
-  revived first: a dead hero is never saved), then the result screen.
+- Hero death: in Stronghold he comes back at the heart after a short wait, a limited number of times
+  (revives, in the data); with none left his death ends the match. In Arcade his death ends the run.
+  Losing the heart always loses.
+- One match-end function: result, score table (a Carried write-back joins it later), then the
+  result screen.
 - Main2 checks the rules' result before the online end and before the hero-dead check, so a hero
   falling in a mode goes to the result screen, never the death menu.
 - Result screen, in the death menu's look: Won / Lost / Time up, score, kills, waves, time, best
@@ -92,34 +111,36 @@ Code read on `main` (43bb0f46) / `feat/world-map` (3364e273, the same code).
 - In a Match, the land-edge red lines and spawn marks are not drawn (crossing is journeys only).
 
 ## 8. Build order (one commit each; each with its check)
-1. **Heart scene** in the test suite: one enemy of the shortest reach attacks the heart and it
+1. **Sunspine Refined registered** as level 18 (ignore line, level table, name). Check: it starts.
+2. **Heart scene** in the test suite: one enemy of the shortest reach attacks the heart and it
    falls. Proves the heart is found, reached and destroyed.
-2. **Rules object**, mode set by a dev flag, spawn areas off. Check: level 6 in Stronghold has no
-   spawn-area enemies; Skirmish unchanged.
-3. **Waves and the straight march** on level 6, headless. Check: every wave spawns on time; count of
-   enemies that reach the heart and of stuck ones.
-4. **Pathfinding**, only if step 3 shows stuck enemies. Check: none stuck; `rts_validation` passes.
-5. **Kill credit and score.** Check: a kill by the hero scores, a kill by another enemy or a trap
-   does not; per hero id.
-6. **Match end and result screen.** Check by script: one Stronghold won, one lost, Play again,
-   Choose level, Main menu each reach the right screen.
-7. **Mode list in the menu.** Check: level 6 lists three modes, a level not in the file goes straight in.
-8. **Arcade on level 15.** Check: an Arcade run to time up; the score table holds it.
+3. **Rules object**, mode set by a dev flag, spawn areas off, red lines and spawn marks hidden in a
+   Match. Check: Skirmish unchanged.
+4. **Waves and the straight march** on level 15, headless. Check: every wave spawns on time and on
+   land; enemies reach the heart; none stuck. Picture of the heart and entry points per level for
+   Douglas.
+5. **Kill credit and score.** Check: a kill by the hero scores, a kill by anything else does not;
+   a cleared wave scores; per hero id.
+6. **Match end, revives, result screen.** Check by script: Stronghold won; Stronghold lost by the
+   heart; revives used up; Endless to the heart's fall; Play again, Choose level, Main menu each
+   reach the right screen.
+7. **Mode list in the menu.** Check: the four levels list their modes; another level goes straight in.
+8. **Arcade.** Check: a run to time up and a run ended by death; the score table holds both.
 - Before and after each: the tests of the files touched. Pictures looked at: the mode list, the heart
   under attack, the top bar in each mode, the result screen. Then Douglas plays one of each.
 
 ## Starting numbers (data, tuned by playing; frame time measured with the biggest wave alive)
-Arcade 5 minutes. Stronghold on level 6: 5 waves 60 s apart, 8 to 24 enemies of the level's own
-types (ice_ghost, raccoon, tribey_spear, demon_dog) from 2 entry points; heart health 1000.
-Score table: best 10.
+- Accepted by Douglas: Arcade 5 minutes; 5 waves 60 s apart, 8 to 24 enemies; heart health 1000;
+  score table best 10.
+- Chosen here, to tune: 2 entry directions; revives 3, back after 5 s; a cleared wave worth 100
+  points; Endless rounds 25 % larger each time.
 
-## Decisions for Douglas
-1. **Stronghold:** a fixed set of waves you win by surviving (recommended for v1), or endless waves,
-   scored by how many you hold out?
-2. **Points:** only kills, worth their experience (recommended: no new table), or also other things:
-   a wave cleared, time survived, the heart's health left at the end?
-3. **Hero death:** in Stronghold he comes back at the heart after a short wait while the heart holds
-   (recommended: the heart is what loses, and co-op needs it); in Arcade the match ends?
-4. **Hero rule here:** Fresh heroes only for now (recommended), or Carried allowed, with what it
-   earns written back to the save (and its own score table)?
-5. **The heart:** a marked circle at the eskimo throne (recommended), or the eskimo chief?
+## Decided by Douglas (2026-12-08)
+1. Both: Stronghold (fixed waves) and Endless Stronghold. Endless is the main idea.
+2. Points from many things; version 1: kills (their experience) and waves cleared. The point
+   system is to be designed further.
+3. Stronghold: back at the heart after a short wait, a limited number of revives, then death ends
+   it; losing the heart loses. Arcade: death ends the run.
+4. Fresh heroes only in these modes; saved heroes later, on their own leaderboard.
+5. Only the new levels: area 07's three and Sunspine Refined. The heart is a marked circle placed by
+   data on each level's land.
