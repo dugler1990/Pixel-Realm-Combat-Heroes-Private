@@ -326,6 +326,10 @@ class Level4:
                        player_stats=player_stats,
                        backend=backend)
         self.minimap = None if self.is_server else Minimap(self.backend)
+        if self.minimap is not None:
+            # The crossing strips' red line and the spawn points, on the minimap too.
+            self.minimap.set_marks(self.layout_manager.visible_sprites.ground_lines,
+                                   [p.at for p in self.spawn_points])
 
 
     def _player_spawn(self):

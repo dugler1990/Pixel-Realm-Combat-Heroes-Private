@@ -13,6 +13,8 @@ A record is JSON-able (no pygame objects) and holds, first version:
 - items: the map's items that are gone, and every other item on the ground (where, with its data):
   dropped in play, spilled from a chest, and the floor items (Level4._lay_floor_items), which a level
   lays only when it has no record.
+- explored: the minimap's explored cells (Minimap.explored_record), when the level has a minimap (not
+  on the server); the fog does not start black again when he comes back.
 Not in this version: bases, units, resources, neutral characters, flyers, traps.
 
 Every object saved has a lasting id: "map:<object id>" for one from the map (the map's own Tiled
@@ -96,7 +98,7 @@ def write(level):
             if row is not None:
                 ground.append(row)
     gone = sorted(set(getattr(lm, "map_item_ids", ())) - here)
-    return {
+    record = {
         "version": VERSION,
         "level_version": level.state_version(),
         "next_run_id": level.run_ids.n,
@@ -105,6 +107,11 @@ def write(level):
         "chests": {"opened": opened},
         "items": {"gone_map": gone, "ground": sorted(ground, key=lambda r: r["id"])},
     }
+    minimap = getattr(level, "minimap", None)
+    explored = minimap.explored_record() if minimap is not None else None
+    if explored is not None:
+        record["explored"] = explored
+    return record
 
 
 def _living_enemies(spawner):
@@ -192,6 +199,9 @@ def read(level, record):
     _read_areas(level.spawner, record.get("spawn_areas") or {})
     _read_chests(level, record.get("chests") or {})
     _read_items(level, record.get("items") or {})
+    minimap = getattr(level, "minimap", None)
+    if minimap is not None and record.get("explored"):
+        minimap.set_explored(record["explored"])
     return True
 
 

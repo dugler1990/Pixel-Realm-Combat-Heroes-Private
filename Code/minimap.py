@@ -5,10 +5,17 @@ ground the camera draws. Each ground cell is unseen (black), explored (ground an
 buildings as last seen), or visible (live enemies too). Sight comes from the player and
 from friendly units (team_id "friendly"). Buildings give no sight. A new camera (layout
 change, F5) starts the fog again. Color mode and corner come from the settings menu.
+
+Marks the level hands over (set_marks): the red line along each crossing strip and the spawn
+points, drawn over the fog, since where the borders and spawn points are is known. On a journey
+the explored cells go into the level's record (explored_record / set_explored, level_state.py),
+so the fog does not start black again after a crossing or a Continue.
 """
 
+import base64
 import math
 import time
+import zlib
 
 import pygame
 
@@ -35,6 +42,9 @@ _DOT_FILL = (255, 255, 255)
 _NEUTRAL = (255, 255, 255)
 _UNSEEN = (0, 0, 0, 255)
 _SEEN = (0, 0, 0, 0)
+_MARK_LINE_PX = 2       # a crossing strip's red line on the widget
+_SPAWN_MARK_RADIUS = 3  # a spawn point on the widget
+_SPAWN_MARK = (240, 212, 138)
 
 _log = get_debug_logger("tmx_layout")
 
@@ -248,6 +258,34 @@ class Minimap:
         self._memory = {}
         self._dot = _make_dot(DOT_RADIUS, _DOT_FILL, _DOT_RING)
         self._unit_dots = {}
+        self._lines = []           # (colour, width, [world points]): crossing strips
+        self._spawns = []          # world points: spawn points
+        self._marks_surface = None
+        self._pending_explored = None   # an explored record waiting for the grid (set_explored)
+
+    def set_marks(self, lines, spawn_points):
+        """The level's crossing strips ((colour, width, [world points]), as ground_lines) and spawn
+        points (world points), drawn over the fog."""
+        self._lines = list(lines or [])
+        self._spawns = [tuple(p) for p in spawn_points or []]
+        if self._grid is not None:
+            self._bake_marks()
+
+    def explored_record(self):
+        """The explored cells as plain data (a level record's "explored"), or None before the fog
+        exists and with nothing waiting to be put on it."""
+        grid = self._grid
+        if grid is None:
+            return self._pending_explored
+        return {"x": grid.x, "y": grid.y, "cell": grid.cell, "cols": grid.cols, "rows": grid.rows,
+                "cells": base64.b64encode(zlib.compress(bytes(grid.explored))).decode("ascii")}
+
+    def set_explored(self, record):
+        """Put explored cells written by explored_record back, now or when the fog is made. A record of
+        another grid (the level's ground changed) is dropped and logged."""
+        self._pending_explored = record
+        if self._grid is not None:
+            self._apply_explored()
 
     def draw(self, camera, player_xy, player_faction_id, interactables, friendly_units,
              enemies, color_mode, corner):
@@ -267,6 +305,8 @@ class Minimap:
         origin = corner_rect(corner, self.backend.get_size(), self._size, MINIMAP_MARGIN).topleft
         self._blit(self._plate, origin)
         self._blit(self._mask, origin)
+        if self._marks_surface is not None:
+            self._blit(self._marks_surface, origin)
         self._blit(self._buildings_surface, origin)
         friendly_dot = self._unit_dot(faction_outline_color("friendly"))
         for unit in friendly_units:
@@ -282,9 +322,10 @@ class Minimap:
         """Drop the GPU textures for this widget. Safe to call twice."""
         if self.backend is None:
             return
-        for surface in (self._plate, self._mask, self._buildings_surface, self._dot,
+        for surface in (self._plate, self._mask, self._buildings_surface, self._dot, self._marks_surface,
                         *self._unit_dots.values()):
             self._drop(surface)
+        self._marks_surface = None
         self._camera = None
         self._plate = None
         self._mask = None
@@ -299,7 +340,7 @@ class Minimap:
         ground = ground_rect(camera)
         if ground is None:
             return False
-        for surface in (self._plate, self._mask, self._buildings_surface):
+        for surface in (self._plate, self._mask, self._buildings_surface, self._marks_surface):
             self._drop(surface)
         size = plate_size(ground)
         started = time.perf_counter()
@@ -319,7 +360,46 @@ class Minimap:
         self._buildings_surface = None
         self._buildings_sig = None
         self._camera = camera
+        self._apply_explored()
+        self._bake_marks()
         return True
+
+    def _apply_explored(self):
+        record, grid = self._pending_explored, self._grid
+        self._pending_explored = None
+        if not record:
+            return
+        if [record.get(k) for k in ("x", "y", "cell", "cols", "rows")] != [grid.x, grid.y, grid.cell,
+                                                                            grid.cols, grid.rows]:
+            _log.warning("minimap: the explored record is of another ground, dropped")
+            return
+        try:
+            cells = zlib.decompress(base64.b64decode(record["cells"]))
+        except (KeyError, ValueError, zlib.error) as exc:
+            _log.warning("minimap: the explored record cannot be read (%s), dropped", exc)
+            return
+        if len(cells) != len(grid.explored):
+            _log.warning("minimap: the explored record is of another size, dropped")
+            return
+        grid.explored[:] = cells
+        self._reveal([i for i, seen in enumerate(grid.explored) if seen])
+
+    def _bake_marks(self):
+        """The crossing strips and spawn points on a plate-sized layer, kept until the next reset."""
+        self._drop(self._marks_surface)
+        if not self._lines and not self._spawns:
+            self._marks_surface = None
+            return
+        layer = pygame.Surface(self._size, pygame.SRCALPHA)
+        for colour, _width, points in self._lines:
+            pts = [world_to_widget(p, self._ground, self._size) for p in points]
+            if len(pts) >= 2:
+                pygame.draw.lines(layer, colour, False, pts, _MARK_LINE_PX)
+        for point in self._spawns:
+            centre = world_to_widget(point, self._ground, self._size)
+            pygame.draw.circle(layer, _DOT_RING, centre, _SPAWN_MARK_RADIUS)
+            pygame.draw.circle(layer, _SPAWN_MARK, centre, _SPAWN_MARK_RADIUS - 1)
+        self._marks_surface = layer
 
     def _reveal(self, indices):
         cols = self._grid.cols
