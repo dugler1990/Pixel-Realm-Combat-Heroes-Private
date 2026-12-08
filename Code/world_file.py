@@ -233,13 +233,85 @@ class World:
         """"frostreach/07/02" -> "Frostreach 07/02"."""
         return piece_name(piece)
 
-    def start(self):
+    def start(self, hero_class=None):
         """Where a new journey starts: (piece, place). Place "player_spawn" is the level's own player
-        spawn. None when the world file names no start, or a piece it does not hold."""
+        spawn. A hero class (the hero record's "class", a class folder) with a row of its own under
+        "by_class" (by the folder's name) starts there. None when the world file names no start, or a
+        piece it does not hold."""
         row = self.data.get("start")
-        if not row or row.get("piece") not in self.levels:
+        if not row:
+            return None
+        if hero_class:
+            name = os.path.basename(os.path.normpath(str(hero_class)))
+            row = (row.get("by_class") or {}).get(name) or row
+        if row.get("piece") not in self.levels:
             return None
         return row["piece"], row.get("at", "player_spawn")
+
+    # -- spawn points --
+
+    def spawn_points(self, piece):
+        """The piece's spawn points, in its game px: a list of SpawnPoint."""
+        rows = (self.data.get("spawn_points") or {}).get(piece) or []
+        return [SpawnPoint(piece, row["id"], row.get("name") or row["id"], row["at_game_px"]) for row in rows]
+
+    def spawn_point(self, piece, point_id):
+        """The piece's spawn point with this id, or None."""
+        return next((p for p in self.spawn_points(piece) if p.id == point_id), None)
+
+    # -- the world map --
+
+    def to_world_px(self, piece, p):
+        """A position in `piece`'s game px, in world-map px."""
+        row = self.levels[piece]["game_to_world_px"]
+        return (row["x"][0] * p[0] + row["x"][1], row["y"][0] * p[1] + row["y"][1])
+
+    def plan_outline_world_px(self, piece):
+        """The piece's outline from the split plan, in world-map px."""
+        return [self.to_world_px(piece, p) for p in self.levels[piece].get("plan_outline_game_px", [])]
+
+    def world_map_files(self):
+        """(picture path, areas csv path) of the region's world map, or None when the file names none."""
+        row = self.data.get("world_map")
+        if not row or self.path is None:
+            return None
+        folder = os.path.dirname(self.path)
+        return os.path.join(folder, row["picture"]), os.path.join(folder, row["areas"])
+
+
+class SpawnPoint:
+    """Where a hero on a journey comes back after death (PLAN_step5_world_map.md 3): a point in its
+    level's game px, with an id lasting across saves and a name."""
+
+    def __init__(self, piece, point_id, name, at):
+        self.piece = piece
+        self.id = point_id
+        self.name = name
+        self.at = (float(at[0]), float(at[1]))
+
+    def __repr__(self):
+        return f"SpawnPoint({self.piece!r}, {self.id!r}, {self.at})"
+
+
+class Area:
+    """One area of the region's area plan: its id ("07"), name and outline in world-map px."""
+
+    def __init__(self, area_id, name, points):
+        self.id = area_id
+        self.name = name
+        self.points = points
+
+
+def load_areas(path):
+    """The areas of an area plan csv (id, name, core_polygon_points_px as "x:y|x:y|...")."""
+    import csv
+    out = []
+    with open(path, encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            points = [tuple(float(v) for v in pair.split(":")) for pair in row["core_polygon_points_px"].split("|")
+                      if pair]
+            out.append(Area(row["id"], row["name"], points))
+    return out
 
 
 def piece_name(piece):

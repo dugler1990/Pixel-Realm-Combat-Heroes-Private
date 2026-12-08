@@ -4,8 +4,30 @@
   "area": "07",
   "start": {
     "piece": "frostreach/07/01",
-    "at": "player_spawn"
+    "at": "player_spawn",
+    "by_class": {
+      "Orange_Wizard": {"piece": "frostreach/07/01", "at": "player_spawn"},
+      "barb": {"piece": "frostreach/07/01", "at": "player_spawn"},
+      "barb_small": {"piece": "frostreach/07/01", "at": "player_spawn"}
+    }
   },
+  "world_map": {
+    "picture": "Generated_image the one.png",
+    "areas": "proposed_25_level_areas.csv",
+    "note": "world map px: the picture's px; areas: core_polygon_points_px of the area plan; both in this file's folder"
+  },
+  "spawn_points": {
+    "frostreach/07/01": [
+      {"id": "start", "name": "Frostreach 07/01 spawn", "at_game_px": [1810, 5793]}
+    ],
+    "frostreach/07/02": [
+      {"id": "start", "name": "Frostreach 07/02 spawn", "at_game_px": [13000, 4800]}
+    ],
+    "frostreach/07/03": [
+      {"id": "start", "name": "Frostreach 07/03 spawn", "at_game_px": [11400, 6075]}
+    ]
+  },
+  "spawn_points_note": "per piece, in its game px; one per level for now, at the level's own player spawn (map.tmx player_spawn)",
   "made_by": "C:\\Users\\Douglas\\AppData\\Local\\Temp\\claude\\s\\198256304114\\scratchpad\\area07\\world\\measure.py",
   "spaces": {
     "game_px": "a level's own map px (map.tmx width*tilewidth x height*tileheight)",

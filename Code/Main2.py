@@ -882,7 +882,7 @@ class Game:
         """Adventure -> New, after the hero and attribute screens: a new slot, the hero named after his
         class, the journey in the world's starting level at its own player spawn, saved at once."""
         world = world_file.find_world(ADVENTURE_WORLD)
-        start = world.start() if world is not None else None
+        start = world.start(self.player_selection.selected_player_info_dir) if world is not None else None
         if start is None:
             self._back_to_menu_with(f"No starting level for {ADVENTURE_WORLD!r} in its world file.")
             return
