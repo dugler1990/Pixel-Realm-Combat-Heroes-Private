@@ -87,6 +87,9 @@ class Game:
         self._slot_to_open = None
         self.adventure_pending = False
         self.journey_progress = None
+        # The journey's level records (Level4.write_state), by piece: the slot's, then each level as it
+        # was left this session. A level entered reads its record from here.
+        self.journey_levels = {}
         # Online play (Play online): the Nakama session, the lobby websocket, and the
         # four screens. The network calls live here; the screens are pure UI.
         self.online = None
@@ -526,10 +529,11 @@ class Game:
 
 
 
-    def start_level(self, session, dev_restore=None, hero=None, world_clock=None):
+    def start_level(self, session, dev_restore=None, hero=None, world_clock=None, level_record=None):
         """Build the session's level with `hero` (a hero record, hero_record.py) in it. No record: a new
         hero from the hero and attribute screens, a copy, so what happens to him in the level stays there.
-        `world_clock`: the Weather of the level he came from, kept (a border crossing)."""
+        `world_clock`: the Weather of the level he came from, kept (a border crossing). `level_record`:
+        the level's state as it was left (Level4.write_state); None: the level as its map builds it."""
         level_number = session.level
         if dev_restore:
             player_info_dir = dev_restore['player_info_dir']
@@ -571,6 +575,8 @@ class Game:
                 hero=hero,
                 world_clock=world_clock,
             )
+            if level_record is not None:
+                self.level.read_state(level_record)
             self._crossing_latch = world_file.CrossingLatch()
             if dev_restore and player_position is not None:
                 self.level.player.rect.topleft = tuple(player_position)
@@ -765,14 +771,16 @@ class Game:
         hero = hero_record.write(level.player, hero_id=before.get("id"), revision=before.get("revision", 0),
                                  name=before.get("name"))
         clock = level.weather
+        # The level left, as it is now: frozen until he comes back.
+        self.journey_levels[piece] = level.write_state()
         arrival = world.arrival(piece, neighbour, feet, CROSSING_ARRIVAL_MARGIN_PX)
         self.gate.show_shut()
         del level
         self._release_level()
         self.start_level(Journey(world.id, neighbour, world.level_number(neighbour), slot=self.session.slot),
-                         hero=hero, world_clock=clock)
+                         hero=hero, world_clock=clock, level_record=self.journey_levels.get(neighbour))
         place_feet(self.level.player, arrival)
-        self._save_journey()   # autosave on a crossing (a journey with a save slot)
+        self._save_journey(also=(piece,))   # autosave on a crossing, the level left with it
 
     def _release_level(self):
         """Drop the level before the next is built: every reference Main2 holds, the GPU textures made for
@@ -857,8 +865,11 @@ class Game:
             piece, position = start[0], None
         clock = progress.get("world_clock")
         self.journey_progress = progress
+        self.journey_levels = {key[len(save_store.LEVEL_PREFIX):]: data for key, data in records.items()
+                               if key.startswith(save_store.LEVEL_PREFIX)}
         self.start_level(Journey(world.id, piece, world.level_number(piece), slot=slot), hero=hero,
-                         world_clock=Weather.from_record(clock) if clock else None)
+                         world_clock=Weather.from_record(clock) if clock else None,
+                         level_record=self.journey_levels.get(piece))
         if position is not None:
             place_feet(self.level.player, position)
 
@@ -882,6 +893,7 @@ class Game:
         hero["id"], hero["revision"] = uuid.uuid4().hex, 0
         slot = self.saves.new_slot()
         self.journey_progress = {"world": world.id, "visited": [], "story_flags": {}, "scores": {}}
+        self.journey_levels = {}
         self.start_level(Journey(world.id, piece, world.level_number(piece), slot=slot), hero=hero)
         self._save_journey()
 
@@ -899,13 +911,17 @@ class Game:
         self._death_to_start_menu()
         self.start_menu.notice = notice
 
-    def _save_journey(self):
-        """A journey with a save slot: the hero and the progress, as one commit (the slot's level records
-        stay). Not for a dead hero: his slot keeps the last save. True when written."""
+    def _save_journey(self, also=()):
+        """A journey with a save slot: the hero, the progress and the level he is in, with the records of
+        the pieces in `also` (the level just left on a crossing), as one commit; the slot's other level
+        records stay. Not for a dead hero: his slot keeps the last save. True when written."""
         session, level = self.session, self.level
-        if not isinstance(session, Journey) or session.slot is None or level is None:
+        if not isinstance(session, Journey) or level is None:
             return False
         if getattr(level, "player_dead", False):
+            return False
+        self.journey_levels[session.piece] = level.write_state()
+        if session.slot is None:
             return False
         before = level.hero or {}
         hero = hero_record.write(level.player, hero_id=before.get("id"), revision=before.get("revision", 0) + 1,
@@ -918,8 +934,12 @@ class Game:
                         visited=visited, world_clock=level.weather.to_record())
         progress.setdefault("story_flags", {})
         progress.setdefault("scores", {})
+        records = {save_store.HERO: hero, save_store.PROGRESS: progress}
+        for piece in (session.piece,) + tuple(also):
+            if piece in self.journey_levels:
+                records[save_store.level_key(piece)] = self.journey_levels[piece]
         try:
-            self.saves.commit(session.slot, {save_store.HERO: hero, save_store.PROGRESS: progress})
+            self.saves.commit(session.slot, records)
         except (OSError, save_store.SaveError) as exc:
             print(f"[save] slot {session.slot} not saved: {exc}", flush=True)
             return False
