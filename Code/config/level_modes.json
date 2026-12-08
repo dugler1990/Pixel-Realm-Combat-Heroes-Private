@@ -1,0 +1,57 @@
+{
+  "_about": "Single map modes (docs/game_modes/PLAN_step6_modes.md). match_rules.py reads it. 'levels': per level number, the modes it offers besides Skirmish, the heart's centre and the wave entry directions (degrees, 0 = east, 90 = south, screen y down), in the level's game px. A level not listed offers Skirmish only. 'land_outline_game_px': only for a level not in a world file (the world file's land is used otherwise); traced from its background.png at 1/10 (RGB sum > 40, holes filled), simplified 20 game px.",
+  "numbers": {
+    "heart_health": 1000,
+    "arcade_seconds": 300,
+    "score_table_size": 10,
+    "revives": 3,
+    "revive_after_s": 5,
+    "endless_growth": 0.25,
+    "max_wave_enemies": 60,
+    "entry_distance_px": 2000,
+    "group_columns": 5,
+    "group_step_px": 48,
+    "points": {"kill": "experience", "wave_cleared": 100}
+  },
+  "waves": [
+    {"at_s": 20, "groups": [
+      {"type": "ice_ghost", "count": 4, "entry": 0},
+      {"type": "spirit", "count": 4, "entry": 1}]},
+    {"at_s": 80, "groups": [
+      {"type": "ice_ghost", "count": 4, "entry": 0},
+      {"type": "spirit", "count": 4, "entry": 1},
+      {"type": "raccoon", "count": 2, "entry": 0},
+      {"type": "raccoon", "count": 2, "entry": 1}]},
+    {"at_s": 140, "groups": [
+      {"type": "ice_ghost", "count": 4, "entry": 0},
+      {"type": "ice_ghost", "count": 4, "entry": 1},
+      {"type": "spirit", "count": 4, "entry": 0},
+      {"type": "raccoon", "count": 4, "entry": 1}]},
+    {"at_s": 200, "groups": [
+      {"type": "ice_ghost", "count": 5, "entry": 0},
+      {"type": "spirit", "count": 5, "entry": 1},
+      {"type": "raccoon", "count": 4, "entry": 0},
+      {"type": "raccoon", "count": 5, "entry": 1},
+      {"type": "ice_mage", "count": 1, "entry": 0}]},
+    {"at_s": 260, "groups": [
+      {"type": "ice_ghost", "count": 6, "entry": 0},
+      {"type": "ice_ghost", "count": 6, "entry": 1},
+      {"type": "spirit", "count": 4, "entry": 0},
+      {"type": "raccoon", "count": 6, "entry": 1},
+      {"type": "ice_mage", "count": 1, "entry": 0},
+      {"type": "ice_mage", "count": 1, "entry": 1}]}
+  ],
+  "levels": {
+    "15": {"modes": ["stronghold", "endless_stronghold", "arcade"],
+           "heart": [13300, 4800], "entry_directions_deg": [0, 180]},
+    "16": {"modes": ["stronghold", "endless_stronghold", "arcade"],
+           "heart": [2110, 5793], "entry_directions_deg": [345, 10]},
+    "17": {"modes": ["stronghold", "endless_stronghold", "arcade"],
+           "heart": [11700, 6075], "entry_directions_deg": [0, 180]},
+    "18": {"modes": ["stronghold", "endless_stronghold", "arcade"],
+           "heart": [8890, 5220], "entry_directions_deg": [0, 180],
+           "land_outline_game_px": [[[50, 60], [1660, 6710], [7320, 12140], [8150, 12230], [22490, 10420],
+                                     [21930, 9760], [20740, 8460], [20030, 7210], [17490, 4740],
+                                     [13510, 5130], [11220, 3510]]]}
+  }
+}

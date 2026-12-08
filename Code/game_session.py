@@ -7,8 +7,12 @@ other at their borders (Main2). The save slot joins it with the save.
 from dataclasses import dataclass
 
 SKIRMISH = "skirmish"      # with no opponents: free play
-STRONGHOLD = "stronghold"
-ARCADE = "arcade"
+STRONGHOLD = "stronghold"  # a fixed set of waves at the heart, won by surviving them
+ENDLESS = "endless_stronghold"   # the waves repeat, larger each round, until the heart falls
+ARCADE = "arcade"          # score against the clock; death ends the run
+
+# What the mode list shows.
+MODE_NAMES = {SKIRMISH: "Skirmish", STRONGHOLD: "Stronghold", ENDLESS: "Endless Stronghold", ARCADE: "Arcade"}
 
 FRESH = "fresh"            # every hero starts equal
 CARRIED = "carried"        # you bring your saved hero

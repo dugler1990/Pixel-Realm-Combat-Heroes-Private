@@ -284,8 +284,13 @@ def spawn_mark_surface(radius=SPAWN_POINT_RADIUS_PX, colour=SPAWN_MARK_COLOUR):
 
 
 class Level4:
-    def __init__(self, input_manager, selected_player_info_dir, layouts_dir, player_stats, level_number=None, game_settings=None, backend=None, is_server=False, mesh_pack=None, hero=None, world_clock=None):
+    def __init__(self, input_manager, selected_player_info_dir, layouts_dir, player_stats, level_number=None, game_settings=None, backend=None, is_server=False, mesh_pack=None, hero=None, world_clock=None, rules=None, show_crossings=True):
         self.level_number = level_number
+        # The mode's rules (match_rules.py); None: no mode rules (Skirmish, a journey).
+        self.rules = rules
+        self._hero_down_told = False
+        # The crossing strips' red line and the spawn points' marks are drawn (a journey); not in a match.
+        self.show_crossings = show_crossings
         # The Weather of the level he came from (a border crossing): the world's clock and weather go on
         # instead of starting again. None: a new Weather.
         self.world_clock = world_clock
@@ -330,6 +335,8 @@ class Level4:
             # The crossing strips' red line and the spawn points, on the minimap too.
             self.minimap.set_marks(self.layout_manager.visible_sprites.ground_lines,
                                    [p.at for p in self.spawn_points])
+        if self.rules is not None:
+            self.rules.start(self)
 
 
     def _player_spawn(self):
@@ -670,12 +677,11 @@ class Level4:
         from land_edge import LandEdge
         self.land_edge = LandEdge.for_level(self.layouts_dir)
         self.layout_manager.land_wall_items = self.land_edge.wall_items if self.land_edge is not None else []
-        # The red line along each crossing strip, on the ground.
-        self.layout_manager.visible_sprites.ground_lines = (
-            self.land_edge.red_lines() if self.land_edge is not None else [])
+        # The red line along each crossing strip, on the ground. Not in a match: crossing is journeys only.
+        shown = self.land_edge is not None and getattr(self, "show_crossings", True)
+        self.layout_manager.visible_sprites.ground_lines = self.land_edge.red_lines() if shown else []
         # A journey's spawn points (the world file), each a mark drawn on the ground.
-        self.spawn_points = (self.land_edge.world.spawn_points(self.land_edge.piece)
-                             if self.land_edge is not None else [])
+        self.spawn_points = self.land_edge.world.spawn_points(self.land_edge.piece) if shown else []
         mark = spawn_mark_surface() if self.spawn_points else None
         self.layout_manager.visible_sprites.ground_marks = [(mark, p.at) for p in self.spawn_points]
 
@@ -2692,8 +2698,12 @@ class Level4:
             # CS-fix: in multiplayer the SERVER owns enemy spawning (it runs the
             # map's spawn areas), so the client does NOT -- this also stops the
             # per-client (unsynced) neutral spawns. Singleplayer is unchanged.
-            if getattr(self, "mp_client", None) is None and not TEST_SUITE_RUNTIME.enabled:
+            # A mode's rules turn them off too (match_rules.MatchRules.spawn_areas).
+            if (getattr(self, "mp_client", None) is None and not TEST_SUITE_RUNTIME.enabled
+                    and (self.rules is None or self.rules.spawn_areas)):
                 self.layout_manager.spawner.handle_spawn_areas(self._spawn_area_reference(), dt_real)
+            if self.rules is not None:
+                self.rules.tick(self, dt_real)
             # Check for and update enemy sprites specifically
             if not self.is_server:
                 self.ui.display(self.player)

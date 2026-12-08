@@ -14,8 +14,9 @@ from Settings import *
 from Level4_tmxdev import Level4
 from StartMenu import StartMenu
 import gc
-from game_session import Journey, Match
+from game_session import SKIRMISH, Journey, Match
 import hero_record
+import match_rules
 import hero_rules
 import journey
 import save_store
@@ -158,7 +159,8 @@ class Game:
 
     def _bootstrap_start_level(self, number):
         """PRCH_START_LEVEL (Settings): straight into level `number` with the first hero, as a journey
-        when the level is in a world file (Adventure is not open yet), else as a match."""
+        when the level is in a world file (Adventure is not open yet), else as a match. With PRCH_START_MODE:
+        a match in that mode."""
         if not unlocked_player_directory:
             raise RuntimeError("PRCH_START_LEVEL needs at least one selectable player.")
         from PlayerSelection import unlocked_player_mesh_packs
@@ -175,10 +177,10 @@ class Game:
         self.in_start_menu = False
         self.in_player_selection = False
         self.in_level_selection = False
-        session = Match(level=number)
+        session = Match(level=number, mode=START_MODE or SKIRMISH)
         layout = LEVEL_TO_LAYOUT.get(number)
         found = world_file.find_level(layout) if layout else None
-        if found is not None:
+        if found is not None and not START_MODE:
             world, piece = found
             session = Journey(world.id, piece, number)
         self.start_level(session)
@@ -576,6 +578,9 @@ class Game:
             # A level already here (Restart, a crossing) goes before the next is built.
             self._release_level()
             self._textures_before_level = self.backend.resident_keys()
+            # A match's mode rules (none for Skirmish); a match draws no crossing line or spawn marks.
+            in_match = isinstance(session, Match)
+            rules = match_rules.rules_for(session.mode, level_number) if in_match else None
             self.level = Level4(
                 self.input_manager,
                 player_info_dir,
@@ -587,6 +592,8 @@ class Game:
                 mesh_pack=mesh_pack,
                 hero=hero,
                 world_clock=world_clock,
+                rules=rules,
+                show_crossings=not in_match,
             )
             if level_record is not None:
                 self.level.read_state(level_record)
