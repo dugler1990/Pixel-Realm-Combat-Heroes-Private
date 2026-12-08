@@ -52,6 +52,9 @@ DEV_STATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.dev_
 # The world a new Adventure journey is in (its world file names the starting level). Until the world map.
 ADVENTURE_WORLD = "frostreach/07"
 
+# On the shut gate when he dies on a journey.
+YOU_DIED = "You died"
+
 class Game:
     def __init__(self):
         pygame.init()
@@ -736,10 +739,58 @@ class Game:
             self._end_match(end_reason)
             return
         if getattr(self.level, "player_dead", False):
-            self.set_state("death_menu")
+            if isinstance(self.session, Journey):
+                self._journey_death()       # no death menu on a journey: back at his last spawn point
+            else:
+                self.set_state("death_menu")
             return
         self._check_crossing()
         self._check_spawn_point()
+
+    # -- death on a journey (PLAN_step5_world_map.md 4) ----------------------------------------------------
+
+    def _journey_death(self):
+        """The gate shuts on "You died"; behind it he comes back (_respawn)."""
+        if self.gate.busy:
+            return
+        self.gate.start(self._draw_level_still, self._respawn, caption=YOU_DIED)
+
+    def _respawn(self):
+        """Run while the gate is shut: the level he died in written as it is; the hero alive at his last
+        spawn point with full health and energy, his conditions as he fell, the rest kept; that level
+        built first when it is another one; deaths +1; then the journey saved (never while dead)."""
+        self.gate.show_shut()
+        level, session = self.level, self.session
+        player = level.player
+        world = world_file.find_world(session.world)
+        target = None
+        if world is not None:
+            target = journey.respawn_target(world, self.journey_progress,
+                                            lambda p: world_file.level_built(world, p),
+                                            (level.hero or {}).get("class"))
+        piece, at = target if target is not None else (session.piece, None)
+        hero_rules.count_death(player)
+        hero_rules.revive(player)
+        hero_record.restore_afflictions(player, getattr(player, "afflictions_at_death", None) or {})
+        player.afflictions_at_death = None
+        level.player_dead = False
+        died_in = session.piece
+        self.journey_levels[died_in] = level.write_state()
+        if piece == died_in:
+            place_feet(player, at if at is not None else level._player_spawn())
+        else:
+            before = level.hero or {}
+            hero = hero_record.write(player, hero_id=before.get("id"), revision=before.get("revision", 0),
+                                     name=before.get("name"))
+            clock = level.weather
+            del level, player
+            self._release_level()
+            self.start_level(Journey(world.id, piece, world.level_number(piece), slot=session.slot),
+                             hero=hero, world_clock=clock, level_record=self.journey_levels.get(piece))
+            if at is not None:
+                place_feet(self.level.player, at)
+        self._spawn_latch = world_file.CrossingLatch()   # standing on the point he came back to
+        self._save_journey(also=(died_in,) if piece != died_in else ())
 
     def _check_spawn_point(self):
         """On a journey: walking onto a spawn point makes it his last spawn point (in its level and in
@@ -823,11 +874,8 @@ class Game:
             action = "main_menu"
         # Restart and main menu go through the gate; a level is built while it is shut.
         if action == "restart":
-            if isinstance(self.session, Journey) and self.session.slot is not None:
-                # A journey with a save: back to the slot's last save (spawn points are a later step).
-                slot = self.session.slot
-                self.gate.start(self.death_menu.draw, lambda: self._restart_from_save(slot))
-            elif self.session is not None:
+            # A match only: on a journey there is no death menu (_journey_death).
+            if self.session is not None:
                 session = self.session
                 self.gate.start(self.death_menu.draw, lambda: self.start_level(session))
         elif action == "main_menu" and in_match:
@@ -920,15 +968,6 @@ class Game:
         self.journey_levels = {}
         self.start_level(Journey(world.id, piece, world.level_number(piece), slot=slot), hero=hero)
         self._save_journey()
-
-    def _restart_from_save(self, slot):
-        """Death on a journey: the slot's last save, as Continue."""
-        try:
-            records = self.saves.read(slot)
-        except save_store.SaveError as exc:
-            self._back_to_menu_with(str(exc))
-            return
-        self._resume_journey(slot, records)
 
     def _back_to_menu_with(self, notice):
         _game_flow_log.debug("adventure: %s", notice)

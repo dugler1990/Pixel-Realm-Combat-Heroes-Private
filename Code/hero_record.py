@@ -134,6 +134,24 @@ def apply(record, player, make_item, now=None):
     return player
 
 
+def afflictions(player, now=None):
+    """His conditions, venoms and warmth as plain data (as in a record). Death drops them from a body
+    (Entity.die), so the player keeps this copy from the moment he falls, for a journey's respawn."""
+    now = _now(now)
+    return {"conditions": _conditions_out(player, getattr(player, "level", None), now),
+            "venoms": _venom().carried(player, now),
+            "warmth": _temperature().carried(player, now)}
+
+
+def restore_afflictions(player, data, now=None):
+    """Put `afflictions` back on a live hero."""
+    now = _now(now)
+    _conditions_in(player, data.get("conditions") or [], now)
+    _venom().carry_in(player, data.get("venoms") or {}, now)
+    if data.get("warmth"):
+        _temperature().carry_in(player, data["warmth"], now)
+
+
 # --- inside -----------------------------------------------------------------------------------------
 
 def _rules():

@@ -725,6 +725,14 @@ class BasePlayer(Entity):
         key = self.upgrade_stat_order[index]
         return self.stats.get(key, self.max_stats.get(key, 0))
 
+    def die(self):
+        """As every body; first his conditions, venoms and warmth are kept as they were
+        (`afflictions_at_death`), since dying drops them and a journey brings him back with them."""
+        if not self.is_dead:
+            import hero_record
+            self.afflictions_at_death = hero_record.afflictions(self)
+        super().die()
+
     def on_death(self):
         """The player stays on screen, dead (`is_dead`, set by die): co-op and the level read it."""
         self.health = 0

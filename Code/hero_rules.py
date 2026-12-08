@@ -124,6 +124,17 @@ def set_levels_visited(player, count):
     counters(player)["levels_visited"] = int(count)
 
 
+# --- death on a journey -----------------------------------------------------------------------------
+
+def revive(player):
+    """Back from death at a spawn point (a journey): alive, health and energy full. Everything else he
+    had stays (experience, gold, items, gear, wounds); his conditions are put back from what he had the
+    moment he fell (hero_record.afflictions, kept by Player.die). No penalty for now."""
+    player.is_dead = False
+    player.health = player.stats["health"]
+    player.energy = player.stats["energy"]
+
+
 # --- pickups --------------------------------------------------------------------------------------
 
 def gold_of(item):
