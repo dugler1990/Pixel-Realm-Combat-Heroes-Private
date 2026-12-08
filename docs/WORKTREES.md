@@ -84,6 +84,19 @@ git branch -d feat/<task>
 
 Removing the folder deletes only the hard links; the art stays in the main folder.
 
+## Where assets live
+
+Pictures, video and built level folders (`levels/...`), tracked or not. Agreed with Douglas 2026-12-07.
+
+1. Assets live in the main folder. One built elsewhere is put there as soon as it is noticed.
+2. Every other folder only links to them (hard links, as `tools/worktree_new.py` makes).
+3. A new level is published straight into the main folder.
+4. Putting an asset into the main folder and linking it back needs no go-ahead: it changes nothing
+   git tracks. A hard link is the same file under a second name; neither is "the copy".
+
+A level folder not yet in `.gitignore` on the main folder's branch shows there as untracked until
+its branch is merged.
+
 ## Rules
 
 - Before editing, run `git branch --show-current` and check you're in your own folder.
