@@ -32,6 +32,7 @@ from game_settings import GameSettings
 from SettingsMenu import SettingsMenu
 from DeathMenu import DeathMenu
 from GameMenu import GameMenu
+from WorldMap import WorldMap
 from level_layouts import LEVEL_NAMES
 from benchmark_runtime import BENCHMARK_RUNTIME
 from rts_validation_runtime import RTS_VALIDATION_RUNTIME
@@ -119,6 +120,8 @@ class Game:
         self.level_selection = LevelSelection(self, self.input_manager)
         self.death_menu = DeathMenu(self, self.input_manager)
         self.game_menu = GameMenu(self, self.input_manager)   # Esc in a level
+        self.world_map = WorldMap(self, self.input_manager)   # after Continue / Load
+        self._map_slot = None                                 # (slot, records) the world map is for
         #self.player_configuration = PlayerConfiguration(self, self.input_manager)    
         self.in_level_selection = False  # New state for level selection
         self.session = None  # what is being played (game_session)
@@ -628,6 +631,8 @@ class Game:
             self._draw_player_configuration()
         elif state in ("level_selection", "level_grow"):
             self.level_selection.draw()
+        elif state == "world_map":
+            self.world_map.draw()
         else:
             screen = {
                 "online_signin": self.signin_screen,
@@ -657,12 +662,11 @@ class Game:
             return
         self.start_menu.draw()
         if self._slot_to_open is not None:
-            # Continue / Load: the gate closes over the title, the slot's level is built behind it.
+            # Continue / Load: the world map, on his current level; the gate closes over the title.
             slot, records = self._slot_to_open
             self._slot_to_open = None
-            piece = (records.get(save_store.PROGRESS) or {}).get("piece")
-            self.gate.start(self.start_menu.draw, lambda: self._resume_journey(slot, records),
-                            caption=world_file.piece_name(piece) if piece else None)
+            if self._open_world_map(slot, records):
+                self.gate.start(self.start_menu.draw)
             return
         if not self.in_start_menu:
             self.set_state("player_selection")
@@ -963,7 +967,7 @@ class Game:
 
     def open_slot(self, slot):
         """Continue / Load (StartMenu): read the slot now, so a save that cannot be loaded says why in
-        the menu; the level is built behind the gate (_state_start_menu)."""
+        the menu; then the world map (_state_start_menu)."""
         try:
             records = self.saves.read(slot)
         except save_store.SaveError as exc:
@@ -972,26 +976,64 @@ class Game:
         self.start_menu.notice = ""
         self._slot_to_open = (slot, records)
 
-    def _resume_journey(self, slot, records):
-        """Build the level the slot stands in with its hero, stand him where he stood, the world clock as
-        it was. Run while the gate is shut."""
-        self.gate.show_shut()
-        progress = dict(records.get(save_store.PROGRESS) or {})
+    def _journey_records(self, slot, records):
+        """(world, records without the pieces the game no longer has, hero) of a slot, or None (the menu
+        says why)."""
+        progress = records.get(save_store.PROGRESS) or {}
         hero = records.get(save_store.HERO)
         world = world_file.find_world(progress.get("world"))
         if world is None or hero is None:
             self._back_to_menu_with(f"This save's world {progress.get('world')!r} is not in the game.")
+            return None
+        return world, save_store.drop_unknown_pieces(records, set(world.levels)), hero
+
+    def _open_world_map(self, slot, records):
+        """The world map for a slot just read, on his current level. False when the save cannot go on."""
+        found = self._journey_records(slot, records)
+        if found is None:
+            return False
+        world, records, _hero = found
+        self._map_slot = (slot, records)
+        self.world_map.open(world, records[save_store.PROGRESS], lambda p: world_file.level_built(world, p))
+        self.set_state("world_map")
+        return True
+
+    def _state_world_map(self, dt):
+        action = self.world_map.handle_events()
+        self.world_map.draw()
+        if action is None:
             return
-        records = save_store.drop_unknown_pieces(records, set(world.levels))
+        if action[0] == "back":
+            self._map_slot = None
+            self._back_to_start_menu()
+            self.start_menu.reset(on="Adventure")
+            self.gate.start(self.world_map.draw)
+        else:
+            slot, records = self._map_slot
+            piece = action[1]
+            self.gate.start(self.world_map.draw, lambda: self._resume_journey(slot, records, piece),
+                            caption=world_file.piece_name(piece))
+
+    def _resume_journey(self, slot, records, piece=None):
+        """Build `piece` (picked on the world map; None: the level the slot stands in) with the slot's hero,
+        the world clock as it was. In his current level he stands where he stood; in another, at its last
+        spawn point he walked onto, else where he last arrived, else its own start (journey.entry_point).
+        Run while the gate is shut."""
+        self.gate.show_shut()
+        found = self._journey_records(slot, records)
+        if found is None:
+            return
+        world, records, hero = found
         progress = dict(records[save_store.PROGRESS])
-        piece, position = progress.get("piece"), progress.get("position")
+        piece = piece or progress.get("piece")
         if piece not in world.levels or not world_file.level_built(world, piece):
             _game_flow_log.debug("save: level %r is not in the game; the journey goes on from the start", piece)
-            start = world.start()
+            start = world.start(hero.get("class"))
             if start is None:
                 self._back_to_menu_with(f"This save's level {piece!r} is not in the game.")
                 return
-            piece, position = start[0], None
+            piece = start[0]
+        _kind, position = journey.entry_point(world, progress, piece)
         clock = progress.get("world_clock")
         self.journey_progress = progress
         self.journey_levels = {key[len(save_store.LEVEL_PREFIX):]: data for key, data in records.items()
