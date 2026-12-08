@@ -460,6 +460,12 @@ Open:
   - Open (Douglas): spawn areas keep their timers, so killed enemies never return by id, but an
     area still spawns new enemies when its timer fires. Stopping that is a new rule.
   - Left out: bases, units, resources, neutrals, flyers, traps, enemy facing / conditions.
+- 2026-12-08: Douglas played it by hand: works. Settled: spawn areas keep refilling on their timer
+  (as now); crossing numbers (300 / 150 / 10 px) fine; a save in a removed level resumes at the
+  start. Wanted: an in-game way to exit to the menu; death counts and other hero stats kept.
+- 2026-12-08: correction: a minimap exists, on branch `feature/minimap-fog` (81a9271c, 7 Nov,
+  `Code/minimap.py` with fog of war, a Map page in settings, tests), never merged into `main`.
+  Section 2's "No minimap" was read on `main` only. Step 5's plan: `PLAN_step5_world_map.md`.
 
 ## Tried and dropped
 
