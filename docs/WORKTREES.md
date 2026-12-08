@@ -78,6 +78,14 @@ git merge --no-ff feat/<task> -m "Merge feat/<task> into main."
 git push origin main
 ```
 
+Then bring the main folder up to the new main. It sits on main's commit, not on the branch (git allows a branch
+in one folder only, and `..\Pixel-Realm-main` has it); nobody commits in the main folder. If git refuses because
+of uncommitted changes there, stop and tell the user: never discard them.
+
+```powershell
+git -C C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Private switch --detach main
+```
+
 ## 6. Remove the folder
 
 After the merge:
@@ -94,7 +102,8 @@ Removing the folder deletes only the hard links; the art stays in the main folde
 
 Pictures, video and built level folders (`levels/...`), tracked or not. Agreed with Douglas 2026-12-07.
 
-1. Assets live in the main folder. One built elsewhere is put there as soon as it is noticed.
+1. Assets live in the main folder (`C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Private`, on main's commit,
+   see step 5). One built elsewhere is put there as soon as it is noticed.
 2. Every other folder only links to them (hard links, as `tools/worktree_new.py` makes).
 3. A new level is published straight into the main folder.
 4. Putting an asset into the main folder and linking it back needs no go-ahead: it changes nothing
