@@ -261,6 +261,26 @@ DEV_STATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.dev_
 
 from level_layouts import LAYOUT_TO_LEVEL
 from minimap import Minimap
+from journey import SPAWN_POINT_RADIUS_PX
+
+# A spawn point's mark on the ground, drawn in code until a picture replaces it: a gold ring round a
+# faint gold disc, with a smaller ring inside.
+SPAWN_MARK_COLOUR = (240, 212, 138)
+
+
+def spawn_mark_surface(radius=SPAWN_POINT_RADIUS_PX, colour=SPAWN_MARK_COLOUR):
+    size = 2 * radius + 1
+    out = pygame.Surface((size, size), pygame.SRCALPHA)
+    c = (radius, radius)
+    pygame.draw.circle(out, (*colour, 60), c, radius)
+    pygame.draw.circle(out, (*colour, 230), c, radius, max(2, radius // 12))
+    pygame.draw.circle(out, (*colour, 170), c, radius * 2 // 3, max(1, radius // 25))
+    for k in range(4):   # four ticks across the inner ring
+        a = k * math.pi / 2 + math.pi / 4
+        p0 = (c[0] + math.cos(a) * radius * 0.4, c[1] + math.sin(a) * radius * 0.4)
+        p1 = (c[0] + math.cos(a) * radius * 0.9, c[1] + math.sin(a) * radius * 0.9)
+        pygame.draw.line(out, (*colour, 200), p0, p1, max(1, radius // 25))
+    return out
 
 
 class Level4:
@@ -649,6 +669,11 @@ class Level4:
         # The red line along each crossing strip, on the ground.
         self.layout_manager.visible_sprites.ground_lines = (
             self.land_edge.red_lines() if self.land_edge is not None else [])
+        # A journey's spawn points (the world file), each a mark drawn on the ground.
+        self.spawn_points = (self.land_edge.world.spawn_points(self.land_edge.piece)
+                             if self.land_edge is not None else [])
+        mark = spawn_mark_surface() if self.spawn_points else None
+        self.layout_manager.visible_sprites.ground_marks = [(mark, p.at) for p in self.spawn_points]
 
     def _bind_layout_heightmap(self):
         from terrain_height import try_load_chunk_00_01, world_scale_for_layout

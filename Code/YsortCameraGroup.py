@@ -96,6 +96,9 @@ class YSortCameraGroup(pygame.sprite.Group):
         # (colour, width, [world points]): lines painted on the ground, under the sprites; the red
         # line along a crossing strip (land_edge.py).
         self.ground_lines = []
+        # (surface, world centre): pictures laid flat on the ground, under the sprites; a journey's
+        # spawn points (Level4._build_land_edge).
+        self.ground_marks = []
         self.runtime_debug_effect_rects = DEBUG_DRAW_EFFECT_RECTS
         self.runtime_debug_player_highlight = DEBUG_DRAW_MASKS
         self.runtime_debug_faction_outlines = DEBUG_DRAW_FACTION_OUTLINES
@@ -383,6 +386,8 @@ class YSortCameraGroup(pygame.sprite.Group):
 
         if self.ground_lines:
             self._draw_ground_lines()
+        if self.ground_marks:
+            self._draw_ground_marks()
 
         # Shared wind mode keeps one base sway angle for visible grass; legacy mode
         # preserves the current position-dependent wave across the field.
@@ -619,6 +624,15 @@ class YSortCameraGroup(pygame.sprite.Group):
                 if not seen.colliderect(pygame.Rect(left, top, abs(b[0] - a[0]) + 1, abs(b[1] - a[1]) + 1)):
                     continue
                 self.backend.draw_line(colour, (a[0] - ox, a[1] - oy), (b[0] - ox, b[1] - oy), width)
+
+    def _draw_ground_marks(self):
+        """The ground_marks the camera can see, centred on their world points."""
+        ox, oy = self.offset.x, self.offset.y
+        view = pygame.Rect(ox, oy, self.window_width, self.window_height)
+        for surface, (cx, cy) in self.ground_marks:
+            rect = surface.get_rect(center=(round(cx), round(cy)))
+            if view.colliderect(rect):
+                self.backend.blit(surface, (rect.x - ox, rect.y - oy), cache_key=id(surface))
 
     #@profile
 

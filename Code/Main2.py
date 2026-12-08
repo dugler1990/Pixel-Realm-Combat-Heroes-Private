@@ -17,6 +17,7 @@ import gc
 from game_session import Journey, Match
 import hero_record
 import hero_rules
+import journey
 import save_store
 import uuid
 import world_file
@@ -117,6 +118,8 @@ class Game:
         self.session = None  # what is being played (game_session)
         # A journey's border crossings fire only after the hero has been out of every strip.
         self._crossing_latch = world_file.CrossingLatch()
+        # A spawn point counts once he has been off every spawn point since he arrived (as the crossing).
+        self._spawn_latch = world_file.CrossingLatch()
         self._textures_before_level = frozenset()  # resident GPU textures not the level's
         self.show_debug_info = SHOW_DEBUG_OVERLAY
 
@@ -579,6 +582,7 @@ class Game:
             if level_record is not None:
                 self.level.read_state(level_record)
             self._crossing_latch = world_file.CrossingLatch()
+            self._spawn_latch = world_file.CrossingLatch()
             if dev_restore and player_position is not None:
                 self.level.player.rect.topleft = tuple(player_position)
                 self.level.player.hitbox.topleft = tuple(player_position)
@@ -735,6 +739,20 @@ class Game:
             self.set_state("death_menu")
             return
         self._check_crossing()
+        self._check_spawn_point()
+
+    def _check_spawn_point(self):
+        """On a journey: walking onto a spawn point makes it his last spawn point (in its level and in
+        all) and autosaves, once each time he steps onto one (standing where he came back does not)."""
+        level = self.level
+        edge = getattr(level, "land_edge", None)
+        if (not isinstance(self.session, Journey) or edge is None or self.gate.busy
+                or not getattr(level, "spawn_points", None)):
+            return
+        point = journey.spawn_point_at(edge.world, edge.piece, feet_point(level.player))
+        if self._spawn_latch.step(point is not None):
+            self.journey_progress = journey.reach_spawn_point(self.journey_progress or {}, point)
+            self._save_journey()
 
     # -- border crossing (PLAN_game_modes.md 5.4) ----------------------------------------------------
 
@@ -782,6 +800,7 @@ class Game:
         self.start_level(Journey(world.id, neighbour, world.level_number(neighbour), slot=self.session.slot),
                          hero=hero, world_clock=clock, level_record=self.journey_levels.get(neighbour))
         place_feet(self.level.player, arrival)
+        self.journey_progress = journey.note_arrival(self.journey_progress or {}, neighbour, arrival)
         self._save_journey(also=(piece,))   # autosave on a crossing, the level left with it
 
     def _release_level(self):
