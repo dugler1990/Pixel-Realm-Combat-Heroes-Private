@@ -38,6 +38,7 @@ from Upgrade import Upgrade
 import copy
 import hero_record
 import hero_rules
+import level_state
 import os
 import sys
 import random
@@ -332,7 +333,9 @@ class Level4:
 
     def _lay_floor_items(self):
         """Items laid on the ground beside the player's spawn, per level (floor_items.json: level number -> item
-        ids), to pick up and try (walked over: picked up): a grid to the right of the spawn, centred on it."""
+        ids), to pick up and try (walked over: picked up): a grid to the right of the spawn, centred on it.
+        Laid on every build; a level record read after (read_state) takes them up again and puts back
+        those still there, so on a journey they are laid once per level."""
         if not os.path.isfile(self.FLOOR_ITEMS_PATH):
             return
         with open(self.FLOOR_ITEMS_PATH, encoding='utf-8') as fh:
@@ -351,7 +354,40 @@ class Level4:
                 continue
             row, col = divmod(n, self.FLOOR_ITEMS_PER_ROW)
             pos = [x0 + col * self.FLOOR_ITEMS_STEP, y0 + row * self.FLOOR_ITEMS_STEP]
-            self.layout_manager.add_item_visual(self.item_spawner.create_item(copy.deepcopy(cfg), pos))
+            item = self.item_spawner.create_item(copy.deepcopy(cfg), pos)
+            item.state_id = f"{level_state.FLOOR}{n}"
+            self.layout_manager.add_item_visual(item)
+
+    # -- level state (level_state.py; PLAN_game_modes.md 5.5) ------------------------------------------
+
+    def write_state(self):
+        """This level's state as plain data: what differs from its map (level_state.write)."""
+        return level_state.write(self)
+
+    def read_state(self, record):
+        """Put a record from write_state onto this level, built a moment ago. False when it is dropped
+        (another version of the level, or not a level record): the level stays as built."""
+        return level_state.read(self, record)
+
+    def state_version(self):
+        """The version of this level a record names: its map file and its world file entry, hashed."""
+        if getattr(self, "_state_version", None) is None:
+            edge = getattr(self, "land_edge", None)
+            entry = edge.world.levels.get(edge.piece) if edge is not None else None
+            self._state_version = level_state.level_version(os.path.join(self.layouts_dir, "map.tmx"), entry)
+        return self._state_version
+
+    def show_loot_container_opened(self, chest):
+        """A chest a level record says is open: open at once, as it was left; no loot rolled."""
+        if hasattr(chest, "prepare_for_open"):
+            chest.prepare_for_open()
+        chest.opened = True
+        lm = self.layout_manager
+        if chest in lm.environment_interactables:
+            lm.environment_interactables.remove(chest)
+        self._apply_loot_container_open_visual(chest, chest.rect.center, chest.rect.centerx, chest.rect.bottom)
+        if hasattr(chest, "finish_open"):
+            chest.finish_open()
 
     def start_map(self,
                   input_manager,
@@ -427,6 +463,8 @@ class Level4:
             else None
         )
         self.interaction_resolver = InteractionResolver(telemetry_sink=sink)
+        # Lasting ids for what is made in play (level_state.py): enemies spawned, items laid.
+        self.run_ids = level_state.RunIds()
 
 
         if layout_manager :
@@ -443,7 +481,8 @@ class Level4:
                 initialize_map_items_callback=self.initialize_map_items,  # Pass the method reference directly
                 benchmark_runtime=self.benchmark_runtime,
                 backend=self.backend,
-                )        
+                )
+        self.layout_manager.run_ids = self.run_ids
 
         # Level-wide caps for Spawner (read in Spawner.__init__ via getattr(level, "global_spawn_limits")).
         self.global_spawn_limits = {

@@ -48,6 +48,7 @@ from Entity import Entity
 from ItemVisual import ItemVisual
 from InteractableChest import InteractableChest
 from InteractableSeat import InteractableSeat
+from level_state import map_state_id
 from navigation.walk_grid_cache import WalkGridCache
 from rts.entities import DropoffBuilding, ResourceNode, RtsWorker
 from rts.registry import RtsWorldRegistry
@@ -307,6 +308,8 @@ class LayoutManager:
     def add_item_visual(self, item):
         """Wrap Item in ItemVisual and add to visible_sprites. Returns the visual
         (co-op tags it with a drop_id for shared-loot sync)."""
+        if getattr(item, "state_id", None) is None and getattr(self, "run_ids", None) is not None:
+            item.state_id = self.run_ids.next()   # laid in play: a lasting id (level_state.py)
         item_visual = ItemVisual(item=item, groups=[self.visible_sprites])
         self.visible_sprites.add(item_visual)
         return item_visual
@@ -1257,7 +1260,7 @@ class LayoutManager:
                         target_w,
                         target_h,
                     )
-                    InteractableChest(
+                    chest = InteractableChest(
                         (x_pos + dx, y_pos + dy),
                         [self.obstacle_sprites, self.visible_sprites],
                         self.environment_interactables,
@@ -1273,6 +1276,7 @@ class LayoutManager:
                         tmx_folder=getattr(self, "tmx_folder", None),
                         display_size=tuple(int(x) for x in disp),
                     )
+                    chest.state_id = map_state_id(getattr(object_, "id", None))
                     continue
                 if kind == "seat":
                     gw = object_.width * width_scaling_factor
@@ -1697,6 +1701,9 @@ class LayoutManager:
             )
             position = [float(x_px), float(y_px)]
             item = self.item_spawner.create_item(cfg, position)
+            item.state_id = map_state_id(getattr(obj, "id", None))
+            if item.state_id is not None:
+                self.map_item_ids.add(item.state_id)
             self.add_item_visual(item)
 
     def _extract_weight_map(self, data, key, config_name):
@@ -1978,6 +1985,8 @@ class LayoutManager:
             pos = (float(x_px) / float(TILESIZE), float(y_px) / float(TILESIZE))
             spawn_cfg = dict(config)
             spawn_cfg["pos"] = pos
+            # The map's object id: the enemy's lasting id in a level record (level_state.py).
+            spawn_cfg["_map_object_id"] = getattr(obj, "id", None)
 
             if spawn_cfg["kind"] == "enemy":
                 print(
@@ -2061,7 +2070,9 @@ class LayoutManager:
         # CS2: collected fresh each layout load -- the placed-enemy spawn spec a
         # multiplayer client uploads so the server can own the enemy sim.
         self.placed_enemy_spawns = []
-        #print(f"starting layout : {layout_path}")        
+        # The lasting ids of the items the map lays (level_state.py: which of them are gone).
+        self.map_item_ids = set()
+        #print(f"starting layout : {layout_path}")
         # Clear existing sprites from groups
         self.ground_sprites.empty()
         self.visible_sprites.empty()

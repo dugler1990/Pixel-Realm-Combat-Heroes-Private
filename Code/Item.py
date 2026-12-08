@@ -22,6 +22,9 @@ class Item:
         self.name = name
         self.description = description
         self.durability = None      # durability now; None: the base's max (wear comes later)
+        # Its lasting id while it lies in a level (level_state.py): "map:<object id>", "floor:<n>" or
+        # "run:<n>"; given when it is laid on the ground.
+        self.state_id = None
         self.pos = pos  # Position where the item should appear
         self.item_id = item_id
         self.item_type = item_type  # consumable / weapon / etc. from standard_items.json

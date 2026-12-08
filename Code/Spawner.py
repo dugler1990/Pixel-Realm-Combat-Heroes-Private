@@ -30,6 +30,14 @@ import temperature
 from damage_data import attack_of
 from enemy_drop_defaults import get_default_item_drop_for_monster
 
+# A time-scaled spawn area doubles its spawn_number once every this many seconds.
+SPAWN_SCALE_PERIOD_S = 10
+
+# What a level record (level_state.py) keeps of the config an enemy was spawned from: plain data only,
+# enough to spawn it again as it was.
+STATE_CONFIG_KEYS = ("_spawn_source_object_id", "spawn_team_id", "item_drop_info", "persistent", "mesh",
+                     "mesh_height_px")
+
 CHARACTER_CLASSES = {
     'eskimo': Eskimo,
     'polarbear':PolarBear
@@ -313,7 +321,7 @@ class Spawner:
                 #print("timescaled bool")
                 #print(area["config"]['time_scaled'])
                 if area["config"]['time_scaled']:
-                    if area["spawn_scale_timer"] > 10:
+                    if area["spawn_scale_timer"] > SPAWN_SCALE_PERIOD_S:
                         
                         # reset
                         area["spawn_scale_timer"] = 0 
@@ -682,6 +690,8 @@ class Spawner:
         )
         enemy._spawn_source_object_id = config.get('_spawn_source_object_id')
         enemy._spawn_type = str(config.get('type', ''))
+        enemy.state_id = self._state_id_for(config)
+        enemy.state_config = {k: copy.deepcopy(config[k]) for k in STATE_CONFIG_KEYS if k in config}
         if enemy.detail == "full":
             temperature.join(enemy, self.level, pygame.time.get_ticks())
         self.enemies.append(enemy)
@@ -697,6 +707,17 @@ class Spawner:
             getattr(enemy, "team_id", None),
         )
         return enemy
+
+    def _state_id_for(self, config):
+        """An enemy's lasting id (level_state.py): the one it is restored with, else its map object's,
+        else a new run-time id from the level."""
+        from level_state import map_state_id
+        if config.get('_state_id'):
+            return config['_state_id']
+        if config.get('_map_object_id') is not None:
+            return map_state_id(config['_map_object_id'])
+        run_ids = getattr(self.level, "run_ids", None)
+        return run_ids.next() if run_ids is not None else None
 
     def spawn_neutral(self, config, pos=None):
         #print(f"neutral spawn attempt {config}, {pos}")
