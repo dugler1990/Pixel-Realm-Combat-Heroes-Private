@@ -1,98 +1,125 @@
 # Step 6: Stronghold, Arcade, match end
 
-Part of `PLAN_game_modes.md` (step 6). Written 2026-12-08. Not reviewed, not checked by Douglas.
-Single map only. Played alone; co-op comes with step 7. Facts below were read on `main` (43bb0f46).
+Part of `PLAN_game_modes.md` (step 6). Written 2026-12-08; second version after three reviews
+(fact-check, coverage, judgement) the same day. Not checked by Douglas yet: decisions at the end.
+Single map, played alone. Built so the same code runs on the match server in step 7.
+Code read on `main` (43bb0f46) / `feat/world-map` (3364e273, the same code).
+
+## Words
+- **Mode**: the rules of a Single map match: Skirmish (free play, no mode rules), Stronghold, Arcade.
+- **Heart**: the point the hero defends in Stronghold. A new object.
+- **Wave**: a group of enemies the mode sends at a set time.
+- **Rules object**: the one place a mode's rules live (section 2).
+- **Heroes**: the hero alone; on the server, every connected player's hero.
 
 ## What exists, what is missing
-
 | Need | Today |
 |---|---|
-| Spawn N enemies of a type at a place | Works: `Spawner.spawn_enemy` (Spawner.py:620); the test suite's `Wave` scene loops it (test_suite_driver.py:1482). No timed or wave spawning in play. |
-| Enemies attack a non-hero body | Works for any body with health and a hostile team in the entity tree (combat_unit.py:531, Interaction.py:327). |
-| Something to defend | Missing. Thrones and buildings have no health and no team; the chief has both but never enters the entity tree, so enemies cannot find it. |
-| Enemies march on a point | Missing. With no target an enemy stands still (combat_unit.py:876); it walks in straight lines; pathfinding (`navigation.find_path`) is used by RTS workers only, and its grid ignores the map's own walls (bug found in step 3b). |
-| Score | Missing. One place counts a kill: `CombatUnit.on_death` → `Level4.add_exp` → `hero_rules.count_kill`; it counts every enemy death, whoever killed it. |
-| Mode chosen in the menu | Missing. `Match(level=…)` is always built without a mode (Main2.py:727, 741). |
-| Result screen | Missing. Death menu (`DeathMenu.py`) and Esc menu (`GameMenu.py`) are the look to copy. |
-| Level timer | Exists (tmx_layout_manager.py:204): real time since the build, pause included. |
+| Spawn enemies on demand | `Spawner.spawn_enemy({"type", "pos" in tiles, team})` (Spawner.py:620). Applies no enemy limits (only spawn areas do, Spawner.py:447). Returns nothing on an online client. The test suite's `Wave` scene spawns groups (test_suite_driver.py:1498). |
+| Enemies hit a non-hero body | Any body with health > 0, a team hostile to them, in the entity tree with `owner` set, and in `visible_sprites` (Interaction.py:327, combat_unit.py:531, Level4:2704). "friendly" is hostile to enemies and an ally of the hero (faction_policy.json). |
+| Something to defend | None. Thrones and buildings have no health or team. The chief is never put in the entity tree. |
+| Enemies march on a point | None. With no target an enemy stands still (combat_unit.py:876). They chase in straight lines. Pathfinding is RTS-only, its grid ignores the map's own walls (both use id −1, QuadTree.py:238), covers only 6000×6000 px (tmx_layout_manager.py:121), and exists only for worker sizes. |
+| Who killed an enemy | Only the last attacker's team is kept (Interaction.py:349), and it is written after the death runs. The server drops which player hit. |
+| Spawn areas off | Only by the test suite's global flag (Level4:2695). |
+| Score | None. |
+| Mode in the menu | `Match` has a `mode` field and the three names (game_session.py), but every call leaves it at Skirmish. |
+| Result screen | None. Death menu and Esc menu are the look to copy. |
+| Level timer | Real time since the build, pause included (tmx_layout_manager.py:204). |
 
 ## 1. Choosing a mode
-- Single map → Play alone → hero → attributes → level cards → **mode list** (only the modes this
-  level supports; skipped when it supports one) → play.
-- The mode goes into `Match(level, mode)`. Death-menu Restart and "Play again" reuse it.
-- Free play is the existing play with no mode rules, kept as "Skirmish" for every level.
+- Single map → Play alone → hero → attributes → level cards → **mode list** → play.
+- The list shows Skirmish plus the modes `level_modes.json` gives that level. A level not in the
+  file offers Skirmish only, and the list is skipped.
+- The mode goes into `Match(level, mode)`; Restart and Play again reuse it.
+- Hero rule in these modes: decision 4.
 
-## 2. Mode and level data
-- `Code/config/modes.json`: each mode's id, name, what it needs from a level, how it ends.
-- `Code/config/level_modes.json` (tracked; level folders are not): per level number, the modes it
-  supports and their data: the heart's place, wave entry points (game px), the waves, Arcade's
-  length. Positions are in game px of that level.
-- First levels: **level 6** for both modes (it has thrones, open ground, enemy types, and is the
-  co-op map for step 7). **Level 15** (07/02) for Arcade only, to prove a painted level works.
+## 2. One rules object per mode
+- `Code/match_rules.py`, no pygame. A base `MatchRules`: `spawn_areas` (off for both modes),
+  `start(level)`, `tick(level, dt)`, `on_kill(enemy, killer)`, `on_hero_down(hero)`, `result`,
+  `view()` (what the screen shows: heart health, wave, time, scores). `Stronghold` and `Arcade`
+  extend it. Looked up from the match's mode.
+- The level holds `rules` (none for Skirmish) and calls it from three places. Main2 checks its result
+  in one place. No `if mode == ...` elsewhere.
+- It runs only where enemies are simulated: playing alone, or on the server. It reads the heroes,
+  never only `level.player` (on the server that is a parked stand-in). An online client only shows
+  `view()`, sent by the server (step 7).
+- The same object later runs a Stronghold or Arcade **event** inside a journey level (parent
+  section 4). Its wave enemies are tagged and left out of the level's saved state.
 
-## 3. The heart (the point to defend)
-- A new structure: a body with health and team "friendly", in the entity tree, so enemies already
-  find and hit it with today's targeting and damage. Drawn in code (a marked circle and a health
-  bar), no new picture yet.
-- Placed from `level_modes.json`. On level 6: at the eskimo throne.
-- Falls at 0 health → Stronghold lost.
+## 3. The heart
+- An `Entity` with health, team "friendly", a unit-sized body (so enemies reach it with their normal
+  attack range), not pushed by hits, not hurt by heat areas. The large marked circle and its health
+  bar are drawn only, in code; no new picture.
+- Put in `visible_sprites` and once in the entity tree (it never moves, so it must be inserted by
+  hand). Falling to 0: Stronghold lost.
+- Level 6: at the eskimo throne, if that spot is playable ground (to check first: it lies below the
+  tile layer's edge). Otherwise the nearest open ground; the place is data.
 
-## 4. Waves (both modes use them)
-- One wave director in the level, plain data in, no pygame: a list of waves, each with a start time
-  and groups (enemy type, count, entry point). Spawns through `spawn_enemy`, in a small grid at the
-  entry point, each enemy put into the entity tree at once (the RTS check found targeting misses a
-  unit until it moves).
-- Wave enemies are tagged with the mode's goal. With no target in reach, a wave enemy walks to the
-  goal (the heart in Stronghold, the hero in Arcade) along a path from `navigation.find_path`, the
-  path re-planned when blocked. Its normal targeting takes over when the hero or the heart is near.
-- First, fix the pathfinding grid so it sees the map's own walls (the -1 id bug). Contained; tested.
-- Wave enemies obey the level's existing enemy limits. The level's own spawn areas are off in
-  Stronghold and Arcade, so only waves bring enemies.
-- Stronghold ends **won** when the last wave is dead. Arcade's waves repeat, each round harder by the
-  data's own step, until time runs out.
+## 4. Waves
+- The rules object runs the waves from data: start time, groups (enemy type, count, entry point in
+  tiles). Spawned through `spawn_enemy`, laid out as the test suite's `Wave` does, each put into the
+  entity tree at once, all on team "enemy" (level 6's own enemy teams fight each other).
+- Counts are capped in the wave data; `spawn_enemy` applies no limit.
+- Wave enemies with no target in reach walk to their goal: the heart in Stronghold, the nearest hero
+  in Arcade. First version: straight line, with entry points that have a clear line to the heart.
+  One branch in `CombatUnit.combat_update` where today it stands still.
+- Pathfinding only if enemies get stuck on level 6 (counted headless): then fix the grid's wall bug
+  (and re-run `rts_validation`, since workers use the same grid) and compute one shared route field
+  from the heart, not a path per enemy.
+- Arcade on level 15: enemies spawn around the hero on land at a set distance, not at fixed points
+  (the map is 23,250 px wide).
+- Stronghold ending: decision 1.
 
-## 5. Score (Arcade; shown in Stronghold too)
-- A kill scores only when the hero dealt the last hit (the last attacker's team is already
-  recorded, Interaction.py:349).
-- Points per kill: decision 2. Shown at the top during the match.
-- Score table: best 10 per level and mode, on this computer, written with the save store's safe
-  writer, in a file beside the save slots. A Single map match still saves nothing else.
+## 5. Score
+- The hit that kills is credited to its source body, kept next to the team. Score is kept per hero
+  id from the start, so co-op needs no change; online, the server will pass the hitting player.
+- What scores: decision 2.
+- Score table: best 10 per level, mode and hero rule, on this computer, beside the save slots,
+  written the way the save store writes (its writer is made public for this).
 
 ## 6. Timer
-- The top timer counts game time, not real time: it stops while paused (Esc menu, Settings).
-- Arcade shows the time left; Stronghold shows the time to the next wave.
+- Mode time is the rules object's own, counted from `tick`, which does not run while paused. The top
+  timer shows it in a mode: time left in Arcade, time to the next wave in Stronghold.
 
-## 7. Match end and result screen
-- A new state `match_result`, in the death menu's look: outcome (Won / Lost / Time up), score, kills,
-  waves survived, time, and the best score for this level and mode (marked when it is new).
-- Choices: Play again (same match), Choose level (back to the level cards), Main menu.
-- The hero dying ends the match as decision 1 says; then the result screen, not the death menu.
-- Online later (step 7): the server decides the end and sends the result; the director, the heart
-  and the score live in the level, which the server already runs, so nothing here is client-only.
+## 7. Match end
+- One match-end function: result, score table, Carried write-back if decision 4 allows it (the hero
+  revived first: a dead hero is never saved), then the result screen.
+- Main2 checks the rules' result before the online end and before the hero-dead check, so a hero
+  falling in a mode goes to the result screen, never the death menu.
+- Result screen, in the death menu's look: Won / Lost / Time up, score, kills, waves, time, best
+  score (marked if new). Choices: Play again, Choose level, Main menu.
+- Online (step 7): the server sends the result; the client shows it.
+- In a Match, the land-edge red lines and spawn marks are not drawn (crossing is journeys only).
 
-## 8. Build order (one commit each, checks per piece)
-1. Pathfinding grid sees the map's walls. Test on a small map.
-2. Mode and level data files, mode list in the menu, mode passed in `Match`.
-3. The heart. Test: an enemy near it attacks it; it falls; Stronghold lost.
-4. Wave director and march to the goal. Tests on level 6 headless: waves spawn on time, enemies
-   reach the heart along a path, the last wave dead → won.
-5. Score and score table; the timer on game time.
-6. Result screen; hero death in a mode.
-7. Arcade on level 15.
+## 8. Build order (one commit each; each with its check)
+1. **Heart scene** in the test suite: one enemy of the shortest reach attacks the heart and it
+   falls. Proves the heart is found, reached and destroyed.
+2. **Rules object**, mode set by a dev flag, spawn areas off. Check: level 6 in Stronghold has no
+   spawn-area enemies; Skirmish unchanged.
+3. **Waves and the straight march** on level 6, headless. Check: every wave spawns on time; count of
+   enemies that reach the heart and of stuck ones.
+4. **Pathfinding**, only if step 3 shows stuck enemies. Check: none stuck; `rts_validation` passes.
+5. **Kill credit and score.** Check: a kill by the hero scores, a kill by another enemy or a trap
+   does not; per hero id.
+6. **Match end and result screen.** Check by script: one Stronghold won, one lost, Play again,
+   Choose level, Main menu each reach the right screen.
+7. **Mode list in the menu.** Check: level 6 lists three modes, a level not in the file goes straight in.
+8. **Arcade on level 15.** Check: an Arcade run to time up; the score table holds it.
+- Before and after each: the tests of the files touched. Pictures looked at: the mode list, the heart
+  under attack, the top bar in each mode, the result screen. Then Douglas plays one of each.
 
-## Checks
-- Unit tests as listed per piece; the tests of the files touched before and after.
-- In the game by scratch script: one Stronghold won, one lost (heart falls), one Arcade to time up;
-  pictures of the mode list, the heart under attack, the score at the top, the result screen.
-- One look by Douglas: play one Stronghold and one Arcade.
+## Starting numbers (data, tuned by playing; frame time measured with the biggest wave alive)
+Arcade 5 minutes. Stronghold on level 6: 5 waves 60 s apart, 8 to 24 enemies of the level's own
+types (ice_ghost, raccoon, tribey_spear, demon_dog) from 2 entry points; heart health 1000.
+Score table: best 10.
 
 ## Decisions for Douglas
-1. **Hero death in Stronghold and Arcade:** match over (recommended: simple, arcade-like), or he
-   comes back at the heart after a delay while the heart holds?
-2. **Points per kill:** the kill's experience value (recommended: no new table to keep), or a
-   points table per enemy type?
-3. **Numbers to start from**, in `level_modes.json`, tuned later by playing: Arcade length 5
-   minutes; Stronghold on level 6: 5 waves, 60 s apart, from 8 to 24 enemies of the level's own
-   types (ice_ghost, raccoon, tribey_spear, demon_dog), from 2 entry points; heart health 1000.
-4. **The heart:** a marked circle drawn in code at the eskimo throne for now (recommended), or the
-   eskimo chief as the thing to defend (needs the chief fixed into the entity tree)?
+1. **Stronghold:** a fixed set of waves you win by surviving (recommended for v1), or endless waves,
+   scored by how many you hold out?
+2. **Points:** only kills, worth their experience (recommended: no new table), or also other things:
+   a wave cleared, time survived, the heart's health left at the end?
+3. **Hero death:** in Stronghold he comes back at the heart after a short wait while the heart holds
+   (recommended: the heart is what loses, and co-op needs it); in Arcade the match ends?
+4. **Hero rule here:** Fresh heroes only for now (recommended), or Carried allowed, with what it
+   earns written back to the save (and its own score table)?
+5. **The heart:** a marked circle at the eskimo throne (recommended), or the eskimo chief?
