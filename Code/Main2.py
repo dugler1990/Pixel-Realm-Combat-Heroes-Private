@@ -34,6 +34,7 @@ from SettingsMenu import SettingsMenu
 from DeathMenu import DeathMenu
 from GameMenu import GameMenu
 from MatchResult import CHOOSE_LEVEL, MAIN_MENU, PLAY_AGAIN, MatchResult
+from ModeList import ModeList
 import score_table
 from WorldMap import WorldMap
 from level_layouts import LEVEL_NAMES
@@ -123,6 +124,8 @@ class Game:
         self.level_selection = LevelSelection(self, self.input_manager)
         self.death_menu = DeathMenu(self, self.input_manager)
         self.match_result = MatchResult(self, self.input_manager)   # the end of a mode's match
+        self.mode_list = ModeList(self, self.input_manager)          # after a level card with modes
+        self._pending_match = None
         self.game_menu = GameMenu(self, self.input_manager)   # Esc in a level
         self.world_map = WorldMap(self, self.input_manager)   # after Continue / Load
         self._map_slot = None                                 # (slot, records) the world map is for
@@ -643,6 +646,9 @@ class Game:
             self._draw_player_configuration()
         elif state in ("level_selection", "level_grow"):
             self.level_selection.draw()
+        elif state == "mode_selection":
+            self.level_selection.draw()
+            self.mode_list.draw()
         elif state == "world_map":
             self.world_map.draw()
         else:
@@ -735,12 +741,38 @@ class Game:
         self.level_selection.handle_events()
         self.level_selection.draw()
         if not self.in_level_selection:
-            if self.level_selection.chosen is None:
-                self.start_level(Match(level=self.level_selection.selected_level))
+            number = self.level_selection.selected_level
+            modes = match_rules.modes_for(number)
+            if len(modes) > 1:
+                # The mode list (PLAN_step6_modes.md 1); a level with Skirmish only skips it.
+                self.mode_list.open(number, modes)
+                self.set_state("mode_selection")
                 return
-            picture, card = self.level_selection.chosen
-            self.grow = Grow(self.level_selection._kit, picture, card)
-            self.set_state("level_grow")
+            self._begin_match(Match(level=number))
+
+    def _state_mode_selection(self, dt):
+        """The mode list over the level cards: Enter plays the level in that mode, Esc goes back."""
+        action = self.mode_list.handle_events()
+        self.level_selection.draw()
+        self.mode_list.draw()
+        if action is None:
+            return
+        if action[0] == "back":
+            self.level_selection.chosen = None
+            self.in_level_selection = True
+            self.set_state("level_selection")
+        else:
+            self._begin_match(Match(level=self.mode_list.level, mode=action[1]))
+
+    def _begin_match(self, session):
+        """Start the match: the chosen card grows into the level when there is one, else at once."""
+        self._pending_match = session
+        if self.level_selection.chosen is None:
+            self.start_level(session)
+            return
+        picture, card = self.level_selection.chosen
+        self.grow = Grow(self.level_selection._kit, picture, card)
+        self.set_state("level_grow")
 
     def _state_level_grow(self, dt):
         """The chosen card grows until it covers the window, then the level is built behind
@@ -750,7 +782,7 @@ class Game:
         if self.grow.done:
             if getattr(self.grow, "shown", False):
                 self.grow = None
-                self.start_level(Match(level=self.level_selection.selected_level))
+                self.start_level(self._pending_match)
             else:
                 self.grow.shown = True  # one frame at full size reaches the screen first
 
