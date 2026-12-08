@@ -434,6 +434,22 @@ Open:
     quad tree's sub-areas are built the wrong size; the spray module holds the old camera group
     until the next level's first frame.
 
+- 2026-12-08: step 2b built on `feat/save` (on top of `feat/crossing`), four commits:
+  `Code/save_store.py` (slots, checksummed JSON, all-or-nothing commit, backup, upgrade steps,
+  newer saves refused), the world's start in the world file, the weather's clock as plain data,
+  Adventure on the title menu (Continue / New / Load), autosave after a crossing, on leaving to the
+  menu and on window close, Restart after death loads the last save.
+  - Change to the plan: Adventure opens now, not at step 5. The world map screen is still step 5.
+  - Saves: `%APPDATA%\Pixel Realm Combat Heroes\saves\slot_NNN\`; `PRCH_SAVE_DIR` overrides.
+  - Checked by scratch scripts: New → cross → leave → new process → Continue: same place, 52 hero
+    fields and the clock equal; killed mid-commit, Continue loads the whole earlier save; Restart
+    after death returns the saved hero; window close saves. Tests 45 passed (26 before).
+  - Chosen in the build, to confirm: a dead hero is never saved; a save standing in a level no
+    longer in the game resumes at the world's start; a new hero is named after its class.
+  - Not done: a way back to the menu while alive (`leave_to_menu()` exists, nothing calls it);
+    the Load list does not scroll; a saved hero in a Single map match.
+  - Seen, not fixed: the attribute screen's Ready needs all 10 points spent.
+
 ## Tried and dropped
 
 - Level = one of the 25 areas. Wrong: a level is a piece of an area.
