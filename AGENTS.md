@@ -13,6 +13,8 @@ and leave the user in charge of it.
 ## Your work, your branch, your folder
 - Work on your own branch in your own worktree ([docs/WORKTREES.md](docs/WORKTREES.md)). Never
   edit files in a folder that has another branch checked out.
+- Read the folder, asset and merge rules from main, never your folder's copy (it may be an old branch):
+  `git show main:docs/WORKTREES.md`. Make folders only with `tools/worktree_new.py`, never by hand.
 - Changes you didn't make belong to someone else. Never stage, commit, stash, reset, discard
   or delete them.
 
