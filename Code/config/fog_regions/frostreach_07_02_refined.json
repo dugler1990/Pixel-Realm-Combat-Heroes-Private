@@ -1,0 +1,28 @@
+{
+  "_doc": "Fog regions of Frostreach 07/02 (level 15, Adventure area 07). File name = the layout folder's name. Fields: Code/NOTES_ice_fog_test_plan.md, Region config. World px (07/02: 1 map px = 1 world px). The open ice plain by the fishing hole (hole at about 14200, 4050, inside the north rim); spawn (13000, 4800) stays outside.",
+  "regions": [
+    {
+      "circle": {"cx": 14200, "cy": 4800, "r": 1000},
+      "trap_radius": 500,
+      "step_by": "heading",
+      "escape_sequences": {"main": ["N", "E", "N"]},
+      "whisper_on_enter": "fog_enter",
+      "whisper_on_step": "fog_step",
+      "whisper_on_reset": "fog_reset",
+      "whisper_on_escape": "fog_escape",
+      "hints": [
+        {"wraps": 1, "line": "fog_turned"},
+        {"wraps": 3, "line": "fog_hint_wind"},
+        {"wraps": 6, "line": "fog_hint_follow"},
+        {"wraps": 8, "line": "fog_lore_many"}
+      ],
+      "release_after_wraps": 10,
+      "wind_clue": true,
+      "wind_clue_intensity": 8.0,
+      "fog_wind_scale": 0.10,
+      "fog_thin_per_step": 0.25,
+      "whiteout_from_frac": 0.7,
+      "whiteout_fade_ms": 600
+    }
+  ]
+}

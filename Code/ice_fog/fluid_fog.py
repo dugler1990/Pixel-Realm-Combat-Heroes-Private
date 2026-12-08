@@ -66,6 +66,17 @@ def random_point_in_circle(circle: FogCircle, *, inset: float = RADIUS_INSET):
     return (circle.cx + math.cos(ang) * rad, circle.cy + math.sin(ang) * rad)
 
 
+def random_point_in_view(circle: FogCircle, view, *, tries: int = 8):
+    """A point inside both the circle and the view rect (x, y, w, h). None: none found."""
+    x, y, w, h = view
+    for _ in range(tries):
+        px = random.uniform(x, x + w)
+        py = random.uniform(y, y + h)
+        if circle.distance(px, py) < circle.r * RADIUS_INSET:
+            return (px, py)
+    return None
+
+
 class FogFluidDrip:
     """Periodically queue fluid-smoke splats inside a fog circle.
 
@@ -127,7 +138,10 @@ class FogFluidDrip:
         fluid: Optional[_FluidSmoke],
         circle: FogCircle,
         now_ms: int,
+        view=None,
     ) -> None:
+        """view (x, y, w, h), world px: splat only where the camera looks, so a region bigger than
+        the screen is as thick on screen as a small one (the fluid drops splats off screen)."""
         if fluid is None or circle is None or circle.r <= 0:
             return
         if self.amount <= 0.0 or self.splats_per_drip <= 0:
@@ -136,7 +150,9 @@ class FogFluidDrip:
             return
         self._last_ms = now_ms
         for _ in range(self.splats_per_drip):
-            pos = random_point_in_circle(circle)
+            pos = random_point_in_view(circle, view) if view is not None else None
+            if pos is None:
+                pos = random_point_in_circle(circle)
             fluid.queue_splat(
                 pos,
                 amount=self.amount,

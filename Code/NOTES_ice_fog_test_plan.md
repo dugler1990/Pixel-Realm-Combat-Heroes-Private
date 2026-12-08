@@ -40,15 +40,15 @@ Headless has no fog (CPU renderer).
 Real level (not the suite), from `Code`. Loads the Expanse: about 4.5 minutes headless.
 
 ```
-python rts_validation.py --scenario ice_fog_walk --layout-dir ../levels/Frostreach/expanse
-python rts_validation.py --scenario ice_fog_walk --layout-dir ../levels/Frostreach/expanse --headless
+python rts_validation.py --scenario ice_fog_walk --layout-dir ../levels/Frostreach/frostreach_07_02_refined
+python rts_validation.py --scenario ice_fog_walk --layout-dir ../levels/Frostreach/frostreach_07_02_refined --headless
 ```
 
 Puts the hero at the centre of the layout's first fog region, heavy snow, pinned wind. Headless
 pass: trapped at the centre, then put past the rim, `wraps >= 1` and he is inside again.
 
-A region in a layout: `fog_regions.json` in the layout folder, `{"regions": [ {...} ]}`, each
-entry a region config with its `circle` in world px.
+A region in a layout: `Code/config/fog_regions/<layout folder name>.json`, `{"regions": [ {...} ]}`,
+each entry a region config with its `circle` in world px. Now: `frostreach_07_02_refined.json`.
 
 Fog look tuner (GPU window): `python -m ice_fog.fluid_fog_tuner`. M opens the panel, Up/Down
 select, Left/Right change, Space refill, Backspace clear, P print, Esc quit.
@@ -64,7 +64,7 @@ move, 1 wrap, 2 sequence, 3 pads, Esc quit.
   every frame, `draw(backend)` after the world, `close()` when the region is dropped. Moves the
   hero (`move_hero`), pushes whispers, holds the wind clue, turns the fluid fog on while the region
   is in view, sets the white-out. `counts`: events seen, by type.
-- `level_regions.py`: reads the layout's `fog_regions.json`. `Level4_tmxdev.start_map` calls
+- `level_regions.py`: reads `Code/config/fog_regions/<layout folder name>.json`. `Level4_tmxdev.start_map` calls
   `rebuild` last (old regions closed, new built); the level's unpaused frame calls `tick`, then
   `draw` before the UI. The suite scenes put their region in `level.fog_regions` too.
 - `fluid_fog.py` `FogFluidDrip`: splats into `level.fluid_smoke`. `attach` recolours the one fluid
@@ -97,6 +97,7 @@ Every rule a region can vary on is a field. Defaults in `config.py` `FogOrdealCo
 | `fog_wind_scale` | none: 0.04, calm fog | how hard the wind pushes the fog |
 | `whiteout_from_frac` | none: no white-out | while trapped the view goes white from this fraction of `r` out to the landing ring, where it is full |
 | `whiteout_fade_ms` | 0 | once free, the white clears over this time |
+| `fog_thin_per_step` | none | each right step takes this fraction off the fog's thickness; a reset brings it back |
 | `escape_destinations` | none | read into `EscapeRoute.layout` and `tile`; nothing uses them |
 
 Escape by a task: the level calls `FogOrdeal.complete_escape()`.
@@ -140,6 +141,11 @@ Escape by a task: the level calls `FogOrdeal.complete_escape()`.
 - 2026-12-06: plan step 5, the white-out only. pytest fog files: 48 passed. `ice_fog`,
   `ice_fog_escape`, `ice_fog_wrong`, `arrows_stop` headless: PASS, white at jumps 1.0. Not seen in
   a window.
+
+- 2026-12-08: region files moved to `Code/config/fog_regions/<layout folder name>.json` (painted
+  layout folders are not in git). Region moved to 07/02 (level 15) by the fishing hole; Expanse
+  region removed. `fog_thin_per_step`; drip only in the camera's view; lines `fog_turned`,
+  `fog_lore_many`. pytest fog files: 53 passed. Suite fog scenes headless: PASS.
 
 ## Tried and dropped
 

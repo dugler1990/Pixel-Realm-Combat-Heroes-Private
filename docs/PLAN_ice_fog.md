@@ -1,7 +1,8 @@
 # Plan: ice fog into a level
 
-Status 2026-12-06: steps 0-4 done; step 5 half done (the white-out); step 6 not built. Douglas
-saw scene `ice_fog` in a window ("works"). Steps 3, 4 and 5 are checked headless only.
+Status 2026-12-08: steps 0-4 done; step 5 half done (the white-out); step 6 started (fog thins,
+two more lines). Douglas played the Expanse region in a window: "this is awesome". Moved to
+Frostreach 07/02 (level 15), not yet seen there.
 Douglas, 2026-12-06: the plan is on the right track; every open decision may go either way, so make
 a reasonable choice and keep it open: a choice is a field of the region's config, not a rule in code.
 Sprint item: `docs/PLAN_sprint_next.md` §3. Notes of the first pass: `Code/NOTES_ice_fog_test_plan.md`.
@@ -165,16 +166,26 @@ One commit per step. Process doc kept as the work goes: `Code/NOTES_ice_fog_test
    (no walk grid for the hero's footprint); a dash, charge or leap across the jump; swimming; the
    mesh hero; stuck arrows; carried things.
    Left for Douglas: `ice_fog_escape` in a window: does the white hide the cut?
-6. **Strange things, and the look.** Whisper lines written. Fog thins with each right step. His
-   own footprints met again after a wrap. Fog tint and density set with the tuner in the real
+6. **Strange things, and the look.**
+   Done 2026-12-08: fog thins with each right step (`fog_thin_per_step`; a reset brings it back);
+   two more lines, `fog_turned` (1 wrap) and `fog_lore_many` (8 wraps). The fog is dripped only
+   where the camera looks, so a region bigger than the screen is as thick on screen as a small
+   one. Check: pytest fog files 53 passed; suite fog scenes PASS.
+   07/02 headless: `rts_validation.py --scenario ice_fog_walk --layout-dir
+   ../levels/Frostreach/frostreach_07_02_refined --headless`: PASS, centre (14200, 4800) r 1000,
+   hero start (13032, 4831) outside, wraps 1, inside after.
+   Left: his own footprints met again after a wrap. The footprint map is a 2048 px window that
+   follows the camera and clears what scrolls out (`footprints.py`, `map_texels`), so a wrap of
+   2000 px loses the old prints. Needs a change in footprints: keep the prints inside a fog
+   region. Not started.
+   Left: the fog look on snow (pale grey on white snow reads as haze), tuned with the tuner in the
    level. Yellow debug circle off outside the suite.
-   Done when: window only, Douglas's eye; headless checks `ice_fog_debug` is None outside the suite.
-
-Numbers. Built so far: none new. `inset` 8 and `cooldown_ms` 250 are the old defaults; every new
-field defaults to off (`None` or `False`). Step 3 set the first region's `r` 600 and `trap_radius` 300
-(Claude's, in its `fog_regions.json`). Step 4 set its sequence, hints, release and wind
-values (listed in step 4). Step 5 set the white-out values (listed in step 5). Each goes in the region's config file and is listed here with its
-value when its step is built.
+7. **Enemies.** Douglas 2026-12-08: the fog's own ghosts stay inside it; enemies from outside lose
+   track of him. Planned, not built: a region config lists its ghosts (type, count), spawned
+   inside when he is trapped, held inside the ring. Losing track: enemies choose targets through
+   `Interaction.can_aggro` (`Code/Interaction.py`); a level-wide veto there, asked of the fog
+   regions, refuses an enemy outside the circle a hero trapped inside, and a fog ghost anyone
+   outside. A change to the shared aggro check: to be shown to Douglas before it is built.
 
 ## Choices
 
@@ -184,15 +195,15 @@ region can choose differently. Fields: `Code/NOTES_ice_fog_test_plan.md`, "Regio
 | | Choice for the first region | How it stays open | Built |
 |---|---|---|---|
 | A. Escape | Direction sequence read by heading (N, E, N); the wind is the clue; hints; a release after 10 wraps | `escape_sequences`, `step_by`, `pads` + `pad_order`, `complete_escape()` for a task, `release_after_wraps`, `hints`, `wind_clue`: any mix per region | yes (steps 1, 4) |
-| B. Hiding the jump | A white-out that grows toward the ring, full at both ends of the jump | `whiteout_from_frac`, `whiteout_fade_ms` | yes (step 5), not seen |
-| C. Enemies | The fog's own ghosts stay inside and do not wrap; enemies from outside lose him | field named in step 5 | no |
-| D. Shape and size | Circle; centre and radius in the layout's `fog_regions.json` | one entry per region, any size | yes (step 3) |
-| E. Where | `levels/Frostreach/expanse` (level 10, "Frostreach Expanse"), 1400 px east of the start | any layout: a `fog_regions.json` in its folder | yes (step 3) |
+| B. The wrap ("jump": the instant move to the far side) | Douglas 2026-12-08: any crossing of the line wraps him at once, walking, dash, leap or swim alike; nothing more to settle. A white-out near the ring is built | `whiteout_from_frac`, `whiteout_fade_ms` (off: leave them out) | yes |
+| C. Enemies | Douglas 2026-12-08: the fog's own ghosts stay inside; enemies from outside lose track of him | step 7 | no |
+| D. Shape and size | Circle, r 1000, trap 500 | one entry per region in `Code/config/fog_regions/<layout folder name>.json`, any size | yes |
+| E. Where | Douglas 2026-12-08: Adventure mode, Frostreach 07/02 (level 15), the open ice plain by the fishing hole: centre (14200, 4800), the hole inside the north rim. The Expanse region is gone | any layout: a file named after its folder | yes, not seen |
 | F. Start and after | Trapped at an inner radius; after an escape, never again | `trap_radius` (None: the whole circle), `retrap` | yes (step 1) |
 | G. CPU renderer | No fog there | none | n/a |
 | H. What it is for | A hazard on the way | `escape_destinations` kept for a guarded exit, unused | no |
 | I. Death or layout change while trapped | The region is rebuilt with the layout: he comes back untrapped where the level puts him | none yet | layout change yes (step 3); death not tested |
-| J. Strange things | Whisper on each step, reset and escape; fog thins per right step; own footprints met again | `whisper_on_step`, `whisper_on_reset`, `whisper_on_escape`, `hints`, `fog_after_escape` | fields yes; lines and the rest step 6 |
+| J. Strange things | Douglas 2026-12-08: footprints met again, yes; fog thins per right step, as an option; one or two more lines | `whisper_on_*`, `hints`, `fog_thin_per_step`, `fog_after_escape` | lines and thinning yes; footprints no |
 
 ## Out of this plan
 

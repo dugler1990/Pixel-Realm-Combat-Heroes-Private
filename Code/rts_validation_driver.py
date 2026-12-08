@@ -296,7 +296,7 @@ def _install_ice_fog_walk(level):
     regions = getattr(level, "fog_regions", None) or []
     if not regions:
         return (
-            "fail: no fog region on this layout (fog_regions.json in its folder); "
+            "fail: no fog region on this layout (Code/config/fog_regions/<layout>.json); "
             f"hero at {tuple(player.hitbox.center)}"
         )
 
@@ -488,8 +488,8 @@ class RtsValidationDriver:
     # Not in the default list. The entity pipeline launches this one on its own
     # so the generated warriors fight in the visible game window.
     BRAWL_SCENARIO_NAMES = ("warrior_brawl",)
-    # Not in the default list. tests/test_dialogue_play.py. ice_fog_walk: on a layout with a
-    # fog_regions.json (--layout-dir ../levels/Frostreach/expanse).
+    # Not in the default list. tests/test_dialogue_play.py. ice_fog_walk: on a layout with fog regions
+    # (--layout-dir ../levels/Frostreach/frostreach_07_02_refined).
     # chinampa_walk is the same kind of opt-in: a block, a hearth, and one worker.
     PLAY_SCENARIO_NAMES = ("dialogue_talk", "ice_fog_walk", "chinampa_walk")
     TERRAIN_WALK_FRAMES_FAST = 8
@@ -838,7 +838,7 @@ class RtsValidationDriver:
         return False, False, self._dialogue_details
 
     def _run_ice_fog_walk(self, level):
-        """The layout's own fog region (fog_regions.json). Visible stays open to play."""
+        """The layout's own fog region (Code/config/fog_regions/<layout>.json). Visible stays open to play."""
         runtime = RTS_VALIDATION_RUNTIME
         if self._scenario_frame < 2:
             return False, False, ""

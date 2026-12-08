@@ -266,3 +266,41 @@ def test_whiteout_clears_over_the_fade_once_he_is_free():
     assert region.whiteout == 0.5
     region.tick(1700)
     assert region.whiteout == 0.0
+
+
+# --- fog thins with each right step; splats where the camera looks ---
+
+
+def test_fog_thins_with_each_right_step_and_comes_back_on_a_reset():
+    level, region = _region("ordeal_puzzle.json", fog_thin_per_step=0.25)
+    level.weather = _Weather()
+    full = region.drip.amount
+    region.tick(0)
+    assert region.fog_thickness() == 1.0
+    _walk_out(level, region, "N", 1000)
+    assert region.fog_thickness() == 0.75
+    assert region.drip.amount == full * 0.75
+    _walk_out(level, region, "S", 2000)                   # wrong: back to full
+    assert region.fog_thickness() == 1.0
+    assert region.drip.amount == full
+
+
+def test_thickness_stays_full_without_the_option():
+    level, region = _puzzle()
+    region.tick(0)
+    _walk_out(level, region, "N", 1000)
+    assert region.fog_thickness() == 1.0
+
+
+def test_splats_land_inside_the_view_and_the_circle():
+    from ice_fog.fluid_fog import random_point_in_view
+    from ice_fog.geometry import FogCircle
+
+    circle = FogCircle(0, 0, 1000)
+    view = (200, -100, 300, 200)
+    for _ in range(200):
+        pos = random_point_in_view(circle, view)
+        assert pos is not None
+        assert 200 <= pos[0] <= 500 and -100 <= pos[1] <= 100
+        assert circle.distance(*pos) < 1000
+    assert random_point_in_view(circle, (5000, 5000, 10, 10)) is None   # view outside the fog

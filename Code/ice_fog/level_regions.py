@@ -1,9 +1,10 @@
-"""The fog regions of a layout: `<layout folder>/fog_regions.json`.
+"""The fog regions of a layout: `Code/config/fog_regions/<layout folder name>.json`.
 
     {"regions": [ {"circle": {"cx": 0, "cy": 0, "r": 0}, ...region config fields... } ]}
 
 Circle in world px. Fields: Code/NOTES_ice_fog_test_plan.md, "Region config". A side file, not a
-Tiled layer: the painted maps are generated, and a hand-made layer would not survive that.
+Tiled layer: the painted maps are generated, and a hand-made layer would not survive that. Not in
+the layout folder: most painted layout folders are not in git.
 
 The level calls rebuild() at the end of start_map, and tick() then draw() every unpaused frame.
 """
@@ -17,15 +18,21 @@ from typing import Callable, Iterable, List, Optional
 from ice_fog.config import FogOrdealConfig, ordeal_config_from_dict
 from ice_fog.runtime import FogRegion
 
-FILE_NAME = "fog_regions.json"
+CONFIG_DIR = Path(__file__).resolve().parent.parent / "config" / "fog_regions"
 
 
-def load_region_configs(layout_dir) -> List[FogOrdealConfig]:
-    """The layout's region configs. No file: no regions."""
+def config_path(layout_dir, config_dir=None) -> Optional[Path]:
+    """Where the regions of this layout are written. None: no layout."""
     if not layout_dir:
-        return []
-    path = Path(layout_dir) / FILE_NAME
-    if not path.is_file():
+        return None
+    name = Path(str(layout_dir).rstrip("/\\")).name
+    return Path(config_dir or CONFIG_DIR) / f"{name}.json"
+
+
+def load_region_configs(layout_dir, config_dir=None) -> List[FogOrdealConfig]:
+    """The layout's region configs. No file: no regions."""
+    path = config_path(layout_dir, config_dir)
+    if path is None or not path.is_file():
         return []
     data = json.loads(path.read_text(encoding="utf-8"))
     return [ordeal_config_from_dict(entry) for entry in data.get("regions") or []]
@@ -43,11 +50,11 @@ def hero_walkable(level) -> Optional[Callable[[float, float], bool]]:
     return lambda x, y: grid.is_walkable(*grid.world_to_cell(x, y))
 
 
-def rebuild(level, layout_dir, old: Iterable[FogRegion] = ()) -> List[FogRegion]:
+def rebuild(level, layout_dir, old: Iterable[FogRegion] = (), config_dir=None) -> List[FogRegion]:
     """Close the regions of the layout that is going, build those of the layout that is here."""
     for region in old or ():
         region.close()
-    configs = load_region_configs(layout_dir)
+    configs = load_region_configs(layout_dir, config_dir)
     if not configs:
         return []
     walkable = hero_walkable(level)

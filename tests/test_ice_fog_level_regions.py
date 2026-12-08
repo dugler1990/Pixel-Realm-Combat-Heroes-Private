@@ -39,19 +39,38 @@ class _Level:
         self.fluid_smoke = _Fluid()
 
 
-def _write(folder, regions):
-    (folder / level_regions.FILE_NAME).write_text(json.dumps({"regions": regions}), encoding="utf-8")
+LAYOUT = "some_layout"
+
+
+def _write(config_dir, regions, layout=LAYOUT):
+    (config_dir / f"{layout}.json").write_text(json.dumps({"regions": regions}), encoding="utf-8")
 
 
 def test_no_file_means_no_regions(tmp_path):
-    assert level_regions.load_region_configs(tmp_path) == []
-    assert level_regions.load_region_configs("") == []
-    assert level_regions.rebuild(_Level(), tmp_path) == []
+    assert level_regions.load_region_configs("../levels/x/" + LAYOUT, tmp_path) == []
+    assert level_regions.load_region_configs("", tmp_path) == []
+    assert level_regions.rebuild(_Level(), LAYOUT, config_dir=tmp_path) == []
+
+
+def test_file_is_named_after_the_layout_folder(tmp_path):
+    for layout_dir in ("../levels/Frostreach/" + LAYOUT, "C:\\levels\\" + LAYOUT + "\\", LAYOUT):
+        assert level_regions.config_path(layout_dir, tmp_path) == tmp_path / f"{LAYOUT}.json"
+
+
+def test_the_07_02_region_loads_with_its_lines():
+    (config,) = level_regions.load_region_configs("../levels/Frostreach/frostreach_07_02_refined")
+    assert (config.circle.cx, config.circle.cy, config.circle.r) == (14200, 4800, 1000)
+    from ice_fog.whisper import load_wind_whispers
+
+    lines = load_wind_whispers()
+    used = [config.whisper_on_enter, config.whisper_on_step, config.whisper_on_reset,
+            config.whisper_on_escape] + [hint.line for hint in config.hints]
+    assert [line for line in used if line not in lines] == []
 
 
 def test_region_circle_and_fields_come_from_the_file(tmp_path):
     _write(tmp_path, [{"circle": {"cx": 900, "cy": 700, "r": 300}, "trap_radius": 120, "retrap": True}])
-    (region,) = level_regions.rebuild(_Level(), tmp_path)
+    (region,) = level_regions.rebuild(_Level(), LAYOUT, config_dir=tmp_path)
     circle = region.ordeal.circle
     assert (circle.cx, circle.cy, circle.r) == (900, 700, 300)
     assert region.config.trap_radius == 120
@@ -61,26 +80,24 @@ def test_region_circle_and_fields_come_from_the_file(tmp_path):
 def test_a_region_without_a_circle_is_an_error(tmp_path):
     _write(tmp_path, [{"retrap": True}])
     with pytest.raises(ValueError):
-        level_regions.load_region_configs(tmp_path)
+        level_regions.load_region_configs(LAYOUT, tmp_path)
 
 
 def test_layout_change_closes_the_old_regions(tmp_path):
     level = _Level()
     _write(tmp_path, [{"circle": {"cx": 0, "cy": 0, "r": 300}}])
-    regions = level_regions.rebuild(level, tmp_path)
+    regions = level_regions.rebuild(level, LAYOUT, config_dir=tmp_path)
     level_regions.tick(regions, 0)                       # hero at 0, 0: trapped, fog on
     assert regions[0].ordeal.tangled
     assert level.fluid_smoke.ground_gain == FOG_GROUND_GAIN
-    empty = tmp_path / "other_layout"
-    empty.mkdir()
-    assert level_regions.rebuild(level, empty, regions) == []
+    assert level_regions.rebuild(level, "other_layout", regions, config_dir=tmp_path) == []
     assert level.fluid_smoke.ground_gain == 1.0          # the fluid has its own look back
 
 
 def test_tick_wraps_the_hero_in_a_file_region(tmp_path):
     level = _Level()
     _write(tmp_path, [{"circle": {"cx": 0, "cy": 0, "r": 300}}])
-    regions = level_regions.rebuild(level, tmp_path)
+    regions = level_regions.rebuild(level, LAYOUT, config_dir=tmp_path)
     level_regions.tick(regions, 0)
     level.player.hitbox.center = (340, 0)
     level_regions.tick(regions, 1000)

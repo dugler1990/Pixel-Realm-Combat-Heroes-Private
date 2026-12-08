@@ -45,6 +45,7 @@ class FogRegion:
         self.config = config
         self.ordeal = FogOrdeal(config)
         self.drip = FogFluidDrip(wind_scale=config.fog_wind_scale)
+        self._drip_amount = self.drip.amount      # full thickness; fog_thin_per_step takes off it
         self._weather_wind: Optional[Tuple[float, float]] = None   # the weather's own, while held
         # walkable(x, y): can the hero stand there. None: every landing point is taken as is.
         self.walkable = walkable
@@ -172,17 +173,32 @@ class FogRegion:
         )
         return not cleared and self._in_view()
 
-    def _in_view(self) -> bool:
+    def _view(self):
+        """The camera's view, world px (x, y, w, h). None: no camera."""
         camera = getattr(getattr(self.level, "layout_manager", None), "visible_sprites", None)
         offset = getattr(camera, "offset", None)
         half_w = getattr(camera, "half_width", None)
         half_h = getattr(camera, "half_height", None)
         if offset is None or half_w is None or half_h is None:
+            return None
+        return (offset.x, offset.y, 2 * half_w, 2 * half_h)
+
+    def _in_view(self) -> bool:
+        view = self._view()
+        if view is None:
             return True
+        x, y, w, h = view
         circle = self.ordeal.circle
-        nearest_x = min(max(circle.cx, offset.x), offset.x + 2 * half_w)
-        nearest_y = min(max(circle.cy, offset.y), offset.y + 2 * half_h)
+        nearest_x = min(max(circle.cx, x), x + w)
+        nearest_y = min(max(circle.cy, y), y + h)
         return circle.distance(nearest_x, nearest_y) < circle.r
+
+    def fog_thickness(self) -> float:
+        """1 full; less with each right step when fog_thin_per_step is set."""
+        per = self.config.fog_thin_per_step
+        if per is None or not self.ordeal.tangled:
+            return 1.0
+        return max(0.0, 1.0 - per * len(self.ordeal.path.steps))
 
     def _set_fog(self, on: bool) -> None:
         if on == self._fog_on:
@@ -199,4 +215,7 @@ class FogRegion:
     def _tick_fog(self, now_ms: int) -> None:
         self._set_fog(self.fog_wanted())
         if self._fog_on:
-            self.drip.tick(getattr(self.level, "fluid_smoke", None), self.ordeal.circle, now_ms)
+            self.drip.amount = self._drip_amount * self.fog_thickness()
+            self.drip.tick(
+                getattr(self.level, "fluid_smoke", None), self.ordeal.circle, now_ms, view=self._view()
+            )

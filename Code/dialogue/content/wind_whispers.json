@@ -28,5 +28,15 @@
     "speaker": "Wind",
     "text": "Walk with the wind, not against it.",
     "cooldown_ms": 0
+  },
+  "fog_turned": {
+    "speaker": "Wind",
+    "text": "The white turns you around. Only the wind knows the way out.",
+    "cooldown_ms": 0
+  },
+  "fog_lore_many": {
+    "speaker": "Wind",
+    "text": "Many walked here before you. Some are walking still.",
+    "cooldown_ms": 0
   }
 }

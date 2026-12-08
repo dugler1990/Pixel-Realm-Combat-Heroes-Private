@@ -64,6 +64,9 @@ class FogOrdealConfig:
     whiteout_from_frac: Optional[float] = None
     # Once he is free the white clears over this time. 0: at once.
     whiteout_fade_ms: int = 0
+    # Each right step takes this fraction off the fog's thickness (0.25: four steps, gone). A
+    # reset brings it back. None: the fog stays as thick.
+    fog_thin_per_step: Optional[float] = None
 
 
 def load_ordeal_config(path, circle: Optional[FogCircle] = None) -> FogOrdealConfig:
@@ -140,4 +143,5 @@ def ordeal_config_from_dict(data: Dict, circle: Optional[FogCircle] = None) -> F
         fog_wind_scale=_optional_number(data, "fog_wind_scale", float),
         whiteout_from_frac=_optional_number(data, "whiteout_from_frac", float),
         whiteout_fade_ms=int(data.get("whiteout_fade_ms", 0)),
+        fog_thin_per_step=_optional_number(data, "fog_thin_per_step", float),
     )
