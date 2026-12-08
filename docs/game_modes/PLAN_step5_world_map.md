@@ -1,7 +1,7 @@
 # Step 5: world map, unlock, spawn points, death, in-game menu
 
 Part of `PLAN_game_modes.md` (step 5 in its section 6). Written 2026-12-08. Not checked by Douglas yet.
-Builds on `feat/level-state` (`..\Pixel-Realm-area07`).
+Builds on `feat/minimap` (`..\Pixel-Realm-area07`; `feat/level-state` plus the minimap).
 
 ## 1. In-game menu
 - Esc in a level opens a small menu over the paused level: Resume, Settings, Exit to menu.
@@ -23,7 +23,8 @@ Builds on `feat/level-state` (`..\Pixel-Realm-area07`).
 ## 4. Death on a journey
 - No death menu. The gate shuts ("You died"), the level he died in is written as it is, and the
   hero comes back at his last spawn point, loading that level if it is another one.
-- Comes back with full health and energy; keeps experience, gold, items and gear. No penalty for now.
+- Comes back with full health and energy; keeps experience, gold, items, gear, wounds and
+  conditions. No penalty for now.
 - Deaths +1. The save is written after he is back, never while he is dead.
 - A Single map match keeps today's death menu.
 
@@ -51,8 +52,12 @@ Builds on `feat/level-state` (`..\Pixel-Realm-area07`).
   the spawn marker; looked at.
 - Hero-related tests before and after.
 
-## For Douglas
-1. On respawn: wounds and conditions cleared too? (Default here: yes, he comes back whole.)
-2. Spawn points at each level's player spawn for the test: fine?
-3. The minimap: on branch `feature/minimap-fog` (7 Nov, one commit, never merged into main). Merge
-   it into this chain first, so the red line and spawn points can show on it?
+## 7. Minimap (merged on `feat/minimap`)
+- The red line (crossing strips) and the spawn points show on the minimap.
+- On a journey the explored part of each level's map is kept in that level's record, so the fog
+  does not start black again after a crossing or a Continue.
+
+## Decided by Douglas (2026-12-08)
+- On respawn wounds and conditions stay. (Health and energy: full, as section 4 says.)
+- One spawn point per level, at the level's own player spawn, for now.
+- The minimap and its fog of war are merged first (done: `feat/minimap`, d369bfb4).

@@ -466,6 +466,19 @@ Open:
 - 2026-12-08: correction: a minimap exists, on branch `feature/minimap-fog` (81a9271c, 7 Nov,
   `Code/minimap.py` with fog of war, a Map page in settings, tests), never merged into `main`.
   Section 2's "No minimap" was read on `main` only. Step 5's plan: `PLAN_step5_world_map.md`.
+- 2026-12-08: minimap merged on `feat/minimap` (d369bfb4, from `feat/level-state`). Checked it is
+  the only and newest minimap: one commit on any branch, remote or stash (an unreferenced
+  ea1e7f76 has the same files); no minimap file in any checkout's `Code`; the Cursor plan
+  `minimap_fog_of_war_3ec5cf5d` has every todo done and the branch has its last step (no level-select
+  picture). Conflicts: Settings menu restyled since, so the Map page was rebuilt in today's look;
+  one level release frees the minimap's textures; `is_dead` is a flag now (the minimap called it).
+  - Tests: 62 run; `test_headless_level::test_server_run_skips_render_but_simulates_identically`
+    fails in the group and passes alone (failed on unchanged code before too). `test_minimap.py`
+    passes.
+  - In the game (level 16): the minimap draws its ground picture of 07/01; the fog shows only a
+    small patch around the hero (6-tile sight on a 23,250 px level); Settings → Map page works.
+  - Seen, not fixed: with Settings open in a level, the page under it is not redrawn (the old
+    root panel shows through the Map page).
 
 ## Tried and dropped
 
