@@ -1,0 +1,11 @@
+{
+ "_about": "Transition times between animations (docs/PLAN_transitions.md; Code/transitions.py). Frames of 1/30 s. crossfade_frames: every switch that has no row. transitions: \"from > to\" rows, a side is a family, a category (categories below) or *; the most specific row wins. Values until tuned in the animation reviewer (user 2026-12-07).",
+ "crossfade_frames": 4,
+ "transitions": {
+  "attack>idle": 8,
+  "cast>idle": 8,
+  "*>attack": 2,
+  "*>cast": 2
+ },
+ "categories": {}
+}

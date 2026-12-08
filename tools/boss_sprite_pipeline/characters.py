@@ -108,3 +108,4 @@ def clip_choice(character: str) -> dict:
     attack's and cast's frame ranges, the jump's timed parts (crouch, spring, air, land)."""
     c = load(character)
     return {k: need(c, character, f"clips.{k}") for k in CLIP_FIELDS}
+

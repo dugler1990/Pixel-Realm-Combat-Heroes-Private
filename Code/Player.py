@@ -23,6 +23,7 @@ import sinking
 from Interaction import InteractionContext
 from damage_data import body
 from conditions import speed_of
+from attack_speed import attack_time_ms
 import defence_profile
 import equipment
 import logging
@@ -659,7 +660,7 @@ class BasePlayer(Entity):
     def cooldowns(self):
         current_time = pygame.time.get_ticks()
         if self.attacking:
-            if current_time - self.attack_time >= self.attack_cooldown + weapon_data[self.weapon]["cooldown"]:
+            if current_time - self.attack_time >= attack_time_ms(self):      # the weapon's time / attack speed
                 self.attacking = False
                 self.destroy_attack()
         if not self.can_switch_evasion:

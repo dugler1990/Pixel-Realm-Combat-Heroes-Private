@@ -70,6 +70,58 @@ def _request(url: str, body=None):
         return error.code, error.read(), error.headers
 
 
+def test_compose_builds_the_prompt_from_its_layers(tmp_path, monkeypatch):
+    from tools.painted_map_pipeline.world_levels import compose_prompts
+
+    root = _source(tmp_path)
+    monkeypatch.setattr(
+        "tools.painted_map_pipeline.world_levels.compose.edit_image",
+        lambda **kwargs: Image.new("RGB", (kwargs["width"], kwargs["height"]), (20, 80, 40)).save(
+            kwargs["output_path"]) or {},
+    )
+    studio = Studio(tmp_path)
+    httpd, base = _server(studio)
+    box = root / "levels" / "07" / "composed"
+    try:
+        layers = {"addons": ["mountains"], "level": "Snow in the north."}
+        status, body, _ = _request(f"{base}/api/studio/compose", {
+            "run": "src", "level": "07", "prompt": "ignored when layers are sent", "layers": layers,
+            "quality": "low", "player_px": None,
+        })
+        assert status == 200, body
+        assert _wait(studio)["error"] is None
+        sent = (box / "prompt_from_studio.txt").read_text(encoding="utf-8").strip()
+        assert sent == compose_prompts.build(["mountains"], "Snow in the north.")
+        lib = compose_prompts.library()
+        assert sent.startswith(lib["base"]["head"]) and sent.endswith(lib["base"]["tail"])
+        assert json.loads((box / "prompt_layers.json").read_text(encoding="utf-8")) == layers
+
+        status, body, _ = _request(f"{base}/api/studio/compose?run=src&level=07")
+        state = json.loads(body)
+        assert state["layers"] == layers and [a["key"] for a in state["library"]["addons"]] == [
+            a["key"] for a in lib["addons"]]
+
+        status, body, _ = _request(f"{base}/api/studio/compose", {
+            "run": "src", "level": "07", "layers": {"addons": ["lava"]}, "quality": "low", "player_px": None,
+        })
+        assert status == 400 and b"no such add-on: lava" in body
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_the_compose_layers_never_ask_for_pixels():
+    """'pixel-art' or pixel sizes in a compose prompt turned 07/01's rock into 3-4 px blocks (2026-12-06)."""
+    from tools.painted_map_pipeline.world_levels import compose_prompts
+
+    lib = compose_prompts.library()
+    texts = [lib["base"]["head"], lib["base"]["tail"], *(item["text"] for item in lib["addons"])]
+    for text in texts:
+        assert text.isascii()
+        assert "pixel-art" not in text.lower() and "pixel art" not in text.lower(), text
+        assert not __import__("re").search(r"\d+\s*(px|pixel)", text.lower()), text
+
+
 def test_compose_keeps_the_attempt_and_does_not_rewrite_config(tmp_path, monkeypatch):
     root = _source(tmp_path)
     seen = {}

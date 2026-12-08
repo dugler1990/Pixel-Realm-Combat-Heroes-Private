@@ -27,6 +27,21 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Plans: `PLAN_mesh_pose_step2.md`, `_step3.md
 - Posed bone in the world = skin matrix x bind matrix, bind = armature world x `matrix_local` x its inverse.
   Local = inverse(parent's posed) x own posed. Skin = posed x inverse(bind).
 - Blend poses relative to the parent (rotation slerp per bone, root position lerp), then rebuild.
+- Crossfade (step 6): a switch of the hero's clip blends from the pose shown, held still, into the new clip
+  (`PlayerMesh.update`, `blend_now`; `skeleton.blend_local`; `mesh_pose.hero_pose(blend=)`, before wounds and
+  grip). Walk <-> run: the new stride starts on its frame whose legs lie nearest the legs shown.
+  How long (`docs/PLAN_transitions.md`): the game's table `Code/config/animation.json`, frames of 1/30 s:
+  `crossfade_frames` (every switch with no row) and `transitions` rows "from>to" (a side: a family, a category
+  from `categories`, or `*`; the most specific wins: `Code/transitions.py`). Families are the game's roles
+  (`move` is `walk`, `jump` is `leap`). Into or out of an attack or cast the time is divided by attack speed
+  (`Code/attack_speed.py`: 1 + agility x `Settings.ATTACK_SPEED_PER_AGILITY`) and rounded to whole ticks; n
+  ticks show n - 1 blended poses, so 1 tick is no visible blend. `PlayerMesh.last_transition` = (from, to,
+  frames, row, speed, ticks). No file, or no `skeleton.json` beside the pack: switches at once.
+  Look, big and in place, blend OFF and ON by turns, S slow motion: from `Code`,
+  `.\sprite_venv\Scripts\python.exe test_suite.py --scenario blend_look --hold-seconds 600`.
+  In the game's own size and rules: `... --scenario armed_play --hold-seconds 600`
+  (keys: B on / off; comma, full stop: one length for every switch over the table, 67 / 133 / 200 / 267 ms).
+  Check: `pytest tests/test_transitions.py tests/test_crossfade.py tests/test_attack_speed.py tests/test_mesh_player.py`.
 - The pack's bone order = the armature's deform bones in order, then `__identity__`.
 
 ## Known errors
@@ -148,6 +163,120 @@ Rules: `ARCHITECTURE_mesh_pose.md`. Plans: `PLAN_mesh_pose_step2.md`, `_step3.md
   alone on main too; passes after `test_server_players` in one run), and
   `test_server_players::test_server_player_records_damage_without_applying`: mine, from step 3.3 (the wound
   hook read `ctx.source_kind` on a hit that cost no health); fixed b8ca27a8.
+- 2026-12-06 step 6 (crossfade) planned, `docs/PLAN_mesh_pose_step6.md`; his go: "build blending". Branch
+  `feat/crossfade` off main 7a0724c0. Measured for the plan: today's jump of pose on eleven switches (table in
+  the plan; worst attack -> sword idle, one joint 0.97 of his height); one blended pose 0.81 ms in plain numpy.
+- 2026-12-06 step 6.1, the blend: `skeleton.blend_local(a, b, weight)` (rotations the short way: quaternions'
+  weighted mean, normalised; positions straight), `mesh_pose.base_local`, `hero_pose(..., blend=(locals, weight))`
+  before wounds and grip; a blended pose's key holds ("blend", frame, hash of its numbers). Nothing calls it yet.
+  `tests/test_crossfade.py` 26 pass: no blend = the stored frame's bytes; weight 1 and weight 0 within 5e-06 of
+  the two poses; at 0.25 / 0.5 / 0.75 on the eleven switches every bone on its rest place under its parent within
+  1e-06 of his height, each rotation a turn (orthogonal, det 1 to 1e-09); the blend lies on the arc between the
+  two and half-way at 0.5 (within 2e-03 rad: an angle read from float32 frames is no finer, measured 5.2e-04);
+  wounds, grip and weapon slot on a blended pose equal the overrides applied by hand (same bytes).
+- 2026-12-06 step 6.2, the hero uses it: `PlayerMesh.update` keeps the pose shown (its locals) when the pack
+  clip changes or a swing restarts and blends from it (`blend_now`, smoothstep); lengths from `clips.json`
+  `blend` (`character.json` `clips.blend` {ms 133, to: attack 67, cast 67}, written by `clip_sets.py`). Whole ms
+  against 33.3 ms ticks: a blend is over half a ms short of its length (67 ms = 2 ticks, 133 = 4, 267 = 8).
+  - C3 as built: walk <-> run starts the new stride on its frame whose leg bones lie nearest the legs shown
+    (places from the root bone), not on the same share of the stride: the clips are not in step frame for frame
+    (nearest frame minus same-share frame: +0.30 of a stride walk -> run, both heroes' clip pairs). Same foot ahead
+    after the switch, on every frame with the feet clearly apart (over 0.05 of his height), both directions:
+    unarmed 45 of 47, sword 46 of 46; with a start at frame 0: 23 of 47, 21 of 46. Matching leg rotations
+    instead of places: 41 of 47, 45 of 46 (dropped).
+  - Cost, plate chest + sword, 360 blended and 600 plain ticks: update 0.20 ms (plain 0.02), pose 1.04 ms (0.06),
+    depth box 0.70 ms (0.12): about 1.9 ms on a blended tick against 0.2, of a 33 ms tick. Every blended tick is a
+    new pose key: whatever is keyed on the pose is built again on those ticks (4 a switch, 2 into a swing).
+  - `tests/test_crossfade.py` 39 pass (13 new: lengths; no switch no blend over 200 ticks of idle and of walk;
+    idle -> walk 4 ticks and idle -> swing 2 ticks with a rising weight, then the clip's own frame, no tick
+    moving a joint more than 0.75 of the old jump; a switch mid-blend starts from the blended pose within 1e-05;
+    a new swing blends; walk <-> run keeps the foot; `barb_armour` and a pack without `blend` switch at once).
+    `test_mesh_player.py` 27 pass unchanged (frame bookkeeping as before).
+  - Test suite headless, blend on: full run all PASS or PROBE (`knockback_mass`, `plate_stops` PASS this run; they
+    were the two known FAILs: their arrow and shove counts differ run to run); `armed_play`, `armed_reel` PASS.
+- 2026-12-06 step 6.3, the look: `test_suite_driver.blend_keys` in `armed_play` and `sword_swing` (run and
+  hold): B, comma / full stop, K / L; the lengths on screen; the pack's own lengths are put back at teardown.
+  Key logic checked with a stand-in input (steps clamp at both ends, B off = no `blend`, back on = the picked
+  lengths, teardown = the file's). Windowed, blend on, one run, no traceback in its log: `armed_play`,
+  `sword_swing`, `mesh_wounds`, `snow_sink`, `water_wade`, `water_swim`, `water_edges`, `water_dive`,
+  `water_floe` PASS. `prints_walk` FAIL, "never measured": with the blend on (phase stopped) and with `blend`
+  taken out of `clips.json` for one run (phase walk): not the crossfade's; not looked into, not fixed.
+  - Whole `tests` folder after 6.3. First run died at 87 %: Windows access violation inside
+    `test_sam3_obstacle_runtime.py::test_split_trunk_canopy_masks` (one of the 78 known failures; native crash
+    this time). Second run with that test deselected, 27 min on a busy machine (75 % CPU, 4 other python
+    processes): 73 failed, 7 errors, 1687 passed. By id against the 78 before the step: 77 the same; 3 more:
+    `damage/test_temperature.py::test_a_fire_hit_...no_instant_burn` (passes alone x3 and in its folder x3),
+    `painted_map_pipeline/test_studio.py::test_grid_route_...` (its 4 s wait; passes alone x3),
+    `test_wall_collision_perf.py::test_a_hundred_walkers_...` (a timing test: median 15.9 ms against 8.3; fails
+    alone x3 at that load; it imports none of the files this step changed: `mesh_pose`, `player_mesh`,
+    `skeleton`, `test_suite_driver`).
+- 2026-12-07 his look at `armed_play` with the keys: "literally no difference", and he did not see which mode
+  was on. Checked: the mode line was on screen (frame captured), small, sixth of eight lines; key events posted
+  inside the windowed game change it (B off / on, full stop 200 ms, K 33 ms); keys sent from outside with
+  `WScript.Shell.SendKeys` did not arrive (the game window in front; cause not found, so his keyboard is not
+  proven either way). At game size he is about 80 px tall and a blend is 2-4 frames: too little to see.
+  Answer: scene `blend_look` (three times his size, in place, passes alternate OFF / ON, mode as the first line,
+  S slow motion). Headless PASS (switches off 26, on 24; blended ticks off 0, on 65); windowed frame looked at.
+  - Seen, not fixed (old, the initial commit): with the debug overlay on, `Main2.update_debug_info` counts the
+    event queue with `pygame.event.get()` every 3 s, which empties it: a key press that arrives in that frame is
+    lost (one of four posted presses in a windowed run, the one at t = 3.03 s).
+- 2026-12-07 his decisions after the look: one transition value per switch, keyed from one animation to
+  another; tuned on chains in the animation reviewer (the move library chat builds that), the test suite stays
+  as it is; attack speed explicit, "should increase with agility and be defined by weapon". Plan
+  `docs/PLAN_transitions.md` v2 (02c54a6d; v1 reviewed by two Sonnet and one Opus high). His go: "go ahead with
+  the plan". The morning's change kept and committed (c3cee74f): one blend length, 267 ms, keys B and
+  comma / full stop.
+- 2026-12-07 `PLAN_transitions.md` step 1, attack speed: new `Code/attack_speed.py` (`attack_speed_of` = 1 +
+  agility (stat + buffs, venoms) x `Settings.ATTACK_SPEED_PER_AGILITY`; `normal_attack_ms` = the hero's 400 +
+  the weapon's "cooldown"; `attack_time_ms` = normal / speed). `Player.cooldowns` ends the attack on it;
+  `PlayerMesh` plays the attack and cast clips over it. `ATTACK_SPEED_PER_AGILITY` is 0.0: his number is not
+  given, so no attack time changes yet.
+  - `tests/test_attack_speed.py` 9 pass: as shipped every weapon's time is 400 + its own at agility 0, 4, 30;
+    with 0.25 a point and agility 4 (speed 2) the sword's attack is 250 ms and the lance's 400; a buff adds, a
+    debuff cannot go under speed 1; `Player.cooldowns` ends the attack at 500 ms (0) and 250 ms (0.25), not one
+    ms earlier; the attack and the sword cast clips are half-way at half the time and on their last frame at
+    its end, at both speeds.
+  - Test suite headless: `armed_play`, `blend_look`, `sword_swing`, `mesh_wounds` PASS; full run as before
+    (`knockback_mass` FAIL this run, one of the two that differ run to run; 6 PASS, 10 probes).
+  - Whole `tests` folder (the SAM test that crashes deselected), 10 min: 70 failed, 7 errors, 1699 passed. By
+    id: the 77 that failed before (78 less the deselected one), none new.
+- 2026-12-07 his number: "plus 1% per point for now": `ATTACK_SPEED_PER_AGILITY` 0.01. The barb (agility 4):
+  attack speed 1.04, the sword's attack 480.8 ms (was 500), the club's 721 ms (was 750). His word on tests the
+  same day: the whole folder (1,700 tests, 10 min, up to 27 on a busy machine) is not to be run per step.
+  Run for this change: `test_attack_speed.py` (10), `test_crossfade.py`, `test_mesh_player.py`,
+  `tests/abilities`; test suite headless `sword_swing`, `armed_play`, `blend_look`.
+- 2026-12-07 `PLAN_transitions.md` step 2 (his word: "use the proposed ones", M1 and M2 as proposed, not yet
+  answered by the move library's chat): the table. `Code/config/animation.json` (default 4; attack>idle 8;
+  cast>idle 8; *>attack 2; *>cast 2), `Code/transitions.py` (`Transitions.frames`, `scaled`, `speed_for`,
+  `family_of`), `PlayerMesh.transition_ticks` and `last_transition`; the hero keeps the family shown, whether
+  it is a timed action and its speed. The per-pack `clips.json` `blend` and `character.json` `clips.blend` are
+  gone (`clip_sets.py` no longer writes them). `PlayerMesh.blend` is now only a look's time over the table
+  (None: the table); `blend_keys` and `blend_look` adapted to that, nothing added to them but the line naming
+  the table's row in use.
+  - `tests/test_transitions.py` 13 pass: each level wins over the next (5 rows taken away one by one, then the
+    default); a family of a category; bad tables refused; the shipped values (run > idle 4, attack > idle 8);
+    8 at speed 2 is 4, 2 is 1, 1.3 is 1, 0.4 is none; into, out of and timed-into-timed speeds; on the hero:
+    idle > attack 2, attack > idle 8, run > idle 4; at attack speed 2: 1 and 4, idle > walk still 4; a swing
+    started again and a cast; the leap's landing into idle as leap > idle; a weapon taken in hand idle > idle;
+    treading on a pack without swim clips switches no clip; no table: at once; a look's 267 ms = 8 ticks.
+    `test_crossfade.py` 39, `test_attack_speed.py` 10, `test_mesh_player.py` 27 pass (hero tests moved to the
+    table's times); `test_equipment.py`, `test_swimming.py`, `test_mesh_pose.py` 44 pass.
+  - Test suite headless: `armed_play`, `blend_look` (blended ticks: off 0, on 89), `sword_swing`, `mesh_wounds`
+    PASS; one windowed `blend_look` run, no traceback, a frame looked at. Whole `tests` folder not run (his
+    word: not per step; before the merge).
+- 2026-12-07 `PLAN_transitions.md` step 3: the rule, `docs/RULE_transitions.md` (11 points: ticks, when, the
+  table's order, speed, whole ticks, the held source, the weight per tick, the blend per bone, the stride
+  match, a switch during a transition, grip and wounds after), and the comparison file
+  `tests/fixtures/transition_fixture.json` (80 KB) from `python -m tools.boss_sprite_pipeline.transition_fixture`
+  (`--check` compares). It runs `PlayerMesh.update` itself on stand-in states with its own copy of the table,
+  so tuning the game's table does not change it. Five cases, every tick, each bone's place from the root in
+  shares of his height: attack > idle 8 ticks (weights 0.043 .. 0.957, then none); idle > attack 2 (0.5);
+  walk > run 4 (the run starts on its frame 18, not 0); idle > walk then > attack after two ticks; attack >
+  idle at attack speed 1.6: 5 ticks.
+  - `tests/test_transition_fixture.py` 2 pass: the file equals what the game computes now (1e-06); its weights
+    are smoothstep(k / n) for k = 1 .. n - 1 and none from tick n on. With the four other files: 93 pass.
+  - Not measured: the reviewer against the file (its clips are baked at 24 frames a second; the move library
+    chat measures the bound when its player first runs the file).
 
 ## Tried and dropped
 

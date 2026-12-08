@@ -17,6 +17,50 @@ VERSION = 1
 IDENTITY = "__identity__"          # a pack's last bone slot: skin matrix always the identity
 
 
+def _quats(rot):
+    """Unit quaternions [n, 4] (w, x, y, z) of rotation matrices [n, 3, 3]."""
+    rot = np.asarray(rot, dtype=np.float64)
+    m00, m11, m22 = rot[:, 0, 0], rot[:, 1, 1], rot[:, 2, 2]
+    # four ways to read the quaternion off the matrix; per row the one with the largest divisor is used
+    w = np.stack([1.0 + m00 + m11 + m22, rot[:, 2, 1] - rot[:, 1, 2], rot[:, 0, 2] - rot[:, 2, 0],
+                  rot[:, 1, 0] - rot[:, 0, 1]], axis=1)
+    x = np.stack([rot[:, 2, 1] - rot[:, 1, 2], 1.0 + m00 - m11 - m22, rot[:, 0, 1] + rot[:, 1, 0],
+                  rot[:, 0, 2] + rot[:, 2, 0]], axis=1)
+    y = np.stack([rot[:, 0, 2] - rot[:, 2, 0], rot[:, 0, 1] + rot[:, 1, 0], 1.0 - m00 + m11 - m22,
+                  rot[:, 1, 2] + rot[:, 2, 1]], axis=1)
+    z = np.stack([rot[:, 1, 0] - rot[:, 0, 1], rot[:, 0, 2] + rot[:, 2, 0], rot[:, 1, 2] + rot[:, 2, 1],
+                  1.0 - m00 - m11 + m22], axis=1)
+    rows = np.arange(len(rot))
+    q = np.stack([w, x, y, z], axis=1)[rows, np.argmax(np.stack([w[:, 0], x[:, 1], y[:, 2], z[:, 3]], axis=1), axis=1)]
+    return q / np.linalg.norm(q, axis=1, keepdims=True)
+
+
+def _rotations(q):
+    """Rotation matrices [n, 3, 3] of quaternions [n, 4] (w, x, y, z; any length)."""
+    q = q / np.linalg.norm(q, axis=1, keepdims=True)
+    w, x, y, z = q.T
+    rot = np.empty((len(q), 3, 3))
+    rot[:, 0, 0], rot[:, 0, 1], rot[:, 0, 2] = 1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)
+    rot[:, 1, 0], rot[:, 1, 1], rot[:, 1, 2] = 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)
+    rot[:, 2, 0], rot[:, 2, 1], rot[:, 2, 2] = 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)
+    return rot
+
+
+def blend_local(a, b, weight):
+    """A pose between two poses given relative to the parent ([bones, 4, 4], Skeleton.to_local): `weight` 0 is
+    `a`, 1 is `b`. Each bone's rotation goes the short way between the two (the quaternions' weighted mean,
+    normalised); positions go straight (the root's; every other bone's is its rest place in both). Joints stay
+    closed: the result is again one rotation per bone under its parent (docs/ARCHITECTURE_mesh_pose.md R4 step 2)."""
+    a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+    w = float(weight)
+    qa, qb = _quats(a[:, :3, :3]), _quats(b[:, :3, :3])
+    qb = np.where((qa * qb).sum(axis=1, keepdims=True) < 0.0, -qb, qb)
+    out = b.copy()
+    out[:, :3, :3] = _rotations((1.0 - w) * qa + w * qb)
+    out[:, :3, 3] = (1.0 - w) * a[:, :3, 3] + w * b[:, :3, 3]
+    return out
+
+
 class Skeleton:
     def __init__(self, data, source="skeleton"):
         if int(data.get("version", -1)) != VERSION:

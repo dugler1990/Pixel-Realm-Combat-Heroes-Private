@@ -1,5 +1,6 @@
 """Write a character's clip sets into his pack: which clips he plays while he holds a weapon of a style, how each
 of those clips plays, and each of his weapons' style (PLAN_armed_in_game.md G1, G2). Json only, no Blender.
+(How long a switch of clip blends is the game's own table, Code/config/animation.json: docs/PLAN_transitions.md.)
 
     python -m tools.boss_sprite_pipeline.clip_sets <character> [--dry-run]
 
@@ -56,6 +57,7 @@ def main(argv=None) -> None:
             if need and not (clips.get(clip) or {}).get(need):
                 raise SystemExit(f"clip_sets: set {style}: {role} is {clip}, whose clips.json entry has no {need}")
     clips["sets"] = sets
+    clips.pop("blend", None)                                 # the old per-pack blend times (now the game's table)
     for style, roles in sets.items():
         print(f"SET {style}: " + ", ".join(f"{role} -> {clip}" for role, clip in roles.items()))
         for clip in dict.fromkeys(roles.values()):

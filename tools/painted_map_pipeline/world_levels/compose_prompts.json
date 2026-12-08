@@ -1,0 +1,28 @@
+{
+  "_about": "Compose prompt layers (studio tab 2): base head, the add-ons ticked, the level's own lines, base tail. Plain ASCII. Never write 'pixel-art' or pixel sizes here: they turn rock into 3-4 px blocks (07/01, 2026-12-06). 'tested' names the attempt an add-on was proven on; empty = not tried yet.",
+  "base": {
+    "head": "Richly detailed top-down / slightly 2.5D hand-painted RPG ground -- modern, high-end digital painting, fine brushwork and smooth painterly texture, no visible pixels or pixel blocks, finished game-art quality. Repaint image 1 at this quality: it is a finished map, keep every feature where it is and at the same size; do not redesign it. Subtle palette variation so the ground never looks flat or uniform.",
+    "tail": "Keep the outer boundary of the playable area exactly as image 1; everything outside stays pure black. Top-down, even lighting, no cast shadows. No text, labels, UI, grid lines, or people.",
+    "tested": "frostreach_frame/subs/07 level 01 attempt 5 (with Mountains)"
+  },
+  "addons": [
+    {
+      "key": "mountains",
+      "label": "Mountains",
+      "text": "Mountain country: craggy, broken mountains joined into ranges, snow in the gullies, fine rock strata, scree and loose stones at their feet. Cave entrances are natural dark openings in rock faces, tiny against the mountains, about a tenth of a mountain's height; trails are thin trodden lines.",
+      "tested": "frostreach_frame/subs/07 level 01 attempt 5"
+    },
+    {
+      "key": "ice",
+      "label": "Ice",
+      "text": "Frozen ground: sharp snow crust, cracked glacier ice, ice floes and broad traversable ice plains, cold whites and steel blues.",
+      "tested": ""
+    },
+    {
+      "key": "desert",
+      "label": "Desert",
+      "text": "Desert: wide stretches of open sand with fine dune-ripple fields, cracked hardpan, wind-scoured flats, salt-crust patches, scattered pebbles and tiny rubble.",
+      "tested": ""
+    }
+  ]
+}
