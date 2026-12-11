@@ -86,6 +86,11 @@ of uncommitted changes there, stop and tell the user: never discard them.
 git -C C:\Users\Douglas\Pixel-Realm-Combat-Heroes-Private switch --detach main
 ```
 
+One exception, no need to ask: git refuses only because of new assets you committed in this merge (made in the
+main folder, as "Where assets live" says), and each is byte-identical to main's (`git hash-object <file>` equals
+`git rev-parse main:<file>`). Move those files out of the repo, switch, check git put them back the same, delete
+the moved copies. Anything else blocking: stop and tell the user.
+
 ## 6. Remove the folder
 
 After the merge:
