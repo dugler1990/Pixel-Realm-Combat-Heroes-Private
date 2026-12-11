@@ -406,7 +406,7 @@ class Level4:
         """The version of this level a record names: its map file and its world file entry, hashed."""
         if getattr(self, "_state_version", None) is None:
             edge = getattr(self, "land_edge", None)
-            entry = edge.world.levels.get(edge.piece) if edge is not None else None
+            entry = edge.world.levels.get(edge.piece) if edge is not None and edge.world is not None else None
             self._state_version = level_state.level_version(os.path.join(self.layouts_dir, "map.tmx"), entry)
         return self._state_version
 
@@ -671,14 +671,15 @@ class Level4:
             self._bind_layout_heightmap()
 
     def _build_land_edge(self):
-        """A level in a world file: a wall ring along its land outline (land_edge.py), handed to the
-        layout manager before it builds the obstacle quad tree and the walk grids from its walls.
-        Other levels: none (land_edge None)."""
+        """A level in a world file, or with a land outline in level_modes.json: a wall ring along its
+        land outline (land_edge.py), handed to the layout manager before it builds the obstacle quad
+        tree and the walk grids from its walls. Other levels: none (land_edge None)."""
         from land_edge import LandEdge
-        self.land_edge = LandEdge.for_level(self.layouts_dir)
+        self.land_edge = LandEdge.for_level(self.layouts_dir, getattr(self, "level_number", None))
         self.layout_manager.land_wall_items = self.land_edge.wall_items if self.land_edge is not None else []
         # The red line along each crossing strip, on the ground. Not in a match: crossing is journeys only.
-        shown = self.land_edge is not None and getattr(self, "show_crossings", True)
+        shown = (self.land_edge is not None and self.land_edge.world is not None
+                 and getattr(self, "show_crossings", True))
         self.layout_manager.visible_sprites.ground_lines = self.land_edge.red_lines() if shown else []
         # A journey's spawn points (the world file), each a mark drawn on the ground.
         self.spawn_points = self.land_edge.world.spawn_points(self.land_edge.piece) if shown else []
@@ -1836,9 +1837,9 @@ class Level4:
         return (getattr(self, "hero", None) or {}).get("id") or "local"
 
     def land_outline(self):
-        """The level's land (polygons, game px) from its world file, or None for a level in none."""
+        """The level's land (polygons, game px), from its world file or level_modes.json; None if neither."""
         edge = getattr(self, "land_edge", None)
-        return edge.world.land(edge.piece) if edge is not None else None
+        return edge.land if edge is not None else None
 
     def add_heart(self, centre, health):
         """Stronghold's heart at `centre` (heart.py)."""

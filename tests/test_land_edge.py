@@ -67,3 +67,22 @@ def test_walk_grid_is_blocked_along_the_edge():
     perimeter = 3400 + 2400 + 3300 + 2400
     assert blocked >= perimeter / 50  # at least one cell per 50 px of edge
     assert LAND_WALL_THICKNESS_PX < 50 * 3
+
+
+def test_a_level_with_only_a_land_outline_gets_the_ring_and_nothing_else():
+    """Sunspine Refined (level 18) is in no world file: its ring comes from level_modes.json's land outline."""
+    import match_rules
+    from land_edge import LandEdge
+
+    outline = match_rules.load()["levels"]["18"]["land_outline_game_px"]
+    edge = LandEdge.for_level("../levels/Frostreach/sunspine_7x6_refined", 18)
+    assert edge is not None and edge.world is None and edge.piece is None
+    assert edge.strips == [] and edge.red_lines() == []
+    assert len(edge.wall_items) == len(wall_pieces(outline))
+    assert edge.land[0][0] == (float(outline[0][0][0]), float(outline[0][0][1]))
+
+
+def test_a_level_in_neither_file_gets_no_edge():
+    from land_edge import LandEdge
+
+    assert LandEdge.for_level("../levels/tmx", 6) is None
