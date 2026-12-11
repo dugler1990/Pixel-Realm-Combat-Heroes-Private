@@ -304,3 +304,106 @@ def test_splats_land_inside_the_view_and_the_circle():
         assert 200 <= pos[0] <= 500 and -100 <= pos[1] <= 100
         assert circle.distance(*pos) < 1000
     assert random_point_in_view(circle, (5000, 5000, 10, 10)) is None   # view outside the fog
+
+
+# --- the fog's own ghosts; enemies outside lose track of him (docs/PLAN_ice_fog.md step 7) ---
+
+
+class _Enemy:
+    _ids = 0
+
+    def __init__(self, x=0, y=0):
+        _Enemy._ids += 1
+        self.id = _Enemy._ids
+        self.hitbox = pygame.Rect(0, 0, 20, 20)
+        self.hitbox.center = (x, y)
+        self.rect = self.hitbox
+        self.alive_flag = True
+        self._aggro_target_cache = "someone"
+
+    def plant_sprite_on_hitbox(self):
+        pass
+
+    def alive(self):
+        return self.alive_flag
+
+    def kill(self):
+        self.alive_flag = False
+
+
+class _Spawner:
+    def __init__(self):
+        self.enemies = []
+
+    def spawn_enemy(self, config, pos=None):
+        enemy = _Enemy()
+        enemy.type = config["type"]
+        self.enemies.append(enemy)
+        return enemy
+
+
+def _ghost_region(**changes):
+    level, region = _region(ghosts=[{"type": "ice_ghost", "count": 3}], **changes)
+    level.spawner = _Spawner()
+    return level, region
+
+
+def test_ghosts_spawn_inside_when_he_is_trapped_and_go_when_he_is_free():
+    level, region = _ghost_region(release_after_wraps=1)
+    outsider = _Enemy(600, 600)
+    level.spawner.enemies.append(outsider)
+    region.tick(0)
+    assert len(region.ghosts) == 3
+    assert all(region.ordeal.circle.is_inside(*g.hitbox.center) for g in region.ghosts)
+    assert all(g.fog_region is region for g in region.ghosts)
+    assert outsider._aggro_target_cache is None             # chooses again: he is hidden
+    ghosts = list(region.ghosts)
+    level.player.hitbox.center = (400, 200)                  # out: wraps, and that frees him
+    region.tick(1000)
+    assert region.ghosts == []
+    assert not any(g.alive() for g in ghosts)
+
+
+def test_a_ghost_that_leaves_the_ring_is_put_back_inside():
+    level, region = _ghost_region()
+    region.tick(0)
+    ghost = region.ghosts[0]
+    ghost.hitbox.center = (500, 200)                         # 300 east of the centre, r 120
+    region.tick(100)
+    circle = region.ordeal.circle
+    assert circle.is_inside(*ghost.hitbox.center)
+    assert circle.distance(*ghost.hitbox.center) > circle.r - 10
+
+
+def test_who_may_chase_whom():
+    level, region = _ghost_region()
+    hero = level.player
+    outsider = _Enemy(600, 600)
+    insider = _Enemy(220, 200)
+    region.tick(0)                                           # trapped
+    ghost = region.ghosts[0]
+    assert region.hides(outsider, hero)                      # outside: lost track of him
+    assert not region.hides(insider, hero)                   # inside with him: sees him
+    assert not region.hides(ghost, hero)
+    stranger = _Enemy(700, 700)
+    assert region.hides(ghost, stranger)                     # ghosts chase nothing outside
+    region.ordeal.complete_escape()
+    assert not region.hides(outsider, hero)                  # free: everyone sees him again
+
+
+def test_the_level_veto_asks_every_region(tmp_path):
+    from ice_fog import level_regions
+
+    class _Resolver:
+        aggro_vetoes = []
+
+    level, region = _ghost_region()
+    level.interaction_resolver = _Resolver()
+    level.fog_regions = [region]
+    level_regions.install_aggro_veto(level)
+    level_regions.install_aggro_veto(level)                  # once only
+    assert len(level.interaction_resolver.aggro_vetoes) == 1
+    veto = level.interaction_resolver.aggro_vetoes[0]
+    region.tick(0)
+    assert veto(_Enemy(600, 600), level.player)
+    assert not veto(_Enemy(210, 200), level.player)

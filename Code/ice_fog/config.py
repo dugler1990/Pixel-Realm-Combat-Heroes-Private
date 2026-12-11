@@ -27,6 +27,14 @@ class HintSpec:
 
 
 @dataclass
+class GhostSpec:
+    """Enemies that belong to the fog: `count` of `type`, spawned inside when he is trapped."""
+
+    type: str
+    count: int = 1
+
+
+@dataclass
 class FogOrdealConfig:
     circle: FogCircle
     inset: float = 8.0
@@ -67,6 +75,9 @@ class FogOrdealConfig:
     # Each right step takes this fraction off the fog's thickness (0.25: four steps, gone). A
     # reset brings it back. None: the fog stays as thick.
     fog_thin_per_step: Optional[float] = None
+    # The fog's own enemies: spawned inside when he is trapped, held inside the ring, gone when he is
+    # free. While he is trapped, enemies outside the ring lose track of him.
+    ghosts: List[GhostSpec] = field(default_factory=list)
 
 
 def load_ordeal_config(path, circle: Optional[FogCircle] = None) -> FogOrdealConfig:
@@ -144,4 +155,5 @@ def ordeal_config_from_dict(data: Dict, circle: Optional[FogCircle] = None) -> F
         whiteout_from_frac=_optional_number(data, "whiteout_from_frac", float),
         whiteout_fade_ms=int(data.get("whiteout_fade_ms", 0)),
         fog_thin_per_step=_optional_number(data, "fog_thin_per_step", float),
+        ghosts=[GhostSpec(type=str(g["type"]), count=int(g.get("count", 1))) for g in data.get("ghosts") or []],
     )

@@ -180,12 +180,21 @@ One commit per step. Process doc kept as the work goes: `Code/NOTES_ice_fog_test
    region. Not started.
    Left: the fog look on snow (pale grey on white snow reads as haze), tuned with the tuner in the
    level. Yellow debug circle off outside the suite.
-7. **Enemies.** Douglas 2026-12-08: the fog's own ghosts stay inside it; enemies from outside lose
-   track of him. Planned, not built: a region config lists its ghosts (type, count), spawned
-   inside when he is trapped, held inside the ring. Losing track: enemies choose targets through
-   `Interaction.can_aggro` (`Code/Interaction.py`); a level-wide veto there, asked of the fog
-   regions, refuses an enemy outside the circle a hero trapped inside, and a fog ghost anyone
-   outside. A change to the shared aggro check: to be shown to Douglas before it is built.
+7. **Enemies.** DONE 2026-12-12, headless only. Douglas 2026-12-08: the fog's own ghosts stay
+   inside it; enemies from outside lose track of him; go-ahead for the shared aggro check.
+   - `ghosts` in the region config (type, count): spawned at 0.4-0.8 r when he is trapped, put
+     back on the inner edge if they leave the ring, removed when he is free (Claude's choice: they
+     belong to the fog).
+   - `InteractionResolver.aggro_vetoes` (`Code/Interaction.py`): callables that refuse aggro the
+     faction policy allows; never allow. The level installs one that asks its fog regions
+     (`level_regions.install_aggro_veto`): a fog ghost chases nothing outside the ring; while he is
+     trapped, nothing outside the ring chases him. Enemies forget their cached target when he is
+     trapped or freed (`combat_unit` keeps it about 2 s).
+   - The 07/02 region has no ghosts yet: `ghosts` left out until Douglas says how many.
+   Check: pytest fog files + `tests/damage/test_interaction_aggro_veto.py` + one-path guard: 70
+   passed. Scene `ice_fog_ghosts` headless: PASS (2 fog ghosts, farthest 185 of r 240, a ghost
+   chased him, the outsider did not and stayed outside). Control, veto switched off: FAIL, the
+   outsider chased him and came inside.
 
 ## Choices
 
@@ -196,7 +205,7 @@ region can choose differently. Fields: `Code/NOTES_ice_fog_test_plan.md`, "Regio
 |---|---|---|---|
 | A. Escape | Direction sequence read by heading (N, E, N); the wind is the clue; hints; a release after 10 wraps | `escape_sequences`, `step_by`, `pads` + `pad_order`, `complete_escape()` for a task, `release_after_wraps`, `hints`, `wind_clue`: any mix per region | yes (steps 1, 4) |
 | B. The wrap ("jump": the instant move to the far side) | Douglas 2026-12-08: any crossing of the line wraps him at once, walking, dash, leap or swim alike; nothing more to settle. A white-out near the ring is built | `whiteout_from_frac`, `whiteout_fade_ms` (off: leave them out) | yes |
-| C. Enemies | Douglas 2026-12-08: the fog's own ghosts stay inside; enemies from outside lose track of him | step 7 | no |
+| C. Enemies | Douglas 2026-12-08: the fog's own ghosts stay inside; enemies from outside lose track of him | `ghosts`; the veto is always on | yes (step 7), headless |
 | D. Shape and size | Circle, r 1000, trap 500 | one entry per region in `Code/config/fog_regions/<layout folder name>.json`, any size | yes |
 | E. Where | Douglas 2026-12-08: Adventure mode, Frostreach 07/02 (level 15), the open ice plain by the fishing hole: centre (14200, 4800), the hole inside the north rim. The Expanse region is gone | any layout: a file named after its folder | yes, not seen |
 | F. Start and after | Trapped at an inner radius; after an escape, never again | `trap_radius` (None: the whole circle), `retrap` | yes (step 1) |

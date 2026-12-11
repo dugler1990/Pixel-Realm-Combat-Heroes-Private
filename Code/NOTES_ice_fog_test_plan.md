@@ -34,6 +34,8 @@ prints to it (see Known errors).
   the overlay line shows `steps=`, `next=`, `resets=`, `escaped=`. Headless: a script walks the
   answer from the centre. Pass: escaped 1, resets 0, wraps 2, none after the escape, outside.
 - `ice_fog_wrong`: same, the script walks N then S. Pass: resets >= 1, escaped 0, still trapped.
+- `ice_fog_ghosts`: two fog ghosts (`ghosts`) and one ice ghost outside the ring. Pass: the fog
+  ghosts stay inside and chase him; the outsider never targets him and stays outside.
 
 Headless has no fog (CPU renderer).
 
@@ -98,6 +100,7 @@ Every rule a region can vary on is a field. Defaults in `config.py` `FogOrdealCo
 | `whiteout_from_frac` | none: no white-out | while trapped the view goes white from this fraction of `r` out to the landing ring, where it is full |
 | `whiteout_fade_ms` | 0 | once free, the white clears over this time |
 | `fog_thin_per_step` | none | each right step takes this fraction off the fog's thickness; a reset brings it back |
+| `ghosts` `[{type, count}]` | none | the fog's own enemies: spawned inside when he is trapped, held inside the ring, removed when he is free |
 | `escape_destinations` | none | read into `EscapeRoute.layout` and `tile`; nothing uses them |
 
 Escape by a task: the level calls `FogOrdeal.complete_escape()`.
@@ -146,6 +149,10 @@ Escape by a task: the level calls `FogOrdeal.complete_escape()`.
   layout folders are not in git). Region moved to 07/02 (level 15) by the fishing hole; Expanse
   region removed. `fog_thin_per_step`; drip only in the camera's view; lines `fog_turned`,
   `fog_lore_many`. pytest fog files: 53 passed. Suite fog scenes headless: PASS.
+
+- 2026-12-12: merged main (Adventure). Enemies: `ghosts`, `InteractionResolver.aggro_vetoes`.
+  pytest 70 passed (fog, veto, one-path guard). `ice_fog_ghosts` headless PASS; with the veto off
+  FAIL (outsider chased and came in).
 
 ## Tried and dropped
 

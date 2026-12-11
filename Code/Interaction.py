@@ -364,6 +364,9 @@ class InteractionResolver:
     def __init__(self, telemetry_sink: Any = None, faction_policy: Optional[FactionPolicy] = None):
         self.telemetry_sink = telemetry_sink
         self.faction_policy = faction_policy or FactionPolicy()
+        # Places that refuse aggro the faction policy would allow: callables (source, target) ->
+        # True to refuse. E.g. a fog region hides a trapped hero from enemies outside it (ice_fog).
+        self.aggro_vetoes = []
 
     def set_telemetry_sink(self, telemetry_sink: Any):
         self.telemetry_sink = telemetry_sink
@@ -417,6 +420,8 @@ class InteractionResolver:
 
     def can_aggro(self, source: Any, target: Any, now_ms: Optional[int] = None) -> bool:
         allowed = self.faction_policy.should_aggro(source, target, self._now_ms() if now_ms is None else now_ms)
+        if allowed and any(veto(source, target) for veto in self.aggro_vetoes):
+            allowed = False
         self._record_aggro_check(allowed)
         return allowed
 

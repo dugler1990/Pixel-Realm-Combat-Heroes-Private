@@ -11,6 +11,9 @@ All rules live in the config (ice_fog.config). This file only applies events to 
 
 from __future__ import annotations
 
+import math
+import random
+
 from typing import Callable, Dict, List, Optional, Tuple
 
 from ice_fog.config import FogOrdealConfig
@@ -23,6 +26,28 @@ Point = Tuple[float, float]
 # (Weather.calculate_wind_force: x = cos, y = sin, y down). Read from the code, not yet seen
 # in a window.
 WIND_TOWARD = {"E": 0.0, "S": 90.0, "W": 180.0, "N": 270.0}
+
+
+def _centre(sprite) -> Point:
+    box = getattr(sprite, "hitbox", None) or getattr(sprite, "rect")
+    return box.center
+
+
+def forget_targets(level) -> None:
+    """Every enemy chooses its target again next frame (combat_unit caches it about 2 s)."""
+    for enemy in getattr(getattr(level, "spawner", None), "enemies", None) or ():
+        if hasattr(enemy, "_aggro_target_cache"):
+            enemy._aggro_target_cache = None
+
+
+def remove_enemy(enemy) -> None:
+    """Take an enemy out of the level, as the suite's remove_enemies does."""
+    update = getattr(enemy, "layout_callback_update_quad_tree", None)
+    if update is not None:
+        from hashRect import HashableRect
+
+        update(obstacle_sprite=HashableRect(enemy.rect, enemy.id), remove_existing=True, alive=False)
+    enemy.kill()
 
 
 def move_hero(hero, pos: Point) -> None:
@@ -53,6 +78,7 @@ class FogRegion:
         self.last_chord: Optional[Tuple[Point, Point]] = None
         self.counts: Dict[str, int] = {}   # event type -> how many, since the region was built
         self.whiteout = 0.0                # 0..1, the white over the whole view this frame
+        self.ghosts: List = []             # the fog's own enemies, alive while he is trapped
         self._whiteout_ms: Optional[int] = None
         self._fog_on = False
 
@@ -80,6 +106,13 @@ class FogRegion:
                 dialogue = getattr(self.level, "dialogue", None)
                 if dialogue is not None and event.get("line_id"):
                     dialogue.push_whisper_line(event["line_id"], now_ms)
+            elif kind == "entered":
+                self._spawn_ghosts()
+                forget_targets(self.level)       # enemies outside choose again: he is hidden
+            elif kind == "escaped":
+                self._remove_ghosts()
+                forget_targets(self.level)
+        self._hold_ghosts()
         self._tick_wind()
         self._tick_fog(now_ms)
         self._tick_whiteout(now_ms)
@@ -94,6 +127,7 @@ class FogRegion:
 
     def close(self) -> None:
         """Give the fluid and the wind back. Call when the level drops the region."""
+        self._remove_ghosts()
         self._release_wind()
         self._set_fog(False)
         self.whiteout = 0.0
@@ -122,6 +156,58 @@ class FogRegion:
             return
         fade = self.config.whiteout_fade_ms
         self.whiteout = 0.0 if fade <= 0 else max(0.0, self.whiteout - elapsed / fade)
+
+    # --- the fog's ghosts, and who can see him ---
+
+    def hides(self, source, target) -> bool:
+        """True: `source` may not chase `target`. The fog's ghosts chase nothing outside the ring;
+        while he is trapped, nothing outside the ring chases him."""
+        circle = self.ordeal.circle
+        if getattr(source, "fog_region", None) is self:
+            return not circle.is_inside(*_centre(target))
+        if target is getattr(self.level, "player", None) and self.ordeal.tangled:
+            return not circle.is_inside(*_centre(source))
+        return False
+
+    def _spawn_ghosts(self) -> None:
+        spawner = getattr(self.level, "spawner", None)
+        if spawner is None or not self.config.ghosts:
+            return
+        circle = self.ordeal.circle
+        for spec in self.config.ghosts:
+            for _ in range(spec.count):
+                enemy = spawner.spawn_enemy({"type": spec.type, "pos": (0, 0)})
+                if enemy is None:
+                    continue
+                angle = random.uniform(0.0, 2.0 * math.pi)
+                reach = circle.r * random.uniform(0.4, 0.8)
+                enemy.hitbox.center = (int(circle.cx + math.cos(angle) * reach),
+                                       int(circle.cy + math.sin(angle) * reach))
+                enemy.plant_sprite_on_hitbox()
+                enemy.fog_region = self
+                self.ghosts.append(enemy)
+
+    def _hold_ghosts(self) -> None:
+        """A ghost that has left the ring is put back on its inner edge."""
+        circle = self.ordeal.circle
+        edge = circle.r - self.config.inset
+        alive = []
+        for enemy in self.ghosts:
+            if not enemy.alive():
+                continue
+            alive.append(enemy)
+            x, y = enemy.hitbox.center
+            reach = circle.distance(x, y)
+            if reach > edge and reach > 0:
+                enemy.hitbox.center = (int(circle.cx + (x - circle.cx) / reach * edge),
+                                       int(circle.cy + (y - circle.cy) / reach * edge))
+                enemy.plant_sprite_on_hitbox()
+        self.ghosts = alive
+
+    def _remove_ghosts(self) -> None:
+        for enemy in self.ghosts:
+            remove_enemy(enemy)
+        self.ghosts = []
 
     # --- the wind clue ---
 

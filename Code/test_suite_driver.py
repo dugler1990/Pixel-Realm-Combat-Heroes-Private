@@ -1629,6 +1629,7 @@ class IceFog(Scene):
     # The fixtures use r=120; scene play needs at least 2x that.
     CIRCLE_RADIUS = 240.0
     FIXTURE = "ordeal_wrap.json"
+    CONFIG_CHANGES = {}         # fields laid over the fixture's
     GHOST = True
 
     def __init__(self):
@@ -1659,12 +1660,15 @@ class IceFog(Scene):
             / self.FIXTURE
         )
         data = json.loads(fixture.read_text(encoding="utf-8"))
+        data.update(self.CONFIG_CHANGES)
         r = max(float(data["circle"]["r"]), float(self.CIRCLE_RADIUS))
         cfg = ordeal_config_from_dict(data, circle=FogCircle(float(hero[0]), float(hero[1]), r))
         self.region = FogRegion(level, cfg)
         # The level ticks and draws it, as it does a region of a real layout.
         self._level_regions = getattr(level, "fog_regions", [])
         level.fog_regions = [self.region]
+        from ice_fog.level_regions import install_aggro_veto
+        install_aggro_veto(level)
         self.ordeal = self.region.ordeal
         self.debug = _IceFogDebugDraw(self.ordeal)
         level.ice_fog = self.ordeal
@@ -1842,6 +1846,62 @@ class IceFogWrong(IceFogEscape):
             return "probe", details
         ok = (facts["resets"] >= 1 and facts["escaped"] == 0 and facts["wraps"] >= 1
               and facts["tangled"] and not facts["outside"] and facts["white at jumps"] == 1.0)
+        return ("pass" if ok else "fail"), details
+
+
+class IceFogGhosts(IceFog):
+    """The fog's own ghosts and an enemy outside it. Two ice ghosts belong to the fog: they spawn inside
+    when he is trapped and are held inside the ring. One ice ghost stands outside the ring: while he is
+    trapped it has lost track of him. Named: --scenario ice_fog_ghosts."""
+
+    NAME = "ice_fog_ghosts"
+    WATCH = ("two fog ghosts come at him and stay inside the yellow ring; the ghost outside the ring "
+             "stands, it has lost him")
+    SECONDS = 60.0
+    FAST_SECONDS = 5.0
+    CONFIG_CHANGES = {"ghosts": [{"type": "ice_ghost", "count": 2}]}
+    GHOST = False
+
+    def __init__(self):
+        super().__init__()
+        self.outsider = None
+        self.ghost_far = 0.0            # the farthest a fog ghost was from the centre, px
+        self.ghost_chased = False       # a fog ghost had him as its target
+        self.outsider_chased = False    # the outsider had him as its target
+
+    def setup(self, level):
+        super().setup(level)
+        r = self.ordeal.circle.r
+        self.outsider = spawn_at(level, "ice_ghost", int(r + 150), 0)
+
+    def _fast_script(self, level):
+        return                          # he stands at the centre, trapped
+
+    def tick(self, level, dt):
+        super().tick(level, dt)
+        if self.region is None:
+            return
+        hero = level.player
+        circle = self.ordeal.circle
+        for ghost in self.region.ghosts:
+            self.ghost_far = max(self.ghost_far, circle.distance(*ghost.hitbox.center))
+            if getattr(ghost, "_aggro_target_cache", None) is hero:
+                self.ghost_chased = True
+        if self.outsider is not None and getattr(self.outsider, "_aggro_target_cache", None) is hero:
+            self.outsider_chased = True
+        self.lines.append(f"fog ghosts {len(self.region.ghosts)} farthest {self.ghost_far:.0f} of r {circle.r:.0f}  "
+                          f"ghost chased him {self.ghost_chased}  outsider chased him {self.outsider_chased}")
+
+    def decide(self, level):
+        circle = self.ordeal.circle
+        outsider_out = self.outsider is not None and not circle.is_inside(*self.outsider.hitbox.center)
+        details = (f"fog ghosts {len(self.region.ghosts)}; farthest {self.ghost_far:.0f} of r {circle.r:.0f}; "
+                   f"a ghost chased him {self.ghost_chased}; outsider chased him {self.outsider_chased}; "
+                   f"outsider still outside {outsider_out}; trapped {self.ordeal.tangled}")
+        if not RUNTIME.fast_mode:
+            return "probe", details
+        ok = (len(self.region.ghosts) == 2 and self.ghost_far < circle.r and self.ghost_chased
+              and not self.outsider_chased and outsider_out and self.ordeal.tangled)
         return ("pass" if ok else "fail"), details
 
 
@@ -4273,7 +4333,7 @@ class WaterFloe(_Steps):
 # Named only. A full combat run does not dig a hole or open the fog circle.
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
                    PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk, SnowLand, SnowMonsters, Wave, IceFog,
-                   IceFogEscape, IceFogWrong, ArmedReel, ArmedPlay, BlendLook, RunStamina, WaterWade,
+                   IceFogEscape, IceFogWrong, IceFogGhosts, ArmedReel, ArmedPlay, BlendLook, RunStamina, WaterWade,
                    WaterSwim, WaterEdges, WaterDive, WaterFloe, HeartScene)
 
 

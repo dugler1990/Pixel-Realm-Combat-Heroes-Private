@@ -54,11 +54,26 @@ def rebuild(level, layout_dir, old: Iterable[FogRegion] = (), config_dir=None) -
     """Close the regions of the layout that is going, build those of the layout that is here."""
     for region in old or ():
         region.close()
+    install_aggro_veto(level)
     configs = load_region_configs(layout_dir, config_dir)
     if not configs:
         return []
     walkable = hero_walkable(level)
     return [FogRegion(level, config, walkable=walkable) for config in configs]
+
+
+def install_aggro_veto(level) -> None:
+    """Once per level: the resolver asks the level's fog regions before an enemy chases anyone."""
+    resolver = getattr(level, "interaction_resolver", None)
+    vetoes = getattr(resolver, "aggro_vetoes", None)
+    if vetoes is None or getattr(level, "_fog_aggro_veto", None) in vetoes:
+        return
+
+    def veto(source, target):
+        return any(region.hides(source, target) for region in getattr(level, "fog_regions", None) or ())
+
+    level._fog_aggro_veto = veto
+    vetoes.append(veto)
 
 
 def tick(regions: Iterable[FogRegion], now_ms: int) -> None:
