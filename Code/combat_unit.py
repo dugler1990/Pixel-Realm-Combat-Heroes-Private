@@ -874,9 +874,27 @@ class CombatUnit(Entity):
         )
         self._hold(target)
         if target is None:
-            self.resume_default()
+            if not self._march():
+                self.resume_default()
             return
         self.actions(target, quadtree)
+
+    # A mode's wave enemy (match_rules.py) with nothing in reach walks to its goal: `march_goal(enemy)`, set
+    # when it is spawned, gives the point (the heart, the nearest hero) or None. In a straight line: the levels with
+    # modes have no walls inside their land, and the land-edge ring keeps it on land.
+    march_goal = None
+
+    def _march(self):
+        """True when it walks toward its goal this frame."""
+        goal = self.march_goal(self) if self.march_goal is not None else None
+        if goal is None:
+            return False
+        offset = pygame.math.Vector2(goal[0] - self.rect.centerx, goal[1] - self.rect.centery)
+        if offset.length_squared() < 1.0:
+            return False
+        self.direction = offset.normalize()
+        self.status = "move"
+        return True
 
     def _hold_of(self):
         """(T, k) of this unit's holding melee attack (the ice ghost's touch), or None. Once."""

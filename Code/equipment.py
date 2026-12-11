@@ -58,6 +58,8 @@ PIECES = {
     "belt": (WAIST, "waist", None), "loincloth": (WAIST, "waist", None),
     # Weapons (PLAN_weapons.md): the piece is named after its weapon_data entry; one-handed, right hand for now.
     "sword": (WEAPON, "weapon", "r"), "club": (WEAPON, "weapon", "r"),
+    # Held in the right hand like a sword until the two-handed plan (user 2026-12-03: test them now).
+    "greatsword": (WEAPON, "weapon", "r"), "warclub": (WEAPON, "weapon", "r"),
 }
 BELT_POCKETS = {"belt": 2, "loincloth": 1}     # a waist piece opens this many belt pockets (simple belt: 1)
 

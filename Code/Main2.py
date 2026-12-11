@@ -13,6 +13,17 @@ _game_flow_log = get_debug_logger("game_flow")
 from Settings import *
 from Level4_tmxdev import Level4
 from StartMenu import StartMenu
+import gc
+from game_session import SKIRMISH, Journey, Match
+import hero_record
+import match_rules
+import hero_rules
+import journey
+import save_store
+import uuid
+import world_file
+from Weather import Weather
+from land_edge import CROSSING_ARRIVAL_MARGIN_PX, feet_point, place_feet
 from PlayerSelection import (PlayerSelection, unlocked_player_base_stats, unlocked_player_directory,
                              unlocked_player_display_names, unlocked_player_names)
 from inputManager import InputManager
@@ -21,6 +32,12 @@ from PlayerConfiguration import PlayerConfiguration
 from game_settings import GameSettings
 from SettingsMenu import SettingsMenu
 from DeathMenu import DeathMenu
+from GameMenu import GameMenu
+from MatchResult import CHOOSE_LEVEL, MAIN_MENU, PLAY_AGAIN, MatchResult
+from ModeList import ModeList
+import score_table
+from WorldMap import WorldMap
+from level_layouts import LEVEL_NAMES
 from benchmark_runtime import BENCHMARK_RUNTIME
 from rts_validation_runtime import RTS_VALIDATION_RUNTIME
 from test_suite_runtime import TEST_SUITE_MESH_PACK, TEST_SUITE_RUNTIME
@@ -38,6 +55,12 @@ import psutil
 
 
 DEV_STATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.dev_reload_state.json')
+
+# The world a new Adventure journey is in (its world file names the starting level). Until the world map.
+ADVENTURE_WORLD = "frostreach/07"
+
+# On the shut gate when he dies on a journey.
+YOU_DIED = "You died"
 
 class Game:
     def __init__(self):
@@ -69,6 +92,16 @@ class Game:
         self.in_start_menu = True
         self.in_player_selection = False
         self.multiplayer_pending = False  # set by the "Local co-op (dev)" menu entry
+        # Adventure: the save slots, a slot chosen in the menu to open, a new journey's hero being
+        # picked (Adventure -> New), and the journey's progress record as last saved.
+        self.saves = save_store.LocalFiles()
+        self.start_menu.class_names = dict(zip(unlocked_player_directory, unlocked_player_display_names))
+        self._slot_to_open = None
+        self.adventure_pending = False
+        self.journey_progress = None
+        # The journey's level records (Level4.write_state), by piece: the slot's, then each level as it
+        # was left this session. A level entered reads its record from here.
+        self.journey_levels = {}
         # Online play (Play online): the Nakama session, the lobby websocket, and the
         # four screens. The network calls live here; the screens are pure UI.
         self.online = None
@@ -90,9 +123,20 @@ class Game:
         self.music_channel.play(self.main_music, loops=-1)
         self.level_selection = LevelSelection(self, self.input_manager)
         self.death_menu = DeathMenu(self, self.input_manager)
+        self.match_result = MatchResult(self, self.input_manager)   # the end of a mode's match
+        self.mode_list = ModeList(self, self.input_manager)          # after a level card with modes
+        self._pending_match = None
+        self.game_menu = GameMenu(self, self.input_manager)   # Esc in a level
+        self.world_map = WorldMap(self, self.input_manager)   # after Continue / Load
+        self._map_slot = None                                 # (slot, records) the world map is for
         #self.player_configuration = PlayerConfiguration(self, self.input_manager)    
         self.in_level_selection = False  # New state for level selection
-        self.current_level_number = None
+        self.session = None  # what is being played (game_session)
+        # A journey's border crossings fire only after the hero has been out of every strip.
+        self._crossing_latch = world_file.CrossingLatch()
+        # A spawn point counts once he has been off every spawn point since he arrived (as the crossing).
+        self._spawn_latch = world_file.CrossingLatch()
+        self._textures_before_level = frozenset()  # resident GPU textures not the level's
         self.show_debug_info = SHOW_DEBUG_OVERLAY
 
         # Debug info update variables
@@ -116,6 +160,36 @@ class Game:
             self._bootstrap_benchmark_run()
         elif MULTIPLAYER_RUNTIME.enabled:
             self._bootstrap_multiplayer_run()
+        elif START_LEVEL:
+            self._bootstrap_start_level(START_LEVEL)
+
+    def _bootstrap_start_level(self, number):
+        """PRCH_START_LEVEL (Settings): straight into level `number` with the first hero, as a journey
+        when the level is in a world file (Adventure is not open yet), else as a match. With PRCH_START_MODE:
+        a match in that mode."""
+        if not unlocked_player_directory:
+            raise RuntimeError("PRCH_START_LEVEL needs at least one selectable player.")
+        from PlayerSelection import unlocked_player_mesh_packs
+        self.player_selection.selected_player_info_dir = unlocked_player_directory[0]
+        self.player_selection.selected_mesh_pack = unlocked_player_mesh_packs[0]
+        base = unlocked_player_base_stats[0].copy()
+        self.player_configuration = PlayerConfiguration(
+            input_manager=self.input_manager,
+            base_stats=base,
+            remaining_points=0,
+            game=self,
+        )
+        self.player_configuration.final_stats = base.copy()
+        self.in_start_menu = False
+        self.in_player_selection = False
+        self.in_level_selection = False
+        session = Match(level=number, mode=START_MODE or SKIRMISH)
+        layout = LEVEL_TO_LAYOUT.get(number)
+        found = world_file.find_level(layout) if layout else None
+        if found is not None and not START_MODE:
+            world, piece = found
+            session = Journey(world.id, piece, number)
+        self.start_level(session)
 
     def _bootstrap_rts_validation_run(self):
         if not unlocked_player_directory:
@@ -137,7 +211,7 @@ class Game:
         self.in_start_menu = False
         self.in_player_selection = False
         self.in_level_selection = False
-        self.start_level(6)
+        self.start_level(Match(level=6))
 
     def _bootstrap_test_suite_run(self):
         """Straight into the benchmark arena as the mesh hero (TEST_SUITE_MESH_PACK)."""
@@ -158,7 +232,7 @@ class Game:
         self.in_start_menu = False
         self.in_player_selection = False
         self.in_level_selection = False
-        self.start_level(6)
+        self.start_level(Match(level=6))
 
     def _bootstrap_benchmark_run(self):
         if not unlocked_player_directory:
@@ -175,7 +249,7 @@ class Game:
         self.in_start_menu = False
         self.in_player_selection = False
         self.in_level_selection = False
-        self.start_level(6)
+        self.start_level(Match(level=6))
 
     def _bootstrap_multiplayer_run(self):
         # Env-var launch path (PRCH_MULTIPLAYER_ENABLED=1): character/player_id
@@ -211,7 +285,7 @@ class Game:
         self.in_player_selection = False
         self.in_level_selection = False
         self.multiplayer_pending = False
-        self.start_level(level_number)
+        self.start_level(Match(level=level_number))
 
         # Apply the per-player spawn offset to the ACTUAL local player, not just
         # the position we report. Every client bootstraps to the same fixed
@@ -289,7 +363,7 @@ class Game:
 
     def _back_to_start_menu(self):
         self.in_start_menu = True
-        self.start_menu.selected_option = 0
+        self.start_menu.reset()
         self.set_state("start_menu")
 
     def _enter_find(self, notice=""):
@@ -476,17 +550,26 @@ class Game:
 
 
 
-    def start_level(self, level_number, dev_restore=None):
+    def start_level(self, session, dev_restore=None, hero=None, world_clock=None, level_record=None):
+        """Build the session's level with `hero` (a hero record, hero_record.py) in it. No record: a new
+        hero from the hero and attribute screens, a copy, so what happens to him in the level stays there.
+        `world_clock`: the Weather of the level he came from, kept (a border crossing). `level_record`:
+        the level's state as it was left (Level4.write_state); None: the level as its map builds it."""
+        level_number = session.level
         if dev_restore:
             player_info_dir = dev_restore['player_info_dir']
             player_stats = dev_restore['player_stats']
             layouts_dir = dev_restore['layouts_dir']
             player_position = dev_restore['player_position']
             mesh_pack = dev_restore.get('mesh_pack')
-        else:
+        elif hero is None:
             player_info_dir = self.player_selection.selected_player_info_dir
             player_stats = self.player_configuration.final_stats
             mesh_pack = getattr(self.player_selection, "selected_mesh_pack", None)
+        if hero is None:
+            hero = hero_record.fresh(player_info_dir, mesh_pack, player_stats)
+        player_info_dir, player_stats, mesh_pack = hero["class"], hero["stats"], hero.get("mesh_pack")
+        if not dev_restore:
             if RTS_VALIDATION_RUNTIME.enabled:
                 layouts_dir = RTS_VALIDATION_RUNTIME.layout_dir
             elif TEST_SUITE_RUNTIME.enabled:
@@ -498,6 +581,12 @@ class Game:
             player_position = None
 
         if player_info_dir is not None:
+            # A level already here (Restart, a crossing) goes before the next is built.
+            self._release_level()
+            self._textures_before_level = self.backend.resident_keys()
+            # A match's mode rules (none for Skirmish); a match draws no crossing line or spawn marks.
+            in_match = isinstance(session, Match)
+            rules = match_rules.rules_for(session.mode, level_number) if in_match else None
             self.level = Level4(
                 self.input_manager,
                 player_info_dir,
@@ -507,7 +596,15 @@ class Game:
                 game_settings=self.settings,
                 backend=self.backend,
                 mesh_pack=mesh_pack,
+                hero=hero,
+                world_clock=world_clock,
+                rules=rules,
+                show_crossings=not in_match,
             )
+            if level_record is not None:
+                self.level.read_state(level_record)
+            self._crossing_latch = world_file.CrossingLatch()
+            self._spawn_latch = world_file.CrossingLatch()
             if dev_restore and player_position is not None:
                 self.level.player.rect.topleft = tuple(player_position)
                 self.level.player.hitbox.topleft = tuple(player_position)
@@ -516,7 +613,7 @@ class Game:
                     QuadTree=self.level.layout_manager.obstacle_quad_tree,
                     entity_quad_tree=self.level.layout_manager.entity_quad_tree
                 )
-            self.current_level_number = level_number
+            self.session = session
             self.set_state("level")
 
     def set_state(self, new_state):
@@ -533,19 +630,14 @@ class Game:
     def _draw_screen_only(self, dt):
         """The current screen's picture with no input: under the settings overlay."""
         state = self.state
-        if state == "level" and self.level and hasattr(self.level, "display_surface"):
-            self.level.display_surface.fill((0, 0, 0))
-            rts_session = getattr(self.level, "rts_session", None)
-            camera_focus = (
-                rts_session.camera_focus()
-                if rts_session is not None and rts_session.is_active()
-                else self.level.player
-            )
-            self.level.layout_manager.visible_sprites.custom_draw(
-                self.level.player, dt, 0, 0.5, camera_focus=camera_focus
-            )
+        if state in ("level", "game_menu") and self.level is not None:
+            self._draw_level_frame()
+            if state == "game_menu":
+                self.game_menu.draw()
         elif state == "death_menu":
             self.death_menu.draw()
+        elif state == "match_result":
+            self.match_result.draw()
         elif state == "start_menu":
             self.start_menu.draw()
         elif state == "player_selection":
@@ -554,6 +646,11 @@ class Game:
             self._draw_player_configuration()
         elif state in ("level_selection", "level_grow"):
             self.level_selection.draw()
+        elif state == "mode_selection":
+            self.level_selection.draw()
+            self.mode_list.draw()
+        elif state == "world_map":
+            self.world_map.draw()
         else:
             screen = {
                 "online_signin": self.signin_screen,
@@ -564,6 +661,17 @@ class Game:
             if screen is not None:
                 self._draw_screen(screen)
 
+    def _draw_level_frame(self):
+        """The level as it stands, nothing moving: under an overlay, the in-game menu or the closing
+        gate. Drawn through the backend, so the frame is new each time (Level4 has no display_surface;
+        until 2026-12-08 this drew nothing and the last frame, an old panel included, showed through)."""
+        level = self.level
+        self.backend.fill((0, 0, 0))
+        rts_session = getattr(level, "rts_session", None)
+        camera_focus = (rts_session.camera_focus() if rts_session is not None and rts_session.is_active()
+                        else level.player)
+        level.layout_manager.visible_sprites.custom_draw(level.player, 0, 0, 0.5, camera_focus=camera_focus)
+
     def _state_start_menu(self, dt):
         self.start_menu.handle_events()
         if self.state != "start_menu":
@@ -571,6 +679,13 @@ class Game:
             self.gate.start(self.start_menu.draw)
             return
         self.start_menu.draw()
+        if self._slot_to_open is not None:
+            # Continue / Load: the world map, on his current level; the gate closes over the title.
+            slot, records = self._slot_to_open
+            self._slot_to_open = None
+            if self._open_world_map(slot, records):
+                self.gate.start(self.start_menu.draw)
+            return
         if not self.in_start_menu:
             self.set_state("player_selection")
             self.in_player_selection = True
@@ -614,6 +729,11 @@ class Game:
             "in main finished indicattor: %s", self.player_configuration.finished
         )
         if self.player_configuration.finished:
+            if self.adventure_pending:
+                # Adventure -> New: no level cards; the journey starts in the world's starting level.
+                self.adventure_pending = False
+                self.gate.start(self._draw_player_configuration, self._new_journey)
+                return
             self.set_state("level_selection")
             self.in_level_selection = True
 
@@ -621,12 +741,38 @@ class Game:
         self.level_selection.handle_events()
         self.level_selection.draw()
         if not self.in_level_selection:
-            if self.level_selection.chosen is None:
-                self.start_level(self.level_selection.selected_level)
+            number = self.level_selection.selected_level
+            modes = match_rules.modes_for(number)
+            if len(modes) > 1:
+                # The mode list (PLAN_step6_modes.md 1); a level with Skirmish only skips it.
+                self.mode_list.open(number, modes)
+                self.set_state("mode_selection")
                 return
-            picture, card = self.level_selection.chosen
-            self.grow = Grow(self.level_selection._kit, picture, card)
-            self.set_state("level_grow")
+            self._begin_match(Match(level=number))
+
+    def _state_mode_selection(self, dt):
+        """The mode list over the level cards: Enter plays the level in that mode, Esc goes back."""
+        action = self.mode_list.handle_events()
+        self.level_selection.draw()
+        self.mode_list.draw()
+        if action is None:
+            return
+        if action[0] == "back":
+            self.level_selection.chosen = None
+            self.in_level_selection = True
+            self.set_state("level_selection")
+        else:
+            self._begin_match(Match(level=self.mode_list.level, mode=action[1]))
+
+    def _begin_match(self, session):
+        """Start the match: the chosen card grows into the level when there is one, else at once."""
+        self._pending_match = session
+        if self.level_selection.chosen is None:
+            self.start_level(session)
+            return
+        picture, card = self.level_selection.chosen
+        self.grow = Grow(self.level_selection._kit, picture, card)
+        self.set_state("level_grow")
 
     def _state_level_grow(self, dt):
         """The chosen card grows until it covers the window, then the level is built behind
@@ -636,18 +782,238 @@ class Game:
         if self.grow.done:
             if getattr(self.grow, "shown", False):
                 self.grow = None
-                self.start_level(self.level_selection.selected_level)
+                self.start_level(self._pending_match)
             else:
                 self.grow.shown = True  # one frame at full size reaches the screen first
 
+    def _esc_is_free(self):
+        """Esc in the level belongs to nothing else now: no inventory, upgrade, attack or attribute screen
+        (they pause the level), no conversation, whisper or trade, no RTS command mode, no test-suite wave
+        menu; alive, no gate running. Not in an online match: it cannot pause."""
+        level = self.level
+        if level is None or self.gate.busy or getattr(level, "player_dead", False):
+            return False
+        if getattr(level, "game_paused", False) or getattr(level, "wave_menu_open", False):
+            return False
+        if getattr(level, "mp_client", None) is not None:
+            return False
+        dialogue = getattr(level, "dialogue", None)
+        if dialogue is not None and (dialogue.blocks_gameplay() or dialogue.whisper_active()
+                                     or dialogue.trade.visible):
+            return False
+        rts = getattr(level, "rts_session", None)
+        return rts is None or not rts.is_active()
+
+    def _open_game_menu(self):
+        if isinstance(self.session, Journey):
+            title = world_file.piece_name(self.session.piece)
+        else:
+            title = LEVEL_NAMES.get(getattr(self.session, "level", None), "")
+        self.game_menu.open(title)
+        self.set_state("game_menu")
+        self._draw_screen_only(0)
+
+    def _state_game_menu(self, dt):
+        """The level paused under the in-game menu."""
+        choice = self.game_menu.handle_events()
+        if choice == journey.RESUME:
+            self.set_state("level")
+        elif choice == journey.SETTINGS:
+            self.settings_menu.toggle()
+        elif choice == journey.EXIT_TO_MENU:
+            self.gate.start(self._draw_level_still, self._exit_to_menu)
+        self._draw_screen_only(dt)
+
+    def _exit_to_menu(self):
+        """Exit to menu: a journey is saved first (hero, progress, the level); a match just ends."""
+        if isinstance(self.session, Journey):
+            self.leave_to_menu()
+        else:
+            self._death_to_start_menu()
+
     def _state_level(self, dt):
+        # Esc is the in-game menu's only when nothing in the level uses it now (checked before the level
+        # runs: a screen that Esc closes this frame is still open here).
+        if self.input_manager.is_key_just_pressed(pygame.K_ESCAPE) and self._esc_is_free():
+            self._open_game_menu()
+            return
         self.level.run(dt)
+        hero_rules.add_play_time(self.level.player, dt)
+        # A mode's result first: a hero falling in a mode goes to the result screen, never the death menu.
+        rules = getattr(self.level, "rules", None)
+        if rules is not None and rules.result is not None:
+            self._finish_match()
+            return
         end_reason = getattr(self.level, "mp_end_reason", None)
         if end_reason:
             self._end_match(end_reason)
             return
-        if getattr(self.level, "player_dead", False):
-            self.set_state("death_menu")
+        # Down in a mode: the rules bring him back or end the match (above).
+        if rules is None and getattr(self.level, "player_dead", False):
+            if isinstance(self.session, Journey):
+                self._journey_death()       # no death menu on a journey: back at his last spawn point
+            else:
+                self.set_state("death_menu")
+            return
+        self._check_crossing()
+        self._check_spawn_point()
+
+    # -- the end of a mode's match (PLAN_step6_modes.md 7) --------------------------------------------------
+
+    def _finish_match(self):
+        """The one end of a mode's match: its result, the score table, then the result screen. (A Carried
+        hero's write-back joins here later.)"""
+        level, session = self.level, self.session
+        rules = level.rules
+        result = dict(rules.result)
+        record = level.hero or {}
+        hero = record.get("name") or self.start_menu.class_names.get(record.get("class"), "")
+        entry = {"score": result.get("score", 0), "time_s": result.get("time_s", 0.0),
+                 "kills": result.get("kills", 0), "waves": result.get("waves"),
+                 "outcome": result.get("outcome"), "hero": hero}
+        place, before = score_table.record(session.level, session.mode, session.hero_rule, entry,
+                                           rules.numbers.get("score_table_size", 10))
+        new_best = place == 1 and (before is None or entry["score"] > before.get("score", 0))
+        best = entry["score"] if place == 1 else (before or {}).get("score")
+        self.match_result.show(result, best, new_best)
+        _game_flow_log.debug("match end: %s, place %s", result, place)
+        self.set_state("match_result")
+
+    def _state_match_result(self, dt):
+        self.match_result.draw()
+        choice = self.match_result.handle_events()
+        session = self.session
+        if choice == PLAY_AGAIN:
+            self.gate.start(self.match_result.draw, lambda: self.start_level(session))
+        elif choice == CHOOSE_LEVEL:
+            self.gate.start(self.match_result.draw, self._back_to_level_cards)
+        elif choice == MAIN_MENU:
+            self.gate.start(self.match_result.draw, self._death_to_start_menu)
+
+    def _back_to_level_cards(self):
+        """Choose level after a match: the level cards again, the same hero."""
+        self._release_level()
+        self.level_selection.selected_level = None
+        self.level_selection.chosen = None
+        self.in_level_selection = True
+        self.set_state("level_selection")
+
+    # -- death on a journey (PLAN_step5_world_map.md 4) ----------------------------------------------------
+
+    def _journey_death(self):
+        """The gate shuts on "You died"; behind it he comes back (_respawn)."""
+        if self.gate.busy:
+            return
+        self.gate.start(self._draw_level_still, self._respawn, caption=YOU_DIED)
+
+    def _respawn(self):
+        """Run while the gate is shut: the level he died in written as it is; the hero alive at his last
+        spawn point with full health and energy, his conditions as he fell, the rest kept; that level
+        built first when it is another one; deaths +1; then the journey saved (never while dead)."""
+        self.gate.show_shut()
+        level, session = self.level, self.session
+        player = level.player
+        world = world_file.find_world(session.world)
+        target = None
+        if world is not None:
+            target = journey.respawn_target(world, self.journey_progress,
+                                            lambda p: world_file.level_built(world, p),
+                                            (level.hero or {}).get("class"))
+        piece, at = target if target is not None else (session.piece, None)
+        hero_rules.count_death(player)
+        hero_rules.revive(player)
+        hero_record.restore_afflictions(player, getattr(player, "afflictions_at_death", None) or {})
+        player.afflictions_at_death = None
+        level.player_dead = False
+        died_in = session.piece
+        self.journey_levels[died_in] = level.write_state()
+        if piece == died_in:
+            place_feet(player, at if at is not None else level._player_spawn())
+        else:
+            before = level.hero or {}
+            hero = hero_record.write(player, hero_id=before.get("id"), revision=before.get("revision", 0),
+                                     name=before.get("name"))
+            clock = level.weather
+            del level, player
+            self._release_level()
+            self.start_level(Journey(world.id, piece, world.level_number(piece), slot=session.slot),
+                             hero=hero, world_clock=clock, level_record=self.journey_levels.get(piece))
+            if at is not None:
+                place_feet(self.level.player, at)
+        self._spawn_latch = world_file.CrossingLatch()   # standing on the point he came back to
+        self._save_journey(also=(died_in,) if piece != died_in else ())
+
+    def _check_spawn_point(self):
+        """On a journey: walking onto a spawn point makes it his last spawn point (in its level and in
+        all) and autosaves, once each time he steps onto one (standing where he came back does not)."""
+        level = self.level
+        edge = getattr(level, "land_edge", None)
+        if (not isinstance(self.session, Journey) or edge is None or self.gate.busy
+                or not getattr(level, "spawn_points", None)):
+            return
+        point = journey.spawn_point_at(edge.world, edge.piece, feet_point(level.player))
+        if self._spawn_latch.step(point is not None):
+            self.journey_progress = journey.reach_spawn_point(self.journey_progress or {}, point)
+            self._save_journey()
+
+    # -- border crossing (PLAN_game_modes.md 5.4) ----------------------------------------------------
+
+    def _check_crossing(self):
+        """On a journey: the hero touching the ring at a crossing strip crosses to that neighbour, once
+        he has been out of every strip since he arrived (the latch). Not from the throne."""
+        level = self.level
+        edge = getattr(level, "land_edge", None)
+        if not isinstance(self.session, Journey) or edge is None or not edge.strips or self.gate.busy:
+            return
+        player = level.player
+        rts = getattr(level, "rts_session", None)
+        if (getattr(player, "seated_object", None) is not None
+                or str(getattr(player, "status", "")).startswith("sit_")
+                or (rts is not None and rts.is_active())):
+            return
+        feet = feet_point(player)
+        strip = edge.strip_at(feet, edge.touch_distance(player))
+        if self._crossing_latch.step(strip is not None):
+            world, piece = edge.world, edge.piece
+            neighbour = strip.neighbour
+            self.gate.start(self._draw_level_still,
+                            lambda: self._cross(world, piece, neighbour, feet),
+                            caption=world.display_name(neighbour))
+
+    def _draw_level_still(self):
+        """The level as it stands, nothing moving: under the closing gate."""
+        self.backend.fill((0, 0, 0))
+        self._draw_screen_only(0)
+
+    def _cross(self, world, piece, neighbour, feet):
+        """Run while the gate is shut: write the hero, let the old level go, build the neighbour with
+        him in it and stand him where he arrives."""
+        level = self.level
+        before = level.hero or {}
+        hero = hero_record.write(level.player, hero_id=before.get("id"), revision=before.get("revision", 0),
+                                 name=before.get("name"))
+        clock = level.weather
+        # The level left, as it is now: frozen until he comes back.
+        self.journey_levels[piece] = level.write_state()
+        arrival = world.arrival(piece, neighbour, feet, CROSSING_ARRIVAL_MARGIN_PX)
+        self.gate.show_shut()
+        del level
+        self._release_level()
+        self.start_level(Journey(world.id, neighbour, world.level_number(neighbour), slot=self.session.slot),
+                         hero=hero, world_clock=clock, level_record=self.journey_levels.get(neighbour))
+        place_feet(self.level.player, arrival)
+        self.journey_progress = journey.note_arrival(self.journey_progress or {}, neighbour, arrival)
+        self._save_journey(also=(piece,))   # autosave on a crossing, the level left with it
+
+    def _release_level(self):
+        """Drop the level before the next is built: every reference Main2 holds, the GPU textures made for
+        it (its ground alone is about 1.2 GB of them; the minimap's own first), then collect."""
+        minimap = getattr(self.level, "minimap", None) if self.level is not None else None
+        if minimap is not None:
+            minimap.release()
+        self.backend.drop_resident_textures(keep=self._textures_before_level)
+        self.level = None
+        gc.collect()
 
     def _state_death_menu(self, dt):
         self.death_menu.draw()
@@ -659,9 +1025,10 @@ class Game:
             action = "main_menu"
         # Restart and main menu go through the gate; a level is built while it is shut.
         if action == "restart":
-            if self.current_level_number is not None:
-                level_number = self.current_level_number
-                self.gate.start(self.death_menu.draw, lambda: self.start_level(level_number))
+            # A match only: on a journey there is no death menu (_journey_death).
+            if self.session is not None:
+                session = self.session
+                self.gate.start(self.death_menu.draw, lambda: self.start_level(session))
         elif action == "main_menu" and in_match:
             self.gate.start(self.death_menu.draw, lambda: self._end_match(""))
         elif action == "main_menu":
@@ -672,13 +1039,166 @@ class Game:
             sys.exit()
 
     def _death_to_start_menu(self):
-        self.level = None
+        self._release_level()
         self.in_start_menu = True
         self.in_player_selection = False
         self.in_level_selection = False
-        self.start_menu.selected_option = 0
+        self.adventure_pending = False
+        self.start_menu.reset()
         self.level_selection.selected_level = None
         self.set_state("start_menu")
+
+    # -- Adventure: save slots (PLAN_game_modes.md 5.2 "Save", step 2b) --------------------------------
+
+    def leave_to_menu(self):
+        """Leave the level for the title menu; a journey is saved first."""
+        self._save_journey()
+        self._death_to_start_menu()
+
+    def open_slot(self, slot):
+        """Continue / Load (StartMenu): read the slot now, so a save that cannot be loaded says why in
+        the menu; then the world map (_state_start_menu)."""
+        try:
+            records = self.saves.read(slot)
+        except save_store.SaveError as exc:
+            self.start_menu.notice = str(exc)
+            return
+        self.start_menu.notice = ""
+        self._slot_to_open = (slot, records)
+
+    def _journey_records(self, slot, records):
+        """(world, records without the pieces the game no longer has, hero) of a slot, or None (the menu
+        says why)."""
+        progress = records.get(save_store.PROGRESS) or {}
+        hero = records.get(save_store.HERO)
+        world = world_file.find_world(progress.get("world"))
+        if world is None or hero is None:
+            self._back_to_menu_with(f"This save's world {progress.get('world')!r} is not in the game.")
+            return None
+        return world, save_store.drop_unknown_pieces(records, set(world.levels)), hero
+
+    def _open_world_map(self, slot, records):
+        """The world map for a slot just read, on his current level. False when the save cannot go on."""
+        found = self._journey_records(slot, records)
+        if found is None:
+            return False
+        world, records, _hero = found
+        self._map_slot = (slot, records)
+        self.world_map.open(world, records[save_store.PROGRESS], lambda p: world_file.level_built(world, p))
+        self.set_state("world_map")
+        return True
+
+    def _state_world_map(self, dt):
+        action = self.world_map.handle_events()
+        self.world_map.draw()
+        if action is None:
+            return
+        if action[0] == "back":
+            self._map_slot = None
+            self._back_to_start_menu()
+            self.start_menu.reset(on="Adventure")
+            self.gate.start(self.world_map.draw)
+        else:
+            slot, records = self._map_slot
+            piece = action[1]
+            self.gate.start(self.world_map.draw, lambda: self._resume_journey(slot, records, piece),
+                            caption=world_file.piece_name(piece))
+
+    def _resume_journey(self, slot, records, piece=None):
+        """Build `piece` (picked on the world map; None: the level the slot stands in) with the slot's hero,
+        the world clock as it was. In his current level he stands where he stood; in another, at its last
+        spawn point he walked onto, else where he last arrived, else its own start (journey.entry_point).
+        Run while the gate is shut."""
+        self.gate.show_shut()
+        found = self._journey_records(slot, records)
+        if found is None:
+            return
+        world, records, hero = found
+        progress = dict(records[save_store.PROGRESS])
+        piece = piece or progress.get("piece")
+        if piece not in world.levels or not world_file.level_built(world, piece):
+            _game_flow_log.debug("save: level %r is not in the game; the journey goes on from the start", piece)
+            start = world.start(hero.get("class"))
+            if start is None:
+                self._back_to_menu_with(f"This save's level {piece!r} is not in the game.")
+                return
+            piece = start[0]
+        _kind, position = journey.entry_point(world, progress, piece)
+        clock = progress.get("world_clock")
+        self.journey_progress = progress
+        self.journey_levels = {key[len(save_store.LEVEL_PREFIX):]: data for key, data in records.items()
+                               if key.startswith(save_store.LEVEL_PREFIX)}
+        self.start_level(Journey(world.id, piece, world.level_number(piece), slot=slot), hero=hero,
+                         world_clock=Weather.from_record(clock) if clock else None,
+                         level_record=self.journey_levels.get(piece))
+        if position is not None:
+            place_feet(self.level.player, position)
+
+    def _new_journey(self):
+        """Adventure -> New, after the hero and attribute screens: a new slot, the hero named after his
+        class, the journey in the world's starting level at its own player spawn, saved at once."""
+        world = world_file.find_world(ADVENTURE_WORLD)
+        start = world.start(self.player_selection.selected_player_info_dir) if world is not None else None
+        if start is None:
+            self._back_to_menu_with(f"No starting level for {ADVENTURE_WORLD!r} in its world file.")
+            return
+        piece, _at = start          # "player_spawn": where the level puts a new hero anyway
+        self.gate.caption = world.display_name(piece)
+        self.gate.show_shut()
+        index = self.player_selection.selected_option
+        name = save_store.hero_name(unlocked_player_display_names[index],
+                                    [s.name for s in self.saves.list_slots() if s.name])
+        hero = hero_record.fresh(self.player_selection.selected_player_info_dir,
+                                 getattr(self.player_selection, "selected_mesh_pack", None),
+                                 self.player_configuration.final_stats, name=name)
+        hero["id"], hero["revision"] = uuid.uuid4().hex, 0
+        slot = self.saves.new_slot()
+        self.journey_progress = {"world": world.id, "visited": [], "story_flags": {}, "scores": {}}
+        self.journey_levels = {}
+        self.start_level(Journey(world.id, piece, world.level_number(piece), slot=slot), hero=hero)
+        self._save_journey()
+
+    def _back_to_menu_with(self, notice):
+        _game_flow_log.debug("adventure: %s", notice)
+        self._death_to_start_menu()
+        self.start_menu.notice = notice
+
+    def _save_journey(self, also=()):
+        """A journey with a save slot: the hero, the progress and the level he is in, with the records of
+        the pieces in `also` (the level just left on a crossing), as one commit; the slot's other level
+        records stay. Not for a dead hero: his slot keeps the last save. True when written."""
+        session, level = self.session, self.level
+        if not isinstance(session, Journey) or level is None:
+            return False
+        if getattr(level, "player_dead", False):
+            return False
+        self.journey_levels[session.piece] = level.write_state()
+        if session.slot is None:
+            return False
+        progress = dict(self.journey_progress or {})
+        visited = list(progress.get("visited", []))
+        if session.piece not in visited:
+            visited.append(session.piece)
+        hero_rules.set_levels_visited(level.player, len(visited))
+        before = level.hero or {}
+        hero = hero_record.write(level.player, hero_id=before.get("id"), revision=before.get("revision", 0) + 1,
+                                 name=before.get("name"))
+        progress.update(world=session.world, piece=session.piece, position=list(feet_point(level.player)),
+                        visited=visited, world_clock=level.weather.to_record())
+        progress.setdefault("story_flags", {})
+        progress.setdefault("scores", {})
+        records = {save_store.HERO: hero, save_store.PROGRESS: progress}
+        for piece in (session.piece,) + tuple(also):
+            if piece in self.journey_levels:
+                records[save_store.level_key(piece)] = self.journey_levels[piece]
+        try:
+            self.saves.commit(session.slot, records)
+        except (OSError, save_store.SaveError) as exc:
+            print(f"[save] slot {session.slot} not saved: {exc}", flush=True)
+            return False
+        level.hero = hero
+        self.journey_progress = progress
+        return True
 
     #@profile
     def run(self):
@@ -688,7 +1208,7 @@ class Game:
                 with open(DEV_STATE_PATH, 'r') as f:
                     dev_state = json.load(f)
                 os.remove(DEV_STATE_PATH)
-                self.start_level(dev_state['level_number'], dev_restore=dev_state)
+                self.start_level(Match(level=dev_state['level_number']), dev_restore=dev_state)
             except (json.JSONDecodeError, KeyError) as e:
                 _game_flow_log.debug("Dev reload state invalid, ignoring: %s", e)
                 if os.path.exists(DEV_STATE_PATH):
@@ -711,18 +1231,22 @@ class Game:
                         exit_code = RTS_VALIDATION_RUNTIME.shutdown_exit_code
                     elif TEST_SUITE_RUNTIME.shutdown_requested:
                         exit_code = TEST_SUITE_RUNTIME.shutdown_exit_code
+                    if self.state in ("level", "game_menu"):
+                        self._save_journey()   # window closed on a journey: saved first
                     self._close_multiplayer()
                     pygame.quit()
                     sys.exit(exit_code)
 
-            if self.settings_menu.visible:
+            settings_open = self.settings_menu.visible
+            if settings_open:
                 self.settings_menu.handle_events(events)
 
             self.apply_settings()
             self.gate.update()
 
-            if self.settings_menu.visible:
-                # Pause normal state handlers while settings menu is active.
+            if settings_open or self.settings_menu.visible:
+                # Pause normal state handlers while settings menu is active (and in the frame it closes,
+                # so the key that closed it does not reach the screen beneath).
                 self._draw_screen_only(dt)
             elif self.gate.closing:
                 # The old screen, with no input, until the leaves meet.

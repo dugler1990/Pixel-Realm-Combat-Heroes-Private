@@ -36,6 +36,9 @@ from meteor_strike import MeteorStrike
 from gpu_fluid_smoke import GpuFluidSmoke
 from Upgrade import Upgrade
 import copy
+import hero_record
+import hero_rules
+import level_state
 import os
 import sys
 import random
@@ -258,11 +261,42 @@ def mask_to_surface(mask, color, size):
 DEV_STATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.dev_reload_state.json')
 
 from level_layouts import LAYOUT_TO_LEVEL
+from minimap import Minimap
+from journey import SPAWN_POINT_RADIUS_PX
+
+# A spawn point's mark on the ground, drawn in code until a picture replaces it: a gold ring round a
+# faint gold disc, with a smaller ring inside.
+SPAWN_MARK_COLOUR = (240, 212, 138)
+
+
+def spawn_mark_surface(radius=SPAWN_POINT_RADIUS_PX, colour=SPAWN_MARK_COLOUR):
+    size = 2 * radius + 1
+    out = pygame.Surface((size, size), pygame.SRCALPHA)
+    c = (radius, radius)
+    pygame.draw.circle(out, (*colour, 60), c, radius)
+    pygame.draw.circle(out, (*colour, 230), c, radius, max(2, radius // 12))
+    pygame.draw.circle(out, (*colour, 170), c, radius * 2 // 3, max(1, radius // 25))
+    for k in range(4):   # four ticks across the inner ring
+        a = k * math.pi / 2 + math.pi / 4
+        p0 = (c[0] + math.cos(a) * radius * 0.4, c[1] + math.sin(a) * radius * 0.4)
+        p1 = (c[0] + math.cos(a) * radius * 0.9, c[1] + math.sin(a) * radius * 0.9)
+        pygame.draw.line(out, (*colour, 200), p0, p1, max(1, radius // 25))
+    return out
 
 
 class Level4:
-    def __init__(self, input_manager, selected_player_info_dir, layouts_dir, player_stats, level_number=None, game_settings=None, backend=None, is_server=False, mesh_pack=None):
+    def __init__(self, input_manager, selected_player_info_dir, layouts_dir, player_stats, level_number=None, game_settings=None, backend=None, is_server=False, mesh_pack=None, hero=None, world_clock=None, rules=None, show_crossings=True):
         self.level_number = level_number
+        # The mode's rules (match_rules.py); None: no mode rules (Skirmish, a journey).
+        self.rules = rules
+        self._hero_down_told = False
+        # The crossing strips' red line and the spawn points' marks are drawn (a journey); not in a match.
+        self.show_crossings = show_crossings
+        # The Weather of the level he came from (a border crossing): the world's clock and weather go on
+        # instead of starting again. None: a new Weather.
+        self.world_clock = world_clock
+        # The hero record (hero_record.py) the player is built from; None: a hero of these stats.
+        self.hero = hero
         # Graphics/Meshes/<pack> the player draws as (draw-only, over the sprite body); None = sprite.
         self.mesh_pack = mesh_pack
         self.game_settings = game_settings
@@ -297,6 +331,13 @@ class Level4:
                        layouts_dir=layouts_dir,
                        player_stats=player_stats,
                        backend=backend)
+        self.minimap = None if self.is_server else Minimap(self.backend)
+        if self.minimap is not None:
+            # The crossing strips' red line and the spawn points, on the minimap too.
+            self.minimap.set_marks(self.layout_manager.visible_sprites.ground_lines,
+                                   [p.at for p in self.spawn_points])
+        if self.rules is not None:
+            self.rules.start(self)
 
 
     def _player_spawn(self):
@@ -318,6 +359,69 @@ class Level4:
                     obj.y * TILESIZE / tmx.tileheight,
                 )
         return default
+
+    FLOOR_ITEMS_PATH = '../Graphics/Standard_Items/floor_items.json'
+    FLOOR_ITEMS_PER_ROW = 6
+    FLOOR_ITEMS_STEP = 90         # px between items (an icon is TILESIZE / 2 = 75): all on screen at the start
+    FLOOR_ITEMS_GAP = 100         # px from the spawn to the first column, so he does not pick them up at once
+
+    def _lay_floor_items(self):
+        """Items laid on the ground beside the player's spawn, per level (floor_items.json: level number -> item
+        ids), to pick up and try (walked over: picked up): a grid to the right of the spawn, centred on it.
+        Laid on every build; a level record read after (read_state) takes them up again and puts back
+        those still there, so on a journey they are laid once per level."""
+        if not os.path.isfile(self.FLOOR_ITEMS_PATH):
+            return
+        with open(self.FLOOR_ITEMS_PATH, encoding='utf-8') as fh:
+            by_level = json.load(fh)
+        level = LAYOUT_TO_LEVEL.get(self.layouts_dir, self.level_number)
+        ids = by_level.get(str(level)) or []
+        mapping = getattr(self.item_spawner, 'item_mapping', None) or {}
+        x0, y0 = self._player_spawn()
+        rows = (len(ids) + self.FLOOR_ITEMS_PER_ROW - 1) // self.FLOOR_ITEMS_PER_ROW
+        x0 += self.FLOOR_ITEMS_GAP
+        y0 -= (rows - 1) * self.FLOOR_ITEMS_STEP / 2
+        for n, item_id in enumerate(ids):
+            cfg = mapping.get(item_id)
+            if cfg is None:
+                _game_flow_log.warning("floor item %r: not in the item list", item_id)
+                continue
+            row, col = divmod(n, self.FLOOR_ITEMS_PER_ROW)
+            pos = [x0 + col * self.FLOOR_ITEMS_STEP, y0 + row * self.FLOOR_ITEMS_STEP]
+            item = self.item_spawner.create_item(copy.deepcopy(cfg), pos)
+            item.state_id = f"{level_state.FLOOR}{n}"
+            self.layout_manager.add_item_visual(item)
+
+    # -- level state (level_state.py; PLAN_game_modes.md 5.5) ------------------------------------------
+
+    def write_state(self):
+        """This level's state as plain data: what differs from its map (level_state.write)."""
+        return level_state.write(self)
+
+    def read_state(self, record):
+        """Put a record from write_state onto this level, built a moment ago. False when it is dropped
+        (another version of the level, or not a level record): the level stays as built."""
+        return level_state.read(self, record)
+
+    def state_version(self):
+        """The version of this level a record names: its map file and its world file entry, hashed."""
+        if getattr(self, "_state_version", None) is None:
+            edge = getattr(self, "land_edge", None)
+            entry = edge.world.levels.get(edge.piece) if edge is not None else None
+            self._state_version = level_state.level_version(os.path.join(self.layouts_dir, "map.tmx"), entry)
+        return self._state_version
+
+    def show_loot_container_opened(self, chest):
+        """A chest a level record says is open: open at once, as it was left; no loot rolled."""
+        if hasattr(chest, "prepare_for_open"):
+            chest.prepare_for_open()
+        chest.opened = True
+        lm = self.layout_manager
+        if chest in lm.environment_interactables:
+            lm.environment_interactables.remove(chest)
+        self._apply_loot_container_open_visual(chest, chest.rect.center, chest.rect.centerx, chest.rect.bottom)
+        if hasattr(chest, "finish_open"):
+            chest.finish_open()
 
     def start_map(self,
                   input_manager,
@@ -393,6 +497,8 @@ class Level4:
             else None
         )
         self.interaction_resolver = InteractionResolver(telemetry_sink=sink)
+        # Lasting ids for what is made in play (level_state.py): enemies spawned, items laid.
+        self.run_ids = level_state.RunIds()
 
 
         if layout_manager :
@@ -409,7 +515,8 @@ class Level4:
                 initialize_map_items_callback=self.initialize_map_items,  # Pass the method reference directly
                 benchmark_runtime=self.benchmark_runtime,
                 backend=self.backend,
-                )        
+                )
+        self.layout_manager.run_ids = self.run_ids
 
         # Level-wide caps for Spawner (read in Spawner.__init__ via getattr(level, "global_spawn_limits")).
         self.global_spawn_limits = {
@@ -422,7 +529,8 @@ class Level4:
         self.spawner = Spawner( self, self.persistent_enemy_data,self.fire_projectile )
         self.layout_manager.set_spawner( self.spawner, self.layout_manager.add_obstacle_sprite_to_quad_tree )
         self.layout_manager.set_item_spawner(self.item_spawner)
-        
+        self._build_land_edge()
+
         
         #print("JUST SET DISPLAY SCREEN ")
         #print(self.display_surface)
@@ -462,7 +570,9 @@ class Level4:
                 layout_callback_update_quad_tree = self.layout_manager.add_obstacle_sprite_to_quad_tree,  ## TODO : rename this, its for entities, obstacles are done in the init only.
                 mesh_pack=getattr(self, "mesh_pack", None),
             )
-           
+            if getattr(self, "hero", None) is not None:
+                hero_record.apply(self.hero, self.player, self.make_item)
+
             # Pass the player to the LayoutManager for interaction handling
             self.layout_manager.set_player(self.player)
         
@@ -470,9 +580,16 @@ class Level4:
         self.layout_manager.set_player(self.player)
         self.attackable_sprites.add(self.player)
         self._seed_start_equipment()
+        if not restart:
+            self._lay_floor_items()
         # Level-authored climate when the layout specifies one (tmx 'climate_name'
         # property surfaces as layout_manager.climate_name), else the Settings default.
-        self.weather = Weather(climate_by_name(getattr(self.layout_manager, 'climate_name', None)))
+        climate = climate_by_name(getattr(self.layout_manager, 'climate_name', None))
+        if getattr(self, "world_clock", None) is not None:
+            self.weather = self.world_clock   # crossed a border: the clock and weather go on
+            self.weather.set_climate(climate)
+        else:
+            self.weather = Weather(climate)
         if BENCHMARK_RUNTIME.enabled:
             self.weather.weather_type = 'clear'
         if self.game_settings:
@@ -554,10 +671,25 @@ class Level4:
                 self.layout_manager.lighting.set_backend(self.backend)
             self._bind_layout_heightmap()
 
-        # The layout's fog regions (fog_regions.json in its folder). Last: they need the hero, the
+        # The layout's fog regions (Code/config/fog_regions/<layout>.json). Last: they need the hero, the
         # walk grid and the fluid. A layout change comes back through here and replaces them.
         self.fog_regions = fog_level_regions.rebuild(
             self, getattr(self.layout_manager, "tmx_folder", ""), getattr(self, "fog_regions", ()))
+
+    def _build_land_edge(self):
+        """A level in a world file: a wall ring along its land outline (land_edge.py), handed to the
+        layout manager before it builds the obstacle quad tree and the walk grids from its walls.
+        Other levels: none (land_edge None)."""
+        from land_edge import LandEdge
+        self.land_edge = LandEdge.for_level(self.layouts_dir)
+        self.layout_manager.land_wall_items = self.land_edge.wall_items if self.land_edge is not None else []
+        # The red line along each crossing strip, on the ground. Not in a match: crossing is journeys only.
+        shown = self.land_edge is not None and getattr(self, "show_crossings", True)
+        self.layout_manager.visible_sprites.ground_lines = self.land_edge.red_lines() if shown else []
+        # A journey's spawn points (the world file), each a mark drawn on the ground.
+        self.spawn_points = self.land_edge.world.spawn_points(self.land_edge.piece) if shown else []
+        mark = spawn_mark_surface() if self.spawn_points else None
+        self.layout_manager.visible_sprites.ground_marks = [(mark, p.at) for p in self.spawn_points]
 
     def _bind_layout_heightmap(self):
         from terrain_height import try_load_chunk_00_01, world_scale_for_layout
@@ -1378,16 +1510,13 @@ class Level4:
         self._apply_loot_container_open_visual(chest, center, cx, bottom)
 
     def get_level_up_threshold(self, level):
-        return 1000 * level ** 2
+        return hero_rules.level_up_threshold(level)
 
     def check_level_up(self):
-        threshold = self.get_level_up_threshold(self.player.power_level)
-        if self.player.exp >= threshold:
-            self.player.power_level += 1
-            self.player.exp = 0  # Reset experience
-            # Increase player stats here, if desired
+        if hero_rules.try_level_up(self.player):
             self.trigger_level_up_effect()
-            self.player.player_config.add_remaining_points(20)
+            # The points are spent on the stats he has now (upgrades bought since included).
+            self.player.player_config.reopen(self.player.stats)
             self.toggle_player_config()
 
 
@@ -1441,6 +1570,10 @@ class Level4:
 
     def check_enemy_deaths(self):
         dead_enemies = [enemy for enemy in self.spawner.enemies if enemy.is_dead]
+        if self.rules is not None:
+            # A mode hears of each death with the body whose hit killed it (Interaction: last_hit_by).
+            for enemy in dead_enemies:
+                self.rules.on_kill(enemy, getattr(enemy, "last_hit_by", None))
 
         # Server-authoritative: capture each death as an enemy_died event (FX/XP
         # ride it to every client, awarded there) + roll loot WITHOUT building
@@ -1690,9 +1823,73 @@ class Level4:
         # both full) -- the parked sentinel never accrues it.
         if self.is_server:
             return
-        self.player.exp += amount
+        hero_rules.count_kill(self.player)   # every enemy death gives him its experience: a kill
+        hero_rules.gain_exp(self.player, amount)
         self.check_level_up()
 
+
+    # -- what a mode's rules act on (match_rules.py; PLAN_step6_modes.md) -----------------------------------
+
+    def heroes(self):
+        """{hero id: body} of the heroes in play: alone, the player; on the server, every connected player's
+        hero (the server's own player is a parked stand-in)."""
+        if self.is_server:
+            return dict(self.server_players)
+        return {self.hero_id(): self.player}
+
+    def hero_id(self):
+        """The local hero's id: his record's, else "local" (a Fresh match hero has none)."""
+        return (getattr(self, "hero", None) or {}).get("id") or "local"
+
+    def land_outline(self):
+        """The level's land (polygons, game px) from its world file, or None for a level in none."""
+        edge = getattr(self, "land_edge", None)
+        return edge.world.land(edge.piece) if edge is not None else None
+
+    def add_heart(self, centre, health):
+        """Stronghold's heart at `centre` (heart.py)."""
+        from heart import Heart
+        return Heart(self, centre, health)
+
+    def spawn_wave_enemy(self, monster, feet, wave, goal):
+        """A wave's enemy with its feet at `feet`, on team "enemy", seen by targeting at once (in the entity
+        tree), walking to `goal()` when nothing is in reach (CombatUnit._march), tagged with its wave and left
+        out of the level's saved state. None where enemies are not simulated (an online client)."""
+        enemy = self.spawner.spawn_enemy({"type": monster, "pos": (feet[0] / TILESIZE, feet[1] / TILESIZE)})
+        if enemy is None:
+            return None
+        enemy.hitbox.midbottom = (int(round(feet[0])), int(round(feet[1])))
+        enemy.plant_sprite_on_hitbox()
+        enemy.match_wave = wave
+        enemy.state_id = None
+        enemy.march_goal = goal
+        enemy.layout_callback_update_quad_tree(
+            HashableRect(enemy.rect, enemy.id, enemy.direction, enemy.sprite_type, enemy.mask, owner=enemy),
+            alive=True, remove_existing=False)
+        enemy.move_not_called_before = False   # its first move replaces this entry
+        return enemy
+
+    def revive_hero(self, body, feet):
+        """A mode brings a fallen hero back (Stronghold, at the heart): alive, health and energy full, his
+        conditions as he fell, standing at `feet`."""
+        hero_rules.revive(body)
+        hero_record.restore_afflictions(body, getattr(body, "afflictions_at_death", None) or {})
+        body.afflictions_at_death = None
+        from land_edge import place_feet
+        place_feet(body, feet)
+        if body is self.player:
+            self.player_dead = False
+            self._hero_down_told = False
+
+    def _tell_rules_hero_down(self):
+        """The rules hear once each time the hero falls."""
+        if self.rules is None:
+            return
+        if self.player_dead and not self._hero_down_told:
+            self._hero_down_told = True
+            self.rules.on_hero_down(self.player)
+        elif not self.player_dead:
+            self._hero_down_told = False
 
     def toggle_menu(self):
         self.game_paused = not self.game_paused
@@ -1700,20 +1897,22 @@ class Level4:
 
     def _seed_start_equipment(self):
         """The hero's start gear (equipment.start_equipment: its PlayerSelectionDict.json entry's
-        "start_equipment", else the simple belt), only into an empty body: an inventory already worn keeps its own."""
+        "start_equipment", else the simple belt), once per hero (`start_gear_given`, kept in his record): a hero
+        brought into this level, naked or not, gets none again."""
         if not getattr(self, "player", None):
             return
         inv = self.player.inventory
-        if all(s.empty for s in inv.body_slots()):
+        if not getattr(self.player, "start_gear_given", False):
             start = equipment.start_equipment(getattr(self, "mesh_pack", None), self.selected_player_info_dir)
-
-            def make(item_id):
-                cfg = self.item_spawner.item_mapping.get(item_id)
-                return None if cfg is None else self.item_spawner.create_item(copy.deepcopy(cfg), [0, 0])
-
-            for item_id in equipment.give_start_equipment(inv, start, make):
+            for item_id in equipment.give_start_equipment(inv, start, self.make_item):
                 _game_flow_log.warning("start_equipment: no item %r", item_id)
+            self.player.start_gear_given = True
         inv.sync_belt_from_waist()
+
+    def make_item(self, item_id):
+        """A new item of this id from the item list (not in the world); None if there is none."""
+        cfg = self.item_spawner.item_mapping.get(item_id)
+        return None if cfg is None else self.item_spawner.create_item(copy.deepcopy(cfg), [0, 0])
 
     def toggle_inventory(self):
         self.game_paused = not self.game_paused
@@ -1760,8 +1959,7 @@ class Level4:
     def update_player_stats(self): # TODO: bit messy in terms of calling player from level,,, i do interaction issues in level often but 
                                    # really this can be a player method, the only this is that the player config screen recieves level
                                    # so we call it from level as opposed to level.player....
-        new_stats = self.player.player_config.final_stats 
-        self.player.stats = new_stats
+        self.player.stats = dict(self.player.player_config.final_stats)
         temperature.settle(self.player, pygame.time.get_ticks())   # vitality is the thermostat
         
         # Define a method to get the direction vector from an angle
@@ -2355,6 +2553,43 @@ class Level4:
             attack_type=attack_type,
         ))
 
+    def _draw_minimap(self):
+        if self.minimap is None:
+            return
+        faction_id = None
+        session = getattr(self, "rts_session", None)
+        faction = getattr(session, "faction", None) if session is not None else None
+        if faction is not None:
+            faction_id = faction.id
+        settings = self.game_settings
+        color_mode = "factions" if settings is None else settings.minimap_color_mode
+        corner = "bottom_right" if settings is None else settings.minimap_corner
+        # Friendly is a team, not a faction: today that is every faction's chief. Filtered
+        # by team rather than kind, so a unit made friendly later counts with no change here.
+        registry = getattr(self.layout_manager, "rts_registry", None)
+        friendly_units = []
+        if registry is not None:
+            units = list(registry.chiefs.values())
+            for workers in registry.workers_by_faction.values():
+                units.extend(workers)
+            friendly_units = [
+                u for u in units
+                if getattr(u, "team_id", None) == "friendly" and u.alive() and not getattr(u, "is_dead", False)
+            ]
+        # Co-op clients keep spawner.enemies empty; their enemies are the server's puppets.
+        enemies = list(self.spawner.enemies) + list(getattr(self, "enemy_puppets", {}).values())
+        enemies = [e for e in enemies if e.alive() and not getattr(e, "is_dead", False)]
+        self.minimap.draw(
+            self.layout_manager.visible_sprites,
+            self.player.rect.center,
+            faction_id,
+            getattr(self.layout_manager, "environment_interactables", ()),
+            friendly_units,
+            enemies,
+            color_mode,
+            corner,
+        )
+
     #@profile
     def run(self,dt):
 
@@ -2537,8 +2772,12 @@ class Level4:
             # CS-fix: in multiplayer the SERVER owns enemy spawning (it runs the
             # map's spawn areas), so the client does NOT -- this also stops the
             # per-client (unsynced) neutral spawns. Singleplayer is unchanged.
-            if getattr(self, "mp_client", None) is None and not TEST_SUITE_RUNTIME.enabled:
+            # A mode's rules turn them off too (match_rules.MatchRules.spawn_areas).
+            if (getattr(self, "mp_client", None) is None and not TEST_SUITE_RUNTIME.enabled
+                    and (self.rules is None or self.rules.spawn_areas)):
                 self.layout_manager.spawner.handle_spawn_areas(self._spawn_area_reference(), dt_real)
+            if self.rules is not None:
+                self.rules.tick(self, dt_real)
             # Check for and update enemy sprites specifically
             if not self.is_server:
                 fog_level_regions.draw(getattr(self, "fog_regions", ()), self.backend)
@@ -2636,7 +2875,15 @@ class Level4:
         self.save_enemy_states(self.current_layout)  # mkght be a big inefficiency
         if not self.is_server:
             # The HUD stays under nothing: not drawn while an overlay pauses the level.
-            if not self.game_paused:
+            if not self.game_paused and self.rules is not None:
+                # A mode: its own timer, and its line under it (mode_hud.py).
+                view = self.rules.view()
+                self.layout_manager.display_time(self.backend, seconds=view["timer_s"])
+                if getattr(self, "_mode_hud", None) is None:
+                    from mode_hud import ModeHud
+                    self._mode_hud = ModeHud()
+                self._mode_hud.draw(self.backend, view, self.hero_id())
+            elif not self.game_paused:
                 self.layout_manager.display_time(self.backend)
             self._draw_gold_pickup_popup()
             rts_active = (
@@ -2655,8 +2902,10 @@ class Level4:
                     self.rts_session.draw()
                 else:
                     self._draw_interact_prompt()
+            self._draw_minimap()
             self._draw_dialogue()
         self.player_dead = getattr(self.player, "is_dead", False)
+        self._tell_rules_hero_down()
 
         # Multiplayer (additive, inert unless PRCH_MULTIPLAYER_ENABLED=1 -- see
         # Code/multiplayer_runtime.py): report this frame's local player state to

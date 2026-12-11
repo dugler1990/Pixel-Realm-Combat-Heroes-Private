@@ -24,7 +24,6 @@ Not loaded == not paid for: nothing happens until a MeshBoss is constructed.
 """
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 import math
@@ -156,8 +155,14 @@ def _draw_capsule_2d(surf, a, b, radius, color=(255, 255, 255, 255)):
     pygame.draw.polygon(surf, color, pts)
 
 
-def _pose_capsule_ends(pack, frame_index):
-    """Return posed capsule endpoints as (N*2, 3) float64."""
+def _mats_of(pack, frame_index, pose=None):
+    """The bone matrices a body is posed with: a pose's (mesh_pose.Pose: a hero, his one pose) or, without one,
+    the pack's stored frame (bosses)."""
+    return pose.mats if pose is not None else pack.skin_mats[int(frame_index)]
+
+
+def _pose_capsule_ends(pack, mats):
+    """Return capsule endpoints posed with bone matrices `mats` [bones, 4, 4] as (N*2, 3) float64."""
     bones = np.asarray([c["bone"] for c in pack.capsules], dtype=np.int32)
     ends = np.empty((len(pack.capsules) * 2, 4), dtype=np.float64)
     for i, cap in enumerate(pack.capsules):
@@ -165,8 +170,7 @@ def _pose_capsule_ends(pack, frame_index):
         ends[2 * i + 1, :3] = cap["b"]
         ends[2 * i, 3] = 1.0
         ends[2 * i + 1, 3] = 1.0
-    mats = np.asarray(pack.skin_mats[int(frame_index)], dtype=np.float64)
-    bone_mats = mats[bones]
+    bone_mats = np.asarray(mats, dtype=np.float64)[bones]
     end_mats = np.repeat(bone_mats, 2, axis=0)
     return np.einsum("nij,nj->ni", end_mats, ends)[:, :3]
 
@@ -177,12 +181,13 @@ def _capsule_projection(
     facing_deg,
     scale,
     elevation_deg=VIEW_ELEVATION_DEG,
+    pose=None,
 ):
     """Pose + project capsules. Returns (facing_key, xy, radii, x0, y0, w, h)."""
     if not pack.capsules:
         raise RuntimeError(f"pack {pack.name!r} has no body capsules")
     facing_key = int(round(float(facing_deg))) % 360
-    posed = _pose_capsule_ends(pack, frame_index)
+    posed = _pose_capsule_ends(pack, _mats_of(pack, frame_index, pose))
     radii = np.asarray([c["radius"] for c in pack.capsules], dtype=np.float64) * float(scale)
     xy = project_model_points(posed, pack.pivot, facing_key, scale, elevation_deg)
 
@@ -196,14 +201,14 @@ def _capsule_projection(
     return facing_key, xy, radii, x0, y0, w, h
 
 
-def projected_capsules(pack, frame_index, facing_deg, scale, elevation_deg=VIEW_ELEVATION_DEG):
+def projected_capsules(pack, frame_index, facing_deg, scale, elevation_deg=VIEW_ELEVATION_DEG, pose=None):
     """Posed capsules on screen, from the feet at (0, 0), as build_body_mask places them:
     (ends (N*2, 2): A then B per capsule, depth (N*2,): how near the camera each end is, larger is
     nearer; radii (N,); bone index per capsule (N,))."""
     if not pack.capsules:
         raise RuntimeError(f"pack {pack.name!r} has no body capsules")
     facing_key = int(round(float(facing_deg))) % 360
-    posed = _pose_capsule_ends(pack, frame_index)
+    posed = _pose_capsule_ends(pack, _mats_of(pack, frame_index, pose))
     ground = model_to_ground(posed, pack.pivot, facing_key, scale)
     xy = ground_to_screen(ground, elevation_deg)
     elev = math.radians(float(elevation_deg))
@@ -218,6 +223,7 @@ def capsule_screen_bounds(
     facing_deg,
     scale,
     elevation_deg=VIEW_ELEVATION_DEG,
+    pose=None,
 ):
     """Projected capsule AABB relative to feet at (0, 0).
 
@@ -226,7 +232,7 @@ def capsule_screen_bounds(
     and ``ground_radius_px`` is ``max(capsule radii) * scale``.
     """
     _facing, _xy, radii, x0, y0, w, h = _capsule_projection(
-        pack, frame_index, facing_deg, scale, elevation_deg)
+        pack, frame_index, facing_deg, scale, elevation_deg, pose)
     ground_radius_px = float(radii.max()) if radii.size else 8.0
     return x0, y0, w, h, ground_radius_px
 
@@ -237,8 +243,10 @@ def build_body_mask(
     facing_deg,
     scale,
     elevation_deg=VIEW_ELEVATION_DEG,
+    pose=None,
 ):
-    """Pose rest capsules, project, rasterize. Returns (mask, dx, dy) from feet.
+    """Pose rest capsules, project, rasterize. Returns (mask, dx, dy) from feet. With `pose` (a hero's one
+    pose) the capsules are posed with it and kept under its key; without, with the pack's stored frame.
 
     dx, dy are the top-left of the mask relative to the feet / hitbox.midbottom.
     Gameplay uses it for attack hits (CombatUnit.hit_shape); walls and bumps use
@@ -249,7 +257,7 @@ def build_body_mask(
     facing_key = int(round(float(facing_deg))) % 360
     scale_key = round(float(scale), 4)
     elev_key = round(float(elevation_deg), 2)
-    key = (pack.name, int(frame_index), facing_key, scale_key, elev_key)
+    key = (pack.name, int(frame_index) if pose is None else pose.key, facing_key, scale_key, elev_key)
 
     BODY_MASK_CACHE.note_demon()
     cached = BODY_MASK_CACHE.get(key)
@@ -258,7 +266,7 @@ def build_body_mask(
 
     t0 = time.perf_counter()
     facing_key, xy, radii, x0, y0, w, h = _capsule_projection(
-        pack, frame_index, facing_key, scale, elevation_deg)
+        pack, frame_index, facing_key, scale, elevation_deg, pose)
     surf = pygame.Surface((w, h), flags=pygame.SRCALPHA)
     for i in range(len(pack.capsules)):
         a = (xy[2 * i, 0] - x0, xy[2 * i, 1] - y0)
@@ -284,10 +292,17 @@ class MeshBossPack:
             self.meta = json.load(fh)
         self.albedo_path = os.path.join(root, self.meta.get("albedo", "albedo.png"))
         self.skinned = self.meta.get("format") == "skin" and os.path.isfile(os.path.join(root, "skin.npz"))
+        # A rigid pack (a weapon: docs/ARCHITECTURE_mesh_pose.md R7): one shape in its own grip space, no bones
+        # and no frames. It is drawn and hit as skinned to one matrix, the slot its holder's pose gives it.
+        self.rigid = self.meta.get("format") == "rigid"
         self.capsules = []
         self.capsule_radii = np.zeros(0, dtype=np.float64)
         self._posed_ends_cache: dict = {}
-        if self.skinned:
+        self.skeleton = None                             # skeleton.py: parents and rest pose, when the pack has the file
+        self.roles = None                                # roles.py: limbs and hands by role, when it has that file
+        if self.rigid:
+            lo, hi = self._load_rigid(root)
+        elif self.skinned:
             skin_path = os.path.join(root, "skin.npz")
             data = np.load(skin_path)
             self.rest_pos = data["rest_pos"]
@@ -298,9 +313,17 @@ class MeshBossPack:
             self.weights = data["weights"]
             self.skin_mats = data["skin_mats"]          # [frames, bones, 4, 4]
             self.bone_names = [str(n) for n in data["bone_names"]] if "bone_names" in data.files else None
+            self.skeleton = self._load_skeleton(root)
+            from roles import Roles
+            self.roles = Roles.beside(root, self.skeleton)
             self.ranges = json.loads(str(data["ranges"]))
             self.fps = float(data["fps"])
-            self.pivot = np.array(data["pivot"], dtype=np.float32)
+            # The point the model is placed by (the draw, the hit shapes and the capsules all subtract it). The
+            # pack stores the middle of everything its clips reach; a pack with a skeleton stands on the
+            # skeleton's origin instead, the floor under its root bone at rest (docs/ARCHITECTURE_mesh_pose.md R8).
+            self.stored_pivot = np.array(data["pivot"], dtype=np.float32)
+            self.pivot = (self.stored_pivot if self.skeleton is None
+                          else np.array(self.skeleton.origin, dtype=np.float32))
             lo = np.array(data["bbox_lo"], np.float32)
             hi = np.array(data["bbox_hi"], np.float32)
             self._load_body(root, skin_path)
@@ -322,45 +345,43 @@ class MeshBossPack:
         self.bbox_lo = lo
         self.bbox_hi = hi
         self.height_units = float(hi[2] - lo[2])
-        # A held weapon's closed hand (explode2/weapon_grip.py hand_grip.json): worn, it closes the wearer's fingers.
-        grip_path = os.path.join(root, "grip.json")
-        self.grip = None
-        if os.path.isfile(grip_path):
-            with open(grip_path, encoding="utf-8") as fh:
-                self.grip = json.load(fh)
-            self.grip["id"] = name
-        self.base = None                                 # a gripped() copy: the pack it was made from
 
-    def gripped(self, grip):
-        """This pack with the fingers of `grip` (a worn weapon pack's .grip) closed: on every frame each finger
-        bone's skin matrix is the hand's times the grip's (the closed hand at rest, weapon_grip.py), so the
-        fingers follow the hand as the clips move it. Kept in the pack cache as '<name>@<weapon>'. None, a pack
-        without the bones, or a pack that is not skinned: the pack itself."""
-        if grip is None or not self.skinned or not self.bone_names:
-            return self
-        base = self.base or self
-        key = f"{base.name}@{grip['id']}"
-        made = MeshBossPack._cache.get(key)
-        if made is not None:
-            return made
-        index = {n: i for i, n in enumerate(base.bone_names)}
-        hands = [h for h in grip["hands"] if h["hand"] in index and any(b in index for b in h["fingers"])]
-        if not hands:
-            return base
-        made = copy.copy(base)
-        made.name, made.base = key, base
-        mats = np.array(base.skin_mats, dtype=np.float32, copy=True)
-        for h in hands:                                  # one hand, or both on a two-handed weapon
-            hand = mats[:, index[h["hand"]]]
-            for bone, closed in h["fingers"].items():
-                if bone in index:
-                    mats[:, index[bone]] = hand @ np.asarray(closed, dtype=np.float32)
-        made.skin_mats = mats
-        made._posed_ends_cache = {}
-        MeshBossPack._cache[key] = made
-        return made
+    def _load_rigid(self, root):
+        """A rigid pack's shape.npz as the arrays a skinned pack has: every vertex on slot 0 with weight 1 (the
+        draw and the hit points add the slot its holder's pose placed it in). Returns its box."""
+        shape_path = os.path.join(root, "shape.npz")
+        data = np.load(shape_path)
+        self.skinned = True
+        self.rest_pos = data["pos"]
+        self.rest_nrm = data["nrm"]
+        self.uv = data["uv"]
+        self.indices = data["indices"]
+        count = len(self.rest_pos)
+        self.joints = np.zeros((count, 4), dtype=np.uint16)
+        self.weights = np.zeros((count, 4), dtype=np.float16)
+        self.weights[:, 0] = 1.0
+        self.skin_mats = None
+        self.bone_names = None
+        self.ranges = {}
+        self.fps = 0.0
+        self.stored_pivot = self.pivot = np.zeros(3, dtype=np.float32)
+        if os.path.isfile(os.path.join(root, "body.json")):
+            self._load_body(root, shape_path, "shape_sha1")
+        box = np.asarray(self.meta["bbox"], dtype=np.float32)
+        return box[0], box[1]
 
-    def _load_body(self, root, skin_path):
+    def _load_skeleton(self, root):
+        """The pack's skeleton.json (skeleton.py), or None without the file. Its bones must be the pack's, in order."""
+        from skeleton import Skeleton
+        found = Skeleton.beside(root)
+        if found is not None and not found.matches(self.bone_names or []):
+            raise ValueError(
+                f"skeleton.json for {self.name!r} is not this pack's bones; "
+                f"re-run tools/boss_sprite_pipeline/export_skeleton.py"
+            )
+        return found
+
+    def _load_body(self, root, skin_path, sha_key="skin_sha1"):
         body_path = os.path.join(root, "body.json")
         if not os.path.isfile(body_path):
             raise FileNotFoundError(
@@ -375,7 +396,7 @@ class MeshBossPack:
                 f"expected {BODY_VERSION}"
             )
         expected = sha1_file(skin_path)
-        got = body.get("skin_sha1")
+        got = body.get(sha_key)
         if got != expected:
             raise ValueError(
                 f"body.json for {self.name!r} was baked for skin sha1 {got}, "
@@ -402,7 +423,7 @@ class MeshBossPack:
         cached = self._posed_ends_cache.get(frame)
         if cached is not None:
             return cached
-        posed = _pose_capsule_ends(self, frame)
+        posed = _pose_capsule_ends(self, self.skin_mats[frame])
         n = len(self.capsules)
         A = posed[0::2].copy()
         B = posed[1::2].copy()
@@ -443,7 +464,8 @@ class MeshBoss:
     def __init__(self, name, action="idle"):
         self.pack = MeshBossPack.get(name)
         resolved = self.resolve_action(action)
-        self.action = resolved if resolved is not None else sorted(self.pack.ranges)[0]
+        # a rigid pack (a held weapon) has no clips: it plays nothing, its holder's pose places it
+        self.action = resolved if resolved is not None else next(iter(sorted(self.pack.ranges)), None)
         self.frame = 0.0
         self._uploaded = False
 
@@ -503,17 +525,17 @@ class MeshBoss:
         lo, _ = self.pack.ranges[self.action]
         return lo + int(self.frame)
 
-    def body_mask(self, facing_deg, height_px, elevation_deg=VIEW_ELEVATION_DEG):
-        """Capsule mask for the current frame, hung as an offset from the feet."""
+    def body_mask(self, facing_deg, height_px, elevation_deg=VIEW_ELEVATION_DEG, pose=None):
+        """Capsule mask for the current frame (or `pose`, a hero's), hung as an offset from the feet."""
         scale = float(height_px) / max(self.pack.height_units, 1e-6)
         return build_body_mask(
-            self.pack, self.frame_index, facing_deg, scale, elevation_deg)
+            self.pack, self.frame_index, facing_deg, scale, elevation_deg, pose)
 
-    def body_bounds(self, facing_deg, height_px, elevation_deg=VIEW_ELEVATION_DEG):
-        """Capsule AABB for the current frame: (dx, dy, w, h, ground_radius_px)."""
+    def body_bounds(self, facing_deg, height_px, elevation_deg=VIEW_ELEVATION_DEG, pose=None):
+        """Capsule AABB for the current frame (or `pose`, a hero's): (dx, dy, w, h, ground_radius_px)."""
         scale = float(height_px) / max(self.pack.height_units, 1e-6)
         return capsule_screen_bounds(
-            self.pack, self.frame_index, facing_deg, scale, elevation_deg)
+            self.pack, self.frame_index, facing_deg, scale, elevation_deg, pose)
 
     # --- drawing ------------------------------------------------------------------------
     def draw(self, backend, screen_pos, facing_deg=0.0, height_px=650,

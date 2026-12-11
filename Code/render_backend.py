@@ -13,6 +13,21 @@ from ImageCache import ImageCache
 from mesh_boss import project_model_points
 
 
+def _line_corners(start, end, width):
+    """The four corners (along one side, then back the other) of a line `width` wide from `start`
+    to `end`, both ends pushed out by half the width; None for a line of no length."""
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    length = math.hypot(dx, dy)
+    if length == 0 or width <= 0:
+        return None
+    ux, uy = dx / length, dy / length
+    h = width / 2.0
+    nx, ny = -uy * h, ux * h
+    ax, ay = start[0] - ux * h, start[1] - uy * h
+    bx, by = end[0] + ux * h, end[1] + uy * h
+    return ((ax + nx, ay + ny), (bx + nx, by + ny), (bx - nx, by - ny), (ax - nx, ay - ny))
+
+
 class RenderBackend:
     def get_size(self) -> tuple[int, int]:
         raise NotImplementedError
@@ -41,6 +56,14 @@ class RenderBackend:
         """Release backend GPU resources. No-op on backends without any."""
         pass
 
+    def resident_keys(self):
+        """The keys of the textures kept resident for large surfaces (none without a GPU cache)."""
+        return frozenset()
+
+    def drop_resident_textures(self, keep=()):
+        """Delete every resident texture whose key is not in `keep`. No-op without a GPU cache."""
+        pass
+
     # Footprints print mode (GPUBackend only). Callers check this before using print_target & co.
     supports_prints = False
 
@@ -61,6 +84,18 @@ class RenderBackend:
         tmp = pygame.Surface(rect.size, pygame.SRCALPHA)
         pygame.draw.rect(tmp, color, tmp.get_rect(), width)
         self.blit(tmp, rect.topleft)
+
+    def draw_line(self, color, start, end, width=1):
+        """A straight line `width` px wide from `start` to `end` (screen px), square ends reaching
+        half its width past both, so lines meeting at an angle leave no notch."""
+        corners = _line_corners(start, end, width)
+        if corners is None:
+            return
+        xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+        left, top = math.floor(min(xs)), math.floor(min(ys))
+        tmp = pygame.Surface((math.ceil(max(xs)) - left + 1, math.ceil(max(ys)) - top + 1), pygame.SRCALPHA)
+        pygame.draw.polygon(tmp, color, [(x - left, y - top) for x, y in corners])
+        self.blit(tmp, (left, top))
 
     def draw_circle(self, color, center, radius, width=0):
         size = (radius * 2, radius * 2)
@@ -358,6 +393,7 @@ uniform float u_yaw;
 uniform float u_elev;
 uniform sampler2D u_bones;
 uniform int u_frame;
+uniform int u_slot;     // added to every joint: 0 for a body or a worn piece; a rigid pack's slot in the pose
 
 out vec2 v_texcoord;
 out vec3 v_normal;
@@ -375,10 +411,10 @@ mat4 bone_at(int id) {
 
 void main()
 {
-    mat4 skin = bone_at(int(a_joints.x)) * a_weights.x
-              + bone_at(int(a_joints.y)) * a_weights.y
-              + bone_at(int(a_joints.z)) * a_weights.z
-              + bone_at(int(a_joints.w)) * a_weights.w;
+    mat4 skin = bone_at(int(a_joints.x) + u_slot) * a_weights.x
+              + bone_at(int(a_joints.y) + u_slot) * a_weights.y
+              + bone_at(int(a_joints.z) + u_slot) * a_weights.z
+              + bone_at(int(a_joints.w) + u_slot) * a_weights.w;
     vec3 skinned = (skin * vec4(a_position, 1.0)).xyz;
     vec3 sn = mat3(skin) * a_normal;
 
@@ -423,6 +459,7 @@ uniform float u_yaw;
 uniform float u_elev;
 uniform sampler2D u_bones;
 uniform int u_frame;
+uniform int u_slot;     // added to every joint: 0 for a body or a worn piece; a rigid pack's slot in the pose
 
 out float v_h;
 
@@ -438,10 +475,10 @@ mat4 bone_at(int id) {
 
 void main()
 {
-    mat4 skin = bone_at(int(a_joints.x)) * a_weights.x
-              + bone_at(int(a_joints.y)) * a_weights.y
-              + bone_at(int(a_joints.z)) * a_weights.z
-              + bone_at(int(a_joints.w)) * a_weights.w;
+    mat4 skin = bone_at(int(a_joints.x) + u_slot) * a_weights.x
+              + bone_at(int(a_joints.y) + u_slot) * a_weights.y
+              + bone_at(int(a_joints.z) + u_slot) * a_weights.z
+              + bone_at(int(a_joints.w) + u_slot) * a_weights.w;
     vec3 skinned = (skin * vec4(a_position, 1.0)).xyz;
     float cy = cos(u_yaw), sy = sin(u_yaw);
     vec3 p = skinned - u_pivot;
@@ -1314,6 +1351,15 @@ class GPUBackend(RenderBackend):
         else:
             self._push_batch(self._atlas_texture, dest_rect, self._white_uv, tint)
 
+    def draw_line(self, color, start, end, width=1):
+        """As RenderBackend.draw_line, as one quad of the white texel tinted: batches with sprites."""
+        corners = _line_corners(start, end, width)
+        if corners is None:
+            return
+        c = pygame.Color(color)
+        self._push_quad(self._atlas_texture, corners, self._white_uv,
+                        (c.r / 255.0, c.g / 255.0, c.b / 255.0, c.a / 255.0))
+
     def draw_rect(self, color, rect, width=0):
         r = pygame.Rect(rect)
         if width == 0:
@@ -1341,6 +1387,17 @@ class GPUBackend(RenderBackend):
         if gl_tex is not None:
             glDeleteTextures([gl_tex])
 
+    def resident_keys(self):
+        return frozenset(self._large_cache)
+
+    def drop_resident_textures(self, keep=()):
+        """Delete every resident texture whose key is not in `keep`: a level's, when the level goes. Its
+        surfaces die with it, and a new surface given a dead one's id would otherwise draw the old texture.
+        A surface still alive is uploaded again the next time it is drawn."""
+        gone = [key for key in self._large_cache if key not in keep]
+        if gone:
+            glDeleteTextures([self._large_cache.pop(key) for key in gone])
+
     def shutdown(self):
         for t in getattr(self, "_print_targets", {}).values():
             glDeleteFramebuffers(1, [t["fbo"]])
@@ -1349,7 +1406,9 @@ class GPUBackend(RenderBackend):
         texture_ids = [self._texture, self._atlas_texture]
         texture_ids.extend(st["tex"] for st in getattr(self, "_mesh_state", {}).values())
         for st in getattr(self, "_skin_state", {}).values():
-            texture_ids.extend((st["bones"],) if st.get("shared") else (st["tex"], st["bones"]))
+            texture_ids.extend(t for t in (st["tex"], st["bones"]) if t is not None)
+        texture_ids.extend(row[0] for row in getattr(self, "_pose_rows", {}).values())
+        self._pose_rows = {}
         if getattr(self, "_grass_atlas_texture", None) is not None:
             texture_ids.append(self._grass_atlas_texture)
         if getattr(self, "_smoke_atlas_texture", None) is not None:
@@ -1419,7 +1478,7 @@ class GPUBackend(RenderBackend):
         u = lambda n: glGetUniformLocation(self._mesh_skin_shader, n)  # noqa: E731
         self._u_skin = {n: u("u_" + n) for n in
                         ("screen_size", "origin", "pivot", "scale", "yaw", "elev",
-                         "tex", "light_dir", "ambient", "tint", "bones", "frame", "clip_h", "clip_line",
+                         "tex", "light_dir", "ambient", "tint", "bones", "frame", "slot", "clip_h", "clip_line",
                                  "clip_tint")}
         self._skin_state = {}
 
@@ -1429,11 +1488,6 @@ class GPUBackend(RenderBackend):
             return st
         if self._mesh_skin_shader is None:
             self._init_skin_pipeline()
-        base = getattr(pack, "base", None)
-        if base is not None:                     # a gripped copy (mesh_boss.MeshBossPack.gripped): only its bones differ
-            st = self._skin_state[pack.name] = dict(self._skin_pack_state(base), shared=True,
-                                                    bones=self._skin_bones_texture(pack.skin_mats))
-            return st
         tex = glGenTextures(1)
         glBindTexture(GL_TEXTURE_2D, tex)
         surf = pygame.image.load(pack.albedo_path).convert_alpha()
@@ -1444,8 +1498,6 @@ class GPUBackend(RenderBackend):
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-
-        bones_tex = self._skin_bones_texture(pack.skin_mats)
 
         pos = np.asarray(pack.rest_pos, dtype=np.float32)
         nrm = np.asarray(pack.rest_nrm, dtype=np.float32) / 127.0
@@ -1475,9 +1527,43 @@ class GPUBackend(RenderBackend):
         glBindBuffer(GL_ARRAY_BUFFER, 0)
 
         st = self._skin_state[pack.name] = {
-            "tex": tex, "bones": bones_tex, "n_idx": int(idx.size), "vao": vao, "ebo": ebo,
+            "tex": tex, "bones": None, "n_idx": int(idx.size), "vao": vao, "ebo": ebo,
         }
         return st
+
+    def _bones_texture(self, pack, st, pose):
+        """The bone texture a skinned draw reads. With a pose (mesh_pose.Pose: a hero's body and what he wears):
+        the one-row texture holding it (row 0). Without (a boss): the pack's stored frames, one row per frame,
+        uploaded the first time the pack is drawn from them."""
+        if pose is not None:
+            return self._pose_row(pose)
+        if st["bones"] is None:
+            st["bones"] = self._skin_bones_texture(pack.skin_mats)
+        return st["bones"]
+
+    def _pose_row(self, pose):
+        """A one-row bone texture holding `pose`, 4 texels (columns) per bone slot: uploaded when the pose drawn is
+        not the one already in it (pose.key names the matrices), so a body and its pieces share one upload."""
+        mats = np.asarray(pose.mats, dtype=np.float32)
+        slots = int(mats.shape[0])
+        rows = self.__dict__.setdefault("_pose_rows", {})
+        row = rows.get(slots)
+        if row is None:
+            tex = glGenTextures(1)
+            glBindTexture(GL_TEXTURE_2D, tex)
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, slots * 4, 1, 0, GL_RGBA, GL_FLOAT, None)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+            row = rows[slots] = [tex, None]
+        if row[1] != pose.key:
+            image = np.ascontiguousarray(np.transpose(mats, (0, 2, 1)).reshape(1, slots * 4, 4))
+            glBindTexture(GL_TEXTURE_2D, row[0])
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, slots * 4, 1, GL_RGBA, GL_FLOAT, image)
+            row[1] = pose.key
+        glBindTexture(GL_TEXTURE_2D, 0)
+        return row[0]
 
     @staticmethod
     def _skin_bones_texture(skin_mats):
@@ -1497,10 +1583,11 @@ class GPUBackend(RenderBackend):
         glBindTexture(GL_TEXTURE_2D, 0)
         return bones_tex
 
-    def _mesh_projected_bounds(self, pack, screen_pos, facing_deg, scale, elevation_deg):
-        """Unclamped screen box of the mesh, and whether that box leaves the window."""
-        lo = np.asarray(pack.bbox_lo, dtype=np.float64)
-        hi = np.asarray(pack.bbox_hi, dtype=np.float64)
+    def _mesh_projected_bounds(self, pack, screen_pos, facing_deg, scale, elevation_deg, box=None):
+        """Unclamped screen box of the mesh, and whether that box leaves the window. `box`: (lo, hi) in model
+        space to use instead of the pack's stored box (a hero's pose: mesh_pose.pose_box)."""
+        lo = np.asarray(pack.bbox_lo if box is None else box[0], dtype=np.float64)
+        hi = np.asarray(pack.bbox_hi if box is None else box[1], dtype=np.float64)
         corners = np.array(
             [[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])],
             dtype=np.float64,
@@ -1516,19 +1603,20 @@ class GPUBackend(RenderBackend):
         clipped = x0 < 0 or y0 < 0 or x1 > self._width or y1 > self._height
         return x0, y0, x1, y1, clipped
 
-    def _mesh_screen_rect(self, pack, screen_pos, facing_deg, scale, elevation_deg):
+    def _mesh_screen_rect(self, pack, screen_pos, facing_deg, scale, elevation_deg, box=None):
         x0, y0, x1, y1, _clipped = self._mesh_projected_bounds(
-            pack, screen_pos, facing_deg, scale, elevation_deg)
+            pack, screen_pos, facing_deg, scale, elevation_deg, box)
         x0 = max(0, x0)
         y0 = max(0, y0)
         x1 = min(self._width, x1)
         y1 = min(self._height, y1)
         return x0, y0, max(0, x1 - x0), max(0, y1 - y0)
 
-    def _scissor_depth_clear(self, pack, screen_pos, facing_deg, scale, elevation_deg, pad=0.0):
-        """Clear the depth under the mesh's screen box. `pad` grows the box by that share of its size on
-        every side: a figure that wears pieces clears once, wide enough for what sticks out of the body."""
-        x, y_top, w, h = self._mesh_screen_rect(pack, screen_pos, facing_deg, scale, elevation_deg)
+    def _scissor_depth_clear(self, pack, screen_pos, facing_deg, scale, elevation_deg, pad=0.0, box=None):
+        """Clear the depth under the mesh's screen box (`box`: see _mesh_projected_bounds). `pad` grows the box
+        by that share of its size on every side: a figure that wears pieces clears once, wide enough for what
+        sticks out of the body."""
+        x, y_top, w, h = self._mesh_screen_rect(pack, screen_pos, facing_deg, scale, elevation_deg, box)
         if w <= 0 or h <= 0:
             return
         if pad > 0:
@@ -1864,7 +1952,7 @@ class GPUBackend(RenderBackend):
         raw = glReadPixels(x, self._height - (y + h), w, h, GL_RGBA, GL_UNSIGNED_BYTE)
         return np.flipud(np.frombuffer(raw, dtype=np.uint8).reshape(h, w, 4)).copy()
 
-    def _print_mesh(self, pack, frame_index, feet, facing_deg, scale, elevation_deg, pivot):
+    def _print_mesh(self, pack, frame_index, feet, facing_deg, scale, elevation_deg, pivot, pose=None, slot=0):
         """Print mode body: `feet` in world px from the target's origin. Skinned packs only for now (the
         packed path shares one VBO/EBO across packs; bosses come later in the plan)."""
         if not getattr(pack, "skinned", False):
@@ -1877,10 +1965,11 @@ class GPUBackend(RenderBackend):
             u = lambda n: glGetUniformLocation(self._print_shader, n)  # noqa: E731
             self._u_print = {n: u("u_" + n) for n in
                              ("target_size", "origin", "texel", "pivot", "scale", "yaw", "elev",
-                              "bones", "frame", "press", "curve")}
+                              "bones", "frame", "slot", "press", "curve")}
         if self._mesh_skin_shader is None:     # the print pass can run before the first colour draw
             self._init_skin_pipeline()
         st = self._skin_pack_state(pack)
+        bones = self._bones_texture(pack, st, pose)
         target = self._printing
         press, curve, texel = self._print_press
         glUseProgram(self._print_shader)
@@ -1892,11 +1981,12 @@ class GPUBackend(RenderBackend):
         glUniform1f(self._u_print["scale"], float(scale))
         glUniform1f(self._u_print["yaw"], math.radians(float(facing_deg)))
         glUniform1f(self._u_print["elev"], math.radians(float(elevation_deg)))
-        glUniform1i(self._u_print["frame"], int(frame_index))
+        glUniform1i(self._u_print["frame"], 0 if pose is not None else int(frame_index))
+        glUniform1i(self._u_print["slot"], int(slot))
         glUniform1f(self._u_print["press"], press)
         glUniform1f(self._u_print["curve"], curve)
         glActiveTexture(GL_TEXTURE1)
-        glBindTexture(GL_TEXTURE_2D, st["bones"])
+        glBindTexture(GL_TEXTURE_2D, bones)
         glUniform1i(self._u_print["bones"], 1)
         glActiveTexture(GL_TEXTURE0)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, st["ebo"])
@@ -1908,17 +1998,24 @@ class GPUBackend(RenderBackend):
 
     def draw_mesh_boss(self, pack, frame_index, screen_pos, facing_deg, scale,
                        elevation_deg, light_dir, ambient, tint=(1.0, 1.0, 1.0, 1.0),
-                       pivot=None, clear_depth=True, clear_pad=0.0, triangles=None):
-        """`pivot`: draw about another pack's pivot (a worn piece about its wearer's: the packs share model
+                       pivot=None, clear_depth=True, clear_pad=0.0, triangles=None, pose=None, clear_box=None,
+                       slot=0):
+        """`pose` (mesh_pose.Pose): the bones of a skinned pack come from it and `frame_index` is not read (a
+        hero's body and everything he wears, one pose); without, from the pack's stored frame (bosses).
+        `slot`: for a rigid pack (a held weapon), the slot of `pose` that places it (pose.attach).
+        `pivot`: draw about another pack's pivot (a worn piece about its wearer's: the packs share model
         space, each has its own pivot). `clear_depth=False`: keep the depth already drawn (the wearer's), so
         body and pieces hide each other; the wearer clears once with `clear_pad`. `triangles`: (key, indices) to
-        draw instead of all of a skinned pack's (the body without what its worn pieces hide, body_hides.py)."""
+        draw instead of all of a skinned pack's (the body without what its worn pieces hide, body_hides.py).
+        `clear_box`: (lo, hi) in model space the depth is cleared in, instead of the pack's stored box."""
         if self._printing is not None:
-            return self._print_mesh(pack, frame_index, screen_pos, facing_deg, scale, elevation_deg, pivot)
+            return self._print_mesh(pack, frame_index, screen_pos, facing_deg, scale, elevation_deg, pivot, pose,
+                                    slot)
         if getattr(pack, "skinned", False):
             return self._draw_skinned_boss(
                 pack, frame_index, screen_pos, facing_deg, scale,
-                elevation_deg, light_dir, ambient, tint, pivot, clear_depth, clear_pad, triangles)
+                elevation_deg, light_dir, ambient, tint, pivot, clear_depth, clear_pad, triangles, pose, clear_box,
+                slot)
         if getattr(self, "_mesh_shader", None) is None:
             self._init_mesh_pipeline()
         st = self._mesh_pack_state(pack)
@@ -1999,11 +2096,12 @@ class GPUBackend(RenderBackend):
 
     def _draw_skinned_boss(self, pack, frame_index, screen_pos, facing_deg, scale,
                            elevation_deg, light_dir, ambient, tint, pivot=None, clear_depth=True, clear_pad=0.0,
-                           triangles=None):
+                           triangles=None, pose=None, clear_box=None, slot=0):
         if self._mesh_skin_shader is None:
             self._init_skin_pipeline()
         st = self._skin_pack_state(pack)
         self._flush_batch()
+        bones = self._bones_texture(pack, st, pose)
         glUseProgram(self._mesh_skin_shader)
         glBindVertexArray(st["vao"])
         glUniform2f(self._u_skin["screen_size"], float(self._width), float(self._height))
@@ -2015,19 +2113,20 @@ class GPUBackend(RenderBackend):
         glUniform3f(self._u_skin["light_dir"], *[float(v) for v in light_dir])
         glUniform1f(self._u_skin["ambient"], float(ambient))
         glUniform4f(self._u_skin["tint"], *[float(v) for v in tint])
-        glUniform1i(self._u_skin["frame"], int(frame_index))
+        glUniform1i(self._u_skin["frame"], 0 if pose is not None else int(frame_index))
+        glUniform1i(self._u_skin["slot"], int(slot))
         self._set_clip_uniforms(self._u_skin)
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_2D, st["tex"])
         glUniform1i(self._u_skin["tex"], 0)
         glActiveTexture(GL_TEXTURE1)
-        glBindTexture(GL_TEXTURE_2D, st["bones"])
+        glBindTexture(GL_TEXTURE_2D, bones)
         glUniform1i(self._u_skin["bones"], 1)
         glActiveTexture(GL_TEXTURE0)
         glEnable(GL_DEPTH_TEST)
         glDepthFunc(GL_LEQUAL)
         if clear_depth:
-            self._scissor_depth_clear(pack, screen_pos, facing_deg, scale, elevation_deg, clear_pad)
+            self._scissor_depth_clear(pack, screen_pos, facing_deg, scale, elevation_deg, clear_pad, clear_box)
         ebo, n_idx = (st["ebo"], st["n_idx"]) if triangles is None else self._subset_ebo(pack, *triangles)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo)
         if os.environ.get("PRCH_MESH_SKIP_DRAW", "0") == "0":

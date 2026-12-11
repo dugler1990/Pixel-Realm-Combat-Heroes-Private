@@ -92,7 +92,7 @@ def placed(body, now):
     if found is None:
         return []
     outline, feet = found
-    points = body._worn_cloud(skin).posed(skin.skin.frame_index)
+    points = body._worn_cloud(skin).posed(skin.pose())
     yaw = math.radians(skin.yaw_deg())
     scale = body._mesh_scale(skin)
     out = []

@@ -1,7 +1,7 @@
 {
  "format": "skin",
  "bones": 30,
- "frames": 285,
+ "frames": 900,
  "verts": 107237,
  "tris": 40000,
  "ranges": {
@@ -28,6 +28,50 @@
   "run": [
    268,
    284
+  ],
+  "sword_1h_backstep": [
+   285,
+   344
+  ],
+  "sword_1h_cast": [
+   345,
+   396
+  ],
+  "sword_1h_hit": [
+   397,
+   471
+  ],
+  "sword_1h_idle": [
+   472,
+   534
+  ],
+  "sword_1h_jump": [
+   535,
+   609
+  ],
+  "sword_1h_move": [
+   610,
+   640
+  ],
+  "sword_1h_run": [
+   641,
+   659
+  ],
+  "sword_1h_step_back": [
+   660,
+   719
+  ],
+  "sword_1h_step_fwd": [
+   720,
+   779
+  ],
+  "sword_1h_step_left": [
+   780,
+   839
+  ],
+  "sword_1h_step_right": [
+   840,
+   899
   ]
  },
  "fps": 30,
@@ -54,5 +98,6 @@
  "max_skin_err": 0.01969955861568451,
  "mesh_matrix_changed": false,
  "deform_problems": [],
- "post_armature_delta": null
+ "post_armature_delta": null,
+ "skeleton": "d2281fd9771e"
 }

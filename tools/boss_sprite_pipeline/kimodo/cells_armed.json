@@ -1,0 +1,114 @@
+[
+ {
+  "name": "armed_idle_low",
+  "prompt": "A person stands relaxed holding a sword in their right hand, the right arm hanging a little away from their side and the sword pointing forward and down, breathing slowly.",
+  "duration": "4.0",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "armed_idle_ready",
+  "prompt": "A person stands in a ready stance holding a sword in their right hand in front of their right hip, the sword pointing forward and up, breathing slowly.",
+  "duration": "4.0",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "armed_idle_shoulder",
+  "prompt": "A person stands relaxed with a sword in their right hand resting back on their right shoulder, breathing slowly.",
+  "duration": "4.0",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "armed_guard_point",
+  "prompt": "A person stands in a sword fighting guard, right foot forward, the sword in their right hand held out in front and pointing at an opponent's face, shifting their weight lightly.",
+  "duration": "4.0",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "armed_guard_high",
+  "prompt": "A person stands in a sword fighting guard, left foot forward, the sword in their right hand held up beside their right shoulder with the blade pointing up and back, shifting their weight lightly.",
+  "duration": "4.0",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "armed_guard_low",
+  "prompt": "A person stands in a sword fighting guard, right foot forward and knees bent, the sword in their right hand held low in front of their body and pointing forward at an opponent's knees, shifting their weight lightly.",
+  "duration": "4.0",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "armed_walk_low",
+  "prompt": "A person walks forward at a steady pace holding a sword in their right hand low at their right side, the sword pointing forward and down, their left arm swinging naturally.",
+  "duration": "3.0",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "armed_walk_ready",
+  "prompt": "A person walks forward at a steady pace holding a sword in their right hand in front of their right hip, the sword pointing forward and up.",
+  "duration": "3.0",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "armed_walk_shoulder",
+  "prompt": "A person walks forward at a steady pace with a sword in their right hand resting back on their right shoulder, their left arm swinging naturally.",
+  "duration": "3.0",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "armed_run_low",
+  "prompt": "A person runs forward fast holding a sword in their right hand low and out to their right side, the sword pointing back, their left arm pumping.",
+  "duration": "2.5",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "armed_run_ready",
+  "prompt": "A person runs forward fast holding a sword in their right hand out in front of their body, the sword pointing forward, their left arm pumping.",
+  "duration": "2.5",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "armed_run_up",
+  "prompt": "A person runs forward fast holding a sword in their right hand upright in front of their right shoulder, the blade pointing up, their left arm pumping.",
+  "duration": "2.5",
+  "samples": 5,
+  "seed": 12345
+ },
+ {
+  "name": "twohand_idle",
+  "prompt": "A person stands in a ready stance holding a heavy greatsword with both hands in front of their body, the blade pointing up and forward, breathing slowly.",
+  "duration": "4.0",
+  "samples": 3,
+  "seed": 12345
+ },
+ {
+  "name": "twohand_idle_rest",
+  "prompt": "A person stands relaxed with the tip of a heavy greatsword resting on the ground in front of them and both hands on its handle, breathing slowly.",
+  "duration": "4.0",
+  "samples": 3,
+  "seed": 12345
+ },
+ {
+  "name": "twohand_walk",
+  "prompt": "A person walks forward at a steady pace carrying a heavy greatsword with both hands, the blade resting back on their right shoulder.",
+  "duration": "3.0",
+  "samples": 3,
+  "seed": 12345
+ },
+ {
+  "name": "twohand_run",
+  "prompt": "A person runs forward fast carrying a heavy greatsword with both hands low at their right side, the blade pointing back.",
+  "duration": "2.5",
+  "samples": 3,
+  "seed": 12345
+ }
+]

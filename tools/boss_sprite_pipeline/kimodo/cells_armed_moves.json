@@ -1,0 +1,92 @@
+[
+ {
+  "name": "armed_jump",
+  "prompt": "A person holding a sword in their right hand out to their right side crouches and jumps straight up as high as they can, then lands and stands idle.",
+  "duration": "2.5",
+  "samples": 5,
+  "seed": 12345,
+  "start_pose": "sword_1h/carry",
+  "end_pose": "sword_1h/carry"
+ },
+ {
+  "name": "armed_step_fwd",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, takes one quick step forward and stays in their guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "start_pose": "sword_1h/guard",
+  "end_pose": "sword_1h/guard"
+ },
+ {
+  "name": "armed_step_back",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, takes one quick step backward and stays in their guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "start_pose": "sword_1h/guard",
+  "end_pose": "sword_1h/guard"
+ },
+ {
+  "name": "armed_step_left",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, takes one quick side step to their left and stays in their guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "start_pose": "sword_1h/guard",
+  "end_pose": "sword_1h/guard"
+ },
+ {
+  "name": "armed_step_right",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, takes one quick side step to their right and stays in their guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "start_pose": "sword_1h/guard",
+  "end_pose": "sword_1h/guard"
+ },
+ {
+  "name": "armed_backstep",
+  "prompt": "A person in a sword fighting guard, the sword in their right hand pointing forward, hops quickly backward out of reach and stays in their guard.",
+  "duration": "2.0",
+  "samples": 3,
+  "seed": 12345,
+  "start_pose": "sword_1h/guard",
+  "end_pose": "sword_1h/guard"
+ },
+ {
+  "name": "armed_draw",
+  "prompt": "A person standing idle reaches across with their right hand, draws a sword from a scabbard at their left hip and brings it up into a sword fighting guard.",
+  "duration": "3.0",
+  "samples": 3,
+  "seed": 12345,
+  "start_pose": "neutral/stand",
+  "end_pose": "sword_1h/guard"
+ },
+ {
+  "name": "armed_sheathe",
+  "prompt": "A person in a sword fighting guard lowers the sword in their right hand, slides it into a scabbard at their left hip, then stands idle.",
+  "duration": "3.0",
+  "samples": 3,
+  "seed": 12345,
+  "start_pose": "sword_1h/guard",
+  "end_pose": "neutral/stand"
+ },
+ {
+  "name": "armed_cast",
+  "prompt": "A person holding a sword low at their right side raises their open left hand above their head, then throws it forward to cast a spell, then stands idle.",
+  "duration": "4.0",
+  "samples": 3,
+  "seed": 12345,
+  "start_pose": "sword_1h/carry",
+  "end_pose": "sword_1h/carry"
+ },
+ {
+  "name": "armed_hit",
+  "prompt": "A person holding a sword in their right hand is hit hard in the chest, staggers back one step, then recovers and stands idle.",
+  "duration": "2.5",
+  "samples": 3,
+  "seed": 12345,
+  "start_pose": null,
+  "end_pose": "sword_1h/carry"
+ }
+]

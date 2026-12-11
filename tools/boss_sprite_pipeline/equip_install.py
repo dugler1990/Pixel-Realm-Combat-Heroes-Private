@@ -12,6 +12,8 @@ For an armour or cut outfit whose export made <run>/packs/<slot>/ (a weapon outf
   (equipment.piece_base: the outfit's "material" + the piece, left and right sharing one, e.g. plate_boot);
   weapons "weapon_equip" {"weapon": the outfit's weapon_type, "side", "mesh_piece"}, no base (not armour:
   PLAN_weapons.md D2); its hand and kind from PIECES[weapon_type] (variants: club, club_b ... share "club").
+  A weapon is a rigid attachment (weapon_attach.py): its pack goes to Graphics/Meshes/weapons/<weapon>/ (its
+  mesh_piece; the item id and icon keep <pack>), its holder's grip to Graphics/Meshes/<clips_from>/grips/.
 --items-only: only the items, from the packs already in Graphics/Meshes/<pack>/ (no run folder, no Blender).
 A hero gets them from its PlayerSelectionDict.json entry's "start_equipment" (equipment.start_equipment).
 """
@@ -27,6 +29,7 @@ from tools.boss_sprite_pipeline import outfit as of
 REPO = of.REPO
 ITEMS = REPO / "Graphics" / "Standard_Items" / "outfit_items.json"
 ICONS = REPO / "Graphics" / "Standard_Items" / "outfits"
+WEAPONS, GRIPS = "weapons", "grips"        # as tools/boss_sprite_pipeline/weapon_attach.py SHAPES, GRIPS
 sys.path.insert(0, str(REPO / "Code"))
 import equipment  # noqa: E402  (the game's table: piece -> item type, body slot, side, belt pockets)
 
@@ -36,6 +39,7 @@ def item(character: str, outfit: str, pack: str, piece: str, material: str | Non
     kind_type, kind, side = equipment.PIECES[weapon_type or piece]
     effect = {"mesh_piece": f"{pack}/{piece}"}
     if kind_type == equipment.WEAPON:
+        effect = {"mesh_piece": f"{WEAPONS}/{piece}"}       # the shape every character shares; the item id keeps <pack>
         return {"item_id": f"{pack}_{piece}", "item_type": "weapon", "spawn_type": "droppable", "positions": [],
                 "image_path": f"../Graphics/Standard_Items/outfits/{pack}_{piece}.png",
                 "effect": {**effect, "weapon": weapon_type or piece, **({"side": side} if side else {})},
@@ -53,15 +57,18 @@ def item(character: str, outfit: str, pack: str, piece: str, material: str | Non
 def install(character: str, outfit: str, items_only: bool = False) -> dict:
     ctx = of.Ctx(character, outfit)
     pack = ctx.o["pack"]
-    dst_root = REPO / "Graphics" / "Meshes" / pack
-    if items_only and ctx.o.get("kind") == "weapon":                       # a weapons pack holds many outfits' weapons
-        slots = [ctx.o["weapon"]] if (dst_root / ctx.o["weapon"] / "skin.npz").is_file() else []
+    weapon = ctx.o.get("kind") == "weapon"
+    # a weapon's shape goes to Graphics/Meshes/weapons/<weapon>, its holder's grip to <his pack>/grips/
+    dst_root = REPO / "Graphics" / "Meshes" / (WEAPONS if weapon else pack)
+    data = "shape.npz" if weapon else "skin.npz"
+    if items_only and weapon:                                              # one outfit, one weapon
+        slots = [ctx.o["weapon"]] if (dst_root / ctx.o["weapon"] / data).is_file() else []
     elif items_only:
-        slots = sorted(p.name for p in dst_root.iterdir() if (p / "skin.npz").is_file())
+        slots = sorted(p.name for p in dst_root.iterdir() if (p / data).is_file())
     else:
         packs = ctx.work / "packs"
         info = json.loads((packs / "slot_packs.json").read_text(encoding="utf-8"))
-        slots = [s for s in sorted(info) if (packs / s / "skin.npz").is_file()]
+        slots = [s for s in sorted(info) if (packs / s / data).is_file()]
     kinds = [ctx.o["weapon_type"]] if ctx.o.get("kind") == "weapon" else slots    # a weapon: its type's row
     missing = sorted(set(kinds) - set(equipment.PIECES))
     if missing:
@@ -72,7 +79,11 @@ def install(character: str, outfit: str, items_only: bool = False) -> dict:
             if dst.exists():
                 shutil.rmtree(dst)
             shutil.copytree(packs / s, dst)
-        if ctx.o.get("kind") != "weapon":                # a held weapon hides no skin
+            if weapon:
+                grips = REPO / "Graphics" / "Meshes" / ctx.o["clips_from"] / GRIPS
+                grips.mkdir(exist_ok=True)
+                shutil.copyfile(packs / GRIPS / f"{s}.json", grips / f"{s}.json")
+        if not weapon:                                   # a held weapon hides no skin
             of.call([ctx.bpy, of.TOOLS / "explode2" / "piece_hides.py", REPO / "Graphics" / "Meshes", ctx.o["clips_from"],
                      ctx.data(ctx.o["roles"]), ctx.data(ctx.o["rig_game"]), *[f"{pack}/{s}" for s in slots]],
                     ok="PIECE_HIDES_OK", show=False)

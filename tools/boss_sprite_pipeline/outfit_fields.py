@@ -60,7 +60,9 @@ FIELDS = (
           "BVH folder), idle, move, run, attack, cast, jump (clip names), attack_frames and cast_frames "
           "([[from, to], ...]), jump_timing (the leap's timed parts, Code/clip_timing.py: crouch {frames, curve, power} "
           "with the charge, spring {frames, ms: [weakest, strongest leap]} from launch, air {hold: the spring's last "
-          "frame} for the rest of the flight, land {frames} at the clip's pace)."),
+          "frame} for the rest of the flight, land {frames} at the clip's pace). more: the clips beside the six "
+          "(player_clips.py --more), each with an optional play {speed, loop, stretch}. sets: {style: {role: pack "
+          "clip}}, the clips he plays while he holds a weapon of that style (clip_sets.py)."),
     Field("retarget", "character", (), "dict", "retarget_bvh.py's quirks: bind_match, arm_elev_cap, digitigrade."),
     # --- outfit ----------------------------------------------------------------------------------------------
     Field("character", "outfit", KINDS, "text", "The character folder this outfit belongs to."),
@@ -90,6 +92,9 @@ FIELDS = (
           "item (<pack>_<weapon>): sword, club, club_b ...", steps=("export", "install")),
     Field("weapon_type", "outfit", ("weapon",), "text", "Its kind of weapon: the Settings.weapon_data entry (stats, "
           "attack time) and Code/equipment.py PIECES row (hand) it uses: sword, club.", steps=("install",)),
+    Field("style", "outfit", (), "text", "How he holds and moves with the weapon: the name of his clip set "
+          "(character file clips.sets: sword_1h). Written into his grip file. None: he moves as with empty hands.",
+          steps=("export",)),
     Field("images", "outfit", (), "views",
           "Your own images, one per view (front, back, left, front_left, ...): used instead of drawing that view, "
           "checked the same way, accepted when the check passes. Views not given are drawn from their prompt.",

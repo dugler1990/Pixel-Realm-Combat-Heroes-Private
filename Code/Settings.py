@@ -15,6 +15,10 @@ FPS = 30
 # Walk and run (Player._update_running). A direction pressed walks at WALK_SPEED_FACTOR of the hero's speed;
 # pressed again within RUN_DOUBLE_TAP_MS of its last press, he runs at full speed until no direction is held.
 WALK_SPEED_FACTOR = 0.5
+# Attack speed (attack_speed.py, docs/PLAN_transitions.md T2): 1 + the hero's agility x this; an attack lasts its
+# weapon's normal time / attack speed. User 2026-12-07: "plus 1% per point for now" (agility 4: the sword's 500 ms
+# attack lasts 481 ms).
+ATTACK_SPEED_PER_AGILITY = 0.01
 RUN_DOUBLE_TAP_MS = 250
 # Movement keeps the part of a px each step did not take and adds it to the next (Entity.move), so
 # speeds between whole px (deep snow x 0.6, a walk of 2.5) are kept on average. Open decision
@@ -29,6 +33,11 @@ VIEW_ELEVATION_DEG = 45.0
 RENDER_BACKEND = os.environ.get("RENDER_BACKEND", "gpu")  # "cpu" | "gpu" — override via env for profiling
 # Point the camera at the first enemy (boss close-up / A/B shots).
 CAMERA_ENEMY = os.environ.get("PRCH_CAMERA_ENEMY", "0") != "0"
+# PRCH_START_LEVEL=<n>: skip the menus, start in level n with the first hero; a journey (border crossings on) when n is in a world file.
+START_LEVEL = int(os.environ.get("PRCH_START_LEVEL", "0") or 0)
+# PRCH_START_MODE=<mode> with PRCH_START_LEVEL: a Single map match in that mode instead (game_session: skirmish,
+# stronghold, endless_stronghold, arcade). A dev flag until the mode list is in the menu.
+START_MODE = os.environ.get("PRCH_START_MODE", "").strip()
 DISPLAY_FLAGS = pygame.SRCALPHA
 TILESIZE =150#150
 # Inside a building the building is black but for its floor, and the floor stays black until
@@ -165,7 +174,14 @@ weapon_data = {
 	"lance": {"attack": "lance", "cooldown": 400, "graphic": "../Graphics/Weapons/Lance/Full.png"},
 	"axe": {"attack": "axe", "cooldown": 300, "graphic": "../Graphics/Weapons/Axe/Full.png"},
 	"rapier": {"attack": "rapier", "cooldown": 50, "graphic": "../Graphics/Weapons/Rapier/Full.png"},
-	"sai": {"attack": "sai", "cooldown": 80, "graphic": "../Graphics/Weapons/Sai/Full.png"}
+	"sai": {"attack": "sai", "cooldown": 80, "graphic": "../Graphics/Weapons/Sai/Full.png"},
+	# Mesh barb weapons (PLAN_weapons.md): each its own attack def, a copy of the sword's numbers for testing
+	# (user 2026-12-03; config/damage/attacks.json); club cooldown D10. Graphic: the item icon.
+	"club": {"attack": "club", "cooldown": 350, "graphic": "../Graphics/Standard_Items/outfits/barb_weapons_club.png"},
+	"greatsword": {"attack": "greatsword", "cooldown": 100,
+	               "graphic": "../Graphics/Standard_Items/outfits/barb_weapons_greatsword_a.png"},
+	"warclub": {"attack": "warclub", "cooldown": 100,
+	            "graphic": "../Graphics/Standard_Items/outfits/barb_weapons_warclub_a.png"}
     }
 
 # Magic

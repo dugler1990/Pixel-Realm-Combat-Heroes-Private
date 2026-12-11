@@ -143,6 +143,29 @@ def forget(body):
     body.venom_wake = None
 
 
+def carried(body, now):
+    """The venoms on `body` as plain data, times counted back from `now` (hero_record)."""
+    return {name: {"age_ms": now - held.start_ms, "unpaid_ms": now - held.paid_ms,
+                   "strength": held.strength, "owed": held.owed}
+            for name, held in (getattr(body, "venoms", None) or {}).items()}
+
+
+def carry_in(body, data, now):
+    """Put venoms written by `carried` back on `body` (in a new level), each where it was."""
+    venoms = {}
+    for name, row in (data or {}).items():
+        if name not in VENOMS:
+            continue
+        held = Dose(now - row["age_ms"])
+        held.paid_ms = now - row["unpaid_ms"]
+        held.strength = float(row["strength"])
+        held.owed = float(row["owed"])
+        venoms[name] = held
+    body.venoms = venoms
+    body.venom_wake = None
+    _schedule(body, now)
+
+
 def tick(level, now):
     """Settle every body that is due, and wake it again while a venom runs."""
     heap = getattr(level, "venom_wakes", None)

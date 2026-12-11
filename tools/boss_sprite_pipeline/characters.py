@@ -64,8 +64,48 @@ CLIP_FIELDS = ("view", "source", "idle", "move", "run", "attack", "attack_frames
                "jump_timing")
 
 
+MORE_RULES = ("as_is", "stride", "frames")
+ROLES = ("idle", "move", "run", "attack", "cast", "jump")     # what his state asks for (Code/player_mesh.py)
+PLAY = {"speed": (int, float), "loop": bool, "stretch": bool}  # how a clip plays (clips.more "play")
+
+
+def clip_more(character: str) -> list[dict]:
+    """player_clips.py --more: the clips beside the six (character file "clips.more"). Each entry names its own
+    folders: {name, clip, view, source, rule[, frames][, timing][, start_near][, play]}. play: how the game
+    plays it ({speed: x the pack's pace, loop, stretch: once over the attack's time}), written by clip_sets.py."""
+    c = load(character)
+    more = need(c, character, "clips.more")
+    names = [e.get("name") for e in more]
+    for e in more:
+        lacks = [k for k in ("name", "clip", "view", "source", "rule") if k not in e]
+        if lacks or e["rule"] not in MORE_RULES or (e["rule"] == "frames" and "frames" not in e):
+            raise SystemExit(f"outfits/{character}/character.json clips.more {e.get('name')}: needs name, clip, view, "
+                             f"source, rule ({' / '.join(MORE_RULES)}), and frames for the frames rule")
+        if e.get("start_near") not in (None, *names):
+            raise SystemExit(f"outfits/{character}/character.json clips.more {e['name']}: start_near names no entry")
+        bad = sorted(k for k, v in (e.get("play") or {}).items()
+                     if k not in PLAY or not isinstance(v, PLAY[k]) or (k == "speed" and (v is True or v <= 0)))
+        if bad:
+            raise SystemExit(f"outfits/{character}/character.json clips.more {e['name']}: play {bad}: speed is a "
+                             "number above 0, loop and stretch are true / false")
+    return more
+
+
+def clip_sets(character: str) -> dict:
+    """The clips he plays while he holds a weapon of a style (character file "clips.sets"):
+    {style: {role: pack clip}}; {} without the field. A role the set lacks keeps its own clip."""
+    sets = (load(character).get("clips") or {}).get("sets") or {}
+    for style, roles in sets.items():
+        bad = sorted(set(roles) - set(ROLES))
+        if bad or not all(isinstance(c, str) and c for c in roles.values()):
+            raise SystemExit(f"outfits/{character}/character.json clips.sets {style}: roles are {list(ROLES)}, each "
+                             f"with a pack clip's name{'; not a role: ' + str(bad) if bad else ''}")
+    return sets
+
+
 def clip_choice(character: str) -> dict:
     """player_clips.py's picks: the mapped clips' folder (view), the source BVH folder, a clip per game clip and the
     attack's and cast's frame ranges, the jump's timed parts (crouch, spring, air, land)."""
     c = load(character)
     return {k: need(c, character, f"clips.{k}") for k in CLIP_FIELDS}
+
