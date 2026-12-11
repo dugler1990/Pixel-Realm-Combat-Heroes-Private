@@ -174,10 +174,11 @@ One commit per step. Process doc kept as the work goes: `Code/NOTES_ice_fog_test
    07/02 headless: `rts_validation.py --scenario ice_fog_walk --layout-dir
    ../levels/Frostreach/frostreach_07_02_refined --headless`: PASS, centre (14200, 4800) r 1000,
    hero start (13032, 4831) outside, wraps 1, inside after.
-   Left: his own footprints met again after a wrap. The footprint map is a 2048 px window that
-   follows the camera and clears what scrolls out (`footprints.py`, `map_texels`), so a wrap of
-   2000 px loses the old prints. Needs a change in footprints: keep the prints inside a fog
-   region. Not started.
+   Blocked: his own footprints met again after a wrap. Footprints are on only in test-suite
+   scenes; no real level turns them on yet (`surfaces.enabled`, "a level's surface.json later").
+   When levels get them: the footprint map is a 2048 px window that follows the camera and clears
+   what scrolls out (`footprints.py`, `map_texels`), so a wrap of 2000 px loses the old prints; the
+   fog would need its prints kept.
    Left: the fog look on snow (pale grey on white snow reads as haze), tuned with the tuner in the
    level. Yellow debug circle off outside the suite.
 7. **Enemies.** DONE 2026-12-12, headless only. Douglas 2026-12-08: the fog's own ghosts stay
@@ -190,7 +191,7 @@ One commit per step. Process doc kept as the work goes: `Code/NOTES_ice_fog_test
      (`level_regions.install_aggro_veto`): a fog ghost chases nothing outside the ring; while he is
      trapped, nothing outside the ring chases him. Enemies forget their cached target when he is
      trapped or freed (`combat_unit` keeps it about 2 s).
-   - The 07/02 region has no ghosts yet: `ghosts` left out until Douglas says how many.
+   - The 07/02 region has 2 ice ghosts (Claude's number). Headless on 07/02: PASS, fog ghosts=2.
    Check: pytest fog files + `tests/damage/test_interaction_aggro_veto.py` + one-path guard: 70
    passed. Scene `ice_fog_ghosts` headless: PASS (2 fog ghosts, farthest 185 of r 240, a ghost
    chased him, the outsider did not and stayed outside). Control, veto switched off: FAIL, the
@@ -212,7 +213,7 @@ region can choose differently. Fields: `Code/NOTES_ice_fog_test_plan.md`, "Regio
 | G. CPU renderer | No fog there | none | n/a |
 | H. What it is for | A hazard on the way | `escape_destinations` kept for a guarded exit, unused | no |
 | I. Death or layout change while trapped | The region is rebuilt with the layout: he comes back untrapped where the level puts him | none yet | layout change yes (step 3); death not tested |
-| J. Strange things | Douglas 2026-12-08: footprints met again, yes; fog thins per right step, as an option; one or two more lines | `whisper_on_*`, `hints`, `fog_thin_per_step`, `fog_after_escape` | lines and thinning yes; footprints no |
+| J. Strange things | Douglas 2026-12-08: footprints met again, yes; fog thins per right step, as an option; one or two more lines | `whisper_on_*`, `hints`, `fog_thin_per_step`, `fog_after_escape` | lines and thinning yes; footprints blocked: no footprints in real levels yet |
 
 ## Out of this plan
 

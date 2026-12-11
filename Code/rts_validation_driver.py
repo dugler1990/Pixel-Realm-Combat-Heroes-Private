@@ -278,7 +278,7 @@ def _ice_fog_status(level):
     dist = circle.distance(*player.hitbox.center)
     return [
         f"trapped={int(ordeal.tangled)} freed={int(ordeal.released)} wraps={region.teleports} "
-        f"steps={','.join(ordeal.path.steps) or '-'} next wind={ordeal.next_step()}",
+        f"steps={','.join(ordeal.path.steps) or '-'} next wind={ordeal.next_step()} fog ghosts={len(region.ghosts)}",
         f"from centre {int(dist)} px (trap {region.config.trap_radius}, ring {int(circle.r)}) "
         f"white={region.whiteout:.2f}",
         f"fog on={int(region._fog_on)} fluid enabled={int(bool(getattr(fluid, 'enabled', False)))} "
@@ -873,7 +873,7 @@ class RtsValidationDriver:
             if wraps >= 1 or self._scenario_frame > 30:
                 inside = circle.is_inside(*player.hitbox.center)
                 ok = wraps >= 1 and inside
-                details = f"{self._ice_fog_details} wraps={wraps} hero inside after={inside}"
+                details = f"{self._ice_fog_details} wraps={wraps} hero inside after={inside} fog ghosts={len(region.ghosts)}"
                 return True, ok, details
             return False, False, self._ice_fog_details
 

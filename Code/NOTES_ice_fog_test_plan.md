@@ -154,6 +154,10 @@ Escape by a task: the level calls `FogOrdeal.complete_escape()`.
   pytest 70 passed (fog, veto, one-path guard). `ice_fog_ghosts` headless PASS; with the veto off
   FAIL (outsider chased and came in).
 
+- 2026-12-12: 07/02 region gets 2 ice ghosts; headless 07/02 PASS, fog ghosts=2. Footprints met
+  again: blocked, footprints are not on in real levels. Area 07 art (07/01, 07/03, the world map
+  picture) hard-linked into the worktree for Adventure.
+
 ## Tried and dropped
 
 - A separate pocket level and `start_map` neighbour swaps: set aside 2026-11-21 for the same-map
