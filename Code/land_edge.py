@@ -10,7 +10,9 @@ The ring goes into the tree when the tree is built (LayoutManager.initialize_lay
 `land_wall_items`), not inserted afterwards: QuadTree.insert keeps an item that spans two
 sub-quadrants in only the last one, so parts of an inserted wall would not block.
 
-Levels not in a world file get none of this (`LandEdge.for_level` returns None).
+A level in no world file but with a land outline in Code/config/level_modes.json (Sunspine Refined)
+gets the wall ring only: no world, no crossing strips, no spawn points. Any other level gets none of
+this (`LandEdge.for_level` returns None).
 """
 import math
 
@@ -77,24 +79,39 @@ def wall_pieces(polygons, thickness=LAND_WALL_THICKNESS_PX, piece_px=LAND_WALL_P
 
 
 class LandEdge:
-    def __init__(self, world, piece, strips=()):
+    def __init__(self, world, piece, strips=(), land=None):
+        # None for a level with only an outline (from_land): no neighbours, no spawn points.
         self.world = world
         self.piece = piece
         # Where the hero crosses to a built neighbour (world_file.crossing_strips).
         self.strips = list(strips)
+        # The land (polygons, game px).
+        self.land = land if land is not None else world.land(piece)
         # Static obstacle items, for the quad tree to be built with.
         self.wall_items = [HashableRect(rect, _id=LAND_WALL_ITEM_ID, mask=mask)
-                           for rect, mask in wall_pieces(world.land(piece))]
+                           for rect, mask in wall_pieces(self.land)]
 
     @classmethod
-    def for_level(cls, layouts_dir):
-        """The land edge of the level in `layouts_dir`, or None when it is in no world file."""
+    def from_land(cls, polygons):
+        """The wall ring alone, along `polygons` (game px)."""
+        land = [[(float(x), float(y)) for x, y in poly] for poly in polygons]
+        return cls(None, None, (), land=land)
+
+    @classmethod
+    def for_level(cls, layouts_dir, level_number=None):
+        """The land edge of the level in `layouts_dir`: from its world file; else, for `level_number`,
+        from the land outline in level_modes.json; else None."""
         found = world_file.find_level(layouts_dir)
-        if found is None:
+        if found is not None:
+            world, piece = found
+            strips = world.crossing_strips(piece, lambda other: world_file.level_built(world, other))
+            return cls(world, piece, strips)
+        if level_number is None:
             return None
-        world, piece = found
-        strips = world.crossing_strips(piece, lambda other: world_file.level_built(world, other))
-        return cls(world, piece, strips)
+        import match_rules
+        place = (match_rules.load().get("levels") or {}).get(str(level_number)) or {}
+        outline = place.get("land_outline_game_px")
+        return cls.from_land(outline) if outline else None
 
     def touch_distance(self, entity):
         """How near his feet must come to a strip's line for `entity` to be touching the ring there."""
