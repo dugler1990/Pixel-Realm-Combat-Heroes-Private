@@ -14,8 +14,9 @@ from Settings import *
 from Level4_tmxdev import Level4
 from StartMenu import StartMenu
 import gc
-from game_session import Journey, Match
+from game_session import SKIRMISH, Journey, Match
 import hero_record
+import match_rules
 import hero_rules
 import journey
 import save_store
@@ -32,6 +33,9 @@ from game_settings import GameSettings
 from SettingsMenu import SettingsMenu
 from DeathMenu import DeathMenu
 from GameMenu import GameMenu
+from MatchResult import CHOOSE_LEVEL, MAIN_MENU, PLAY_AGAIN, MatchResult
+from ModeList import ModeList
+import score_table
 from WorldMap import WorldMap
 from level_layouts import LEVEL_NAMES
 from benchmark_runtime import BENCHMARK_RUNTIME
@@ -119,6 +123,9 @@ class Game:
         self.music_channel.play(self.main_music, loops=-1)
         self.level_selection = LevelSelection(self, self.input_manager)
         self.death_menu = DeathMenu(self, self.input_manager)
+        self.match_result = MatchResult(self, self.input_manager)   # the end of a mode's match
+        self.mode_list = ModeList(self, self.input_manager)          # after a level card with modes
+        self._pending_match = None
         self.game_menu = GameMenu(self, self.input_manager)   # Esc in a level
         self.world_map = WorldMap(self, self.input_manager)   # after Continue / Load
         self._map_slot = None                                 # (slot, records) the world map is for
@@ -158,7 +165,8 @@ class Game:
 
     def _bootstrap_start_level(self, number):
         """PRCH_START_LEVEL (Settings): straight into level `number` with the first hero, as a journey
-        when the level is in a world file (Adventure is not open yet), else as a match."""
+        when the level is in a world file (Adventure is not open yet), else as a match. With PRCH_START_MODE:
+        a match in that mode."""
         if not unlocked_player_directory:
             raise RuntimeError("PRCH_START_LEVEL needs at least one selectable player.")
         from PlayerSelection import unlocked_player_mesh_packs
@@ -175,10 +183,10 @@ class Game:
         self.in_start_menu = False
         self.in_player_selection = False
         self.in_level_selection = False
-        session = Match(level=number)
+        session = Match(level=number, mode=START_MODE or SKIRMISH)
         layout = LEVEL_TO_LAYOUT.get(number)
         found = world_file.find_level(layout) if layout else None
-        if found is not None:
+        if found is not None and not START_MODE:
             world, piece = found
             session = Journey(world.id, piece, number)
         self.start_level(session)
@@ -576,6 +584,9 @@ class Game:
             # A level already here (Restart, a crossing) goes before the next is built.
             self._release_level()
             self._textures_before_level = self.backend.resident_keys()
+            # A match's mode rules (none for Skirmish); a match draws no crossing line or spawn marks.
+            in_match = isinstance(session, Match)
+            rules = match_rules.rules_for(session.mode, level_number) if in_match else None
             self.level = Level4(
                 self.input_manager,
                 player_info_dir,
@@ -587,6 +598,8 @@ class Game:
                 mesh_pack=mesh_pack,
                 hero=hero,
                 world_clock=world_clock,
+                rules=rules,
+                show_crossings=not in_match,
             )
             if level_record is not None:
                 self.level.read_state(level_record)
@@ -623,6 +636,8 @@ class Game:
                 self.game_menu.draw()
         elif state == "death_menu":
             self.death_menu.draw()
+        elif state == "match_result":
+            self.match_result.draw()
         elif state == "start_menu":
             self.start_menu.draw()
         elif state == "player_selection":
@@ -631,6 +646,9 @@ class Game:
             self._draw_player_configuration()
         elif state in ("level_selection", "level_grow"):
             self.level_selection.draw()
+        elif state == "mode_selection":
+            self.level_selection.draw()
+            self.mode_list.draw()
         elif state == "world_map":
             self.world_map.draw()
         else:
@@ -723,12 +741,38 @@ class Game:
         self.level_selection.handle_events()
         self.level_selection.draw()
         if not self.in_level_selection:
-            if self.level_selection.chosen is None:
-                self.start_level(Match(level=self.level_selection.selected_level))
+            number = self.level_selection.selected_level
+            modes = match_rules.modes_for(number)
+            if len(modes) > 1:
+                # The mode list (PLAN_step6_modes.md 1); a level with Skirmish only skips it.
+                self.mode_list.open(number, modes)
+                self.set_state("mode_selection")
                 return
-            picture, card = self.level_selection.chosen
-            self.grow = Grow(self.level_selection._kit, picture, card)
-            self.set_state("level_grow")
+            self._begin_match(Match(level=number))
+
+    def _state_mode_selection(self, dt):
+        """The mode list over the level cards: Enter plays the level in that mode, Esc goes back."""
+        action = self.mode_list.handle_events()
+        self.level_selection.draw()
+        self.mode_list.draw()
+        if action is None:
+            return
+        if action[0] == "back":
+            self.level_selection.chosen = None
+            self.in_level_selection = True
+            self.set_state("level_selection")
+        else:
+            self._begin_match(Match(level=self.mode_list.level, mode=action[1]))
+
+    def _begin_match(self, session):
+        """Start the match: the chosen card grows into the level when there is one, else at once."""
+        self._pending_match = session
+        if self.level_selection.chosen is None:
+            self.start_level(session)
+            return
+        picture, card = self.level_selection.chosen
+        self.grow = Grow(self.level_selection._kit, picture, card)
+        self.set_state("level_grow")
 
     def _state_level_grow(self, dt):
         """The chosen card grows until it covers the window, then the level is built behind
@@ -738,7 +782,7 @@ class Game:
         if self.grow.done:
             if getattr(self.grow, "shown", False):
                 self.grow = None
-                self.start_level(Match(level=self.level_selection.selected_level))
+                self.start_level(self._pending_match)
             else:
                 self.grow.shown = True  # one frame at full size reaches the screen first
 
@@ -795,11 +839,17 @@ class Game:
             return
         self.level.run(dt)
         hero_rules.add_play_time(self.level.player, dt)
+        # A mode's result first: a hero falling in a mode goes to the result screen, never the death menu.
+        rules = getattr(self.level, "rules", None)
+        if rules is not None and rules.result is not None:
+            self._finish_match()
+            return
         end_reason = getattr(self.level, "mp_end_reason", None)
         if end_reason:
             self._end_match(end_reason)
             return
-        if getattr(self.level, "player_dead", False):
+        # Down in a mode: the rules bring him back or end the match (above).
+        if rules is None and getattr(self.level, "player_dead", False):
             if isinstance(self.session, Journey):
                 self._journey_death()       # no death menu on a journey: back at his last spawn point
             else:
@@ -807,6 +857,46 @@ class Game:
             return
         self._check_crossing()
         self._check_spawn_point()
+
+    # -- the end of a mode's match (PLAN_step6_modes.md 7) --------------------------------------------------
+
+    def _finish_match(self):
+        """The one end of a mode's match: its result, the score table, then the result screen. (A Carried
+        hero's write-back joins here later.)"""
+        level, session = self.level, self.session
+        rules = level.rules
+        result = dict(rules.result)
+        record = level.hero or {}
+        hero = record.get("name") or self.start_menu.class_names.get(record.get("class"), "")
+        entry = {"score": result.get("score", 0), "time_s": result.get("time_s", 0.0),
+                 "kills": result.get("kills", 0), "waves": result.get("waves"),
+                 "outcome": result.get("outcome"), "hero": hero}
+        place, before = score_table.record(session.level, session.mode, session.hero_rule, entry,
+                                           rules.numbers.get("score_table_size", 10))
+        new_best = place == 1 and (before is None or entry["score"] > before.get("score", 0))
+        best = entry["score"] if place == 1 else (before or {}).get("score")
+        self.match_result.show(result, best, new_best)
+        _game_flow_log.debug("match end: %s, place %s", result, place)
+        self.set_state("match_result")
+
+    def _state_match_result(self, dt):
+        self.match_result.draw()
+        choice = self.match_result.handle_events()
+        session = self.session
+        if choice == PLAY_AGAIN:
+            self.gate.start(self.match_result.draw, lambda: self.start_level(session))
+        elif choice == CHOOSE_LEVEL:
+            self.gate.start(self.match_result.draw, self._back_to_level_cards)
+        elif choice == MAIN_MENU:
+            self.gate.start(self.match_result.draw, self._death_to_start_menu)
+
+    def _back_to_level_cards(self):
+        """Choose level after a match: the level cards again, the same hero."""
+        self._release_level()
+        self.level_selection.selected_level = None
+        self.level_selection.chosen = None
+        self.in_level_selection = True
+        self.set_state("level_selection")
 
     # -- death on a journey (PLAN_step5_world_map.md 4) ----------------------------------------------------
 

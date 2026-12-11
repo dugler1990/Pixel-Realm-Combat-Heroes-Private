@@ -40,6 +40,11 @@ EXTRA scene `armed_reel` (2026-12-06): the barb in full plate with the sword, th
 then today's six; clip name and frame on screen; about 80 s. The scene sets his clip itself (no game rule plays
 these clips). Passes when every clip was shown to its last frame and no frame lay outside its clip.
 
+EXTRA scene `heart` (2026-12-08, `docs/game_modes/PLAN_step6_modes.md` 3): Stronghold's heart (`heart.py`, health 150
+here) 300 px right of the hero, an ice ghost (reach 50, the shortest) 200 px past it. Pass: the ghost picked the heart,
+came within its reach, the heart fell and left the entity tree and the groups, and never moved. Headless PASS, fell at
+7.7 s. `python test_suite.py --headless --scenario heart`.
+
 Swimming scenes (EXTRA): `run_stamina`, `water_wade`, `water_swim`, `water_edges`, `water_dive`, `water_floe`. See
 `NOTES_water.md`.
 

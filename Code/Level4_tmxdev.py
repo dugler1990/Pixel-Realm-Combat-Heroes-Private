@@ -284,8 +284,13 @@ def spawn_mark_surface(radius=SPAWN_POINT_RADIUS_PX, colour=SPAWN_MARK_COLOUR):
 
 
 class Level4:
-    def __init__(self, input_manager, selected_player_info_dir, layouts_dir, player_stats, level_number=None, game_settings=None, backend=None, is_server=False, mesh_pack=None, hero=None, world_clock=None):
+    def __init__(self, input_manager, selected_player_info_dir, layouts_dir, player_stats, level_number=None, game_settings=None, backend=None, is_server=False, mesh_pack=None, hero=None, world_clock=None, rules=None, show_crossings=True):
         self.level_number = level_number
+        # The mode's rules (match_rules.py); None: no mode rules (Skirmish, a journey).
+        self.rules = rules
+        self._hero_down_told = False
+        # The crossing strips' red line and the spawn points' marks are drawn (a journey); not in a match.
+        self.show_crossings = show_crossings
         # The Weather of the level he came from (a border crossing): the world's clock and weather go on
         # instead of starting again. None: a new Weather.
         self.world_clock = world_clock
@@ -330,6 +335,8 @@ class Level4:
             # The crossing strips' red line and the spawn points, on the minimap too.
             self.minimap.set_marks(self.layout_manager.visible_sprites.ground_lines,
                                    [p.at for p in self.spawn_points])
+        if self.rules is not None:
+            self.rules.start(self)
 
 
     def _player_spawn(self):
@@ -670,12 +677,11 @@ class Level4:
         from land_edge import LandEdge
         self.land_edge = LandEdge.for_level(self.layouts_dir)
         self.layout_manager.land_wall_items = self.land_edge.wall_items if self.land_edge is not None else []
-        # The red line along each crossing strip, on the ground.
-        self.layout_manager.visible_sprites.ground_lines = (
-            self.land_edge.red_lines() if self.land_edge is not None else [])
+        # The red line along each crossing strip, on the ground. Not in a match: crossing is journeys only.
+        shown = self.land_edge is not None and getattr(self, "show_crossings", True)
+        self.layout_manager.visible_sprites.ground_lines = self.land_edge.red_lines() if shown else []
         # A journey's spawn points (the world file), each a mark drawn on the ground.
-        self.spawn_points = (self.land_edge.world.spawn_points(self.land_edge.piece)
-                             if self.land_edge is not None else [])
+        self.spawn_points = self.land_edge.world.spawn_points(self.land_edge.piece) if shown else []
         mark = spawn_mark_surface() if self.spawn_points else None
         self.layout_manager.visible_sprites.ground_marks = [(mark, p.at) for p in self.spawn_points]
 
@@ -1558,6 +1564,10 @@ class Level4:
 
     def check_enemy_deaths(self):
         dead_enemies = [enemy for enemy in self.spawner.enemies if enemy.is_dead]
+        if self.rules is not None:
+            # A mode hears of each death with the body whose hit killed it (Interaction: last_hit_by).
+            for enemy in dead_enemies:
+                self.rules.on_kill(enemy, getattr(enemy, "last_hit_by", None))
 
         # Server-authoritative: capture each death as an enemy_died event (FX/XP
         # ride it to every client, awarded there) + roll loot WITHOUT building
@@ -1811,6 +1821,69 @@ class Level4:
         hero_rules.gain_exp(self.player, amount)
         self.check_level_up()
 
+
+    # -- what a mode's rules act on (match_rules.py; PLAN_step6_modes.md) -----------------------------------
+
+    def heroes(self):
+        """{hero id: body} of the heroes in play: alone, the player; on the server, every connected player's
+        hero (the server's own player is a parked stand-in)."""
+        if self.is_server:
+            return dict(self.server_players)
+        return {self.hero_id(): self.player}
+
+    def hero_id(self):
+        """The local hero's id: his record's, else "local" (a Fresh match hero has none)."""
+        return (getattr(self, "hero", None) or {}).get("id") or "local"
+
+    def land_outline(self):
+        """The level's land (polygons, game px) from its world file, or None for a level in none."""
+        edge = getattr(self, "land_edge", None)
+        return edge.world.land(edge.piece) if edge is not None else None
+
+    def add_heart(self, centre, health):
+        """Stronghold's heart at `centre` (heart.py)."""
+        from heart import Heart
+        return Heart(self, centre, health)
+
+    def spawn_wave_enemy(self, monster, feet, wave, goal):
+        """A wave's enemy with its feet at `feet`, on team "enemy", seen by targeting at once (in the entity
+        tree), walking to `goal()` when nothing is in reach (CombatUnit._march), tagged with its wave and left
+        out of the level's saved state. None where enemies are not simulated (an online client)."""
+        enemy = self.spawner.spawn_enemy({"type": monster, "pos": (feet[0] / TILESIZE, feet[1] / TILESIZE)})
+        if enemy is None:
+            return None
+        enemy.hitbox.midbottom = (int(round(feet[0])), int(round(feet[1])))
+        enemy.plant_sprite_on_hitbox()
+        enemy.match_wave = wave
+        enemy.state_id = None
+        enemy.march_goal = goal
+        enemy.layout_callback_update_quad_tree(
+            HashableRect(enemy.rect, enemy.id, enemy.direction, enemy.sprite_type, enemy.mask, owner=enemy),
+            alive=True, remove_existing=False)
+        enemy.move_not_called_before = False   # its first move replaces this entry
+        return enemy
+
+    def revive_hero(self, body, feet):
+        """A mode brings a fallen hero back (Stronghold, at the heart): alive, health and energy full, his
+        conditions as he fell, standing at `feet`."""
+        hero_rules.revive(body)
+        hero_record.restore_afflictions(body, getattr(body, "afflictions_at_death", None) or {})
+        body.afflictions_at_death = None
+        from land_edge import place_feet
+        place_feet(body, feet)
+        if body is self.player:
+            self.player_dead = False
+            self._hero_down_told = False
+
+    def _tell_rules_hero_down(self):
+        """The rules hear once each time the hero falls."""
+        if self.rules is None:
+            return
+        if self.player_dead and not self._hero_down_told:
+            self._hero_down_told = True
+            self.rules.on_hero_down(self.player)
+        elif not self.player_dead:
+            self._hero_down_told = False
 
     def toggle_menu(self):
         self.game_paused = not self.game_paused
@@ -2692,8 +2765,12 @@ class Level4:
             # CS-fix: in multiplayer the SERVER owns enemy spawning (it runs the
             # map's spawn areas), so the client does NOT -- this also stops the
             # per-client (unsynced) neutral spawns. Singleplayer is unchanged.
-            if getattr(self, "mp_client", None) is None and not TEST_SUITE_RUNTIME.enabled:
+            # A mode's rules turn them off too (match_rules.MatchRules.spawn_areas).
+            if (getattr(self, "mp_client", None) is None and not TEST_SUITE_RUNTIME.enabled
+                    and (self.rules is None or self.rules.spawn_areas)):
                 self.layout_manager.spawner.handle_spawn_areas(self._spawn_area_reference(), dt_real)
+            if self.rules is not None:
+                self.rules.tick(self, dt_real)
             # Check for and update enemy sprites specifically
             if not self.is_server:
                 self.ui.display(self.player)
@@ -2790,7 +2867,15 @@ class Level4:
         self.save_enemy_states(self.current_layout)  # mkght be a big inefficiency
         if not self.is_server:
             # The HUD stays under nothing: not drawn while an overlay pauses the level.
-            if not self.game_paused:
+            if not self.game_paused and self.rules is not None:
+                # A mode: its own timer, and its line under it (mode_hud.py).
+                view = self.rules.view()
+                self.layout_manager.display_time(self.backend, seconds=view["timer_s"])
+                if getattr(self, "_mode_hud", None) is None:
+                    from mode_hud import ModeHud
+                    self._mode_hud = ModeHud()
+                self._mode_hud.draw(self.backend, view, self.hero_id())
+            elif not self.game_paused:
                 self.layout_manager.display_time(self.backend)
             self._draw_gold_pickup_popup()
             rts_active = (
@@ -2812,6 +2897,7 @@ class Level4:
             self._draw_minimap()
             self._draw_dialogue()
         self.player_dead = getattr(self.player, "is_dead", False)
+        self._tell_rules_hero_down()
 
         # Multiplayer (additive, inert unless PRCH_MULTIPLAYER_ENABLED=1 -- see
         # Code/multiplayer_runtime.py): report this frame's local player state to

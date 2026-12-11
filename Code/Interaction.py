@@ -492,6 +492,9 @@ class InteractionResolver:
                 self._record_rejected_reason("invulnerable")
                 return SPENT
             self._price(ctx)
+            # The body this hit comes from (the shot's owner, else the source), kept before it lands: a hit
+            # that kills is credited to it (a mode's score, match_rules.py). The team is kept after, below.
+            target.last_hit_by = ctx.owner if ctx.owner is not None else ctx.source
         target.receive_interaction(ctx)
         if contact_debug.ENABLED and ctx.contact is not None:
             contact_debug.record(ctx.contact, self._now_ms(), contact_debug.kind_of(target, ctx.contact))

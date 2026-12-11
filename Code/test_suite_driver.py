@@ -1534,6 +1534,60 @@ class Wave(Scene):
         level.wave_menu_open = False
 
 
+class HeartScene(Scene):
+    """Stronghold's heart (docs/game_modes/PLAN_step6_modes.md 3): the enemy of the shortest reach finds it,
+    walks to it, strikes it until it falls. The hero stands further off, so the heart is the nearest body."""
+
+    NAME = "heart"
+    WATCH = "an ice ghost (reach 50) walks to the red crystal and strikes it until it falls; the crystal never moves"
+    SECONDS = FAST_SECONDS = 25.0
+    HEALTH = 150              # the scene's heart: low, so it falls within the scene
+    HEART_DX = 300            # the heart from the hero's feet, px
+    GHOST_DX = 200            # the ghost from the heart, px
+
+    def setup(self, level):
+        from heart import Heart
+
+        cx, cy = level.player.hitbox.midbottom
+        self.heart = Heart(level, (cx + self.HEART_DX, cy), self.HEALTH)
+        self.start = self.heart.rect.topleft
+        self.ghost = spawn_at(level, "ice_ghost", self.HEART_DX + self.GHOST_DX, 0)
+        self.ghost.layout_callback_update_quad_tree(
+            HashableRect(self.ghost.rect, self.ghost.id, self.ghost.direction, self.ghost.sprite_type,
+                         self.ghost.mask, owner=self.ghost), alive=True, remove_existing=False)
+        self.ghost.move_not_called_before = False
+        self.reach = monster_data["ice_ghost"]["combat_config"]["melee_attack_radius"]
+        self.found = self.reached = False
+        self.moved = 0.0
+        self.fell_at = None
+
+    def tick(self, level, dt):
+        heart, ghost = self.heart, self.ghost
+        if ghost.alive() and getattr(ghost, "_aggro_target_cache", None) is heart:
+            self.found = True
+        if ghost.alive():
+            d = pygame.math.Vector2(ghost.rect.center).distance_to(heart.centre)
+            self.reached = self.reached or d <= self.reach
+        self.moved = max(self.moved, math.hypot(heart.rect.x - self.start[0], heart.rect.y - self.start[1]))
+        if heart.is_dead and self.fell_at is None:
+            self.fell_at = self.t
+        self.lines = [f"heart {max(0.0, heart.health):.0f}/{heart.max_health:.0f}   found {self.found}   "
+                      f"reached {self.reached}   moved {self.moved:.0f} px"]
+
+    def decide(self, level):
+        heart = self.heart
+        tree = level.layout_manager.entity_quad_tree
+        in_tree = any(h._id == heart.id for h in tree.hit(HashableRect(heart.rect.inflate(40, 40), -1)))
+        gone = heart.is_dead and not heart.alive() and not in_tree
+        ok = self.found and self.reached and gone and self.moved == 0
+        fell = f"{self.fell_at:.1f} s" if self.fell_at is not None else "no"
+        return ("pass" if ok else "fail"), (f"found {self.found}, reached {self.reached}, fell {fell}, "
+                                            f"out of tree and groups {gone}, moved {self.moved:.0f} px")
+
+    def teardown(self, level):
+        self.heart.remove()
+
+
 class _IceFogDebugDraw:
     """Yellow circle + last wrap chord over the arena (like the toy playground diagram)."""
 
@@ -4133,7 +4187,8 @@ class WaterFloe(_Steps):
 # Named only. A full combat run does not dig a hole or open the fog circle.
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
                    PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk, SnowLand, SnowMonsters, Wave, IceFog,
-                   ArmedReel, ArmedPlay, BlendLook, RunStamina, WaterWade, WaterSwim, WaterEdges, WaterDive, WaterFloe)
+                   ArmedReel, ArmedPlay, BlendLook, RunStamina, WaterWade, WaterSwim, WaterEdges, WaterDive, WaterFloe,
+                   HeartScene)
 
 
 # --- conditions ------------------------------------------------------------------------------------
