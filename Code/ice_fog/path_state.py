@@ -63,6 +63,10 @@ class PadSequence:
     progress: int = 0
     _last_pad: Optional[str] = None
 
+    def is_last(self, pad_id: str) -> bool:
+        """True while he still stands on the pad he hit last."""
+        return pad_id == self._last_pad
+
     def hit(self, pad_id: str) -> bool:
         """Register a pad hit. Returns True if the full order is complete."""
         if pad_id == self._last_pad:

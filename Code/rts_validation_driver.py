@@ -264,57 +264,58 @@ def _seed_trade_pack(player):
             inventory.add_item(item)
 
 
+def _ice_fog_status(level):
+    """Live lines for the fog walk: is he trapped, is the fog on, where is he."""
+    regions = getattr(level, "fog_regions", None) or []
+    player = getattr(level, "player", None)
+    if not regions or player is None:
+        return ["no fog region on this layout"]
+    region = regions[0]
+    ordeal = region.ordeal
+    circle = ordeal.circle
+    fluid = getattr(level, "fluid_smoke", None)
+    weather = getattr(level, "weather", None)
+    dist = circle.distance(*player.hitbox.center)
+    return [
+        f"trapped={int(ordeal.tangled)} freed={int(ordeal.released)} wraps={region.teleports} "
+        f"steps={','.join(ordeal.path.steps) or '-'} next wind={ordeal.next_step()} fog ghosts={len(region.ghosts)}",
+        f"from centre {int(dist)} px (trap {region.config.trap_radius}, ring {int(circle.r)}) "
+        f"white={region.whiteout:.2f}",
+        f"fog on={int(region._fog_on)} fluid enabled={int(bool(getattr(fluid, 'enabled', False)))} "
+        f"hour={getattr(weather, 'current_time', 0):.1f}",
+    ]
+
+
 def _install_ice_fog_walk(level):
-    """Benchmark room + heavy snow/wind + FogOrdeal circle around the barb."""
-    from pathlib import Path
-
-    from ice_fog.config import ordeal_config_from_dict
-    from ice_fog.geometry import FogCircle
-    from ice_fog.ordeal import FogOrdeal
+    """Heavy snow and wind; the hero at the centre of the layout's first fog region."""
     from Settings import DEBUG_PIN_WIND_DIRECTION, DEBUG_PIN_WIND_INTENSITY
-
-    runtime = getattr(level, "benchmark_runtime", None)
-    if runtime is not None:
-        runtime.grass_benchmark_enabled = False
-    if not getattr(level, "_benchmark_walls_spawned", False):
-        level._spawn_benchmark_boundaries()
-        level._benchmark_walls_spawned = True
 
     player = getattr(level, "player", None)
     if player is None or getattr(player, "hitbox", None) is None:
         return "fail: no player"
+    regions = getattr(level, "fog_regions", None) or []
+    if not regions:
+        return (
+            "fail: no fog region on this layout (Code/config/fog_regions/<layout>.json); "
+            f"hero at {tuple(player.hitbox.center)}"
+        )
 
     weather = getattr(level, "weather", None)
     if weather is not None:
         weather.set_climate("snowy_cold")
-        # Hold for the whole play session; Level4 pins wind via ice_fog_atmosphere.
         weather.force_weather("snow", intensity=2, duration_s=60 * 60)
         weather.wind_direction = float(DEBUG_PIN_WIND_DIRECTION)
         weather.wind_intensity = float(DEBUG_PIN_WIND_INTENSITY)
+        weather.pinned_hour = 14.0          # daylight, as the suite's fog scenes (HOUR = 14)
 
-    level.ice_fog_atmosphere = {
-        "wind_direction": float(DEBUG_PIN_WIND_DIRECTION),
-        "wind_intensity": float(DEBUG_PIN_WIND_INTENSITY),
-    }
-
-    fixture = (
-        Path(__file__).resolve().parents[1]
-        / "tests"
-        / "fixtures"
-        / "ice_fog"
-        / "ordeal_wrap.json"
+    region = regions[0]
+    circle = region.ordeal.circle
+    start = tuple(player.hitbox.center)
+    _teleport_player(player, (circle.cx, circle.cy))
+    return (
+        f"fog centre=({int(circle.cx)},{int(circle.cy)}) r={int(circle.r)} "
+        f"trap={region.config.trap_radius} hero start={start}"
     )
-    data = json.loads(fixture.read_text(encoding="utf-8"))
-    cfg = ordeal_config_from_dict(data)
-    cx, cy = float(player.hitbox.centerx), float(player.hitbox.centery)
-    r = float(cfg.circle.r) if cfg.circle.r else 140.0
-    cfg.circle = FogCircle(cx, cy, r)
-    level.ice_fog = FogOrdeal(cfg)
-    level.ice_fog_teleport_count = 0
-    level.ice_fog_debug_draw = True
-    # Start tangled: player is already at the center.
-    level.ice_fog.update_position(cx, cy, now_ms=pygame.time.get_ticks())
-    return f"fog r={int(r)} snow=heavy wind={DEBUG_PIN_WIND_INTENSITY}"
 
 
 def _chinampa_watch_status(level):
@@ -487,7 +488,8 @@ class RtsValidationDriver:
     # Not in the default list. The entity pipeline launches this one on its own
     # so the generated warriors fight in the visible game window.
     BRAWL_SCENARIO_NAMES = ("warrior_brawl",)
-    # Not in the default list. tests/test_dialogue_play.py / test_ice_fog_ingame_play.py.
+    # Not in the default list. tests/test_dialogue_play.py. ice_fog_walk: on a layout with fog regions
+    # (--layout-dir ../levels/Frostreach/frostreach_07_02_refined).
     # chinampa_walk is the same kind of opt-in: a block, a hearth, and one worker.
     PLAY_SCENARIO_NAMES = ("dialogue_talk", "ice_fog_walk", "chinampa_walk")
     TERRAIN_WALK_FRAMES_FAST = 8
@@ -587,10 +589,10 @@ class RtsValidationDriver:
                 [
                     "ICE FOG",
                     "Heavy snow + wind (existing weather).",
-                    "Yellow circle: walk out to wrap.",
+                    "The layout's fog region: walk out of the fog to wrap.",
                     "Wind whisper uses the conversation panel.",
                     "Close the window to finish.",
-                ],
+                ] + _ice_fog_status(level),
                 phase=phase,
             )
             return
@@ -836,7 +838,7 @@ class RtsValidationDriver:
         return False, False, self._dialogue_details
 
     def _run_ice_fog_walk(self, level):
-        """Benchmark room, heavy snow/wind, fog wrap circle. Visible stays open."""
+        """The layout's own fog region (Code/config/fog_regions/<layout>.json). Visible stays open to play."""
         runtime = RTS_VALIDATION_RUNTIME
         if self._scenario_frame < 2:
             return False, False, ""
@@ -847,31 +849,32 @@ class RtsValidationDriver:
                 return True, False, self._ice_fog_details
             if not runtime.visible_mode:
                 self._ice_fog_probe_phase = "push_out"
-                return False, False, self._ice_fog_details
+            return False, False, self._ice_fog_details
 
         if runtime.visible_mode:
             return False, False, self._ice_fog_details
 
-        # Headless probe: step outside the rim; Level4 ordeal tick should wrap.
-        ordeal = getattr(level, "ice_fog", None)
+        # Headless probe: trapped at the centre, then put past the rim; the level's tick wraps him.
+        region = (getattr(level, "fog_regions", None) or [None])[0]
         player = getattr(level, "player", None)
-        if ordeal is None or player is None:
-            return True, False, "fail: ordeal missing"
+        if region is None or player is None:
+            return True, False, "fail: region missing"
+        circle = region.ordeal.circle
 
         if self._ice_fog_probe_phase == "push_out":
-            circle = ordeal.circle
-            _teleport_player(
-                player,
-                (circle.cx + circle.r + 40, circle.cy),
-            )
+            if not region.ordeal.tangled:
+                return True, False, f"fail: not trapped at the centre. {self._ice_fog_details}"
+            _teleport_player(player, (circle.cx + circle.r + 40, circle.cy))
             self._ice_fog_probe_phase = "wait_wrap"
             return False, False, self._ice_fog_details
 
         if self._ice_fog_probe_phase == "wait_wrap":
-            wraps = int(getattr(level, "ice_fog_teleport_count", 0) or 0)
+            wraps = int(region.teleports)
             if wraps >= 1 or self._scenario_frame > 30:
-                ok = wraps >= 1
-                details = f"{self._ice_fog_details} wraps={wraps}"
+                inside = circle.is_inside(*player.hitbox.center)
+                ok = wraps >= 1 and inside
+                details = (f"{self._ice_fog_details} wraps={wraps} hero inside after={inside} "
+                           f"fog ghosts={len(region.ghosts)} landing check={region.walkable is not None}")
                 return True, ok, details
             return False, False, self._ice_fog_details
 

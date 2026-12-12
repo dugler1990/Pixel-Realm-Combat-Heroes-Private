@@ -1626,16 +1626,20 @@ class IceFog(Scene):
     FAST_SECONDS = 0.8
     GRASS = False
     HOUR = 14
-    # Fixture ordeal_wrap.json uses r=120; scene play needs at least 2x that.
+    # The fixtures use r=120; scene play needs at least 2x that.
     CIRCLE_RADIUS = 240.0
+    FIXTURE = "ordeal_wrap.json"
+    CONFIG_CHANGES = {}         # fields laid over the fixture's
+    GHOST = True
 
     def __init__(self):
         super().__init__()
+        self.region = None
         self.ordeal = None
         self.debug = None
-        self.drip = None
         self.ghost = None
         self.wraps = 0
+        self.seen = {}              # event type -> count
         self._fast_pushed = False
 
     def setup(self, level):
@@ -1643,9 +1647,8 @@ class IceFog(Scene):
         from pathlib import Path
 
         from ice_fog.config import ordeal_config_from_dict
-        from ice_fog.fluid_fog import FogFluidDrip
         from ice_fog.geometry import FogCircle
-        from ice_fog.ordeal import FogOrdeal
+        from ice_fog.runtime import FogRegion
         from Settings import DEBUG_PIN_WIND_DIRECTION, DEBUG_PIN_WIND_INTENSITY
 
         hero = level.player.hitbox.center
@@ -1654,15 +1657,20 @@ class IceFog(Scene):
             / "tests"
             / "fixtures"
             / "ice_fog"
-            / "ordeal_wrap.json"
+            / self.FIXTURE
         )
         data = json.loads(fixture.read_text(encoding="utf-8"))
-        cfg = ordeal_config_from_dict(data)
-        r = max(float(cfg.circle.r or 0), float(self.CIRCLE_RADIUS))
-        cfg.circle = FogCircle(float(hero[0]), float(hero[1]), r)
-        self.ordeal = FogOrdeal(cfg)
+        data.update(self.CONFIG_CHANGES)
+        r = max(float(data["circle"]["r"]), float(self.CIRCLE_RADIUS))
+        cfg = ordeal_config_from_dict(data, circle=FogCircle(float(hero[0]), float(hero[1]), r))
+        self.region = FogRegion(level, cfg)
+        # The level ticks and draws it, as it does a region of a real layout.
+        self._level_regions = getattr(level, "fog_regions", [])
+        level.fog_regions = [self.region]
+        from ice_fog.level_regions import install_aggro_veto
+        install_aggro_veto(level)
+        self.ordeal = self.region.ordeal
         self.debug = _IceFogDebugDraw(self.ordeal)
-        self.drip = FogFluidDrip()
         level.ice_fog = self.ordeal
         level.layout_manager.visible_sprites.ice_fog_debug = self.debug
 
@@ -1674,20 +1682,12 @@ class IceFog(Scene):
         self._wind_dir = float(DEBUG_PIN_WIND_DIRECTION)
         self._wind_intensity = float(DEBUG_PIN_WIND_INTENSITY)
 
-        fluid = getattr(level, "fluid_smoke", None)
-        self.drip.attach(fluid)
-        self.drip.burst(fluid, self.ordeal.circle)
-
         # Ghost just outside the east rim — walks in and attacks.
-        self.ghost = spawn_at(level, "ice_ghost", int(r + 40), 0)
+        if self.GHOST:
+            self.ghost = spawn_at(level, "ice_ghost", int(r + 40), 0)
 
-        # Start tangled at center (whisper fires once).
-        now = pygame.time.get_ticks()
-        for event in self.ordeal.update_position(hero[0], hero[1], now_ms=now):
-            if event.get("type") == "whisper":
-                dialogue = getattr(level, "dialogue", None)
-                if dialogue is not None:
-                    dialogue.push_whisper_line(event["line_id"], now)
+        # Start tangled at center (whisper fires once, fog fills).
+        self.region.tick(pygame.time.get_ticks())
 
     def tick(self, level, dt):
         from Settings import DEBUG_PIN_WIND_DIRECTION, DEBUG_PIN_WIND_INTENSITY
@@ -1696,47 +1696,32 @@ class IceFog(Scene):
         weather.wind_direction = getattr(self, "_wind_dir", DEBUG_PIN_WIND_DIRECTION)
         weather.wind_intensity = getattr(self, "_wind_intensity", DEBUG_PIN_WIND_INTENSITY)
 
-        hero = level.player
-        if RUNTIME.fast_mode and not self._fast_pushed and self.ordeal is not None:
-            self._fast_pushed = True
-            c = self.ordeal.circle
-            hero.hitbox.center = (int(c.cx + c.r + 40), int(c.cy))
-            hero.velocity.update(0, 0)
-            hero.direction.update(0, 0)
-            hero.plant_sprite_on_hitbox()
-
-        if self.ordeal is None:
+        if self.region is None:
             return
-        now = pygame.time.get_ticks()
-        if self.drip is not None:
-            self.drip.tick(getattr(level, "fluid_smoke", None), self.ordeal.circle, now)
-
-        events = self.ordeal.update_position(
-            hero.hitbox.centerx, hero.hitbox.centery, now_ms=now
-        )
-        for event in events:
-            kind = event.get("type")
-            if kind == "teleported":
-                to = event.get("to")
-                if to is not None:
-                    hero.hitbox.center = (int(to[0]), int(to[1]))
-                    hero.velocity.update(0, 0)
-                    hero.direction.update(0, 0)
-                    hero.plant_sprite_on_hitbox()
-                    self.wraps += 1
-                    if self.debug is not None:
-                        self.debug.last_chord = (event.get("from"), to)
-            elif kind == "whisper":
-                dialogue = getattr(level, "dialogue", None)
-                line_id = event.get("line_id")
-                if dialogue is not None and line_id:
-                    dialogue.push_whisper_line(line_id, now)
+        if RUNTIME.fast_mode:
+            self._fast_script(level)
+        self.seen = self.region.counts          # the level ticks the region (level.fog_regions)
+        self.wraps = self.region.teleports
+        if self.debug is not None:
+            self.debug.last_chord = self.region.last_chord
 
         self.lines = [
             f"tangled={int(bool(self.ordeal.tangled))} wraps={self.wraps} r={int(self.ordeal.circle.r)}",
             f"snow={weather.weather_type}/{weather.weather_intensity} "
             f"wind={weather.wind_intensity:.1f}",
         ]
+
+    def _fast_script(self, level):
+        """Headless only: put him past the east rim once."""
+        if self._fast_pushed:
+            return
+        self._fast_pushed = True
+        hero = level.player
+        c = self.ordeal.circle
+        hero.hitbox.center = (int(c.cx + c.r + 40), int(c.cy))
+        hero.velocity.update(0, 0)
+        hero.direction.update(0, 0)
+        hero.plant_sprite_on_hitbox()
 
     def decide(self, level):
         if RUNTIME.fast_mode:
@@ -1748,15 +1733,176 @@ class IceFog(Scene):
         level.layout_manager.visible_sprites.ice_fog_debug = None
         if getattr(level, "ice_fog", None) is self.ordeal:
             level.ice_fog = None
-        if self.drip is not None:
-            self.drip.detach(getattr(level, "fluid_smoke", None))
+        if self.region is not None:
+            self.region.close()
+            level.fog_regions = self._level_regions
         weather = getattr(level, "weather", None)
         if weather is not None:
             weather.force_weather("clear", duration_s=1.0)
+        self.region = None
         self.ordeal = None
         self.debug = None
-        self.drip = None
         self.ghost = None
+
+
+class IceFogEscape(IceFog):
+    """The fog puzzle, right answer. The wind blows the way of the next right step (N, E, N in
+    ordeal_puzzle.json). Window: he plays it. Headless: the script walks SCRIPT, one exit from the
+    centre at a time. Named: --scenario ice_fog_escape."""
+
+    NAME = "ice_fog_escape"
+    WATCH = ("fog puzzle: walk out the way the wind blows, three times (N, E, N). the wind turns on a "
+             "right step; a wrong one closes the white in. the last right step lets him out.")
+    FAST_SECONDS = 3.0
+    FIXTURE = "ordeal_puzzle.json"
+    GHOST = False
+    SCRIPT = ("N", "E", "N")
+    _HEADINGS = {"N": (0, -1), "E": (1, 0), "S": (0, 1), "W": (-1, 0)}
+
+    def __init__(self):
+        super().__init__()
+        self._script_at = 0             # the next SCRIPT entry
+        self._script_centred = False    # he was put at the centre for it
+        self._last_exit_ms = None
+        self._wraps_at_escape = None
+        self._wraps_seen = 0
+        self._white_at_jumps = None     # the least white-out seen on a frame after a wrap
+
+    def _fast_script(self, level):
+        """One walked exit per two cooldowns, so every exit counts: centre, then past the rim."""
+        if self._script_at >= len(self.SCRIPT):
+            return
+        now = pygame.time.get_ticks()
+        pace = 2 * self.region.config.cooldown_ms
+        if self._last_exit_ms is not None and now - self._last_exit_ms < pace:
+            return
+        hero = level.player
+        c = self.ordeal.circle
+        dx, dy = self._HEADINGS[self.SCRIPT[self._script_at]]
+        if not self._script_centred:
+            hero.hitbox.center = (int(c.cx), int(c.cy))
+            self._script_centred = True
+        else:
+            hero.hitbox.center = (int(c.cx + dx * (c.r + 40)), int(c.cy + dy * (c.r + 40)))
+            self._script_centred = False
+            self._script_at += 1
+            self._last_exit_ms = now
+        hero.velocity.update(0, 0)
+        hero.direction.update(dx, dy)       # a walked exit, this way
+        hero.plant_sprite_on_hitbox()
+
+    def tick(self, level, dt):
+        super().tick(level, dt)
+        if self.ordeal is None:
+            return
+        if self.seen.get("escaped") and self._wraps_at_escape is None:
+            self._wraps_at_escape = self.wraps
+        if self.wraps != self._wraps_seen:
+            self._wraps_seen = self.wraps
+            white = self.region.whiteout
+            self._white_at_jumps = white if self._white_at_jumps is None else min(self._white_at_jumps, white)
+        steps = ",".join(self.ordeal.path.steps) or "-"
+        self.lines.append(f"steps={steps} next={self.ordeal.next_step()} "
+                          f"resets={self.seen.get('sequence_reset', 0)} escaped={self.seen.get('escaped', 0)}")
+
+    def _facts(self, level):
+        c = self.ordeal.circle
+        hx, hy = level.player.hitbox.center
+        return {
+            "escaped": self.seen.get("escaped", 0),
+            "resets": self.seen.get("sequence_reset", 0),
+            "wraps": self.wraps,
+            "wraps after escape": (self.wraps - self._wraps_at_escape) if self._wraps_at_escape is not None else None,
+            "tangled": bool(self.ordeal.tangled),
+            "outside": c.distance(hx, hy) > c.r,
+            "white at jumps": self._white_at_jumps,
+            "white now": round(self.region.whiteout, 2),
+        }
+
+    def decide(self, level):
+        facts = self._facts(level)
+        details = "; ".join(f"{k} {v}" for k, v in facts.items())
+        if not RUNTIME.fast_mode:
+            return "probe", details
+        ok = (facts["escaped"] == 1 and facts["resets"] == 0 and facts["wraps"] == len(self.SCRIPT) - 1
+              and facts["wraps after escape"] == 0 and not facts["tangled"] and facts["outside"]
+              and facts["white at jumps"] == 1.0 and facts["white now"] == 0.0)
+        return ("pass" if ok else "fail"), details
+
+
+class IceFogWrong(IceFogEscape):
+    """The fog puzzle, wrong answer: N is right, S is not (E was next). He stays trapped.
+    Named: --scenario ice_fog_wrong."""
+
+    NAME = "ice_fog_wrong"
+    WATCH = "fog puzzle, wrong way: the white closes in, the wind goes back to the first way, he stays trapped."
+    FAST_SECONDS = 2.5
+    SCRIPT = ("N", "S")
+
+    def decide(self, level):
+        facts = self._facts(level)
+        details = "; ".join(f"{k} {v}" for k, v in facts.items())
+        if not RUNTIME.fast_mode:
+            return "probe", details
+        ok = (facts["resets"] >= 1 and facts["escaped"] == 0 and facts["wraps"] >= 1
+              and facts["tangled"] and not facts["outside"] and facts["white at jumps"] == 1.0)
+        return ("pass" if ok else "fail"), details
+
+
+class IceFogGhosts(IceFog):
+    """The fog's own ghosts and an enemy outside it. Two ice ghosts belong to the fog: they spawn inside
+    when he is trapped and are held inside the ring. One ice ghost stands outside the ring: while he is
+    trapped it has lost track of him. Named: --scenario ice_fog_ghosts."""
+
+    NAME = "ice_fog_ghosts"
+    WATCH = ("two fog ghosts come at him and stay inside the yellow ring; the ghost outside the ring "
+             "stands, it has lost him")
+    SECONDS = 60.0
+    FAST_SECONDS = 5.0
+    CONFIG_CHANGES = {"ghosts": [{"type": "ice_ghost", "count": 2}]}
+    GHOST = False
+
+    def __init__(self):
+        super().__init__()
+        self.outsider = None
+        self.ghost_far = 0.0            # the farthest a fog ghost was from the centre, px
+        self.ghost_chased = False       # a fog ghost had him as its target
+        self.outsider_chased = False    # the outsider had him as its target
+
+    def setup(self, level):
+        super().setup(level)
+        r = self.ordeal.circle.r
+        self.outsider = spawn_at(level, "ice_ghost", int(r + 150), 0)
+
+    def _fast_script(self, level):
+        return                          # he stands at the centre, trapped
+
+    def tick(self, level, dt):
+        super().tick(level, dt)
+        if self.region is None:
+            return
+        hero = level.player
+        circle = self.ordeal.circle
+        for ghost in self.region.ghosts:
+            self.ghost_far = max(self.ghost_far, circle.distance(*ghost.hitbox.center))
+            if getattr(ghost, "_aggro_target_cache", None) is hero:
+                self.ghost_chased = True
+        if self.outsider is not None and getattr(self.outsider, "_aggro_target_cache", None) is hero:
+            self.outsider_chased = True
+        self.lines.append(f"fog ghosts {len(self.region.ghosts)} farthest {self.ghost_far:.0f} of r {circle.r:.0f}  "
+                          f"ghost chased him {self.ghost_chased}  outsider chased him {self.outsider_chased}")
+
+    def decide(self, level):
+        circle = self.ordeal.circle
+        outsider_out = self.outsider is not None and not circle.is_inside(*self.outsider.hitbox.center)
+        details = (f"fog ghosts {len(self.region.ghosts)}; farthest {self.ghost_far:.0f} of r {circle.r:.0f}; "
+                   f"a ghost chased him {self.ghost_chased}; outsider chased him {self.outsider_chased}; "
+                   f"outsider still outside {outsider_out}; trapped {self.ordeal.tangled}")
+        if not RUNTIME.fast_mode:
+            return "probe", details
+        ok = (len(self.region.ghosts) == 2 and self.ghost_far < circle.r and self.ghost_chased
+              and not self.outsider_chased and outsider_out and self.ordeal.tangled)
+        return ("pass" if ok else "fail"), details
 
 
 class MeshWounds(Scene):
@@ -4187,8 +4333,8 @@ class WaterFloe(_Steps):
 # Named only. A full combat run does not dig a hole or open the fog circle.
 EXTRA_SCENARIOS = (WaterHole, CarryCube, SpellHurl, PrintsGround, PrintsContact, PrintsWalk, PrintsMaterials,
                    PrintsMoves, PrintsLand, SnowClasses, SnowSink, SnowWalk, SnowLand, SnowMonsters, Wave, IceFog,
-                   ArmedReel, ArmedPlay, BlendLook, RunStamina, WaterWade, WaterSwim, WaterEdges, WaterDive, WaterFloe,
-                   HeartScene)
+                   IceFogEscape, IceFogWrong, IceFogGhosts, ArmedReel, ArmedPlay, BlendLook, RunStamina, WaterWade,
+                   WaterSwim, WaterEdges, WaterDive, WaterFloe, HeartScene)
 
 
 # --- conditions ------------------------------------------------------------------------------------

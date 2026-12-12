@@ -66,6 +66,17 @@ def random_point_in_circle(circle: FogCircle, *, inset: float = RADIUS_INSET):
     return (circle.cx + math.cos(ang) * rad, circle.cy + math.sin(ang) * rad)
 
 
+def random_point_in_view(circle: FogCircle, view, *, tries: int = 8):
+    """A point inside both the circle and the view rect (x, y, w, h). None: none found."""
+    x, y, w, h = view
+    for _ in range(tries):
+        px = random.uniform(x, x + w)
+        py = random.uniform(y, y + h)
+        if circle.distance(px, py) < circle.r * RADIUS_INSET:
+            return (px, py)
+    return None
+
+
 class FogFluidDrip:
     """Periodically queue fluid-smoke splats inside a fog circle.
 
@@ -81,12 +92,22 @@ class FogFluidDrip:
         amount: float = AMOUNT,
         radius_px: float = RADIUS_PX,
         rise: float = RISE,
+        wind_scale: Optional[float] = None,
+        rgb=None,
+        alpha_cap: Optional[float] = None,
+        gain: Optional[float] = None,
     ):
         self.interval_ms = int(interval_ms)
         self.splats_per_drip = int(splats_per_drip)
         self.amount = float(amount)
         self.radius_px = float(radius_px)
         self.rise = float(rise)
+        # How hard the wind pushes the fog. None: FOG_WIND_SCALE (calm).
+        self.wind_scale = FOG_WIND_SCALE if wind_scale is None else float(wind_scale)
+        # The look. None: the defaults above (cool grey-blue, cap 0.72, gain 2.2).
+        self.rgb = None if rgb is None else tuple(float(c) for c in rgb)
+        self.alpha_cap = None if alpha_cap is None else float(alpha_cap)
+        self.gain = None if gain is None else float(gain)
         self._last_ms = -10**9
         self._saved = None
 
@@ -95,19 +116,24 @@ class FogFluidDrip:
         if fluid is None or self._saved is not None:
             return
         self._saved = {key: getattr(fluid, key, None) for key in _FLUID_KEYS}
-        fluid.ground_gain = FOG_GROUND_GAIN
-        fluid.rise_gain = FOG_RISE_GAIN
+        fluid.ground_gain = FOG_GROUND_GAIN if self.gain is None else self.gain
+        fluid.rise_gain = FOG_RISE_GAIN if self.gain is None else self.gain * FOG_RISE_GAIN / FOG_GROUND_GAIN
         fluid.den_dissipation = FOG_DEN_DISSIPATION
         fluid.curl_strength = FOG_CURL_STRENGTH
         fluid.buoyancy = FOG_BUOYANCY
-        fluid.wind_scale = FOG_WIND_SCALE
+        fluid.wind_scale = self.wind_scale
         fluid.rise_uv = FOG_RISE_UV
-        fluid.cool_rgb = FOG_COOL_RGB
-        fluid.warm_rgb = FOG_WARM_RGB
-        fluid.rise_cool_rgb = FOG_RISE_COOL_RGB
-        fluid.rise_warm_rgb = FOG_RISE_WARM_RGB
-        fluid.ground_alpha_cap = FOG_GROUND_ALPHA_CAP
-        fluid.rise_alpha_cap = FOG_RISE_ALPHA_CAP
+        if self.rgb is None:
+            fluid.cool_rgb = FOG_COOL_RGB
+            fluid.warm_rgb = FOG_WARM_RGB
+            fluid.rise_cool_rgb = FOG_RISE_COOL_RGB
+            fluid.rise_warm_rgb = FOG_RISE_WARM_RGB
+        else:
+            fluid.cool_rgb = fluid.warm_rgb = self.rgb
+            fluid.rise_cool_rgb = fluid.rise_warm_rgb = self.rgb
+        cap = FOG_GROUND_ALPHA_CAP if self.alpha_cap is None else self.alpha_cap
+        fluid.ground_alpha_cap = cap
+        fluid.rise_alpha_cap = FOG_RISE_ALPHA_CAP if self.alpha_cap is None else cap * FOG_RISE_ALPHA_CAP / FOG_GROUND_ALPHA_CAP
 
     def detach(self, fluid: Optional[_FluidSmoke]) -> None:
         """Restore fluid tunables after the fog scene/region ends."""
@@ -124,7 +150,10 @@ class FogFluidDrip:
         fluid: Optional[_FluidSmoke],
         circle: FogCircle,
         now_ms: int,
+        view=None,
     ) -> None:
+        """view (x, y, w, h), world px: splat only where the camera looks, so a region bigger than
+        the screen is as thick on screen as a small one (the fluid drops splats off screen)."""
         if fluid is None or circle is None or circle.r <= 0:
             return
         if self.amount <= 0.0 or self.splats_per_drip <= 0:
@@ -133,7 +162,9 @@ class FogFluidDrip:
             return
         self._last_ms = now_ms
         for _ in range(self.splats_per_drip):
-            pos = random_point_in_circle(circle)
+            pos = random_point_in_view(circle, view) if view is not None else None
+            if pos is None:
+                pos = random_point_in_circle(circle)
             fluid.queue_splat(
                 pos,
                 amount=self.amount,
