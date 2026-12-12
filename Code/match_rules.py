@@ -26,6 +26,8 @@ MODES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", 
 # How a match ended.
 WON, LOST, TIME_UP = "won", "lost", "time_up"
 OUTCOME_NAMES = {WON: "Won", LOST: "Lost", TIME_UP: "Time up"}
+# Why a match was lost: the result's "reason", in words for the result screen.
+REASON_NAMES = {"heart": "The heart fell", "revives": "No revives left", "fallen": "You fell"}
 
 _data_cache = {}
 
@@ -321,7 +323,7 @@ class Stronghold(WaveRules):
             self.revives_left[hero_id] = left - 1
             self.revive_at[hero_id] = self.time + float(self.numbers.get("revive_after_s", 0))
         else:
-            self._end(LOST, reason="fallen")
+            self._end(LOST, reason="revives")
 
     def revive_point(self):
         """Where a hero comes back: beside the heart, one body below its centre."""

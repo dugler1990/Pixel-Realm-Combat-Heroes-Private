@@ -20,6 +20,9 @@ LEVEL_AT = {
              (2, 3): 13,  # bitter_floe_7x6_play
     (1, 1): 6,
     (1, 2): 12,  # sunspine_7x6_play
+    (3, 0): 16,  # frostreach_07_01_pass1
+    (3, 1): 17,  # frostreach_07_03_pass1
+    (3, 2): 18,  # sunspine_7x6_refined
 }
 
 
@@ -32,7 +35,7 @@ class LevelSelection:
         self.game = game
         self.input_manager = input_manager
         self.grid_columns = 4
-        self.grid_rows = 3
+        self.grid_rows = 4
         self.selected_option = (0, 0)  # (row, column)
         self.level_images = {}
         self.unlocked_levels_positions = self.load_level_images()

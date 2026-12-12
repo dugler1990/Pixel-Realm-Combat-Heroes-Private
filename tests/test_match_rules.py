@@ -256,7 +256,7 @@ def test_a_fallen_hero_comes_back_at_the_heart_until_his_revives_are_used_then_i
         assert level.revived[-1] == (hero, (hx, hy + 120))
     assert rules.result is None
     rules.on_hero_down(hero)
-    assert rules.result["outcome"] == match_rules.LOST and rules.result["reason"] == "fallen"
+    assert rules.result["outcome"] == match_rules.LOST and rules.result["reason"] == "revives"
 
 
 def test_endless_is_never_won_and_ends_when_the_heart_falls_with_the_waves_held():
@@ -423,3 +423,10 @@ def test_the_heart_is_hit_by_enemies_not_by_the_hero_and_is_never_shoved(level6)
                                       target=heart, impulse_x=500, impulse_y=0))
     level6.run(1 / 60)
     assert heart.rect.topleft == before and heart.alive()
+
+
+def test_every_loss_reason_has_words_for_the_result_screen():
+    from MatchResult import MatchResult  # noqa: F401  (imports REASON_NAMES)
+
+    for reason in ("heart", "revives", "fallen"):
+        assert match_rules.REASON_NAMES[reason]
