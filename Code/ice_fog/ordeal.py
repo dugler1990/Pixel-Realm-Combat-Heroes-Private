@@ -134,6 +134,19 @@ class FogOrdeal:
             return sequence[len(done)]
         return sequence[0]          # he is on another route, or nowhere: this one starts over
 
+    def drop(self) -> List[Dict]:
+        """He is gone without escaping (died, moved away by the game): not trapped, nothing solved,
+        and the fog can trap him again. Emits "dropped"."""
+        if not self.tangled:
+            return []
+        self.tangled = False
+        self.wraps = 0
+        self._whisper_sent = False
+        self.path.reset()
+        if self.pads is not None:
+            self.pads.reset()
+        return [{"type": "dropped"}]
+
     def complete_escape(self) -> List[Dict]:
         if not self.tangled:
             return []

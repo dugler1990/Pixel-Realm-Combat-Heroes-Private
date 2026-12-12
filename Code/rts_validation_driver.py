@@ -873,7 +873,8 @@ class RtsValidationDriver:
             if wraps >= 1 or self._scenario_frame > 30:
                 inside = circle.is_inside(*player.hitbox.center)
                 ok = wraps >= 1 and inside
-                details = f"{self._ice_fog_details} wraps={wraps} hero inside after={inside} fog ghosts={len(region.ghosts)}"
+                details = (f"{self._ice_fog_details} wraps={wraps} hero inside after={inside} "
+                           f"fog ghosts={len(region.ghosts)} landing check={region.walkable is not None}")
                 return True, ok, details
             return False, False, self._ice_fog_details
 

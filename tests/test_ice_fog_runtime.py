@@ -407,3 +407,38 @@ def test_the_level_veto_asks_every_region(tmp_path):
     region.tick(0)
     assert veto(_Enemy(600, 600), level.player)
     assert not veto(_Enemy(210, 200), level.player)
+
+
+# --- he dies while trapped ---
+
+
+def test_death_lets_him_go_untrapped_and_the_fog_can_take_him_again():
+    level, region = _ghost_region()
+    level.weather = _Weather()
+    region.tick(0)
+    assert region.ordeal.tangled and len(region.ghosts) == 3
+    level.player.hitbox.center = (300, 200)
+    region.tick(500)
+    level.player_dead = True
+    events = region.tick(1000)
+    assert [e["type"] for e in events] == ["dropped"]
+    assert not region.ordeal.tangled and not region.ordeal.released
+    assert region.ghosts == []
+    level.player_dead = False
+    level.player.hitbox.center = (900, 900)                  # back at a spawn point, outside
+    assert region.tick(1500) == []
+    assert level.player.hitbox.center == (900, 900)          # not wrapped back into the fog
+    level.player.hitbox.center = (200, 200)                  # walks in again: trapped again
+    assert "entered" in [e["type"] for e in region.tick(2000)]
+
+
+def test_fog_look_from_the_config_and_given_back():
+    level, region = _region(fog_rgb=[0.9, 0.9, 0.95], fog_alpha_cap=0.9, fog_gain=3.0)
+    fluid = level.fluid_smoke
+    fluid.cool_rgb = fluid.warm_rgb = (0.1, 0.1, 0.1)
+    fluid.ground_alpha_cap = 0.5
+    region.tick(0)
+    assert fluid.cool_rgb == (0.9, 0.9, 0.95) and fluid.warm_rgb == (0.9, 0.9, 0.95)
+    assert fluid.ground_alpha_cap == 0.9 and fluid.ground_gain == 3.0
+    region.close()
+    assert fluid.cool_rgb == (0.1, 0.1, 0.1) and fluid.ground_alpha_cap == 0.5

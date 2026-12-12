@@ -69,7 +69,8 @@ class FogRegion:
         self.level = level
         self.config = config
         self.ordeal = FogOrdeal(config)
-        self.drip = FogFluidDrip(wind_scale=config.fog_wind_scale)
+        self.drip = FogFluidDrip(wind_scale=config.fog_wind_scale, rgb=config.fog_rgb,
+                                 alpha_cap=config.fog_alpha_cap, gain=config.fog_gain)
         self._drip_amount = self.drip.amount      # full thickness; fog_thin_per_step takes off it
         self._weather_wind: Optional[Tuple[float, float]] = None   # the weather's own, while held
         # walkable(x, y): can the hero stand there. None: every landing point is taken as is.
@@ -86,6 +87,17 @@ class FogRegion:
 
     def tick(self, now_ms: int) -> List[Dict]:
         hero = self.level.player
+        if getattr(self.level, "player_dead", False) or getattr(hero, "is_dead", False):
+            # Dead: the fog lets go, so he comes back (spawn point) untrapped.
+            events = self.ordeal.drop()
+            if events:
+                self.counts["dropped"] = self.counts.get("dropped", 0) + 1
+                self._remove_ghosts()
+                forget_targets(self.level)
+            self._tick_wind()
+            self._tick_fog(now_ms)
+            self._tick_whiteout(now_ms)
+            return events
         direction = getattr(hero, "direction", None)
         walked = direction is None or direction.length_squared() > 0
         events = self.ordeal.update_position(

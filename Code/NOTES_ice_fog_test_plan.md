@@ -5,8 +5,7 @@ Plan, steps, choices: `docs/PLAN_ice_fog.md`. In one level: Frostreach Expanse (
 the wind puzzle.
 
 Code: `Code/ice_fog/`. Tests: `tests/test_ice_fog_*.py`, fixtures `tests/fixtures/ice_fog/`.
-Wind lines: `Code/dialogue/content/wind_whispers.json`. `Code/ice_lost_fog.py`: old alias,
-nothing imports it.
+Wind lines: `Code/dialogue/content/wind_whispers.json`.
 
 ## Method
 
@@ -101,11 +100,20 @@ Every rule a region can vary on is a field. Defaults in `config.py` `FogOrdealCo
 | `whiteout_fade_ms` | 0 | once free, the white clears over this time |
 | `fog_thin_per_step` | none | each right step takes this fraction off the fog's thickness; a reset brings it back |
 | `ghosts` `[{type, count}]` | none | the fog's own enemies: spawned inside when he is trapped, held inside the ring, removed when he is free |
+| `fog_rgb` `[r, g, b]` | none: cool grey-blue | the fog's colour, 0..1 each |
+| `fog_alpha_cap` | none: 0.72 | how opaque the thickest fog gets |
+| `fog_gain` | none: 2.2 | how fast density turns opaque |
 | `escape_destinations` | none | read into `EscapeRoute.layout` and `tile`; nothing uses them |
 
 Escape by a task: the level calls `FogOrdeal.complete_escape()`.
 
 ## Known errors
+
+- Fog in a level reads as faded snow (2026-12-12): the fog is there and thick; it saturates into
+  an even wash with no billows. Checked with bright red fog (91% of the screen red). Tune with
+  `fog_rgb`, `fog_alpha_cap`, `fog_gain`, or the drip amount.
+- A look set on a region after its fog started does nothing until the fog restarts: the fog
+  starts as soon as the circle is in view, trapped or not (`FogRegion.fog_wanted`).
 
 - A wrap can land him on a pad: he lands at `r - inset`, inside the pad band (0.7 r to 1.15 r).
   Not fixed; pads are in no scene.
@@ -157,6 +165,9 @@ Escape by a task: the level calls `FogOrdeal.complete_escape()`.
 - 2026-12-12: 07/02 region gets 2 ice ghosts; headless 07/02 PASS, fog ghosts=2. Footprints met
   again: blocked, footprints are not on in real levels. Area 07 art (07/01, 07/03, the world map
   picture) hard-linked into the worktree for Adventure.
+
+- 2026-12-12: death while trapped lets go (`drop`); landing check on in levels (walk grid built);
+  look options; shim deleted. pytest 73. 07/02 headless PASS, landing check on.
 
 ## Tried and dropped
 

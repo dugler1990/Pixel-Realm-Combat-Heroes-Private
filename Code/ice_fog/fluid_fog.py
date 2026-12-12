@@ -93,6 +93,9 @@ class FogFluidDrip:
         radius_px: float = RADIUS_PX,
         rise: float = RISE,
         wind_scale: Optional[float] = None,
+        rgb=None,
+        alpha_cap: Optional[float] = None,
+        gain: Optional[float] = None,
     ):
         self.interval_ms = int(interval_ms)
         self.splats_per_drip = int(splats_per_drip)
@@ -101,6 +104,10 @@ class FogFluidDrip:
         self.rise = float(rise)
         # How hard the wind pushes the fog. None: FOG_WIND_SCALE (calm).
         self.wind_scale = FOG_WIND_SCALE if wind_scale is None else float(wind_scale)
+        # The look. None: the defaults above (cool grey-blue, cap 0.72, gain 2.2).
+        self.rgb = None if rgb is None else tuple(float(c) for c in rgb)
+        self.alpha_cap = None if alpha_cap is None else float(alpha_cap)
+        self.gain = None if gain is None else float(gain)
         self._last_ms = -10**9
         self._saved = None
 
@@ -109,19 +116,24 @@ class FogFluidDrip:
         if fluid is None or self._saved is not None:
             return
         self._saved = {key: getattr(fluid, key, None) for key in _FLUID_KEYS}
-        fluid.ground_gain = FOG_GROUND_GAIN
-        fluid.rise_gain = FOG_RISE_GAIN
+        fluid.ground_gain = FOG_GROUND_GAIN if self.gain is None else self.gain
+        fluid.rise_gain = FOG_RISE_GAIN if self.gain is None else self.gain * FOG_RISE_GAIN / FOG_GROUND_GAIN
         fluid.den_dissipation = FOG_DEN_DISSIPATION
         fluid.curl_strength = FOG_CURL_STRENGTH
         fluid.buoyancy = FOG_BUOYANCY
         fluid.wind_scale = self.wind_scale
         fluid.rise_uv = FOG_RISE_UV
-        fluid.cool_rgb = FOG_COOL_RGB
-        fluid.warm_rgb = FOG_WARM_RGB
-        fluid.rise_cool_rgb = FOG_RISE_COOL_RGB
-        fluid.rise_warm_rgb = FOG_RISE_WARM_RGB
-        fluid.ground_alpha_cap = FOG_GROUND_ALPHA_CAP
-        fluid.rise_alpha_cap = FOG_RISE_ALPHA_CAP
+        if self.rgb is None:
+            fluid.cool_rgb = FOG_COOL_RGB
+            fluid.warm_rgb = FOG_WARM_RGB
+            fluid.rise_cool_rgb = FOG_RISE_COOL_RGB
+            fluid.rise_warm_rgb = FOG_RISE_WARM_RGB
+        else:
+            fluid.cool_rgb = fluid.warm_rgb = self.rgb
+            fluid.rise_cool_rgb = fluid.rise_warm_rgb = self.rgb
+        cap = FOG_GROUND_ALPHA_CAP if self.alpha_cap is None else self.alpha_cap
+        fluid.ground_alpha_cap = cap
+        fluid.rise_alpha_cap = FOG_RISE_ALPHA_CAP if self.alpha_cap is None else cap * FOG_RISE_ALPHA_CAP / FOG_GROUND_ALPHA_CAP
 
     def detach(self, fluid: Optional[_FluidSmoke]) -> None:
         """Restore fluid tunables after the fog scene/region ends."""

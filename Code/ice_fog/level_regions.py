@@ -39,11 +39,13 @@ def load_region_configs(layout_dir, config_dir=None) -> List[FogOrdealConfig]:
 
 
 def hero_walkable(level) -> Optional[Callable[[float, float], bool]]:
-    """walkable(x, y) from the layout's walk grid for the hero's footprint. None: no grid."""
+    """walkable(x, y) from the layout's walk grid for the hero's footprint (built here if the layout
+    did not). None: no grid."""
     cache = getattr(getattr(level, "layout_manager", None), "walk_grid_cache", None)
     hitbox = getattr(getattr(level, "player", None), "hitbox", None)
     if cache is None or hitbox is None:
         return None
+    cache.prewarm_at_load([(hitbox.width, hitbox.height)])
     grid = cache.get(hitbox.width, hitbox.height)
     if grid is None:
         return None

@@ -179,8 +179,17 @@ One commit per step. Process doc kept as the work goes: `Code/NOTES_ice_fog_test
    When levels get them: the footprint map is a 2048 px window that follows the camera and clears
    what scrolls out (`footprints.py`, `map_texels`), so a wrap of 2000 px loses the old prints; the
    fog would need its prints kept.
-   Left: the fog look on snow (pale grey on white snow reads as haze), tuned with the tuner in the
-   level. Yellow debug circle off outside the suite.
+   The look on snow, 2026-12-12: in 07/02 the fog is drawn and very thick (density texture mean
+   about 5.4) but it saturates into an even wash (72% of the cool grey-blue) with no billows, so
+   it reads as faded snow. Checked: bright red test fog covered 91% of the screen. New region
+   options `fog_rgb`, `fog_alpha_cap`, `fog_gain`; three looks screenshotted for Douglas
+   (now, light white, medium white). Yellow debug circle: drawn by the suite scenes only.
+   Landing check, 2026-12-12: the hero's walk grid is built when a level has a fog region
+   (`hero_walkable`), so a wrap never lands him where he cannot stand. 07/02 headless: landing
+   check on, PASS, 39 s.
+   Death, 2026-12-12: dead while trapped, the fog lets go (`FogOrdeal.drop`, event `dropped`):
+   not trapped, nothing solved, ghosts gone; he comes back at his spawn point untrapped and can be
+   trapped again. pytest. `Code/ice_lost_fog.py` deleted (Douglas OK 2026-12-12).
 7. **Enemies.** DONE 2026-12-12, headless only. Douglas 2026-12-08: the fog's own ghosts stay
    inside it; enemies from outside lose track of him; go-ahead for the shared aggro check.
    - `ghosts` in the region config (type, count): spawned at 0.4-0.8 r when he is trapped, put

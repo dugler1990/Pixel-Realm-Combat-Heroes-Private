@@ -78,6 +78,10 @@ class FogOrdealConfig:
     # The fog's own enemies: spawned inside when he is trapped, held inside the ring, gone when he is
     # free. While he is trapped, enemies outside the ring lose track of him.
     ghosts: List[GhostSpec] = field(default_factory=list)
+    # The fog's look. None: the built-in cool grey-blue (ice_fog.fluid_fog).
+    fog_rgb: Optional[List[float]] = None       # colour, 0..1 each
+    fog_alpha_cap: Optional[float] = None       # how opaque the thickest fog gets, 0..1
+    fog_gain: Optional[float] = None            # how fast density turns opaque
 
 
 def load_ordeal_config(path, circle: Optional[FogCircle] = None) -> FogOrdealConfig:
@@ -155,5 +159,8 @@ def ordeal_config_from_dict(data: Dict, circle: Optional[FogCircle] = None) -> F
         whiteout_from_frac=_optional_number(data, "whiteout_from_frac", float),
         whiteout_fade_ms=int(data.get("whiteout_fade_ms", 0)),
         fog_thin_per_step=_optional_number(data, "fog_thin_per_step", float),
+        fog_rgb=[float(c) for c in data["fog_rgb"]] if data.get("fog_rgb") is not None else None,
+        fog_alpha_cap=_optional_number(data, "fog_alpha_cap", float),
+        fog_gain=_optional_number(data, "fog_gain", float),
         ghosts=[GhostSpec(type=str(g["type"]), count=int(g.get("count", 1))) for g in data.get("ghosts") or []],
     )
